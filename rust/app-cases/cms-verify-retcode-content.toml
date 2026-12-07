@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify", "-inform", "DER", "-in", "cms/crafted/bad-content.der", "-CAfile", "cms/certs/ca.pem", "-verify_retcode"]
+status.code = 32
+fs.sandbox = true

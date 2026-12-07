@@ -1,0 +1,594 @@
+//! S/MIME's MIME forms (RFC 8551, and RFC 2311's older `x-pkcs7` types
+//! for `smime`), as `openssl cms` and `smime` write and read them.
+//!
+//! Writing: a detached signature is a `multipart/signed` message whose
+//! first part is the content as signed and whose second is the signature
+//! in base64; anything else is one `application/pkcs7-mime` part in base64,
+//! with an `smime-type` naming SignedData, EnvelopedData,
+//! AuthEnvelopedData, CompressedData, or a certs-only SignedData. Headers
+//! end their lines in LF, or CRLF with `-crlfeol`; base64 lines always
+//! end in LF, 64 symbols to a line.
+//!
+//! Reading: the header block, then by the `Content-Type` either the two
+//! parts of `multipart/signed`, or the base64 body of a `pkcs7-mime` part.
+//! Header names, types, and parameter names are matched without regard to
+//! case, a line starting with white space continues the one before, and a
+//! value may be quoted.
+//!
+//! Text: the oracle reads text a line at a time into a 1,024-byte buffer,
+//! so a line longer than 1,023 bytes comes in pieces, and the line-ending
+//! rules apply to each piece as if it were a line ([`canonical`]).
+
+use std::fmt::Write as _;
+
+/// How the oracle reads text: pieces of at most 1,023 bytes that end at a
+/// newline or where the buffer fills.
+const PIECE: usize = 1023;
+
+/// The pieces of `text` as the oracle's line reader hands them out.
+fn pieces(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let window = &rest[..rest.len().min(PIECE)];
+        let end = window
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map_or(window.len(), |newline| newline + 1);
+        let (piece, tail) = rest.split_at(end);
+        rest = tail;
+        Some(piece)
+    })
+}
+
+/// A piece without its line end, and whether it had one: the trailing
+/// newline and carriage returns go, and with `ascii`, after a newline,
+/// trailing spaces too.
+fn strip(piece: &[u8], ascii: bool) -> (&[u8], bool) {
+    let mut end = piece.len();
+    let mut eol = false;
+    while end > 0 {
+        match piece[end - 1] {
+            b'\n' => eol = true,
+            b'\r' => {}
+            b' ' if ascii && eol => {}
+            _ => break,
+        }
+        end -= 1;
+    }
+    (&piece[..end], eol)
+}
+
+/// `text` in S/MIME's canonical form, as the oracle signs and encrypts
+/// text: every line ends in CRLF. With `ascii` (`-asciicrlf`), trailing
+/// spaces go from each line and blank lines from the end.
+pub fn canonical(text: &[u8], ascii: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() + text.len() / 16);
+    let mut blank_lines = 0;
+    for piece in pieces(text) {
+        let (body, eol) = strip(piece, ascii);
+        if ascii && eol && body.is_empty() {
+            blank_lines += 1;
+            continue;
+        }
+        if ascii {
+            for _ in 0..blank_lines {
+                out.extend_from_slice(b"\r\n");
+            }
+            blank_lines = 0;
+        }
+        out.extend_from_slice(body);
+        if eol {
+            out.extend_from_slice(b"\r\n");
+        }
+    }
+    out
+}
+
+/// The header `-text` puts before text it signs or encrypts.
+pub const TEXT_HEADER: &[u8] = b"Content-Type: text/plain\r\n\r\n";
+
+/// One MIME header: its name in lower case, its value, and its parameters
+/// with their names in lower case.
+#[derive(Debug, Default)]
+struct Header {
+    name: String,
+    value: String,
+    params: Vec<(String, String)>,
+}
+
+impl Header {
+    fn param(&self, name: &str) -> Option<&str> {
+        self.params
+            .iter()
+            .find(|(param, _)| param == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// A value without the quotes around it.
+fn unquote(value: &str) -> String {
+    let value = value.trim();
+    let value = value.strip_prefix('"').unwrap_or(value);
+    value.strip_suffix('"').unwrap_or(value).to_string()
+}
+
+/// Splits `text` at the semicolons outside quotes.
+fn fields(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut quoted = false;
+    let mut start = 0;
+    for (at, character) in text.char_indices() {
+        match character {
+            '"' => quoted = !quoted,
+            ';' if !quoted => {
+                out.push(&text[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&text[start..]);
+    out
+}
+
+fn header(line: &str) -> Option<Header> {
+    let (name, rest) = line.split_once(':')?;
+    let mut parts = fields(rest).into_iter();
+    let value = unquote(parts.next().unwrap_or_default());
+    let params = parts
+        .filter_map(|part| {
+            let (name, value) = part.split_once('=')?;
+            Some((name.trim().to_ascii_lowercase(), unquote(value)))
+        })
+        .collect();
+    Some(Header {
+        name: name.trim().to_ascii_lowercase(),
+        value,
+        params,
+    })
+}
+
+/// The headers at the start of `text` and the offset of the body after the
+/// blank line that ends them, or the end of `text` when no line does.
+fn headers(text: &[u8]) -> (Vec<Header>, usize) {
+    let mut lines: Vec<String> = Vec::new();
+    let mut offset = 0;
+    for piece in pieces(text) {
+        offset += piece.len();
+        let (line, _) = strip(piece, false);
+        if line.iter().all(u8::is_ascii_whitespace) {
+            break;
+        }
+        let line = String::from_utf8_lossy(line);
+        match lines.last_mut() {
+            Some(last) if line.starts_with([' ', '\t']) => last.push_str(&line),
+            _ => lines.push(line.into_owned()),
+        }
+    }
+    let parsed = lines.iter().filter_map(|line| header(line)).collect();
+    (parsed, offset)
+}
+
+fn content_type(headers: &[Header]) -> Option<&Header> {
+    headers.iter().find(|header| header.name == "content-type")
+}
+
+/// Why a MIME message did not read, in the oracle's words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    /// No `Content-Type` header.
+    NoContentType,
+    /// `multipart/signed` without a boundary.
+    NoBoundary,
+    /// `multipart/signed` without two parts.
+    MultipartBody,
+    /// The signature part has no `Content-Type`.
+    NoSignatureType,
+    /// A type that holds no PKCS #7 or CMS message.
+    InvalidType,
+    /// The signature part's type is not a signature's.
+    InvalidSignatureType,
+}
+
+impl ReadError {
+    /// The reason the oracle's error stack gives.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::NoContentType => "no content type",
+            Self::NoBoundary => "no multipart boundary",
+            Self::MultipartBody => "no multipart body failure",
+            Self::NoSignatureType => "no sig content type",
+            Self::InvalidType => "invalid mime type",
+            Self::InvalidSignatureType => "sig invalid mime type",
+        }
+    }
+}
+
+/// What an S/MIME message holds.
+#[derive(Debug)]
+pub struct Read {
+    /// The message, BER, from its base64.
+    pub message: Vec<u8>,
+    /// The first part of a `multipart/signed` message: the content, its
+    /// lines ending in CRLF.
+    pub content: Option<Vec<u8>>,
+}
+
+fn is_signature_type(value: &str) -> bool {
+    value.eq_ignore_ascii_case("application/x-pkcs7-signature")
+        || value.eq_ignore_ascii_case("application/pkcs7-signature")
+}
+
+fn is_mime_type(value: &str) -> bool {
+    value.eq_ignore_ascii_case("application/x-pkcs7-mime")
+        || value.eq_ignore_ascii_case("application/pkcs7-mime")
+}
+
+/// The parts of a `multipart/signed` body: the lines between each
+/// `--BOUNDARY` line and the next, each without its line end, joined by
+/// CRLF, up to the `--BOUNDARY--` line.
+fn parts(body: &[u8], boundary: &[u8]) -> Vec<Vec<u8>> {
+    let mut parts = Vec::new();
+    let mut current: Option<Vec<u8>> = None;
+    let mut eol = false;
+    for piece in pieces(body) {
+        if let Some(rest) = piece
+            .strip_prefix(b"--")
+            .and_then(|rest| rest.strip_prefix(boundary))
+        {
+            if let Some(part) = current.take() {
+                parts.push(part);
+            }
+            if rest.starts_with(b"--") {
+                return parts;
+            }
+            current = Some(Vec::new());
+            eol = false;
+            continue;
+        }
+        let Some(part) = current.as_mut() else {
+            continue;
+        };
+        let (line, ends) = strip(piece, false);
+        if eol {
+            part.extend_from_slice(b"\r\n");
+        }
+        part.extend_from_slice(line);
+        eol = ends;
+    }
+    if let Some(part) = current {
+        parts.push(part);
+    }
+    parts
+}
+
+/// Base64 as the oracle's decoder takes it: white space anywhere, and the
+/// first byte that is no base64 symbol ends it.
+fn base64(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let mut accumulator = 0u32;
+    let mut bits = 0;
+    for &byte in text {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b' ' | b'\t' | b'\r' | b'\n' => continue,
+            _ => break,
+        };
+        accumulator = (accumulator << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((accumulator >> bits) as u8);
+        }
+    }
+    out
+}
+
+/// Reads an S/MIME message.
+///
+/// # Errors
+///
+/// [`ReadError`] when the headers or the parts are not what S/MIME uses.
+pub fn read(text: &[u8]) -> Result<Read, ReadError> {
+    let (headers, body) = headers(text);
+    let kind = content_type(&headers).ok_or(ReadError::NoContentType)?;
+    if kind.value.eq_ignore_ascii_case("multipart/signed") {
+        let boundary = kind.param("boundary").ok_or(ReadError::NoBoundary)?;
+        let parts = parts(&text[body..], boundary.as_bytes());
+        let [content, signature] =
+            <[Vec<u8>; 2]>::try_from(parts).map_err(|_| ReadError::MultipartBody)?;
+        let (signature_headers, signature_body) = self::headers(&signature);
+        let kind = content_type(&signature_headers).ok_or(ReadError::NoSignatureType)?;
+        if !is_signature_type(&kind.value) {
+            return Err(ReadError::InvalidSignatureType);
+        }
+        return Ok(Read {
+            message: base64(&signature[signature_body..]),
+            content: Some(content),
+        });
+    }
+    if !is_mime_type(&kind.value) {
+        return Err(ReadError::InvalidType);
+    }
+    Ok(Read {
+        message: base64(&text[body..]),
+        content: None,
+    })
+}
+
+/// Why `-text` could not take the text headers off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextError {
+    /// The content holds no `Content-Type` header ("mime parse error").
+    NoHeaders,
+    /// The content is of another type ("invalid mime type").
+    NotText,
+}
+
+/// The content after its MIME headers, which must say `text/plain`, as
+/// `-text` takes them off what it verified or decrypted.
+///
+/// # Errors
+///
+/// [`TextError`] when they do not.
+pub fn strip_text_headers(content: &[u8]) -> Result<&[u8], TextError> {
+    let (headers, body) = headers(content);
+    let kind = content_type(&headers).ok_or(TextError::NoHeaders)?;
+    if !kind.value.eq_ignore_ascii_case("text/plain") {
+        return Err(TextError::NotText);
+    }
+    Ok(&content[body..])
+}
+
+/// The old (`smime`) or the RFC 8551 (`cms`) names of S/MIME's types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Types {
+    /// `application/x-pkcs7-mime` and `application/x-pkcs7-signature`.
+    Pkcs7,
+    /// `application/pkcs7-mime` and `application/pkcs7-signature`.
+    Cms,
+}
+
+impl Types {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Pkcs7 => "application/x-pkcs7-",
+            Self::Cms => "application/pkcs7-",
+        }
+    }
+}
+
+/// The headers before `MIME-Version`, and the line end of every header.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Envelope<'a> {
+    /// `-to`.
+    pub to: Option<&'a [u8]>,
+    /// `-from`.
+    pub from: Option<&'a [u8]>,
+    /// `-subject`.
+    pub subject: Option<&'a [u8]>,
+    /// `-crlfeol`: headers end in CRLF.
+    pub crlf: bool,
+}
+
+impl Envelope<'_> {
+    fn eol(&self) -> &'static [u8] {
+        if self.crlf { b"\r\n" } else { b"\n" }
+    }
+
+    fn line(&self, out: &mut Vec<u8>, parts: &[&[u8]]) {
+        for part in parts {
+            out.extend_from_slice(part);
+        }
+        out.extend_from_slice(self.eol());
+    }
+
+    fn start(&self, out: &mut Vec<u8>) {
+        for (name, value) in [
+            (&b"To: "[..], self.to),
+            (b"From: ", self.from),
+            (b"Subject: ", self.subject),
+        ] {
+            if let Some(value) = value {
+                self.line(out, &[name, value]);
+            }
+        }
+        self.line(out, &[b"MIME-Version: 1.0"]);
+    }
+}
+
+/// `der` in base64, 64 symbols a line, each line ending in LF.
+pub fn base64_lines(der: &[u8]) -> Vec<u8> {
+    const SYMBOLS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = Vec::with_capacity(der.len() * 4 / 3 + 4);
+    for chunk in der.chunks(3) {
+        let bytes = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let group = (u32::from(bytes[0]) << 16) | (u32::from(bytes[1]) << 8) | u32::from(bytes[2]);
+        for index in 0..4 {
+            if index <= chunk.len() {
+                text.push(SYMBOLS[((group >> (18 - 6 * index)) & 63) as usize]);
+            } else {
+                text.push(b'=');
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(text.len() + text.len() / 64 + 1);
+    for line in text.chunks(64) {
+        out.extend_from_slice(line);
+        out.push(b'\n');
+    }
+    out
+}
+
+/// One `pkcs7-mime` part holding `der`, as `-outform SMIME` writes every
+/// message but a detached signature. `smime_type` is the parameter's
+/// value, if any.
+pub fn write_part(
+    envelope: &Envelope<'_>,
+    types: Types,
+    smime_type: Option<&str>,
+    der: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    envelope.start(&mut out);
+    envelope.line(
+        &mut out,
+        &[b"Content-Disposition: attachment; filename=\"smime.p7m\""],
+    );
+    let mut kind = format!("Content-Type: {}mime;", types.prefix());
+    if let Some(smime_type) = smime_type {
+        let _ = write!(kind, " smime-type={smime_type};");
+    }
+    kind.push_str(" name=\"smime.p7m\"");
+    envelope.line(&mut out, &[kind.as_bytes()]);
+    envelope.line(&mut out, &[b"Content-Transfer-Encoding: base64"]);
+    envelope.line(&mut out, &[]);
+    out.extend_from_slice(&base64_lines(der));
+    envelope.line(&mut out, &[]);
+    out
+}
+
+/// A `multipart/signed` message: `content` as signed, then the detached
+/// signature `der`, between lines of `boundary`. `micalg` names the
+/// digests.
+pub fn write_signed(
+    envelope: &Envelope<'_>,
+    types: Types,
+    micalg: &str,
+    boundary: &str,
+    content: &[u8],
+    der: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let prefix = types.prefix();
+    let dashes = format!("------{boundary}");
+    envelope.start(&mut out);
+    let kind = format!(
+        "Content-Type: multipart/signed; protocol=\"{prefix}signature\"; micalg=\"{micalg}\"; boundary=\"----{boundary}\""
+    );
+    envelope.line(&mut out, &[kind.as_bytes()]);
+    envelope.line(&mut out, &[]);
+    envelope.line(&mut out, &[b"This is an S/MIME signed message"]);
+    envelope.line(&mut out, &[]);
+    envelope.line(&mut out, &[dashes.as_bytes()]);
+    out.extend_from_slice(content);
+    envelope.line(&mut out, &[]);
+    envelope.line(&mut out, &[dashes.as_bytes()]);
+    let kind = format!("Content-Type: {prefix}signature; name=\"smime.p7s\"");
+    envelope.line(&mut out, &[kind.as_bytes()]);
+    envelope.line(&mut out, &[b"Content-Transfer-Encoding: base64"]);
+    envelope.line(
+        &mut out,
+        &[b"Content-Disposition: attachment; filename=\"smime.p7s\""],
+    );
+    envelope.line(&mut out, &[]);
+    out.extend_from_slice(&base64_lines(der));
+    envelope.line(&mut out, &[]);
+    envelope.line(&mut out, &[dashes.as_bytes(), b"--"]);
+    envelope.line(&mut out, &[]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Envelope, ReadError, TextError, Types, base64, canonical, read, strip_text_headers,
+    };
+
+    #[test]
+    fn canonical_text_ends_lines_in_crlf() {
+        assert_eq!(
+            canonical(b"a b \r\r\nb\rc\n\nd", false),
+            b"a b \r\nb\rc\r\n\r\nd"
+        );
+        assert_eq!(canonical(b"a\r", false), b"a");
+        assert_eq!(canonical(b"x\r \n", false), b"x\r \r\n");
+    }
+
+    #[test]
+    fn ascii_crlf_drops_trailing_spaces_and_blank_lines() {
+        assert_eq!(canonical(b"x  \n  \ny \t\n\n", true), b"x\r\n\r\ny \t\r\n");
+        assert_eq!(canonical(b"x \r", true), b"x ");
+        assert_eq!(canonical(b"\n\n", true), b"");
+    }
+
+    #[test]
+    fn a_long_line_is_read_in_pieces_of_1023_bytes() {
+        let mut line = vec![b'x'; 1022];
+        line.extend_from_slice(b"\ryy\n");
+        let mut expected = vec![b'x'; 1022];
+        expected.extend_from_slice(b"yy\r\n");
+        assert_eq!(canonical(&line, false), expected);
+    }
+
+    #[test]
+    fn a_signed_message_reads_back_its_parts() {
+        let envelope = Envelope::default();
+        let text = super::write_signed(
+            &envelope,
+            Types::Cms,
+            "sha-256",
+            "AB",
+            b"hi\r\n",
+            b"\x30\x00",
+        );
+        let read = read(&text).ok();
+        assert_eq!(
+            read.map(|read| (read.message, read.content)),
+            Some((b"\x30\x00".to_vec(), Some(b"hi\r\n".to_vec())))
+        );
+    }
+
+    #[test]
+    fn a_part_reads_back_its_message() {
+        let envelope = Envelope {
+            crlf: true,
+            ..Envelope::default()
+        };
+        let text = super::write_part(&envelope, Types::Pkcs7, Some("signed-data"), &[1, 2, 3, 4]);
+        assert_eq!(read(&text).map(|read| read.message), Ok(vec![1, 2, 3, 4]));
+    }
+
+    #[test]
+    fn other_types_and_missing_headers_are_refused() {
+        assert_eq!(read(b"hello\n").err(), Some(ReadError::NoContentType));
+        assert_eq!(
+            read(b"Content-Type: text/plain\n\nx").err(),
+            Some(ReadError::InvalidType)
+        );
+        assert_eq!(
+            read(b"Content-Type: multipart/signed\n\nx").err(),
+            Some(ReadError::NoBoundary)
+        );
+    }
+
+    #[test]
+    fn base64_skips_white_space_and_stops_at_other_bytes() {
+        assert_eq!(base64(b" AQID\n BA==\n"), vec![1, 2, 3, 4]);
+        assert_eq!(base64(b"AQID-BA=="), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn text_headers_must_say_text_plain() {
+        assert_eq!(
+            strip_text_headers(b"content-type: TEXT/PLAIN; charset=x\nX: y\n\nhi\n"),
+            Ok(&b"hi\n"[..])
+        );
+        assert_eq!(
+            strip_text_headers(b"Content-Type: text/html\n\nhi\n"),
+            Err(TextError::NotText)
+        );
+        assert_eq!(strip_text_headers(b"hi\n"), Err(TextError::NoHeaders));
+    }
+}

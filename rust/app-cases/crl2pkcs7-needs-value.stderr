@@ -1,0 +1,3 @@
+crl2pkcs7: Option -in needs a value
+crl2pkcs7: Use -help for summary.
+[..]

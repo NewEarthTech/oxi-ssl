@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["smime", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-in", "cms/msg.txt", "-noattr", "-nodetach"]
+status.code = 0
+fs.sandbox = true

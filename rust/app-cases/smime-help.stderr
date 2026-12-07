@@ -1,0 +1,104 @@
+Usage: smime [options] [cert...]
+
+General options:
+ -help                 Display this summary
+ -in infile            Input file
+ -inform parm          Input format SMIME (default), PEM or DER
+ -out outfile          Output file
+ -outform parm         Output format SMIME (default), PEM or DER
+ -inkey val            Input private key (if not signer or recipient)
+ -keyform format       Input private key format (DER/PEM)
+ -stream               Enable CMS streaming
+ -indef                Same as -stream
+ -noindef              Disable CMS streaming
+ -config infile        Load a configuration file (this may load modules)
+
+Action options:
+ -encrypt              Encrypt message
+ -decrypt              Decrypt encrypted message
+ -sign                 Sign message
+ -resign               Resign a signed message
+ -verify               Verify signed message
+ -pk7out               Output PKCS#7 structure
+
+Signing/Encryption options:
+ -passin val           Input file pass phrase source
+ -md val               Digest algorithm to use when signing or resigning
+ -*                    Any supported cipher
+ -nointern             Don't search certificates in message for signer
+ -nodetach             Use opaque signing
+ -noattr               Don't include any signed attributes
+ -binary               Don't translate message to text
+ -signer val           Signer certificate
+ -content infile       Supply or override content for detached signature
+ -nocerts              Don't include signers certificate when signing
+
+Verification/Decryption options:
+ -nosigs               Don't verify message signature
+ -noverify             Don't verify signers certificate
+ -recip infile         Recipient certificate for decryption
+
+Email options:
+ -to val               To address
+ -from val             From address
+ -subject val          Subject
+ -text                 Include or delete text MIME headers
+ -nosmimecap           Omit the SMIMECapabilities attribute
+
+Certificate chain options:
+ -certfile infile      Extra signer and intermediate CA certificates to include when signing
+                       or to use as preferred signer certs and for chain building when verifying
+ -CAfile infile        File in PEM format with trusted CA certs
+ -CApath dir           Dir with trusted CA cert files in PEM format
+ -CAstore uri          URI of store with trusted CA certs
+ -no-CAfile            Do not load the default certificates file
+ -no-CApath            Do not load certificates from the default certificates directory
+ -no-CAstore           Do not load certificates from the default certificates store
+ -nochain              Do not use certs contained in the message as untrusted CAs for chain building
+ -crlfeol              Use CRLF as EOL termination (instead of LF only)
+
+Random state options:
+ -rand val             Load the given file(s) into the random number generator
+ -writerand outfile    Write random data to the specified file
+
+Validation options:
+ -policy val           adds policy to the acceptable policy set
+ -purpose val          certificate chain purpose
+ -verify_name val      verification policy name
+ -verify_depth nonneg  chain depth limit
+ -auth_level nonneg    chain authentication security level
+ -attime intmax        verification epoch time
+ -verify_hostname val  expected peer hostname
+ -verify_email val     expected peer email
+ -verify_ip val        expected peer IP address
+ -ignore_critical      permit unhandled critical extensions
+ -issuer_checks        (deprecated)
+ -crl_check            check leaf certificate revocation
+ -crl_check_all        check full chain revocation
+ -policy_check         perform rfc5280 policy checks
+ -explicit_policy      set policy variable require-explicit-policy
+ -inhibit_any          set policy variable inhibit-any-policy
+ -inhibit_map          set policy variable inhibit-policy-mapping
+ -x509_strict          disable certificate compatibility work-arounds
+ -extended_crl         enable extended CRL features
+ -use_deltas           use delta CRLs
+ -policy_print         print policy processing diagnostics
+ -check_ss_sig         check root CA self-signatures
+ -trusted_first        search trust store first (default)
+ -suiteB_128_only      Suite B 128-bit-only mode
+ -suiteB_128           Suite B 128-bit mode allowing 192-bit algorithms
+ -suiteB_192           Suite B 192-bit-only mode
+ -partial_chain        accept chains anchored by intermediate trust-store CAs
+ -no_alt_chains        (deprecated)
+ -no_check_time        ignore certificate validity time
+ -allow_proxy_certs    allow the use of proxy certificates
+
+Provider options:
+ -provider-path val    Provider load path (must be before 'provider' argument if required)
+ -provider val         Provider to load (can be specified multiple times)
+ -provparam val        Set a provider key-value parameter
+ -propquery val        Property query used when fetching algorithms
+
+Parameters:
+ cert                  Recipient certs, used when encrypting
+[..]

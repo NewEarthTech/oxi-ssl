@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify", "-inform", "DER", "-in", "cms/sign/ED25519/detached.der", "-CAfile", "cms/certs/ca.pem"]
+status.code = 4
+fs.sandbox = true

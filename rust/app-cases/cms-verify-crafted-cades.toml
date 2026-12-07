@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify", "-inform", "DER", "-in", "cms/crafted/cades-wrong-hash.der", "-CAfile", "cms/certs/ca.pem", "-cades"]
+status.code = 4
+fs.sandbox = true

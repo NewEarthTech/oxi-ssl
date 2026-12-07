@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["cms", "-cmsout", "-config", "c.cnf", "-in", "cms/opaque.eml", "-noout"]
+status.code = 0
+fs.sandbox = true
+fs.base = "cms-config-good.in"

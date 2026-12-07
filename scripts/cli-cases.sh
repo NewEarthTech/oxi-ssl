@@ -26,6 +26,8 @@
 #   `connect:errno=N`. The stack and that line's head become one
 #   placeholder on both sides, so oxi-ssl must still print the line and its
 #   number.
+# - boundary: the random boundary of a multipart/signed message cms and
+#   smime write, `----` and 32 hex digits, becomes a placeholder.
 # - rand: a stream made only of lines that are hex or base64 of a length the
 #   rand cases ask for becomes one placeholder. A rand case must ask for a
 #   length listed here; a body of any other length stays literal and fails
@@ -66,6 +68,7 @@ rand_regex="\\A(?:$line\\n)*$line\\n?(?:\\[\\.\\.\\])?\\z"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
 stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
 stack_connect_regex='(?m)^(?:[0-9A-F]+:error:[^\n]*\n)*connect:errno='
+boundary_regex='----[0-9A-F]{32}'
 
 # The digests dgst signs with an RSA key (PKCS#1 v1.5 has a DigestInfo for
 # each) and with an EC key (every digest but an XOF).
@@ -1018,6 +1021,92 @@ limbo_case() {
   rm -f "$out/cert.der"
 }
 
+# cms_fixtures DIR: the files the cms, smime, pkcs7 and crl2pkcs7 cases
+# read, copied from the CMS fixtures of scripts/cms-fixtures.sh as the 4.1.1
+# folder holds them, so recording again makes the same files.
+# - certs/ and keys/: an Ed25519 root (ca), its intermediate (int), an
+#   unrelated root (other), a signer for every family (RSA, RSA-PSS, P-256,
+#   P-384, P-521, ED25519, ED448, ML-DSA-44/65/87, twelve SLH-DSA sets), a
+#   recipient of every kind (RSA, ecdh and ecdh2 on P-256, p384, p521,
+#   x25519, x448, kem, kem2, kem512, kem1024, rsa2), tls (serverAuth only),
+#   crl.pem (int's CRL), and their keys.
+# - msg.txt: the content the messages sign, already in canonical form with
+#   a text/plain header; bad.txt: a changed copy.
+# - sign/, smime/, enc/, other/, pkcs7/, crafted/: messages the oracle
+#   signed, encrypted and wrote, a few of each kind (scripts/cms-fixtures.sh
+#   names them).
+# - signed.eml and opaque.eml: msg.txt signed by ED25519 with
+#   -no_signing_time, detached (its boundary made fixed) and opaque; and
+#   smime-signed.eml, smime/RSA/detached.der and msg.txt as the
+#   multipart/signed message smime writes, x-pkcs7 types and all;
+#   smime-opaque.eml, enc.eml, enc-gcm.eml, enc-kem.eml and smime-enc.eml:
+#   messages of those folders as S/MIME parts.
+# - capath/: the root under its subject hash; ca-crl.pem: the root and
+#   int's CRL in one file.
+cms_fixtures() {
+  local dir=$1 src=crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms file
+  mkdir -p "$dir"
+  cp -R "$src/certs" "$src/keys" "$dir/"
+  cp "$src/inputs/msg.txt" "$src/inputs/bad.txt" "$dir/"
+  for file in sign/ED25519/attached.der sign/ED25519/detached.der sign/ED25519/detached.pem \
+    sign/ED25519/noattr.der sign/ED25519/nocerts.der sign/ED25519/keyid.der sign/ED25519/cades.der \
+    sign/ED25519/stream.der sign/ED25519/plain.der sign/ED25519/econtent-type.der \
+    sign/ED25519/detached-noattr.der sign/ED448/noattr.der \
+    sign/RSA/attached.der sign/RSA/detached.der sign/RSA/noattr.der sign/RSA/keyid.der \
+    sign/RSA/cades.der sign/RSA/sha384.der sign/RSA+PSS/attached.der sign/RSA-PSS/attached.der \
+    sign/P-256/attached.der sign/P-256/detached.der sign/P-256/tls.der sign/P-384/attached.der \
+    sign/ML-DSA-44/attached.der sign/ML-DSA-44/detached.der sign/ML-DSA-44/noattr.der \
+    sign/ML-DSA-65/attached.der sign/ML-DSA-87/attached.der \
+    sign/SLH-DSA-SHAKE-128s/attached.der sign/SLH-DSA-SHA2-128s/attached.der sign/multi/attached.der \
+    smime/RSA/attached.der smime/RSA/attached.pem smime/RSA/detached.der smime/RSA/noattr.der \
+    smime/RSA/nocerts.der smime/P-256/attached.der \
+    enc/aes-128-cbc/ktri.der enc/aes-128-cbc/oaep.der enc/aes-128-cbc/kari.der \
+    enc/aes-128-cbc/kek.der enc/aes-128-cbc/pwri.der enc/aes-128-cbc/kem.der enc/aes-128-cbc/multi.der \
+    enc/aes-256-gcm/ktri.der enc/aes-256-gcm/kem.der enc/aes-256-gcm/pwri.der \
+    enc/des-ede3-cbc/ktri.der enc/forms/ktri-stream.der enc/forms/kem-512.der enc/forms/kem-1024.der \
+    enc/forms/kari-p384.der enc/forms/kari-p521.der enc/forms/oaep-params.der enc/forms/kek-256.der \
+    enc/forms/kem-sha512-ukm.der enc/forms/multi-pem.pem enc/smime/default.der enc/smime/des3.der \
+    enc/crafted/cbc-padding.der enc/crafted/cipher-unknown.der enc/crafted/cbc-no-content.der \
+    enc/crafted/cbc-no-content.bin \
+    other/data.der other/digested.der other/digested-sha512.der other/encrypted.der \
+    other/enveloped-ktri.der other/enveloped-kekri.der other/enveloped-pwri.der \
+    other/enveloped-stream.der other/pkcs7-enveloped.der \
+    pkcs7/certs.der pkcs7/certs-crl.der pkcs7/certs3.pem pkcs7/crl.der pkcs7/empty.der \
+    pkcs7/smime-rsa.pem pkcs7/stream-cmsout.der \
+    crafted/bad-signature.der crafted/bad-content.der crafted/no-message-digest.der \
+    crafted/content-type-other.der crafted/cades-wrong-hash.der; do
+    mkdir -p "$dir/$(dirname "$file")"
+    cp "$src/$file" "$dir/$file"
+  done
+  cd "$dir"
+  "$oracle" cms -sign -in msg.txt -signer certs/ED25519.pem -inkey keys/ED25519.pem -no_signing_time \
+    -certfile certs/int.pem -out signed.tmp
+  sed 's/----[0-9A-F]\{32\}/----0123456789ABCDEF0123456789ABCDEF/' signed.tmp >signed.eml
+  "$oracle" cms -sign -in msg.txt -signer certs/ED25519.pem -inkey keys/ED25519.pem -no_signing_time \
+    -certfile certs/int.pem -nodetach -out opaque.eml
+  {
+    printf 'MIME-Version: 1.0\nContent-Type: multipart/signed; protocol="application/x-pkcs7-signature"; micalg="sha-256"; boundary="----FEDCBA9876543210FEDCBA9876543210"\n\n'
+    printf 'This is an S/MIME signed message\n\n------FEDCBA9876543210FEDCBA9876543210\n'
+    cat msg.txt
+    printf '\n------FEDCBA9876543210FEDCBA9876543210\nContent-Type: application/x-pkcs7-signature; name="smime.p7s"\n'
+    printf 'Content-Transfer-Encoding: base64\nContent-Disposition: attachment; filename="smime.p7s"\n\n'
+    "$oracle" base64 -in smime/RSA/detached.der
+    printf '\n------FEDCBA9876543210FEDCBA9876543210--\n\n'
+  } >smime-signed.eml
+  "$oracle" cms -cmsout -inform DER -in smime/RSA/attached.der -out opaque.tmp
+  sed 's|application/pkcs7-mime|application/x-pkcs7-mime|' opaque.tmp >smime-opaque.eml
+  "$oracle" cms -cmsout -inform DER -in enc/aes-128-cbc/ktri.der -out enc.eml
+  "$oracle" cms -cmsout -inform DER -in enc/aes-256-gcm/ktri.der -out enc-gcm.eml
+  "$oracle" cms -cmsout -inform DER -in enc/aes-128-cbc/kem.der -out enc-kem.eml
+  mkdir capath
+  cp certs/ca.pem "capath/$("$oracle" x509 -in certs/ca.pem -noout -subject_hash).0"
+  cat certs/ca.pem certs/crl.pem >ca-crl.pem
+  "$oracle" cms -cmsout -inform DER -in enc/smime/default.der -out smime-enc.tmp
+  sed 's|application/pkcs7-mime|application/x-pkcs7-mime|' smime-enc.tmp >smime-enc.eml
+  rm -f -- *.tmp
+  cd - >/dev/null
+}
+
 # session_fixtures DIR: the session files the sess_id cases read, written
 # once by each oracle's `s_client -sess_out` and kept as written, as they
 # hold random session IDs, secrets, tickets, and start times. For each
@@ -1218,6 +1307,7 @@ if [ -n "$fixtures" ]; then
   verify_fixtures "$fixtures/verify" </dev/null
   x509_fixtures "$fixtures/x509" "$fixtures/keys" </dev/null
   session_fixtures "$fixtures/sessions"
+  cms_fixtures "$fixtures/cms" </dev/null
   exit 0
 fi
 
@@ -1229,6 +1319,7 @@ enc_fixtures "$work/enc" </dev/null
 verify_fixtures "$work/verify" </dev/null
 x509_fixtures "$work/x509" "$work/keys" </dev/null
 session_fixtures "$work/sessions"
+cms_fixtures "$work/cms" </dev/null
 "$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
   -sigfile "$work/keys/P-256.sig" >/dev/null
 rust-anything app record "$work" --no-traps \
@@ -1238,10 +1329,12 @@ rust-anything app record "$work" --no-traps \
   --fresh verify \
   --fresh x509 \
   --fresh sessions \
+  --fresh cms \
   --normalize "rand=$rand_regex" \
   --normalize "stack=$stack_regex" \
   --normalize "stack-inner=$stack_inner_regex" \
   --normalize "stack-connect=$stack_connect_regex" \
+  --normalize "boundary=$boundary_regex" \
   -- "$oracle"
 
 find "$cases" -mindepth 1 -maxdepth 1 \

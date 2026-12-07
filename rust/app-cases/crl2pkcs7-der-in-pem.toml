@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["crl2pkcs7", "-inform", "DER", "-in", "cms/certs/crl.pem"]
+status.code = 1
+fs.sandbox = true

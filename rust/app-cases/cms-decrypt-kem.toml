@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-in", "cms/enc-kem.eml", "-inkey", "cms/keys/kem.pem"]
+status.code = 0
+fs.sandbox = true

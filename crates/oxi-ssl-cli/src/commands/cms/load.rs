@@ -1,0 +1,228 @@
+//! Reading what `cms` and `smime` take: certificates, keys, the input, a
+//! detached content file, and the configuration file, each with the
+//! oracle's message when it does not read.
+
+use std::io::Read as _;
+
+use oxi_ssl::cms::ContentInfo;
+use oxi_ssl::pkcs::PrivateKey;
+use oxi_ssl::x509::Certificate;
+
+use super::{Flavor, Request, Stop};
+use crate::Io;
+use crate::commands::strerror;
+use crate::config::{Config, ConfigError};
+use crate::keys::codec::KeyCodecs;
+use crate::keys::file::{KeySource, Reported};
+use crate::keys::pass;
+use crate::opts;
+use crate::verification::{is_pem, read_file};
+
+/// What the operation loaded before it runs.
+#[derive(Default)]
+pub struct Inputs {
+    /// The recipient certificates given as parameters.
+    pub recipients: Vec<Certificate>,
+    /// `-certfile`'s certificates.
+    pub extra: Vec<Certificate>,
+    /// `-recip`'s certificate when decrypting.
+    pub recip: Option<Certificate>,
+    /// The private key that decrypts.
+    pub key: Option<PrivateKey>,
+}
+
+/// A loaded certificate file failed, and the message is out.
+pub struct Loaded;
+
+/// Every certificate in a file's bytes: its PEM blocks, or one DER
+/// certificate.
+fn certificates_in(bytes: &[u8]) -> Vec<Certificate> {
+    if is_pem(bytes) {
+        Certificate::from_pem_all(bytes).unwrap_or_default()
+    } else {
+        Certificate::from_der(bytes)
+            .map(|certificate| vec![certificate])
+            .unwrap_or_default()
+    }
+}
+
+/// Every certificate in `file`, named `what` in the messages.
+pub fn certificates(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Certificate>, Loaded> {
+    let bytes = read_file(&opts::path(file), file, what, io).map_err(|_| Loaded)?;
+    let found = certificates_in(&bytes);
+    if found.is_empty() {
+        say!(io.stderr, "Could not find or decode ", what, " from ", file);
+        return Err(Loaded);
+    }
+    Ok(found)
+}
+
+/// The first certificate in `file`, named `what` in the messages.
+pub fn certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certificate, Loaded> {
+    certificates(file, what, io).map(|mut found| found.swap_remove(0))
+}
+
+/// The `-passin` passphrase, if any, or the exit code after the oracle's
+/// message.
+fn passphrase(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<Vec<u8>>, Stop> {
+    let passphrases = pass::fetch(
+        request.flavor.name(),
+        request.passin,
+        None,
+        pass::PASSWORD_FAILURE,
+        io,
+    )
+    .map_err(|_| Stop(2))?;
+    Ok(passphrases.input.map(|p| p.as_slice().to_vec()))
+}
+
+/// A private key, which the oracle names "signing key" in its messages
+/// whatever the operation.
+pub fn private_key(
+    request: &Request<'_>,
+    file: &[u8],
+    io: &mut Io<'_>,
+) -> Result<PrivateKey, Stop> {
+    let passphrase = passphrase(request, io)?;
+    let source = KeySource {
+        path: Some(file),
+        format: request.keyform,
+        description: Some("signing key"),
+        passphrase: passphrase.as_deref(),
+    };
+    source
+        .private_key(&KeyCodecs::default(), io)
+        .map_err(|Reported| Stop(2))
+}
+
+/// A signer's private key.
+pub fn signing_key(
+    request: &Request<'_>,
+    file: &[u8],
+    io: &mut Io<'_>,
+) -> Result<PrivateKey, Stop> {
+    private_key(request, file, io)
+}
+
+/// The bytes of `-in`, or stdin.
+pub fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
+    match path {
+        None | Some(b"-") => {
+            let mut bytes = Vec::new();
+            let _ = io.stdin.read_to_end(&mut bytes);
+            Ok(bytes)
+        }
+        Some(name) => std::fs::read(opts::path(name)).map_err(|error| {
+            say!(
+                io.stderr,
+                "Can't open \"",
+                name,
+                "\" for reading, ",
+                strerror(&error)
+            );
+            Stop(2)
+        }),
+    }
+}
+
+/// `-content`'s bytes.
+pub fn content_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
+    std::fs::read(opts::path(file)).map_err(|_| {
+        say!(io.stderr, "Can't read content file ", file);
+        Stop(2)
+    })
+}
+
+/// The message the first element of `bytes` holds: the oracle reads one
+/// element and ignores what follows it.
+pub fn first_message(bytes: &[u8]) -> Result<ContentInfo, oxi_ssl::cms::Error> {
+    match ContentInfo::from_ber(bytes) {
+        Ok(message) => Ok(message),
+        Err(error) => match element_length(bytes) {
+            Some(length) if length < bytes.len() => ContentInfo::from_ber(&bytes[..length]),
+            _ => Err(error),
+        },
+    }
+}
+
+/// The length of the first BER element of `bytes`, definite or not.
+fn element_length(bytes: &[u8]) -> Option<usize> {
+    fn header(bytes: &[u8]) -> Option<(usize, Option<usize>, bool)> {
+        let first = *bytes.first()?;
+        let constructed = first & 0x20 != 0;
+        let mut at = 1;
+        if first & 0x1f == 0x1f {
+            while bytes.get(at)? & 0x80 != 0 {
+                at += 1;
+            }
+            at += 1;
+        }
+        let length = *bytes.get(at)?;
+        at += 1;
+        if length == 0x80 {
+            return Some((at, None, constructed));
+        }
+        if length < 0x80 {
+            return Some((at, Some(usize::from(length)), constructed));
+        }
+        let count = usize::from(length & 0x7f);
+        let mut value = 0usize;
+        for index in 0..count {
+            value = value
+                .checked_mul(256)?
+                .checked_add(usize::from(*bytes.get(at + index)?))?;
+        }
+        Some((at + count, Some(value), constructed))
+    }
+    fn walk(bytes: &[u8], depth: usize) -> Option<usize> {
+        if depth > 64 {
+            return None;
+        }
+        let (head, length, constructed) = header(bytes)?;
+        match length {
+            Some(length) => head.checked_add(length).filter(|end| *end <= bytes.len()),
+            None if constructed => {
+                let mut at = head;
+                loop {
+                    if bytes.get(at..at + 2)? == [0, 0] {
+                        return Some(at + 2);
+                    }
+                    at += walk(bytes.get(at..)?, depth + 1)?;
+                }
+            }
+            None => None,
+        }
+    }
+    walk(bytes, 0)
+}
+
+/// Loads `-config`, saying so as the oracle does; its settings change
+/// nothing here.
+pub fn config(flavor: Flavor, file: &[u8], io: &mut Io<'_>) -> Result<(), Stop> {
+    say!(io.stderr, "Using configuration from ", file);
+    match Config::load(&opts::path(file)) {
+        Ok(_) => Ok(()),
+        Err(ConfigError::Open(error)) => {
+            say!(
+                io.stderr,
+                "Can't open \"",
+                file,
+                "\" for reading, ",
+                strerror(&error)
+            );
+            Err(Stop(1))
+        }
+        Err(ConfigError::Syntax { line, .. }) => {
+            say!(
+                io.stderr,
+                flavor.name(),
+                ": Error on line ",
+                line.to_string(),
+                " of config file \"",
+                file,
+                "\""
+            );
+            Err(Stop(1))
+        }
+    }
+}

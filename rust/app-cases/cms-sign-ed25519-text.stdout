@@ -1,0 +1,35 @@
+MIME-Version: 1.0
+Content-Type: multipart/signed; protocol="application/pkcs7-signature"; micalg="sha-512"; boundary="[..]"
+
+This is an S/MIME signed message
+
+--[..]
+Content-Type: text/plain
+
+one
+two
+
+--[..]
+Content-Type: application/pkcs7-signature; name="smime.p7s"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="smime.p7s"
+
+MIICxAYJKoZIhvcNAQcCoIICtTCCArECAQExDTALBglghkgBZQMEAgMwCwYJKoZI
+hvcNAQcBoIIBZjCCAWIwggEUoAMCAQICARUwBQYDK2VwMA4xDDAKBgNVBAMMA2lu
+dDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEwMDAwMDBaMBIxEDAOBgNVBAMMB0VE
+MjU1MTkwKjAFBgMrZXADIQA/eGhNytuHnssJE7vaBw3l98CBCfcUYt98GyTEryHx
+nqOBkjCBjzAJBgNVHRMEAjAAMA4GA1UdDwEB/wQEAwIGwDATBgNVHSUEDDAKBggr
+BgEFBQcDBDAdBgNVHREEFjAUgRJzaWduZXJAZXhhbXBsZS5jb20wHQYDVR0OBBYE
+FEMyavMx2Iv9+cuRQ8/9q5PJGwYIMB8GA1UdIwQYMBaAFPmyCcB5d2hXGav8jw0i
+Vn1rowwKMAUGAytlcANBANg01r/xMzKGVwp1nxuD4/3Ig0sWv6ANCHQ7YyW6hCzw
+DIKOdn7nObvsNXF5PhIuHIt5B0btlQSzgCdwFggRDAIxggEkMIIBIAIBATATMA4x
+DDAKBgNVBAMMA2ludAIBFTALBglghkgBZQMEAgOgga8wGAYJKoZIhvcNAQkDMQsG
+CSqGSIb3DQEHATBCBgkqhkiG9w0BCQ8xNTAzMAsGCWCGSAFlAwQBKjALBglghkgB
+ZQMEARYwCwYJYIZIAWUDBAECMAoGCCqGSIb3DQMHME8GCSqGSIb3DQEJBDFCBEBy
+w/JxWq2DzFYAYitrzUm35yynY/mHL77flEzB6khpb3h0M9qcCsxwElfvwIdPYVut
+UJ8BPO2trJ6/bIIcQ58WMAUGAytlcARAfK9cjpTTvjn/cLbmZ0dKMEsO5efvtaJO
+362C3dYlXriYPxhPF2om0D+CC4tsXUpe3agB+XVzyw9Fd3u6WuLZCQ==
+
+--[..]--
+
+[..]
