@@ -18,7 +18,7 @@ jobs:
     outputs:
       names: ${{ steps.list.outputs.names }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install 1.100 --profile minimal
       - id: list
         run: echo "names=$(./scripts/fuzz.sh list | cut -d' ' -f1 | jq -Rsc 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
@@ -34,7 +34,7 @@ jobs:
     # build and by whatever the runner withholds.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install 1.100 --profile minimal
       - run: ./scripts/fuzz.sh ${{ matrix.target }} 3600 --log-every 300
       - if: failure()
