@@ -375,7 +375,12 @@ impl Server {
             "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -port 0",
         );
         args.extend(extra.iter().map(|arg| (*arg).to_string()));
-        let mut child = command(program, &args).spawn().expect("spawns");
+        let mut command = command(program, &args);
+        // A process group of its own, so the children an oracle's `-multi`
+        // starts are stopped with it.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command.spawn().expect("spawns");
         let stdout = child.stdout.take().expect("stdout");
         let (sender, lines) = mpsc::channel();
         std::thread::spawn(move || {
@@ -416,21 +421,22 @@ impl Server {
         (status.code(), out, err)
     }
 
-    /// Stops a `-multi` server, which runs until stopped: the process by
-    /// its handle, then each child an oracle's parent leaves behind, which
-    /// ends once it has answered the requests its `-nrequest` allows.
+    /// Stops a `-multi` server, which runs until stopped: its whole process
+    /// group, the oracle's children with it, which the group's id names
+    /// since the server leads it.
     fn stop(mut self) {
+        #[cfg(unix)]
+        {
+            let group = format!("-{}", self.child.id());
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &group])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
-        for _ in 0..16 {
-            let Ok(mut stream) = TcpStream::connect(("127.0.0.1", self.port)) else {
-                return;
-            };
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-            let _ = stream.write_all(&good_request());
-            let _ = stream.shutdown(std::net::Shutdown::Write);
-            let _ = stream.read_to_end(&mut Vec::new());
-        }
     }
 }
 
@@ -446,7 +452,8 @@ fn good_request() -> Vec<u8> {
 
 /// One live scenario: the server's options, then each client's. A
 /// `-multi` server runs until stopped, and its stderr is the oracle's
-/// children's, so only the clients are compared.
+/// children's, so only the clients are compared; the oracles take `-multi`
+/// on POSIX systems alone, so elsewhere the scenario is not run.
 struct Scenario {
     name: &'static str,
     server: &'static [&'static str],
@@ -545,7 +552,7 @@ fn live_pairings_match_the_oracles() {
     let mut failures = Vec::new();
     for oracle in &oracles {
         let mut table = Vec::new();
-        for scenario in SCENARIOS {
+        for scenario in SCENARIOS.iter().filter(|scenario| cfg!(unix) || !scenario.multi) {
             let reference = live(&oracle.path, &oracle.path, scenario);
             let our_client = live(&oracle.path, oxi_ssl(), scenario);
             let our_server = live(oxi_ssl(), &oracle.path, scenario);
