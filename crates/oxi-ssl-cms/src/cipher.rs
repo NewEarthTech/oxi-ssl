@@ -18,8 +18,8 @@ use oxi_ssl_hash::{Digest, Sha1};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
     Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, BlockCipher, CbcEncryptor,
-    ChaCha20Poly1305, DesEde3, Padding, cbc_decrypt_in_place, cbc_encrypt, cbc_encrypt_in_place,
-    pkcs7_unpadded_len,
+    ChaCha20Poly1305, ChaCha20Poly1305Sealer, DesEde3, GcmSealer, Padding, cbc_decrypt_in_place,
+    cbc_encrypt_in_place, pkcs7_unpadded_len,
 };
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -306,63 +306,6 @@ impl ContentCipher {
         Ok(parameters)
     }
 
-    /// Encrypts `plaintext` under `key` and `parameters`, with `aad` for an
-    /// authenticated cipher, and returns the ciphertext and the tag, which
-    /// is empty for CBC.
-    pub(crate) fn encrypt(
-        self,
-        key: &[u8],
-        parameters: &Parameters,
-        aad: &[u8],
-        plaintext: &[u8],
-    ) -> Result<(Vec<u8>, Vec<u8>), Error> {
-        let iv = parameters.iv.as_slice();
-        match self.row().mode {
-            Mode::Cbc(16) => {
-                let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
-                let cipher = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
-                let ciphertext =
-                    cbc_encrypt(cipher, iv, plaintext, Padding::Pkcs7).map_err(Error::Symm)?;
-                Ok((ciphertext, Vec::new()))
-            }
-            Mode::Cbc(_) => {
-                let iv: &[u8; 8] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
-                let cipher = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
-                let ciphertext =
-                    cbc_encrypt(cipher, iv, plaintext, Padding::Pkcs7).map_err(Error::Symm)?;
-                Ok((ciphertext, Vec::new()))
-            }
-            Mode::Gcm => {
-                let cipher =
-                    AesGcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?);
-                let mut buffer = plaintext.to_vec();
-                let tag = cipher
-                    .encrypt_in_place_detached(iv, aad, &mut buffer)
-                    .map_err(Error::Symm)?;
-                Ok((buffer, tag.as_bytes()[..parameters.tag_len].to_vec()))
-            }
-            Mode::Ccm => {
-                let cipher =
-                    AesCcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?);
-                let mut buffer = plaintext.to_vec();
-                let mut tag = vec![0; parameters.tag_len];
-                cipher
-                    .encrypt_in_place_detached(iv, aad, &mut buffer, &mut tag)
-                    .map_err(Error::Symm)?;
-                Ok((buffer, tag))
-            }
-            Mode::ChaChaPoly => {
-                let cipher =
-                    ChaCha20Poly1305::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
-                let mut buffer = plaintext.to_vec();
-                let tag = cipher
-                    .seal_in_place_detached(iv, aad, &mut buffer)
-                    .map_err(Error::Symm)?;
-                Ok((buffer, tag.as_bytes().to_vec()))
-            }
-        }
-    }
-
     /// An encryptor of content that comes in pieces, under `key` and
     /// `parameters`, with `aad` for an authenticated cipher.
     pub(crate) fn encryptor(
@@ -383,11 +326,24 @@ impl ContentCipher {
                 let cipher = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
                 Encryptor::Des(CbcEncryptor::new(cipher, iv, Padding::Pkcs7))
             }
-            _ => Encryptor::Whole {
-                cipher: self,
-                key: Zeroizing::new(key.to_vec()),
-                parameters: parameters.clone(),
+            Mode::Gcm => {
+                let cipher =
+                    AesGcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?);
+                Encryptor::Gcm {
+                    sealer: cipher.sealer(iv, aad).map_err(Error::Symm)?,
+                    tag_len: parameters.tag_len,
+                }
+            }
+            Mode::ChaChaPoly => {
+                let cipher =
+                    ChaCha20Poly1305::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
+                Encryptor::ChaChaPoly(cipher.sealer(iv, aad).map_err(Error::Symm)?)
+            }
+            Mode::Ccm => Encryptor::Ccm {
+                cipher: AesCcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?),
+                iv: iv.to_vec(),
                 aad: aad.to_vec(),
+                tag_len: parameters.tag_len,
                 plaintext: Zeroizing::new(Vec::new()),
             },
         })
@@ -431,31 +387,55 @@ impl ContentCipher {
     }
 }
 
-/// A content cipher encrypting content that comes in pieces: CBC as the
-/// pieces come, and an authenticated cipher, which oxi-ssl-symm seals in
-/// one call, over the pieces kept until the end.
+/// A content cipher encrypting content that comes in pieces: CBC, GCM and
+/// ChaCha20-Poly1305 as the pieces come, and CCM over the pieces kept until
+/// the end.
 pub(crate) enum Encryptor {
     Aes(CbcEncryptor<Aes>),
     Des(CbcEncryptor<DesEde3, 8>),
-    Whole {
-        cipher: ContentCipher,
-        key: Zeroizing<Vec<u8>>,
-        parameters: Parameters,
+    /// GCM, and the tag length the parameters give.
+    Gcm {
+        sealer: GcmSealer<Aes>,
+        tag_len: usize,
+    },
+    ChaChaPoly(ChaCha20Poly1305Sealer),
+    /// CCM, which cannot start before the content ends: its first block,
+    /// B_0, holds the content's length (NIST SP 800-38C, appendix A.2.1).
+    Ccm {
+        cipher: AesCcm<Aes>,
+        iv: Vec<u8>,
         aad: Vec<u8>,
+        tag_len: usize,
         plaintext: Zeroizing<Vec<u8>>,
     },
 }
 
 impl Encryptor {
     /// Encrypts the next piece, appending the ciphertext it completes.
-    pub(crate) fn update(&mut self, plaintext: &[u8], ciphertext: &mut Vec<u8>) {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Symm`] when the content grows past what one key and nonce
+    /// may encrypt; then nothing is appended.
+    pub(crate) fn update(
+        &mut self,
+        plaintext: &[u8],
+        ciphertext: &mut Vec<u8>,
+    ) -> Result<(), Error> {
         match self {
             Self::Aes(cbc) => cbc.update(plaintext, ciphertext),
             Self::Des(cbc) => cbc.update(plaintext, ciphertext),
-            Self::Whole {
+            Self::Gcm { sealer, .. } => {
+                return sealed(plaintext, ciphertext, |piece| sealer.update(piece));
+            }
+            Self::ChaChaPoly(sealer) => {
+                return sealed(plaintext, ciphertext, |piece| sealer.update(piece));
+            }
+            Self::Ccm {
                 plaintext: kept, ..
             } => kept.extend_from_slice(plaintext),
         }
+        Ok(())
     }
 
     /// Appends the rest of the ciphertext and returns the tag, which is
@@ -464,15 +444,22 @@ impl Encryptor {
         match self {
             Self::Aes(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
             Self::Des(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
-            Self::Whole {
+            Self::Gcm { sealer, tag_len } => {
+                return Ok(sealer.finish().as_bytes()[..tag_len].to_vec());
+            }
+            Self::ChaChaPoly(sealer) => return Ok(sealer.finish().as_bytes().to_vec()),
+            Self::Ccm {
                 cipher,
-                key,
-                parameters,
+                iv,
                 aad,
-                plaintext,
+                tag_len,
+                mut plaintext,
             } => {
-                let (sealed, tag) = cipher.encrypt(&key, &parameters, &aad, &plaintext)?;
-                ciphertext.extend_from_slice(&sealed);
+                let mut tag = vec![0; tag_len];
+                cipher
+                    .encrypt_in_place_detached(&iv, &aad, &mut plaintext, &mut tag)
+                    .map_err(Error::Symm)?;
+                ciphertext.extend_from_slice(&plaintext);
                 return Ok(tag);
             }
         }
@@ -480,16 +467,31 @@ impl Encryptor {
     }
 }
 
+/// Appends `plaintext` to `ciphertext` and has `seal` encrypt it in place
+/// there. When `seal` refuses it, the copy is wiped and taken off again.
+fn sealed(
+    plaintext: &[u8],
+    ciphertext: &mut Vec<u8>,
+    seal: impl FnOnce(&mut [u8]) -> Result<(), oxi_ssl_symm::Error>,
+) -> Result<(), Error> {
+    let start = ciphertext.len();
+    ciphertext.extend_from_slice(plaintext);
+    seal(&mut ciphertext[start..]).map_err(|error| {
+        ciphertext[start..].zeroize();
+        ciphertext.truncate(start);
+        Error::Symm(error)
+    })
+}
+
 impl core::fmt::Debug for Encryptor {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Aes(_) => f.write_str("Encryptor::Aes(..)"),
-            Self::Des(_) => f.write_str("Encryptor::Des(..)"),
-            Self::Whole { cipher, .. } => f
-                .debug_struct("Encryptor::Whole")
-                .field("cipher", cipher)
-                .finish_non_exhaustive(),
-        }
+        f.write_str(match self {
+            Self::Aes(_) => "Encryptor::Aes(..)",
+            Self::Des(_) => "Encryptor::Des(..)",
+            Self::Gcm { .. } => "Encryptor::Gcm(..)",
+            Self::ChaChaPoly(_) => "Encryptor::ChaChaPoly(..)",
+            Self::Ccm { .. } => "Encryptor::Ccm(..)",
+        })
     }
 }
 
@@ -1146,9 +1148,14 @@ mod tests {
             let key = vec![7; cipher.key_len()];
             let identifier = cipher.identifier(&vec![9; cipher.iv_len()]);
             let parameters = cipher.parameters(&identifier).expect("parameters");
-            let (mut ciphertext, tag) = cipher
-                .encrypt(&key, &parameters, b"aad", b"some content")
+            let mut encryptor = cipher
+                .encryptor(&key, &parameters, b"aad")
+                .expect("encryptor");
+            let mut ciphertext = Vec::new();
+            encryptor
+                .update(b"some content", &mut ciphertext)
                 .expect("encrypts");
+            let tag = encryptor.finish(&mut ciphertext).expect("encrypts");
             let plain = cipher
                 .decrypt(&key, &parameters, b"aad", &ciphertext, &tag)
                 .expect("decrypts");
@@ -1367,6 +1374,19 @@ mod tests {
         assert_eq!(parameters(&[1; 12], 8), Err(Error::InvalidParameters));
         assert_eq!(parameters(&[1; 12], 17), Err(Error::InvalidParameters));
         assert_eq!(parameters(&[], 16), Err(Error::InvalidParameters));
+    }
+
+    /// A piece the sealer refuses, as AES-GCM refuses one past 2^36 − 32
+    /// bytes, which no test can reach, leaves the ciphertext as it was.
+    #[test]
+    fn a_refused_piece_leaves_the_ciphertext_as_it_was() {
+        let mut ciphertext = b"before".to_vec();
+        let refusal = oxi_ssl_symm::Error::MessageTooLong;
+        assert_eq!(
+            sealed(b"the plaintext", &mut ciphertext, |_| Err(refusal)),
+            Err(Error::Symm(refusal))
+        );
+        assert_eq!(ciphertext, b"before");
     }
 
     /// RFC 3211 section 2.3.1: the formatted key is padded to at least two

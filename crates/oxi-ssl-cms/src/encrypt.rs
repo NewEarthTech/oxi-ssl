@@ -329,7 +329,7 @@ impl<'a> EnvelopedDataBuilder<'a> {
         let (content, detached) = (self.content, self.detached);
         let mut stream = self.stream(rng)?;
         let mut ciphertext = Vec::with_capacity(content.len().saturating_add(16));
-        stream.update(content, &mut ciphertext);
+        stream.update(content, &mut ciphertext)?;
         let (prepared, mac) = stream.seal(&mut ciphertext)?;
         let message = prepared.message((!detached).then(|| ciphertext.clone()), mac)?;
         Ok((message, ciphertext))
@@ -341,9 +341,10 @@ impl<'a> EnvelopedDataBuilder<'a> {
     /// [`EnvelopedDataStream`] that encrypts each piece as it arrives and
     /// makes the message without its ciphertext, for the caller to write
     /// the ciphertext into. The builder's own content and
-    /// [`EnvelopedDataBuilder::detached`] are not used. CBC encrypts as the
-    /// pieces come; an authenticated cipher keeps them and seals them at
-    /// the end.
+    /// [`EnvelopedDataBuilder::detached`] are not used. CBC, AES-GCM and
+    /// ChaCha20-Poly1305 encrypt as the pieces come. AES-CCM keeps them and
+    /// encrypts them at the end, since its first block holds the content's
+    /// length.
     ///
     /// ```
     /// use oxi_ssl_cms::{ContentInfo, DecryptOptions, DecryptionKey, EnvelopedDataBuilder, Recipient};
@@ -353,8 +354,8 @@ impl<'a> EnvelopedDataBuilder<'a> {
     /// let builder = EnvelopedDataBuilder::new(&[]).recipient(Recipient::kek(&key, b"id"));
     /// let mut stream = builder.stream(&mut SystemRng)?;
     /// let mut ciphertext = Vec::new();
-    /// stream.update(b"hello, ", &mut ciphertext);
-    /// stream.update(b"world", &mut ciphertext);
+    /// stream.update(b"hello, ", &mut ciphertext)?;
+    /// stream.update(b"world", &mut ciphertext)?;
     /// let message = stream.finish(&mut ciphertext)?;
     ///
     /// let mut options = DecryptOptions::default();
@@ -472,10 +473,17 @@ pub struct EnvelopedDataStream {
 
 impl EnvelopedDataStream {
     /// Encrypts the next piece of the content, appending to `ciphertext`
-    /// the ciphertext it completes: for CBC every whole block, for an
-    /// authenticated cipher nothing until [`EnvelopedDataStream::finish`].
-    pub fn update(&mut self, plaintext: &[u8], ciphertext: &mut Vec<u8>) {
-        self.encryptor.update(plaintext, ciphertext);
+    /// the ciphertext it completes: for CBC every whole block, for AES-GCM
+    /// and ChaCha20-Poly1305 every byte, and for AES-CCM nothing until
+    /// [`EnvelopedDataStream::finish`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Symm`] when the content grows past what one key and nonce
+    /// may encrypt, 2^36 − 32 bytes for AES-GCM and 2^38 − 64 for
+    /// ChaCha20-Poly1305; then nothing is appended.
+    pub fn update(&mut self, plaintext: &[u8], ciphertext: &mut Vec<u8>) -> Result<(), Error> {
+        self.encryptor.update(plaintext, ciphertext)
     }
 
     /// The message as it is before the content is encrypted, without its
@@ -498,8 +506,8 @@ impl EnvelopedDataStream {
     }
 
     /// Appends the rest of the ciphertext, the padded last block of CBC or
-    /// the whole ciphertext of an authenticated cipher, and writes the
-    /// message without its ciphertext.
+    /// the whole ciphertext of AES-CCM, and writes the message without its
+    /// ciphertext.
     ///
     /// # Errors
     ///
@@ -806,7 +814,9 @@ mod tests {
             ContentCipher::Aes256Cbc,
             ContentCipher::DesEde3Cbc,
             ContentCipher::Aes128Gcm,
+            ContentCipher::Aes256Gcm,
             ContentCipher::ChaCha20Poly1305,
+            ContentCipher::Aes128Ccm,
         ] {
             let builder = || {
                 EnvelopedDataBuilder::new(&content)
@@ -820,14 +830,17 @@ mod tests {
             let mut stream = builder().stream(&mut Counter(0)).expect("starts");
             let before = stream.message().expect("the message so far");
             let mut pieces = Vec::new();
+            let mut fed = 0;
             for piece in content.chunks(4093) {
-                stream.update(piece, &mut pieces);
-            }
-            if matches!(cipher, ContentCipher::Aes256Cbc | ContentCipher::DesEde3Cbc) {
-                assert!(
-                    pieces.len() >= content.len() - 16,
-                    "{cipher:?} encrypts as it goes"
-                );
+                stream.update(piece, &mut pieces).expect("encrypts");
+                fed += piece.len();
+                match cipher {
+                    ContentCipher::Aes256Cbc | ContentCipher::DesEde3Cbc => {
+                        assert!(pieces.len() + 16 > fed, "{cipher:?} encrypts as it goes");
+                    }
+                    ContentCipher::Aes128Ccm => assert!(pieces.is_empty(), "CCM waits"),
+                    _ => assert_eq!(pieces.len(), fed, "{cipher:?} encrypts every byte"),
+                }
             }
             let after = stream.finish(&mut pieces).expect("finishes");
             assert_eq!(pieces, ciphertext, "{cipher:?}");

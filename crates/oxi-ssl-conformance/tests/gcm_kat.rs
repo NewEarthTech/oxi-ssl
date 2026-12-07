@@ -1,11 +1,14 @@
 //! Known-answer tests for AES-GCM: the NIST ACVP AES-GCM set (both
 //! directions, 96-bit and 120-bit IVs, 128-bit and 32-bit tags) and the
 //! Wycheproof AES-GCM file (IVs from 0 to 2056 bits, counter wraps, modified
-//! tags), honoring each test's expected result.
+//! tags), honoring each test's expected result. Every encryption in both
+//! runs a second time through the sealer, in pieces.
 
 #![forbid(unsafe_code)]
 
-use oxi_ssl::symm::{Aes, AesGcm, Error};
+use std::collections::BTreeMap;
+
+use oxi_ssl::symm::{Aes, AesGcm, Error, Tag};
 use oxi_ssl_conformance::kat::{self, Record};
 
 const ACVP_FILE: &str = "acvp/aes-gcm.kat";
@@ -176,5 +179,68 @@ fn wycheproof_aes_gcm() {
             modified_tag: WYCHEPROOF_MODIFIED_TAG,
             empty_iv: WYCHEPROOF_EMPTY_IV,
         }
+    );
+}
+
+/// The lengths a plaintext is cut into for the sealer, taken in turn from
+/// some start: one byte, a block less one, nothing, a block, a block and
+/// one, a few bytes, four blocks.
+const CUTS: [usize; 7] = [1, 15, 0, 16, 17, 3, 64];
+
+/// `plaintext` sealed through [`AesGcm::sealer`] in pieces of the lengths
+/// [`CUTS`] gives in turn, starting at `start`.
+fn seal_in_pieces(record: &Record, plaintext: &[u8], start: usize) -> (Vec<u8>, Tag) {
+    let at = at(record, "tcId");
+    let mut sealer = gcm(record)
+        .sealer(&field(record, "iv"), &field(record, "aad"))
+        .unwrap_or_else(|err| panic!("{at}: {err}"));
+    let mut buffer = plaintext.to_vec();
+    let mut rest = buffer.as_mut_slice();
+    for cut in CUTS.iter().cycle().skip(start) {
+        if rest.is_empty() {
+            break;
+        }
+        let (piece, after) = rest.split_at_mut((*cut).min(rest.len()));
+        sealer
+            .update(piece)
+            .unwrap_or_else(|err| panic!("{at}: {err}"));
+        rest = after;
+    }
+    (buffer, sealer.finish())
+}
+
+/// Every encryption of the ACVP file and every valid test of the Wycheproof
+/// file, for each key size, sealed in pieces from each start in [`CUTS`]:
+/// the vector's ciphertext and, cut to its length, its tag.
+#[test]
+fn encryptions_seal_in_pieces_for_every_key_size() {
+    let mut counts = BTreeMap::new();
+    for (file, plaintext) in [(ACVP_FILE, "pt"), (WYCHEPROOF_FILE, "msg")] {
+        let records = kat::load(file).unwrap_or_else(|err| panic!("{err}"));
+        for record in &records {
+            let encrypts = match record.get("direction") {
+                Some(direction) => direction == "encrypt",
+                None => record.get("result") == Some("valid"),
+            };
+            if !encrypts {
+                continue;
+            }
+            let at = at(record, "tcId");
+            let (ct, tag) = (field(record, "ct"), field(record, "tag"));
+            for start in 0..CUTS.len() {
+                let (sealed, sealed_tag) = seal_in_pieces(record, &field(record, plaintext), start);
+                assert_eq!(sealed, ct, "{at}: ciphertext, cuts from {start}");
+                assert_eq!(
+                    sealed_tag.as_bytes()[..tag.len()],
+                    tag,
+                    "{at}: tag, cuts from {start}"
+                );
+            }
+            *counts.entry(field(record, "key").len()).or_insert(0) += 1;
+        }
+    }
+    assert_eq!(
+        counts,
+        BTreeMap::from([(16, ACVP_ENCRYPT + 79), (24, 74), (32, 76)])
     );
 }

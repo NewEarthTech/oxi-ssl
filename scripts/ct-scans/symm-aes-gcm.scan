@@ -3,6 +3,14 @@
 # heap pointers, which the scan counts as secret wherever they are read, and
 # the plaintext behind `buffer` is named. release_if branches on the result
 # of the constant-time tag comparison, which decryption reveals by failing.
+#
+# GcmSealer, the seal in pieces, runs its start, each piece and its finish
+# in non-generic cores that take the cipher as `&dyn BlockCipher`, so they
+# are in the library's IR whatever cipher a caller picks: seal_start,
+# seal_update and seal_finish, rooted with the cipher, the sealer's J0,
+# E_K(J0) and kept block (`secrets`), and the piece (`data`) secret. The
+# running GHASH value sits behind the Ghash's heap pointer. The lengths so
+# far are public, passed by value.
 package oxi-ssl-symm
 scope oxi-ssl-symm/src/
 public release_if
@@ -12,3 +20,6 @@ root 3gcmINtB5_6AesGcmNtNtB7_3aes6Aes192ENtNtB7_4aead4Aead22seal_in_place_detach
 root 3gcmINtB5_6AesGcmNtNtB7_3aes6Aes192ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
 root 3gcmINtB5_6AesGcmNtNtB7_3aes6Aes256ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
 root 3gcmINtB5_6AesGcmNtNtB7_3aes6Aes256ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3gcm10seal_start:cipher.0,secrets
+root 3gcm11seal_update:cipher.0,secrets,data.0
+root 3gcm11seal_finish:secrets
