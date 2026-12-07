@@ -261,7 +261,11 @@ fn clean(bytes: &[u8], mask: bool, legacy: bool) -> String {
         .split_inclusive('\n')
         .filter(|line| !is_stack(line) && !(mask && is_dump(line)))
         .map(|line| {
-            let line = if mask { mask_dates(line) } else { line.to_string() };
+            let line = if mask {
+                mask_dates(line)
+            } else {
+                line.to_string()
+            };
             if !legacy {
                 return line;
             }
@@ -349,7 +353,11 @@ fn offline_runs_match_both_oracles() {
                 ));
             }
         }
-        eprintln!("{}: {alike} of {} offline runs alike", oracle.version, lines.len());
+        eprintln!(
+            "{}: {alike} of {} offline runs alike",
+            oracle.version,
+            lines.len()
+        );
     }
     for difference in DIFFERENCES {
         assert!(
@@ -444,7 +452,11 @@ impl Server {
 fn good_request() -> Vec<u8> {
     let request = std::fs::read(fixtures().join("requests").join("plain.der")).expect("request");
     [
-        format!("POST / HTTP/1.0\r\nContent-Length: {}\r\n\r\n", request.len()).as_bytes(),
+        format!(
+            "POST / HTTP/1.0\r\nContent-Length: {}\r\n\r\n",
+            request.len()
+        )
+        .as_bytes(),
         &request,
     ]
     .concat()
@@ -465,13 +477,17 @@ const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "index with a nonce",
         server: &["-nrequest", "1"],
-        clients: &["-issuer certs/ca.pem -cert certs/leaf16.pem -cert certs/leaf17.pem -cert certs/leaf18.pem -CAfile certs/ca.pem"],
+        clients: &[
+            "-issuer certs/ca.pem -cert certs/leaf16.pem -cert certs/leaf17.pem -cert certs/leaf18.pem -CAfile certs/ca.pem",
+        ],
         multi: false,
     },
     Scenario {
         name: "index without a nonce",
         server: &["-nrequest", "1"],
-        clients: &["-issuer certs/ca.pem -serial 16 -serial 0x2C -serial 0x50 -serial 99 -no_nonce -CAfile certs/ca.pem"],
+        clients: &[
+            "-issuer certs/ca.pem -serial 16 -serial 0x2C -serial 0x50 -serial 99 -no_nonce -CAfile certs/ca.pem",
+        ],
         multi: false,
     },
     Scenario {
@@ -482,7 +498,14 @@ const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "delegated signer",
-        server: &["-nrequest", "1", "-rsigner", "certs/resp-ED25519.pem", "-rkey", "keys/resp-ED25519.pem"],
+        server: &[
+            "-nrequest",
+            "1",
+            "-rsigner",
+            "certs/resp-ED25519.pem",
+            "-rkey",
+            "keys/resp-ED25519.pem",
+        ],
         clients: &["-issuer certs/ca.pem -serial 16 -CAfile certs/ca.pem"],
         multi: false,
     },
@@ -517,7 +540,10 @@ fn live(server: &Path, client: &Path, scenario: &Scenario) -> Vec<String> {
     for (index, options) in scenario.clients.iter().enumerate() {
         let mut args = words(options);
         if index % 2 == 0 {
-            args.extend(["-url".to_string(), format!("http://127.0.0.1:{}/", started.port)]);
+            args.extend([
+                "-url".to_string(),
+                format!("http://127.0.0.1:{}/", started.port),
+            ]);
         } else {
             args.extend(["-host".to_string(), format!("127.0.0.1:{}", started.port)]);
         }
@@ -552,7 +578,10 @@ fn live_pairings_match_the_oracles() {
     let mut failures = Vec::new();
     for oracle in &oracles {
         let mut table = Vec::new();
-        for scenario in SCENARIOS.iter().filter(|scenario| cfg!(unix) || !scenario.multi) {
+        for scenario in SCENARIOS
+            .iter()
+            .filter(|scenario| cfg!(unix) || !scenario.multi)
+        {
             let reference = live(&oracle.path, &oracle.path, scenario);
             let our_client = live(&oracle.path, oxi_ssl(), scenario);
             let our_server = live(oxi_ssl(), &oracle.path, scenario);
@@ -602,7 +631,12 @@ fn exchange(port: u16, bytes: &[u8]) -> Vec<u8> {
 fn the_responder_stands_up_to_hostile_clients() {
     let server = Server::start(oxi_ssl(), &["-ignore_err", "-timeout", "2", "-multi", "8"]);
     let good = good_request();
-    let long = [b"POST /".as_slice(), &vec![b'a'; 1 << 20], b" HTTP/1.0\r\n\r\n"].concat();
+    let long = [
+        b"POST /".as_slice(),
+        &vec![b'a'; 1 << 20],
+        b" HTTP/1.0\r\n\r\n",
+    ]
+    .concat();
     assert!(exchange(server.port, &long).starts_with(b"HTTP/1.0 400 Bad Request\r\n"));
     let huge = b"POST / HTTP/1.0\r\n\r\n\x30\x84\x40\x00\x00\x00";
     assert!(exchange(server.port, huge).starts_with(b"HTTP/1.0 400 Bad Request\r\n"));

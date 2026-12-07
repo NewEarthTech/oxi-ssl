@@ -5,8 +5,7 @@ use alloc::vec::Vec;
 
 use oxi_ssl_asn1::DateTime;
 use oxi_ssl_x509::{
-    Certificate, CrlCheck, ExtendedKeyUsage, Purpose, TrustStore, VerifiedPath,
-    unix_from_date_time,
+    Certificate, CrlCheck, ExtendedKeyUsage, Purpose, TrustStore, VerifiedPath, unix_from_date_time,
 };
 
 use crate::{

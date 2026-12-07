@@ -1,0 +1,5 @@
+POST /ocsp HTTP/1.1
+Host: x
+Content-Type: application/ocsp-request
+
+0

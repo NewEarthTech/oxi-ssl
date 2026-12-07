@@ -38,7 +38,9 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn ocsp(args: &[&str]) -> (u8, String, String) {
-    let all: Vec<&str> = std::iter::once("ocsp").chain(args.iter().copied()).collect();
+    let all: Vec<&str> = std::iter::once("ocsp")
+        .chain(args.iter().copied())
+        .collect();
     run(&all, b"")
 }
 
@@ -62,10 +64,26 @@ fn strings(args: &[String]) -> Vec<&str> {
 
 #[test]
 fn statuses_print_after_the_response_verifies() {
-    let (ca, leaf16, leaf17, leaf18) = (certs("ca"), certs("leaf16"), certs("leaf17"), certs("leaf18"));
+    let (ca, leaf16, leaf17, leaf18) = (
+        certs("ca"),
+        certs("leaf16"),
+        certs("leaf17"),
+        certs("leaf18"),
+    );
     let (code, out, err) = ocsp(&[
-        "-respin", &fixture("responses/ca.der"), "-CAfile", &ca, "-issuer", &ca, "-cert", &leaf16,
-        "-cert", &leaf17, "-cert", &leaf18, "-no_nonce",
+        "-respin",
+        &fixture("responses/ca.der"),
+        "-CAfile",
+        &ca,
+        "-issuer",
+        &ca,
+        "-cert",
+        &leaf16,
+        "-cert",
+        &leaf17,
+        "-cert",
+        &leaf18,
+        "-no_nonce",
     ]);
     let update = "\tThis Update: Dec  7 01:02:22 2026 GMT\n";
     assert_eq!(
@@ -85,22 +103,43 @@ fn statuses_print_after_the_response_verifies() {
 fn a_status_the_response_lacks_fails_the_command() {
     let (ca, leaf17) = (certs("ca"), certs("leaf17"));
     let (code, out, _) = ocsp(&[
-        "-respin", &fixture("responses/ca-nonce.der"), "-noverify", "-issuer", &ca, "-cert", &leaf17,
+        "-respin",
+        &fixture("responses/ca-nonce.der"),
+        "-noverify",
+        "-issuer",
+        &ca,
+        "-cert",
+        &leaf17,
         "-no_nonce",
     ]);
-    assert_eq!((code, out), (1, format!("{leaf17}: ERROR: No Status found.\n")));
+    assert_eq!(
+        (code, out),
+        (1, format!("{leaf17}: ERROR: No Status found.\n"))
+    );
 }
 
 #[test]
 fn nonces_are_compared_before_verifying() {
     let ca = certs("ca");
     let (code, out, err) = ocsp(&[
-        "-reqin", &fixture("requests/plain.der"), "-respin", &fixture("responses/ca.der"), "-CAfile", &ca,
+        "-reqin",
+        &fixture("requests/plain.der"),
+        "-respin",
+        &fixture("responses/ca.der"),
+        "-CAfile",
+        &ca,
     ]);
-    assert_eq!((code, out.as_str(), err.as_str()), (1, "", "Nonce Verify error\n"));
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (1, "", "Nonce Verify error\n")
+    );
     let (code, _, err) = ocsp(&[
-        "-reqin", &fixture("requests/plain.der"), "-respin", &fixture("responses/ca-no-nonce.der"),
-        "-CAfile", &ca,
+        "-reqin",
+        &fixture("requests/plain.der"),
+        "-respin",
+        &fixture("responses/ca-no-nonce.der"),
+        "-CAfile",
+        &ca,
     ]);
     assert_eq!(
         (code, err.as_str()),
@@ -112,7 +151,14 @@ fn nonces_are_compared_before_verifying() {
 fn a_status_outside_its_window_is_flagged() {
     let (ca, leaf16) = (certs("ca"), certs("leaf16"));
     let (code, out, _) = ocsp(&[
-        "-respin", &fixture("crafted/stale.der"), "-CAfile", &ca, "-issuer", &ca, "-cert", &leaf16,
+        "-respin",
+        &fixture("crafted/stale.der"),
+        "-CAfile",
+        &ca,
+        "-issuer",
+        &ca,
+        "-cert",
+        &leaf16,
         "-no_nonce",
     ]);
     assert_eq!(code, 0);
@@ -142,18 +188,28 @@ fn the_index_answers_offline() {
     let out_file = scratch("offline.der");
     let out_path = out_file.to_string_lossy().into_owned();
     for extra in [
-        "-issuer", &ca, "-serial", "16", "-serial", "17", "-serial", "0x2C", "-serial", "0x50",
-        "-serial", "99", "-no_nonce", "-respout", &out_path,
+        "-issuer",
+        &ca,
+        "-serial",
+        "16",
+        "-serial",
+        "17",
+        "-serial",
+        "0x2C",
+        "-serial",
+        "0x50",
+        "-serial",
+        "99",
+        "-no_nonce",
+        "-respout",
+        &out_path,
     ] {
         args.push(extra.to_string());
     }
     let (code, out, err) = ocsp(&strings(&args));
-    assert_eq!(
-        (code, out.as_str()),
-        (0, ""),
-        "{err}"
-    );
-    let response = OcspResponse::from_der(&std::fs::read(&out_file).expect("written")).expect("reads");
+    assert_eq!((code, out.as_str()), (0, ""), "{err}");
+    let response =
+        OcspResponse::from_der(&std::fs::read(&out_file).expect("written")).expect("reads");
     let _ = std::fs::remove_file(&out_file);
     let basic = response.basic().expect("successful");
     let statuses: Vec<String> = basic
@@ -170,9 +226,18 @@ fn the_index_answers_offline() {
     // 0x50 is marked expired, so it is left out.
     assert_eq!(
         statuses,
-        ["good", "revoked keyCompromise", "revoked cACompromise", "unknown"]
+        [
+            "good",
+            "revoked keyCompromise",
+            "revoked cACompromise",
+            "unknown"
+        ]
     );
-    assert_eq!(basic.responses()[2].extensions().len(), 1, "invalidity date");
+    assert_eq!(
+        basic.responses()[2].extensions().len(),
+        1,
+        "invalidity date"
+    );
     let CertStatus::Revoked { time, .. } = basic.responses()[1].cert_status() else {
         panic!("17 is revoked");
     };
@@ -180,7 +245,12 @@ fn the_index_answers_offline() {
         *time,
         oxi_ssl::asn1::DateTime::new(2026, 3, 1, 0, 0, 0).expect("date")
     );
-    assert!(basic.responses().iter().all(|single| single.next_update().is_none()));
+    assert!(
+        basic
+            .responses()
+            .iter()
+            .all(|single| single.next_update().is_none())
+    );
     assert_eq!(basic.certificates().len(), 1);
 }
 
@@ -193,7 +263,15 @@ fn the_responder_options_shape_the_response() {
     let out_path = out_file.to_string_lossy().into_owned();
     let answer = |extra: &[&str]| {
         let mut args = index_args();
-        for arg in ["-issuer", &ca, "-serial", "16", "-no_nonce", "-respout", &out_path] {
+        for arg in [
+            "-issuer",
+            &ca,
+            "-serial",
+            "16",
+            "-no_nonce",
+            "-respout",
+            &out_path,
+        ] {
             args.push(arg.to_string());
         }
         args.extend(extra.iter().map(|arg| (*arg).to_string()));
@@ -202,18 +280,31 @@ fn the_responder_options_shape_the_response() {
     };
     let response = answer(&["-resp_key_id", "-resp_no_certs"]);
     let basic = response.basic().expect("successful");
-    assert!(matches!(basic.responder_id(), oxi_ssl::ocsp::ResponderId::ByKey(_)));
+    assert!(matches!(
+        basic.responder_id(),
+        oxi_ssl::ocsp::ResponderId::ByKey(_)
+    ));
     assert!(basic.certificates().is_empty());
     let int = certs("int");
-    let response = answer(&["-rother", &int, "-rcid", "sha256", "-ndays", "1", "-nmin", "30"]);
+    let response = answer(&[
+        "-rother", &int, "-rcid", "sha256", "-ndays", "1", "-nmin", "30",
+    ]);
     let basic = response.basic().expect("successful");
-    assert!(matches!(basic.responder_id(), oxi_ssl::ocsp::ResponderId::ByName(_)));
+    assert!(matches!(
+        basic.responder_id(),
+        oxi_ssl::ocsp::ResponderId::ByName(_)
+    ));
     assert_eq!(basic.certificates().len(), 2);
     let single = &basic.responses()[0];
-    assert_eq!(single.cert_id().digest(), Some(oxi_ssl::hash::Algorithm::Sha256));
+    assert_eq!(
+        single.cert_id().digest(),
+        Some(oxi_ssl::hash::Algorithm::Sha256)
+    );
     let seconds = |time| oxi_ssl::x509::unix_from_date_time(time);
     assert_eq!(
-        single.next_update().map(|next| seconds(next) - seconds(single.this_update())),
+        single
+            .next_update()
+            .map(|next| seconds(next) - seconds(single.this_update())),
         Some(86_400 + 1_800)
     );
     let _ = std::fs::remove_file(&out_file);
@@ -236,7 +327,11 @@ fn index_lines_that_do_not_read_are_reported() {
     let (code, out, err) = answer("R\t36Z\tbad\t10\tunknown\t/CN=a\n");
     assert_eq!(
         (code, out.as_str(), err.as_str()),
-        (1, "Responder Error: internalerror (2)\n", "invalid revocation date bad\n")
+        (
+            1,
+            "Responder Error: internalerror (2)\n",
+            "invalid revocation date bad\n"
+        )
     );
     let (code, out, err) = answer("R\t36Z\t260301000000Z,bogus\t10\tunknown\t/CN=a\n");
     assert_eq!((code, err.as_str()), (0, "invalid reason code bogus\n"));
@@ -245,7 +340,10 @@ fn index_lines_that_do_not_read_are_reported() {
     let _ = std::fs::remove_file(&index);
     assert_eq!(
         (code, err),
-        (1, format!("Problem with index file: {index_path} (could not load/parse file)\n"))
+        (
+            1,
+            format!("Problem with index file: {index_path} (could not load/parse file)\n")
+        )
     );
 }
 
@@ -258,12 +356,31 @@ fn the_second_try_and_a_bad_signature() {
     let path = file.to_string_lossy().into_owned();
     let respond = |extra: &[&str]| {
         let mut args = index_args();
-        for arg in ["-issuer", &ca, "-serial", "16", "-no_nonce", "-resp_no_certs", "-respout", &path] {
+        for arg in [
+            "-issuer",
+            &ca,
+            "-serial",
+            "16",
+            "-no_nonce",
+            "-resp_no_certs",
+            "-respout",
+            &path,
+        ] {
             args.push(arg.to_string());
         }
         args.extend(extra.iter().map(|arg| (*arg).to_string()));
         assert_eq!(ocsp(&strings(&args)).0, 0);
-        ocsp(&["-respin", &path, "-CAfile", &ca, "-issuer", &ca, "-serial", "16", "-no_nonce"])
+        ocsp(&[
+            "-respin",
+            &path,
+            "-CAfile",
+            &ca,
+            "-issuer",
+            &ca,
+            "-serial",
+            "16",
+            "-no_nonce",
+        ])
     };
     let (code, out, err) = respond(&[]);
     assert_eq!((code, err.as_str()), (0, "Response verify OK\n"), "{out}");
@@ -284,12 +401,22 @@ fn signing_options_the_key_cannot_take_are_internal_errors() {
         ocsp(&strings(&args))
     };
     let internal = "Responder Error: internalerror (2)\n";
-    assert_eq!(respond(&["-rmd", "sha256"]), (1, internal.to_string(), String::new()));
+    assert_eq!(
+        respond(&["-rmd", "sha256"]),
+        (1, internal.to_string(), String::new())
+    );
     assert_eq!(
         respond(&["-rsigopt", "nonce-type:1"]),
-        (1, internal.to_string(), "parameter error \"nonce-type:1\"\n".to_string())
+        (
+            1,
+            internal.to_string(),
+            "parameter error \"nonce-type:1\"\n".to_string()
+        )
     );
-    assert_eq!(respond(&["-rmd", "nosuch"]).2, "ocsp: Unknown option or message digest: nosuch\n");
+    assert_eq!(
+        respond(&["-rmd", "nosuch"]).2,
+        "ocsp: Unknown option or message digest: nosuch\n"
+    );
 }
 
 #[test]
@@ -391,14 +518,17 @@ fn the_server_answers_until_nrequest() {
     let server = Server::start(&["-nrequest", "2"]);
     for _ in 0..2 {
         let reply = server.exchange(&post(&request()));
-        assert!(reply.starts_with(b"HTTP/1.0 200 OK\r\nContent-type: application/ocsp-response\r\n"));
+        assert!(
+            reply.starts_with(b"HTTP/1.0 200 OK\r\nContent-type: application/ocsp-response\r\n")
+        );
         assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
     }
     let (code, out, err) = server.finish();
     assert_eq!(code, 0, "{err}");
     assert!(out.starts_with("ACCEPT 0.0.0.0:"), "{out}");
     assert_eq!(
-        err.matches("ocsp: received request, 1st line: POST / HTTP/1.0\n").count(),
+        err.matches("ocsp: received request, 1st line: POST / HTTP/1.0\n")
+            .count(),
         2,
         "{err}"
     );
@@ -425,7 +555,10 @@ fn a_malformed_request_after_an_answer_says_so() {
     let _ = server.exchange(b"GET / HTTP/1.0\r\n\r\n");
     let (code, out, _) = server.finish();
     assert_eq!(code, 1);
-    assert!(out.ends_with("Responder Error: malformedrequest (1)\n"), "{out}");
+    assert!(
+        out.ends_with("Responder Error: malformedrequest (1)\n"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -469,7 +602,11 @@ fn multi_answers_past_a_silent_client() {
     assert!(started.elapsed() < Duration::from_secs(40));
     // As the oracles' children are started again, `-multi` goes on past
     // `-nrequest` and a malformed request.
-    assert!(server.exchange(b"hello\r\n\r\n").starts_with(b"HTTP/1.0 400"));
+    assert!(
+        server
+            .exchange(b"hello\r\n\r\n")
+            .starts_with(b"HTTP/1.0 400")
+    );
     let reply = server.exchange(&post(&request()));
     assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
 }
@@ -516,8 +653,19 @@ fn the_client_posts_and_reads_a_response() {
     let (ca, leaf16) = (certs("ca"), certs("leaf16"));
     let url = format!("http://127.0.0.1:{port}/p?q");
     let (code, out, err) = ocsp(&[
-        "-url", &url, "-header", "X=1", "-no_proxy", "127.0.0.1", "-issuer", &ca, "-cert", &leaf16,
-        "-no_nonce", "-CAfile", &ca,
+        "-url",
+        &url,
+        "-header",
+        "X=1",
+        "-no_proxy",
+        "127.0.0.1",
+        "-issuer",
+        &ca,
+        "-cert",
+        &leaf16,
+        "-no_nonce",
+        "-CAfile",
+        &ca,
     ]);
     let head = received.recv_timeout(DEADLINE).expect("a request");
     assert_eq!(
@@ -536,7 +684,16 @@ fn a_client_gives_up_on_a_silent_responder() {
     let ca = certs("ca");
     let started = std::time::Instant::now();
     let (code, _, err) = ocsp(&[
-        "-url", &url, "-timeout", "1", "-no_proxy", "127.0.0.1", "-issuer", &ca, "-serial", "16",
+        "-url",
+        &url,
+        "-timeout",
+        "1",
+        "-no_proxy",
+        "127.0.0.1",
+        "-issuer",
+        &ca,
+        "-serial",
+        "16",
     ]);
     drop(listener);
     assert_eq!((code, err.as_str()), (1, "Error querying OCSP responder\n"));

@@ -720,7 +720,8 @@ mod tests {
 
     #[test]
     fn a_post_ignores_its_length_and_reads_one_element() {
-        let request = b"POST /x HTTP/1.1\nContent-Length: 99\r\nX: y\r\n\r\n\x30\x03\x02\x01\x05rest";
+        let request =
+            b"POST /x HTTP/1.1\nContent-Length: 99\r\nX: y\r\n\r\n\x30\x03\x02\x01\x05rest";
         assert_eq!(
             received(request),
             Received::Request {
@@ -803,9 +804,17 @@ mod tests {
     #[test]
     fn der_past_its_cap_is_refused_before_it_is_read() {
         let der = b"\x30\x0a\x04\x08abcdefgh";
-        assert_eq!(Lines::new(der.as_slice()).der(12).ok(), Some(Some(der.to_vec())));
+        assert_eq!(
+            Lines::new(der.as_slice()).der(12).ok(),
+            Some(Some(der.to_vec()))
+        );
         assert_eq!(Lines::new(der.as_slice()).der(11).ok(), Some(None));
-        assert_eq!(Lines::new(b"\x30\x85\x01\x00\x00\x00\x00".as_slice()).der(usize::MAX).ok(), Some(None));
+        assert_eq!(
+            Lines::new(b"\x30\x85\x01\x00\x00\x00\x00".as_slice())
+                .der(usize::MAX)
+                .ok(),
+            Some(None)
+        );
     }
 
     #[test]

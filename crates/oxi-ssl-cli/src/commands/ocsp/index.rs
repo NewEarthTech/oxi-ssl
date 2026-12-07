@@ -281,8 +281,7 @@ fn revocation(
                             let mut writer = Writer::new();
                             writer.write(&GeneralizedTime::new(when));
                             extensions.extend(
-                                Extension::new(oid::INVALIDITY_DATE, false, writer.into_vec())
-                                    .ok(),
+                                Extension::new(oid::INVALIDITY_DATE, false, writer.into_vec()).ok(),
                             );
                             Some(if lower == b"keytime" {
                                 CrlReason::KeyCompromise
@@ -383,7 +382,8 @@ mod tests {
 
     #[test]
     fn a_file_loads_only_when_each_line_is_whole_and_unique() {
-        let line = |serial: &str, subject: &str| format!("V\t36Z\t\t{serial}\tunknown\t{subject}\n");
+        let line =
+            |serial: &str, subject: &str| format!("V\t36Z\t\t{serial}\tunknown\t{subject}\n");
         let parse = |text: String| Index::parse(text.as_bytes()).is_ok();
         assert!(parse(line("10", "/CN=a") + &line("11", "/CN=b")));
         assert!(parse(String::new()));
@@ -392,7 +392,13 @@ mod tests {
         assert!(!parse(line("10", "a") + &line("11", "a")));
         let clash = |text: String| Index::parse(text.as_bytes()).err().and_then(|e| e.line());
         assert_eq!(
-            clash(line("11", "a") + &line("12", "b") + "# note\n" + &line("13", "c") + &line("12", "d")),
+            clash(
+                line("11", "a")
+                    + &line("12", "b")
+                    + "# note\n"
+                    + &line("13", "c")
+                    + &line("12", "d")
+            ),
             Some("Error creating serial number index:(2,1,3)".to_string())
         );
         assert_eq!(

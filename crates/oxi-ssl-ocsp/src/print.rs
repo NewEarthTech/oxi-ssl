@@ -129,7 +129,10 @@ fn extension_value(out: &mut String, extension: &Extension, indent: usize) {
     if *extension.oid() == <CrlReason as ExtensionValue>::OID
         && let Ok(reason) = extension.decode_value::<CrlReason>()
     {
-        out.push_str(&format!("{pad}{}\n", RevocationReason::Named(reason).name()));
+        out.push_str(&format!(
+            "{pad}{}\n",
+            RevocationReason::Named(reason).name()
+        ));
         return;
     }
     out.push_str(&pad);

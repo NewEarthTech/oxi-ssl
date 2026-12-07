@@ -722,7 +722,6 @@ impl TrustStore {
     }
 }
 
-
 /// `HHHHHHHH.D` or `HHHHHHHH.rD`: the hash, whether it names CRLs, and the
 /// number, written as both oracles write the names they open: the decimal
 /// number without leading zeros, so `H.00` and `H.r01` are no such file.

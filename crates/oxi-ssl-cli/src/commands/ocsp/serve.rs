@@ -60,7 +60,11 @@ pub fn serve(
         None => TcpListener::bind(("0.0.0.0", port)),
     };
     let Ok(listener) = bound else {
-        say!(io.stderr, "ocsp: error setting accept on port ", port.to_string());
+        say!(
+            io.stderr,
+            "ocsp: error setting accept on port ",
+            port.to_string()
+        );
         return 1;
     };
     serve_on(settings, files, &listener, port, out, io)
@@ -76,7 +80,11 @@ fn serve_on(
     io: &mut Io<'_>,
 ) -> u8 {
     let bound = listener.local_addr().map_or(port, |address| address.port());
-    let _ = writeln!(io.stdout, "ACCEPT 0.0.0.0:{bound} PID={}", std::process::id());
+    let _ = writeln!(
+        io.stdout,
+        "ACCEPT 0.0.0.0:{bound} PID={}",
+        std::process::id()
+    );
     let _ = io.stdout.flush();
     say!(io.stderr, "ocsp: waiting for OCSP client connections...");
     let time = settings
@@ -86,7 +94,11 @@ fn serve_on(
     let receiver = match start_readers(listener, settings, time, &stop) {
         Some(receiver) => receiver,
         None => {
-            say!(io.stderr, "ocsp: error setting accept on port ", port.to_string());
+            say!(
+                io.stderr,
+                "ocsp: error setting accept on port ",
+                port.to_string()
+            );
             return 1;
         }
     };
@@ -240,9 +252,7 @@ fn answer(
     if let Some(file) = settings.reqout {
         write_file(file, request.to_der(), io)?;
     }
-    let (response, _) = files
-        .answer(settings, request, io)
-        .map_err(|_| Stop(1))?;
+    let (response, _) = files.answer(settings, request, io).map_err(|_| Stop(1))?;
     if let Some(file) = settings.respout {
         write_file(file, response.to_der(), io)?;
     }
@@ -250,7 +260,10 @@ fn answer(
         emit(out, &response_text(&response), io)?;
     }
     send(stream, &response_message(None, response.to_der()), time);
-    say!(io.stderr, "ocsp: sending response, 1st line: HTTP/1.0 200 OK");
+    say!(
+        io.stderr,
+        "ocsp: sending response, 1st line: HTTP/1.0 200 OK"
+    );
     Ok(response.status())
 }
 
@@ -258,7 +271,10 @@ fn answer(
 /// response.
 fn refuse(stream: &mut TcpStream, status: &str, time: Duration, io: &mut Io<'_>) {
     send(stream, &response_message(Some(status), &MALFORMED), time);
-    say!(io.stderr, "ocsp: sending response, 1st line: HTTP/1.0 200 OK");
+    say!(
+        io.stderr,
+        "ocsp: sending response, 1st line: HTTP/1.0 200 OK"
+    );
 }
 
 /// Writes `bytes` to the client, giving up at the deadline, and closes the

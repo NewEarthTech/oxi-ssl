@@ -32,9 +32,8 @@ use oxi_ssl::asn1::{DateTime, Integer, Writer};
 use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::ocsp::{
     BasicResponse, CertId, CertStatus, Error as OcspError, NonceCheck, OcspRequest, OcspResponse,
-    RequestBuilder, Responder, ResponseStatus, StatusCheck, VerifyOptions,
-    check_nonce, default_signature_algorithm, ocsp_signing_anchors, print_request,
-    print_response,
+    RequestBuilder, Responder, ResponseStatus, StatusCheck, VerifyOptions, check_nonce,
+    default_signature_algorithm, ocsp_signing_anchors, print_request, print_response,
 };
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::rand::SystemRng;
@@ -94,15 +93,25 @@ const RESPONDER: [Entry; 23] = [
         Value::Positive,
         "Connection timeout (in seconds) to the OCSP responder",
     ),
-    Entry::flag("resp_no_certs", "Don't include any certificates in response"),
+    Entry::flag(
+        "resp_no_certs",
+        "Don't include any certificates in response",
+    ),
     Entry::opt("multi", Value::Positive, "run multiple responder processes"),
-    Entry::flag("no_certs", "Don't include any certificates in signed request"),
+    Entry::flag(
+        "no_certs",
+        "Don't include any certificates in signed request",
+    ),
     Entry::flag(
         "badsig",
         "Corrupt last byte of loaded OCSP response signature (for test)",
     ),
     Entry::opt("CA", Value::InFile, "CA certificates"),
-    Entry::opt("nmin", Value::Positive, "Number of minutes before next update"),
+    Entry::opt(
+        "nmin",
+        Value::Positive,
+        "Number of minutes before next update",
+    ),
     Entry::opt(
         "nrequest",
         Value::Positive,
@@ -120,13 +129,21 @@ const RESPONDER: [Entry; 23] = [
         "Additional certificates to include in signed request",
     ),
     Entry::opt("index", Value::InFile, "Certificate status index file"),
-    Entry::opt("ndays", Value::Positive, "Number of days before next update"),
+    Entry::opt(
+        "ndays",
+        Value::Positive,
+        "Number of days before next update",
+    ),
     Entry::opt(
         "rsigner",
         Value::InFile,
         "Responder certificate to sign responses with",
     ),
-    Entry::opt("rkey", Value::InFile, "Responder key to sign responses with"),
+    Entry::opt(
+        "rkey",
+        Value::InFile,
+        "Responder key to sign responses with",
+    ),
     Entry::opt("passin", Value::Str, "Responder key pass phrase source"),
     Entry::opt(
         "rother",
@@ -218,7 +235,11 @@ const CLIENT: [Entry; 35] = [
         Value::ULong,
         "Maximum validity discrepancy in seconds",
     ),
-    Entry::opt("signkey", Value::Str, "Private key to sign OCSP request with"),
+    Entry::opt(
+        "signkey",
+        Value::Str,
+        "Private key to sign OCSP request with",
+    ),
     Entry::opt(
         "reqout",
         Value::Str,
@@ -230,7 +251,11 @@ const CLIENT: [Entry; 35] = [
         "Output file for the DER-encoded response",
     ),
     Entry::opt("issuer", Value::InFile, "Issuer certificate"),
-    Entry::opt("status_age", Value::Positive, "Maximum status age in seconds"),
+    Entry::opt(
+        "status_age",
+        Value::Positive,
+        "Maximum status age in seconds",
+    ),
     Entry::Section("Validation options"),
 ];
 
@@ -332,10 +357,7 @@ fn run_inner(
 ) -> Result<u8, Stop> {
     let settings = parse(args, io)?;
     let serving = settings.index.is_some() && settings.listen_port().is_some();
-    if settings.ids.is_empty()
-        && settings.reqin.is_none()
-        && settings.respin.is_none()
-        && !serving
+    if settings.ids.is_empty() && settings.reqin.is_none() && settings.respin.is_none() && !serving
     {
         return Err(Stop(usage_error(
             "ocsp",
@@ -650,9 +672,10 @@ impl<'a> Settings<'a> {
                 say!(io.stderr, "Error querying OCSP responder");
                 return Err(Stop(1));
             };
-            let path = self
-                .path
-                .map_or_else(|| "/".to_string(), |p| String::from_utf8_lossy(p).into_owned());
+            let path = self.path.map_or_else(
+                || "/".to_string(),
+                |p| String::from_utf8_lossy(p).into_owned(),
+            );
             (host, port, path, text)
         } else {
             return Ok(None);
@@ -727,7 +750,9 @@ impl<'a> Settings<'a> {
             };
             out.extend_from_slice(format!("{word}\n").as_bytes());
             let date = |time: DateTime| certtext::date(&time, DateFormat::default());
-            out.extend_from_slice(format!("\tThis Update: {}\n", date(single.this_update())).as_bytes());
+            out.extend_from_slice(
+                format!("\tThis Update: {}\n", date(single.this_update())).as_bytes(),
+            );
             if let Some(next) = single.next_update() {
                 out.extend_from_slice(format!("\tNext Update: {}\n", date(next)).as_bytes());
             }
@@ -828,7 +853,10 @@ impl ResponderFiles {
             io,
         )?;
         let Some(ca) = settings.ca else {
-            say!(io.stderr, "No filename or uri specified for loading\n CA certificates");
+            say!(
+                io.stderr,
+                "No filename or uri specified for loading\n CA certificates"
+            );
             return Err(Stop(1));
         };
         let cas = verification::load_certificates(ca, "CA certificates", io)?;

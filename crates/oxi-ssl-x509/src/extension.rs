@@ -383,13 +383,13 @@ mod tests {
             Err(Error::TooManyExtensions)
         );
         let mut reader = oxi_ssl_asn1::Reader::new(&der);
-        assert_eq!(
-            Extensions::decode(&mut reader),
-            Err(Error::ExplicitDefault)
-        );
+        assert_eq!(Extensions::decode(&mut reader), Err(Error::ExplicitDefault));
         let mut writer = oxi_ssl_asn1::Writer::new();
         Extensions::encode_list(&mut writer, &list);
-        assert_eq!(writer.into_vec(), hex(&alloc::format!("301a {usage} {usage}")));
+        assert_eq!(
+            writer.into_vec(),
+            hex(&alloc::format!("301a {usage} {usage}"))
+        );
         let empty = hex("3000");
         let mut reader = oxi_ssl_asn1::Reader::new(&empty);
         assert_eq!(Extensions::decode_list(&mut reader, 0), Ok(vec![]));
