@@ -35,6 +35,24 @@ impl Default for Limits {
 }
 
 impl Limits {
+    /// These limits with `max_len` bytes of input allowed, the other
+    /// bounds kept: for a caller that holds the whole input already and so
+    /// has bounded its size itself, as a command line does with the file it
+    /// read.
+    ///
+    /// ```
+    /// use oxi_ssl_cms::Limits;
+    ///
+    /// let limits = Limits::default().with_max_len(1 << 30);
+    /// assert_eq!(limits.max_len, 1 << 30);
+    /// assert_eq!(limits.max_depth, Limits::default().max_depth);
+    /// ```
+    #[must_use]
+    pub const fn with_max_len(mut self, max_len: usize) -> Self {
+        self.max_len = max_len;
+        self
+    }
+
     /// The defaults with no bound on the counts or the length: for reading
     /// back a message this crate built, whose size its caller chose.
     pub(crate) fn unbounded() -> Self {

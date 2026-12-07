@@ -4,7 +4,7 @@
 
 use std::io::Read as _;
 
-use oxi_ssl::cms::ContentInfo;
+use oxi_ssl::cms::{ContentInfo, Limits};
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::x509::Certificate;
 
@@ -134,12 +134,17 @@ pub fn content_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
 }
 
 /// The message the first element of `bytes` holds: the oracle reads one
-/// element and ignores what follows it.
+/// element and ignores what follows it. The input is in memory already, so
+/// its length is the only bound on it; the library's bounds on nesting and
+/// on counts stay.
 pub fn first_message(bytes: &[u8]) -> Result<ContentInfo, oxi_ssl::cms::Error> {
-    match ContentInfo::from_ber(bytes) {
+    let limits = Limits::default().with_max_len(bytes.len());
+    match ContentInfo::from_ber_with(bytes, &limits) {
         Ok(message) => Ok(message),
         Err(error) => match element_length(bytes) {
-            Some(length) if length < bytes.len() => ContentInfo::from_ber(&bytes[..length]),
+            Some(length) if length < bytes.len() => {
+                ContentInfo::from_ber_with(&bytes[..length], &limits)
+            }
             _ => Err(error),
         },
     }
@@ -224,5 +229,20 @@ pub fn config(flavor: Flavor, file: &[u8], io: &mut Io<'_>) -> Result<(), Stop> 
             );
             Err(Stop(1))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl::cms::{Content, ContentInfo, Limits};
+
+    use super::first_message;
+
+    #[test]
+    fn a_message_past_the_library_default_length_reads() {
+        let length = Limits::default().max_len + 1;
+        let message = ContentInfo::data(&vec![0x5a; length]);
+        let read = first_message(message.to_ber()).expect("a message longer than 64 MiB");
+        assert!(matches!(read.content(), Content::Data(content) if content.len() == length));
     }
 }
