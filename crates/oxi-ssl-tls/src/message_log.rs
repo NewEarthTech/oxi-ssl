@@ -130,7 +130,7 @@ impl MessageLog {
     }
 
     /// Logs the inner content type of a protected TLS 1.3 record.
-    pub(crate) fn inner_content_type(&mut self, direction: Direction, content_type: u8) {
+    pub(crate) fn inner_type(&mut self, direction: Direction, content_type: u8) {
         let version = match direction {
             Direction::Sent => 0x0303,
             Direction::Received => 0x0304,

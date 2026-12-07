@@ -224,7 +224,7 @@ impl RecordWriter {
         if let Some(log) = &mut self.log {
             log.header(Direction::Sent, &self.out[start..start + HEADER_LEN]);
             if let Some(inner_type) = inner_type {
-                log.inner_content_type(Direction::Sent, inner_type.code());
+                log.inner_type(Direction::Sent, inner_type.code());
             }
         }
     }
@@ -326,7 +326,7 @@ impl RecordWriter {
             if let Some(log) = &mut self.log {
                 log.header(Direction::Sent, &self.out[start..start + HEADER_LEN]);
                 if let Some(inner_type) = inner_type {
-                    log.inner_content_type(Direction::Sent, inner_type.code());
+                    log.inner_type(Direction::Sent, inner_type.code());
                 }
                 while let Some(end) = ends.next_if(|&end| end <= sealed_to) {
                     log.message(

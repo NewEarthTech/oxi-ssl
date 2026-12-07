@@ -400,7 +400,7 @@ impl RecordReader {
                 self.trial_skip = 0;
                 let (content_type, len) = opened?;
                 if let Some(log) = log.as_deref_mut() {
-                    log.inner_content_type(Direction::Received, content_type.code());
+                    log.inner_type(Direction::Received, content_type.code());
                 }
                 let limit = self.max_inner.unwrap_or(MAX_INNER_PLAINTEXT_LEN);
                 if fragment.len().saturating_sub(TAG_LEN) > limit {
@@ -417,7 +417,7 @@ impl RecordReader {
                 return Err(Error::EmptyRecord);
             }
             if let (Some(log), true) = (log.as_deref_mut(), self.opener.is_some()) {
-                log.inner_content_type(Direction::Received, framed.content_type.code());
+                log.inner_type(Direction::Received, framed.content_type.code());
             }
             return Ok(Some((framed.content_type, fragment)));
         }
