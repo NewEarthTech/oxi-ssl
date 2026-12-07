@@ -35,7 +35,7 @@ public release_length
 public refuse_equal
 root 3cbc18cbc_encrypt_blocks:cipher.0,chain,blocks.0
 root 3cbc18cbc_decrypt_blocks:cipher.0,chain,blocks.0
-root 3cbc18cbc_encrypt_update:blocks.0
+root 3cbc18cbc_encrypt_update:#3
 root 3cbc18cbc_decrypt_update:cipher.0,held
 root 3cbc18pkcs7_unpadded_len:plaintext.0
 root 3ctr9ctr_apply:keystream,data.0
