@@ -109,7 +109,7 @@ pub fn from_text(text: &[u8], settable: &[Settable]) -> Result<Param, TextError>
         Kind::Text => Value::Text(value.to_vec()),
         Kind::Unsigned(bits) => Value::Number(
             number(value, hex, bits)
-                .and_then(|n| i128::try_from(n).ok())
+                .map(i128::from)
                 .ok_or(TextError::Malformed)?,
         ),
         Kind::Signed(bits) => {
@@ -155,7 +155,7 @@ fn number(value: &[u8], hex: bool, bits: u32) -> Option<u64> {
 
 /// Two hex digits a byte, with no separators; `None` for anything else.
 pub fn decode_hex(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Zeroizing::new(Vec::with_capacity(text.len() / 2));

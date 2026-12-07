@@ -399,7 +399,7 @@ impl CipherList {
             match op {
                 b'!' => self.list.retain(|(index, _)| !selected[*index]),
                 b'-' => self.delete(&selected),
-                b'+' => self.to_end(&|index| selected[index]),
+                b'+' => self.move_to_end(&|index| selected[index]),
                 _ => self.add(&selected),
             }
         }
@@ -412,7 +412,7 @@ impl CipherList {
     fn special(&mut self, word: &str) -> Option<()> {
         if word.eq_ignore_ascii_case("STRENGTH") {
             for strength in [256, 128, 64] {
-                self.to_end(&|index| ROWS[index].strength() == strength);
+                self.move_to_end(&|index| ROWS[index].strength() == strength);
             }
             return Some(());
         }
@@ -444,11 +444,11 @@ impl CipherList {
             }
             !take
         });
-        moved.extend(self.list.drain(..));
+        moved.append(&mut self.list);
         self.list = moved;
     }
 
-    fn to_end(&mut self, selected: &dyn Fn(usize) -> bool) {
+    fn move_to_end(&mut self, selected: &dyn Fn(usize) -> bool) {
         let mut moved = Vec::new();
         self.list.retain(|&(index, active)| {
             let take = active && selected(index);

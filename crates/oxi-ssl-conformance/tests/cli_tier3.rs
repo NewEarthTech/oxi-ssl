@@ -680,6 +680,14 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// A KDF, its fixed `-kdfopt`s, and the octet parameters drawn at random
+/// with their lengths.
+type KdfRun = (
+    &'static str,
+    &'static [&'static str],
+    &'static [(&'static str, usize)],
+);
+
 /// `mac` over random keys and messages for every MAC and its parameters,
 /// and `kdf` over random secrets and parameters for every KDF.
 #[test]
@@ -743,7 +751,7 @@ fn macs_and_kdfs_match_on_random_inputs() {
             next(message_len),
         ));
     }
-    let kdfs: &[(&str, &[&str], &[(&str, usize)])] = &[
+    let kdfs: &[KdfRun] = &[
         (
             "HKDF",
             &["digest:SHA384"],
