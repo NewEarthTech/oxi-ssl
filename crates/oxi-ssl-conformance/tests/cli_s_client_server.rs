@@ -9,8 +9,9 @@
 //! dropped, which oxi-ssl does not print) and the same data on stdout; and
 //! the two sides' `-keylogfile`s must hold the same lines. Every place
 //! where oxi-ssl prints otherwise is in [`DIFFERENCES`] with its rule
-//! (docs/research/cli-s-client-server.md), and every entry there must
-//! still differ.
+//! (docs/research/cli-s-client-server.md), which names the lines it covers
+//! (or a whole part only where the part is one value or line), and the
+//! test fails when an entry no longer differs in any case it covers.
 //!
 //! The matrix: every TLS 1.3 group and suite, every TLS 1.2 suite, the
 //! ML-DSA, ECDSA, Ed25519 and RSA certificates, client authentication with
@@ -19,17 +20,20 @@
 //! other's client too, and every file read with both `sess_id`s),
 //! pre-shared keys with and without a server certificate, 0-RTT data taken,
 //! not allowed, and refused, chains refused under `-verify_return_error`,
-//! refused handshakes, a failed connect, and a mebibyte each way through
-//! `-rev`.
+//! refused handshakes, a failed connect, a mebibyte each way through
+//! `-rev`, and the server's full output with and without `-www`.
 //!
 //! One process pair runs at a time, each server on a loopback port of its
 //! own; a client that finds the port not yet open is started again, for
-//! up to 30 seconds, and every process is stopped by its PID. The binary
-//! is built as in cli_dgst.rs.
+//! up to 30 seconds, and every process is stopped by its PID. A server
+//! that finds its port taken, by another test or another program between
+//! the port's choice and its bind, says `unable to bind socket`, and the
+//! run starts again on another port. The binary is built as in
+//! cli_dgst.rs.
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{Read, Write};
@@ -50,56 +54,179 @@ const START: Duration = Duration::from_secs(30);
 /// The pre-shared key of the PSK cases.
 const PSK: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-/// Where oxi-ssl prints otherwise than the oracle: the case name (or a
-/// prefix ending in `*`), the role oxi-ssl plays, what differs, and the
-/// rule.
-const DIFFERENCES: &[(&str, Role, Part, &str)] = &[
-    (
-        "client-auth/missing",
+/// Where oxi-ssl prints otherwise than the oracle.
+#[derive(Clone, Copy, Debug)]
+struct Difference {
+    /// The case's name, a prefix ending in `*`, or [`UNPINNED`].
+    case: &'static str,
+    /// The side oxi-ssl plays.
+    role: Role,
+    part: Part,
+    /// The lines of the part that differ, or `None` for all of it: a part
+    /// that is one value or line, or the stream of one case whose rule
+    /// changes most of it.
+    lines: Option<&'static [Mask]>,
+    /// The oracles that print otherwise: all, or those before a release.
+    oracles: Oracles,
+    /// Whether every run differs. A difference that turns on which of two
+    /// events comes first may not, and an entry for one is not reported
+    /// unused.
+    always: bool,
+    rule: &'static str,
+}
+
+/// Lines a [`Difference`] covers.
+#[derive(Clone, Copy, Debug)]
+enum Mask {
+    /// The lines that start with this.
+    Line(&'static str),
+    /// The lines from one that starts with the first text up to the next
+    /// that starts with one of the others, or the end.
+    Block(&'static str, &'static [&'static str]),
+}
+
+/// The oracles a [`Difference`] shows against.
+#[derive(Clone, Copy, Debug)]
+enum Oracles {
+    All,
+    /// Those before this major and minor release.
+    Before(u32, u32),
+}
+
+/// A difference with every oracle in every run.
+const fn differs(
+    case: &'static str,
+    role: Role,
+    part: Part,
+    lines: Option<&'static [Mask]>,
+    rule: &'static str,
+) -> Difference {
+    Difference {
+        case,
+        role,
+        part,
+        lines,
+        oracles: Oracles::All,
+        always: true,
+        rule,
+    }
+}
+
+const DIFFERENCES: &[Difference] = &[
+    Difference {
+        always: false,
+        ..differs(
+            "client-auth/missing",
+            Role::Client,
+            Part::Code,
+            None,
+            ALERT_AFTER_EOF,
+        )
+    },
+    Difference {
+        always: false,
+        ..differs(
+            "client-auth/missing",
+            Role::Client,
+            Part::Stderr,
+            Some(&[Mask::Line("DONE")]),
+            ALERT_AFTER_EOF,
+        )
+    },
+    Difference {
+        oracles: Oracles::Before(4, 1),
+        ..differs(
+            "tls12/DHE-PSK-AES128-CCM8",
+            Role::Client,
+            Part::Code,
+            None,
+            SMALL_DH,
+        )
+    },
+    Difference {
+        oracles: Oracles::Before(4, 1),
+        ..differs(
+            "tls12/DHE-PSK-AES256-CCM8",
+            Role::Client,
+            Part::Code,
+            None,
+            SMALL_DH,
+        )
+    },
+    differs(UNPINNED, Role::Client, Part::Suite, None, SUITE_ORDER),
+    differs(UNPINNED, Role::Server, Part::Suite, None, SUITE_ORDER),
+    differs("full-*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs("early/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs(
+        "full-*",
         Role::Client,
-        Part::Code,
-        ALERT_AFTER_EOF,
+        Part::Page,
+        Some(&[Mask::Block(
+            "Ciphers common between both SSL end points:",
+            &["---"],
+        )]),
+        PAGE,
     ),
-    (
-        "client-auth/missing",
-        Role::Client,
-        Part::Stderr,
-        ALERT_AFTER_EOF,
-    ),
-    (
-        "tls12/DHE-PSK-AES128-CCM8",
-        Role::Client,
-        Part::Code,
-        SMALL_DH,
-    ),
-    (
-        "tls12/DHE-PSK-AES256-CCM8",
-        Role::Client,
-        Part::Code,
-        SMALL_DH,
-    ),
-    (UNPINNED, Role::Client, Part::Suite, SUITE_ORDER),
-    (UNPINNED, Role::Server, Part::Suite, SUITE_ORDER),
-    ("full-*", Role::Client, Part::Bytes, HANDSHAKE_BYTES),
-    ("early/*", Role::Client, Part::Bytes, HANDSHAKE_BYTES),
-    ("full-*", Role::Client, Part::Page, PAGE),
-    (
+    differs(
         "full-client-auth-*",
         Role::Client,
         Part::Stdout,
+        Some(&[
+            Mask::Line("No client certificate CA names sent"),
+            Mask::Block(
+                "Acceptable client certificate CA names",
+                &[
+                    "Client Certificate Types:",
+                    "Requested Signature Algorithms:",
+                ],
+            ),
+            Mask::Line("Shared Requested Signature Algorithms:"),
+        ]),
         SHARED_REQUESTED,
     ),
-    ("full-*", Role::Server, Part::Stdout, SERVER_SESSION),
-    (
+    differs(
+        "full-*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Line("    Session-ID:"),
+            Mask::Line("    Master-Key:"),
+            Mask::Line("    Resumption PSK:"),
+        ]),
+        SERVER_SESSION,
+    ),
+    differs(
+        "server-output-*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
+            Mask::Line("-----END SSL SESSION PARAMETERS-----"),
+        ]),
+        SERVER_SESSION,
+    ),
+    differs(
+        "server-output-*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Line("Shared Signature Algorithms:"),
+            Mask::Line("Shared groups:"),
+        ]),
+        SHARED_LISTS,
+    ),
+    differs(
         "early/replayed",
         Role::Server,
         Part::Stderr,
+        None,
         ONE_USE_TICKETS,
     ),
-    (
+    differs(
         "early/replayed",
         Role::Server,
         Part::Stdout,
+        None,
         ONE_USE_TICKETS,
     ),
 ];
@@ -137,9 +264,16 @@ const PAGE: &str = "the server's page describes the library's ClientHello";
 /// prints `Acceptable client certificate CA names` and the names.
 const SHARED_REQUESTED: &str = "the library signs with fewer schemes and hands out no CA names";
 /// The server's own session in the full output: the TLS library keeps the
-/// server's session ID and master secret inside, so the session ID prints
-/// empty and the master secret not at all.
+/// server's session ID and secrets inside, so the session block prints the
+/// session ID and TLS 1.3's resumption PSK empty, as the oracle's do before
+/// a ticket, and TLS 1.2's master key not at all, and the full output
+/// without `-www` prints no PEM session where the oracle's does.
 const SERVER_SESSION: &str = "the library keeps the server's session inside";
+/// The server's full output, `Shared Signature Algorithms:` and `Shared
+/// groups:`: the client's offer against what the library signs with and
+/// takes, which leaves out the SHA-224, DSA, Brainpool and SM2 schemes and
+/// groups OpenSSL keeps.
+const SHARED_LISTS: &str = "the library signs with and takes fewer schemes and groups";
 /// OpenSSL's server takes a ticket once when 0-RTT is on, so a session
 /// file used a second time gets a full handshake; the library's server
 /// resumes it again and refuses only a replayed ClientHello (its strike
@@ -319,6 +453,11 @@ impl Process {
                 bytes
             })),
         }
+    }
+
+    /// Whether the process has exited.
+    fn exited(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(Some(_)))
     }
 
     /// Waits for the process to exit, up to the deadline, then stops it,
@@ -511,21 +650,47 @@ fn readable(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// What both oracles' `s_server` and oxi-ssl's say on stderr when the
+/// port is taken.
+const BIND_FAILED: &str = "unable to bind socket";
+
+/// How many times a case runs on a fresh port when its server finds the
+/// port taken.
+const PORTS: usize = 5;
+
 /// Runs `case` with `server` and `client` as the binaries, and `oracle`
-/// for the clients that are always the oracle's.
+/// for the clients that are always the oracle's, on a port of its own: a
+/// server that finds its port taken gets another.
 fn run(case: &Case, server: &Path, client: &Path, oracle: &Path, dir: &Path, tag: &str) -> Run {
+    for _ in 1..PORTS {
+        let (result, taken) = run_on_a_port(case, server, client, oracle, dir, tag);
+        if !taken {
+            return result;
+        }
+        eprintln!(
+            "  {} {tag}: the port was taken; again on another",
+            case.name
+        );
+    }
+    run_on_a_port(case, server, client, oracle, dir, tag).0
+}
+
+/// One run of `case`, and whether its server found the port taken.
+fn run_on_a_port(
+    case: &Case,
+    server: &Path,
+    client: &Path,
+    oracle: &Path,
+    dir: &Path,
+    tag: &str,
+) -> (Run, bool) {
     let port = if case.listening { free_port() } else { 1 };
-    let server_log = dir.join(format!(
-        "{}.{tag}.server.keylog",
-        case.name.replace('/', "_")
-    ));
-    let client_log = dir.join(format!(
-        "{}.{tag}.client.keylog",
-        case.name.replace('/', "_")
-    ));
+    // The names are the same in every run, as the `-www` page shows them.
+    let server_log = dir.join(format!("{}.server.keylog", case.name.replace('/', "_")));
+    let client_log = dir.join(format!("{}.client.keylog", case.name.replace('/', "_")));
     let _ = fs::remove_file(&server_log);
     let _ = fs::remove_file(&client_log);
-    let server_process = case.listening.then(|| {
+    let mut server_process = case.listening.then(|| {
         let mut command = command(server);
         command
             .current_dir(dir)
@@ -564,7 +729,8 @@ fn run(case: &Case, server: &Path, client: &Path, oracle: &Path, dir: &Path, tag
             let (code, out, err) = Process::client(&mut command, stdin.clone(), hold).finish();
             // Any errno: ECONNREFUSED is 111 on Linux, 61 on macOS, 10061 on Windows.
             let refused = String::from_utf8_lossy(&err).contains("connect:errno=");
-            if case.listening && refused && start.elapsed() < START {
+            let server_ended = server_process.as_mut().is_some_and(Process::exited);
+            if case.listening && refused && !server_ended && start.elapsed() < START {
                 thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -584,15 +750,17 @@ fn run(case: &Case, server: &Path, client: &Path, oracle: &Path, dir: &Path, tag
             }
         }
     }
+    let mut taken = false;
     if let Some(process) = server_process {
         let (code, out, err) = process.finish();
+        taken = String::from_utf8_lossy(&err).contains(BIND_FAILED);
         result.server_code = code;
         result.server_out = out;
         result.server_err = readable(&err);
     }
     result.client_keylog = keylog(&client_log);
     result.server_keylog = keylog(&server_log);
-    result
+    (result, taken)
 }
 
 /// A difference found, for the report.
@@ -604,19 +772,61 @@ struct Found {
     detail: String,
 }
 
-/// Whether `DIFFERENCES` lists a difference.
-fn listed(case: &Case, role: Role, part: Part) -> bool {
-    DIFFERENCES
-        .iter()
-        .any(|(name, r, p, _)| *r == role && *p == part && listed_by(name, case))
-}
+impl Difference {
+    /// Whether this covers `case`'s `part` with oxi-ssl in `role`, against
+    /// `oracle`.
+    fn covers(&self, case: &Case, role: Role, part: Part, oracle: &Oracle) -> bool {
+        self.role == role && self.part == part && self.shows(oracle) && self.names(case)
+    }
 
-/// Whether a `DIFFERENCES` name covers `case`.
-fn listed_by(name: &str, case: &Case) -> bool {
-    match name.strip_suffix('*') {
-        _ if name == UNPINNED => !case.pins_suite(),
-        Some(prefix) => case.name.starts_with(prefix),
-        None => name == case.name,
+    /// Whether this shows against `oracle`.
+    fn shows(&self, oracle: &Oracle) -> bool {
+        match self.oracles {
+            Oracles::All => true,
+            Oracles::Before(major, minor) => !oracle.at_least(major, minor),
+        }
+    }
+
+    /// Whether this names `case`.
+    fn names(&self, case: &Case) -> bool {
+        match self.case.strip_suffix('*') {
+            _ if self.case == UNPINNED => !case.pins_suite(),
+            Some(prefix) => case.name.starts_with(prefix),
+            None => self.case == case.name,
+        }
+    }
+
+    /// `text` without the lines this covers, and those lines.
+    fn split(&self, text: &str) -> (String, String) {
+        let Some(masks) = self.lines else {
+            return (String::new(), text.to_string());
+        };
+        let (mut kept, mut covered) = (String::new(), String::new());
+        let mut block: Option<&[&str]> = None;
+        for line in text.lines() {
+            if block.is_some_and(|ends| ends.iter().any(|end| line.starts_with(end))) {
+                block = None;
+            }
+            for mask in masks {
+                match *mask {
+                    Mask::Block(first, ends) if block.is_none() && line.starts_with(first) => {
+                        block = Some(ends);
+                    }
+                    _ => {}
+                }
+            }
+            let line_mask = masks
+                .iter()
+                .any(|mask| matches!(*mask, Mask::Line(start) if line.starts_with(start)));
+            let into = if block.is_some() || line_mask {
+                &mut covered
+            } else {
+                &mut kept
+            };
+            into.push_str(line);
+            into.push('\n');
+        }
+        (kept, covered)
     }
 }
 
@@ -749,7 +959,10 @@ fn mask(line: &str) -> String {
 struct Tally {
     runs: usize,
     compared: BTreeMap<Role, usize>,
+    /// What differs outside `DIFFERENCES`.
     found: Vec<Found>,
+    /// Each `DIFFERENCES` entry, by index, and the cases where it differed.
+    used: BTreeSet<(usize, String)>,
     handshakes: BTreeMap<Role, usize>,
     /// The cases run, for the entries of `DIFFERENCES` none of them used.
     cases: Vec<Case>,
@@ -757,104 +970,102 @@ struct Tally {
     sessions: usize,
 }
 
+/// Which run a comparison is of: the case, the side oxi-ssl plays, and the
+/// oracle.
+#[derive(Clone, Copy)]
+struct Pairing<'a> {
+    case: &'a Case,
+    role: Role,
+    oracle: &'a Oracle,
+}
+
 impl Tally {
-    fn compare(&mut self, case: &Case, role: Role, reference: &Run, ours: &Run) {
-        *self.compared.entry(role).or_default() += 1;
-        let mut check = |part: Part, same: bool, detail: String| {
-            if !same {
-                self.found.push(Found {
-                    case: case.clone(),
-                    role,
-                    part,
-                    detail,
-                });
+    /// Compares one part of a run, `ours` against the oracle's, without
+    /// the lines named by the entries of `DIFFERENCES` that cover it, and
+    /// notes each entry whose lines differ.
+    fn check(&mut self, pairing: Pairing<'_>, part: Part, ours: &str, theirs: &str) {
+        let Pairing { case, role, oracle } = pairing;
+        let (mut ours, mut theirs) = (ours.to_string(), theirs.to_string());
+        for (index, entry) in DIFFERENCES.iter().enumerate() {
+            if !entry.covers(case, role, part, oracle) {
+                continue;
             }
-        };
+            let (ours_kept, ours_covered) = entry.split(&ours);
+            let (theirs_kept, theirs_covered) = entry.split(&theirs);
+            if ours_covered != theirs_covered {
+                self.used.insert((index, case.name.clone()));
+            }
+            (ours, theirs) = (ours_kept, theirs_kept);
+        }
+        if ours != theirs {
+            let detail = if ours.len() + theirs.len() < 1 << 16 {
+                diff(&ours, &theirs)
+            } else {
+                format!("{} bytes vs {} bytes", ours.len(), theirs.len())
+            };
+            self.found.push(Found {
+                case: case.clone(),
+                role,
+                part,
+                detail,
+            });
+        }
+    }
+
+    fn compare(&mut self, case: &Case, role: Role, oracle: &Oracle, reference: &Run, ours: &Run) {
+        *self.compared.entry(role).or_default() += 1;
+        let pairing = Pairing { case, role, oracle };
         match role {
             Role::Client => {
-                check(
+                self.check(
+                    pairing,
                     Part::Code,
-                    ours.client_codes == reference.client_codes,
-                    format!("{:?} vs {:?}", ours.client_codes, reference.client_codes),
+                    &format!("{:?}\n", ours.client_codes),
+                    &format!("{:?}\n", reference.client_codes),
                 );
                 let (ours_suite, ours_err) = split_suite(&ours.client_err);
                 let (oracle_suite, oracle_err) = split_suite(&reference.client_err);
-                check(
-                    Part::Suite,
-                    ours_suite == oracle_suite,
-                    diff(&ours_suite, &oracle_suite),
-                );
-                check(
-                    Part::Stderr,
-                    ours_err == oracle_err,
-                    diff(&ours_err, &oracle_err),
-                );
+                self.check(pairing, Part::Suite, &ours_suite, &oracle_suite);
+                self.check(pairing, Part::Stderr, &ours_err, &oracle_err);
                 let (ours_own, ours_count, ours_page, ours_tickets) =
                     split_stdout(&ours.client_out);
                 let (oracle_own, oracle_count, oracle_page, oracle_tickets) =
                     split_stdout(&reference.client_out);
-                check(
-                    Part::Stdout,
-                    ours_own == oracle_own,
-                    if ours_own.len() + oracle_own.len() < 1 << 16 {
-                        diff(&ours_own, &oracle_own)
-                    } else {
-                        format!("{} bytes vs {} bytes", ours_own.len(), oracle_own.len())
-                    },
-                );
-                check(
-                    Part::Bytes,
-                    ours_count == oracle_count,
-                    diff(&ours_count, &oracle_count),
-                );
-                check(
-                    Part::Page,
-                    ours_page == oracle_page,
-                    diff(&ours_page, &oracle_page),
-                );
-                check(
-                    Part::Tickets,
-                    ours_tickets == oracle_tickets,
-                    diff(&ours_tickets, &oracle_tickets),
-                );
+                self.check(pairing, Part::Stdout, &ours_own, &oracle_own);
+                self.check(pairing, Part::Bytes, &ours_count, &oracle_count);
+                self.check(pairing, Part::Page, &ours_page, &oracle_page);
+                self.check(pairing, Part::Tickets, &ours_tickets, &oracle_tickets);
             }
             Role::Server => {
-                check(
+                self.check(
+                    pairing,
                     Part::Code,
-                    ours.server_code == reference.server_code,
-                    format!("{} vs {}", ours.server_code, reference.server_code),
+                    &format!("{}\n", ours.server_code),
+                    &format!("{}\n", reference.server_code),
                 );
                 let (ours_suite, ours_err) = split_suite(&ours.server_err);
                 let (oracle_suite, oracle_err) = split_suite(&reference.server_err);
-                check(
-                    Part::Suite,
-                    ours_suite == oracle_suite,
-                    diff(&ours_suite, &oracle_suite),
-                );
-                check(
-                    Part::Stderr,
-                    ours_err == oracle_err,
-                    diff(&ours_err, &oracle_err),
-                );
+                self.check(pairing, Part::Suite, &ours_suite, &oracle_suite);
+                self.check(pairing, Part::Stderr, &ours_err, &oracle_err);
                 let masked = |bytes: &[u8]| -> String {
                     String::from_utf8_lossy(bytes)
                         .lines()
                         .map(|line| mask(line) + "\n")
                         .collect()
                 };
-                let (ours_out, oracle_out) =
-                    (masked(&ours.server_out), masked(&reference.server_out));
-                check(
+                self.check(
+                    pairing,
                     Part::Stdout,
-                    ours_out == oracle_out,
-                    diff(&ours_out, &oracle_out),
+                    &masked(&ours.server_out),
+                    &masked(&reference.server_out),
                 );
             }
         }
         // The two sides log the same lines, or, where the oracle's sides
         // log different ones too (a handshake one side ended early, or an
         // RSA key exchange, whose client alone logs `RSA`), the same labels
-        // as the oracle's on each side.
+        // as the oracle's on each side. What is compared is the mismatch,
+        // empty when there is none.
         let same = if ours.client_keylog == ours.server_keylog {
             true
         } else if reference.client_keylog == reference.server_keylog {
@@ -863,17 +1074,18 @@ impl Tally {
             labels(&ours.client_keylog) == labels(&reference.client_keylog)
                 && labels(&ours.server_keylog) == labels(&reference.server_keylog)
         };
-        check(
-            Part::Keylog,
-            same,
+        let mismatch = if same {
+            String::new()
+        } else {
             format!(
-                "client {:?}, server {:?}; oracle's client {:?}, server {:?}",
+                "client {:?}, server {:?}; oracle's client {:?}, server {:?}\n",
                 labels(&ours.client_keylog),
                 labels(&ours.server_keylog),
                 labels(&reference.client_keylog),
                 labels(&reference.server_keylog)
-            ),
-        );
+            )
+        };
+        self.check(pairing, Part::Keylog, &mismatch, "");
         if ours.client_codes.iter().all(|&code| code == 0) && !ours.client_keylog.is_empty() {
             *self.handshakes.entry(role).or_default() += ours.client_codes.len();
         }
@@ -920,7 +1132,8 @@ impl Tally {
         }
     }
 
-    /// Prints the report and fails on any difference not listed.
+    /// Prints the report, and fails on a difference not in `DIFFERENCES`
+    /// and on an entry there that differed in none of the cases it covers.
     fn report(self, test: &str, oracle: &Oracle) {
         eprintln!(
             "{test} {}: {} runs; compared as client {}, as server {}; sessions completed as client {}, as server {}; session files read with sess_id {}",
@@ -932,6 +1145,14 @@ impl Tally {
             self.handshakes.get(&Role::Server).copied().unwrap_or(0),
             self.sessions,
         );
+        for (index, name) in &self.used {
+            if let Some(entry) = DIFFERENCES.get(*index) {
+                eprintln!(
+                    "  listed {:?} {:?}: {name} ({})",
+                    entry.role, entry.part, entry.rule
+                );
+            }
+        }
         // The parity target is 4.1 (ADR 0005): another oracle must give
         // the same exit codes and key logs, and its other output is
         // reported.
@@ -939,16 +1160,10 @@ impl Tally {
         let mut unlisted = Vec::new();
         for found in &self.found {
             let printed = matches!(found.part, Part::Suite | Part::Stderr | Part::Stdout);
-            let known = listed(&found.case, found.role, found.part) || (printed && !strict);
+            let known = printed && !strict;
             eprintln!(
                 "  {} {:?} {:?}: {}",
-                if listed(&found.case, found.role, found.part) {
-                    "listed"
-                } else if known {
-                    "other"
-                } else {
-                    "DIFFERS"
-                },
+                if known { "other" } else { "DIFFERS" },
                 found.role,
                 found.part,
                 found.case.name
@@ -961,18 +1176,33 @@ impl Tally {
                 ));
             }
         }
-        for &(name, role, part, _) in DIFFERENCES {
-            let applies = self.cases.iter().any(|case| listed_by(name, case));
-            let used = self.found.iter().any(|found| {
-                found.role == role && found.part == part && listed_by(name, &found.case)
-            });
-            if applies && !used {
-                eprintln!("  unused {role:?} {part:?}: {name}");
+        let mut unused = Vec::new();
+        for (index, entry) in DIFFERENCES.iter().enumerate() {
+            let applies = entry.shows(oracle) && self.cases.iter().any(|case| entry.names(case));
+            if !applies || self.used.iter().any(|(used, _)| *used == index) {
+                continue;
+            }
+            let note = if entry.always {
+                ""
+            } else {
+                " (not every run differs)"
+            };
+            eprintln!(
+                "  unused {:?} {:?}: {}{note}",
+                entry.role, entry.part, entry.case
+            );
+            if entry.always {
+                unused.push(format!("{} {:?} {:?}", entry.case, entry.role, entry.part));
             }
         }
         assert!(
             unlisted.is_empty(),
             "{test} {}: differences not in DIFFERENCES: {unlisted:?}",
+            oracle.version
+        );
+        assert!(
+            unused.is_empty(),
+            "{test} {}: DIFFERENCES entries that no longer differ: {unused:?}",
             oracle.version
         );
     }
@@ -1009,12 +1239,12 @@ fn matrix(test: &str, cases: &[Case]) {
             if case.both {
                 let client = run(case, &oracle.path, ours, &oracle.path, &dir, "client");
                 tally.runs += 1;
-                tally.compare(case, Role::Client, &reference, &client);
+                tally.compare(case, Role::Client, oracle, &reference, &client);
                 tally.sessions(case, Role::Client, &client, &oracle.path, ours);
             }
             let server = run(case, ours, &oracle.path, &oracle.path, &dir, "server");
             tally.runs += 1;
-            tally.compare(case, Role::Server, &reference, &server);
+            tally.compare(case, Role::Server, oracle, &reference, &server);
             tally.sessions(case, Role::Server, &server, &oracle.path, ours);
         }
         tally.report(test, oracle);
@@ -1549,6 +1779,20 @@ fn full_output() {
             server,
             client,
             b"GET / HTTP/1.0\r\n\r\n",
+        ));
+        // The server's full output without -www: the client's offer, the
+        // suite, the client's data, and the counters.
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&[version]));
+        server.extend(strings(&pin));
+        let mut client = trusting("ecdsa_secp256r1_sha256");
+        client.extend(strings(&["-brief"]));
+        client.extend(strings(&pin));
+        cases.push(Case::new(
+            &format!("server-output{version}"),
+            server,
+            client,
+            PING,
         ));
     }
     matrix("full_output", &cases);
