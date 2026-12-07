@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-in", "pkcs12/legacy/PBE-MD5-DES.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]
+status.code = 1
+fs.sandbox = true

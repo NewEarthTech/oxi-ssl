@@ -1,0 +1,7 @@
+MAC: sha256, Iteration 1
+MAC length: 32, salt length: 16
+PKCS7 Encrypted data: pbeWithSHA1And3-KeyTripleDES-CBC, Iteration 1
+Certificate bag
+PKCS7 Data
+Shrouded Keybag: pbeWithSHA1And3-KeyTripleDES-CBC, Iteration 1
+[..]

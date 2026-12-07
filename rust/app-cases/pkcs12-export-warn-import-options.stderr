@@ -1,0 +1,6 @@
+Warning: -info option ignored with -export
+Warning: -nomacver option ignored with -export
+Warning: -clcerts option ignored with -export
+Warning: -cacerts option ignored with -export
+Warning: output encryption option -aes128 ignored with -export
+[..]

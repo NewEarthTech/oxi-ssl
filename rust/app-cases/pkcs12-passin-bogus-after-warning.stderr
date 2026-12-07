@@ -1,0 +1,4 @@
+Warning: -name option ignored without -export
+Invalid password argument, missing ':' within the first 5 chars
+Error getting passwords
+[..]

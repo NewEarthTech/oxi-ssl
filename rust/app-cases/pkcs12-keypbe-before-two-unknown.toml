@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-keypbe", "BOGUS", "-bogus", "-nosuchopt2"]
+status.code = 1
+fs.sandbox = true

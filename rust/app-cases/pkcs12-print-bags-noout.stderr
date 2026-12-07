@@ -1,0 +1,10 @@
+Warning: MAC is absent!
+PKCS7 Data
+Secret bag
+Bag Type: 1.2.3.4
+Bag Value: Warning unsupported bag type: 1.2.3.4.99
+Safe Contents bag
+Certificate bag
+Warning unsupported bag type: crlBag
+Certificate bag
+[..]

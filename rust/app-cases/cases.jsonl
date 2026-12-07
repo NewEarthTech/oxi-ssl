@@ -5294,3 +5294,349 @@
 {"name": "cms-encrypt-recip-before-encrypt", "args": ["cms", "-recip", "cms/certs/RSA.pem", "-encrypt", "-in", "cms/msg.txt"]}
 {"name": "cms-verify-retcode-signer-not-found", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/sign/ED25519/nocerts.der", "-CAfile", "cms/certs/ca.pem", "-verify_retcode"]}
 {"name": "cms-verify-retcode-not-signed", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/other/data.der", "-CAfile", "cms/certs/ca.pem", "-verify_retcode"]}
+{"name": "pkcs12-help", "args": ["pkcs12", "-help"]}
+{"name": "pkcs12-unknown-option", "args": ["pkcs12", "-bogus"]}
+{"name": "pkcs12-unknown-option-help", "args": ["pkcs12", "-bogus", "-help"]}
+{"name": "pkcs12-unknown-cipher-des", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-des"]}
+{"name": "pkcs12-unknown-cipher-digest", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-sha256"]}
+{"name": "pkcs12-two-ciphers", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-aes128", "-des3"]}
+{"name": "pkcs12-two-unknown", "args": ["pkcs12", "-bogus", "-nosuchopt2"]}
+{"name": "pkcs12-two-unknown-before-keypbe", "args": ["pkcs12", "-bogus", "-nosuchopt2", "-keypbe", "BOGUS"]}
+{"name": "pkcs12-extra", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "extra"]}
+{"name": "pkcs12-extra-unknown", "args": ["pkcs12", "-bogus", "extra"]}
+{"name": "pkcs12-needs-value", "args": ["pkcs12", "-in"]}
+{"name": "pkcs12-keypbe-unknown", "args": ["pkcs12", "-keypbe", "BOGUS"]}
+{"name": "pkcs12-certpbe-unknown", "args": ["pkcs12", "-certpbe", "BOGUS"]}
+{"name": "pkcs12-keypbe-before-help", "args": ["pkcs12", "-keypbe", "BOGUS", "-help"]}
+{"name": "pkcs12-keypbe-after-unknown", "args": ["pkcs12", "-bogus2", "-keypbe", "BOGUS"]}
+{"name": "pkcs12-keypbe-before-two-unknown", "args": ["pkcs12", "-keypbe", "BOGUS", "-bogus", "-nosuchopt2"]}
+{"name": "pkcs12-keypbe-first", "args": ["pkcs12", "-keypbe", "BOGUS", "-certpbe", "BOG2"]}
+{"name": "pkcs12-keypbe-none-lower", "args": ["pkcs12", "-keypbe", "none"]}
+{"name": "pkcs12-keypbe-alias", "args": ["pkcs12", "-keypbe", "aes128"]}
+{"name": "pkcs12-keypbe-case", "args": ["pkcs12", "-keypbe", "Aes-128-cbc"]}
+{"name": "pkcs12-keypbe-lower-short-name", "args": ["pkcs12", "-keypbe", "pbe-sha1-3des"]}
+{"name": "pkcs12-iter-zero", "args": ["pkcs12", "-iter", "0"]}
+{"name": "pkcs12-iter-negative", "args": ["pkcs12", "-iter", "-1"]}
+{"name": "pkcs12-iter-not-number", "args": ["pkcs12", "-iter", "x"]}
+{"name": "pkcs12-iter-range", "args": ["pkcs12", "-iter", "99999999999"]}
+{"name": "pkcs12-macsaltlen-zero", "args": ["pkcs12", "-macsaltlen", "0"]}
+{"name": "pkcs12-capath-missing", "args": ["pkcs12", "-CApath", "nosuch"]}
+{"name": "pkcs12-twopass-passin", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-twopass", "-noout"]}
+{"name": "pkcs12-twopass-password", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-password", "pass:oxi-ssl fixture passphrase", "-twopass", "-noout"]}
+{"name": "pkcs12-twopass-after-warning", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-twopass", "-name", "n"]}
+{"name": "pkcs12-passin-bogus", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "bogus"]}
+{"name": "pkcs12-passin-bogus-after-warning", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "bogus", "-name", "n"]}
+{"name": "pkcs12-passin-file", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "file:pw.txt", "-noout", "-info"], "files": {"pw.txt": "oxi-ssl fixture passphrase\n"}}
+{"name": "pkcs12-passin-file-missing", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "file:nosuch.txt", "-noout"]}
+{"name": "pkcs12-password", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-password", "pass:oxi-ssl fixture passphrase", "-noout", "-info"]}
+{"name": "pkcs12-password-over-passin", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:wrong", "-password", "pass:oxi-ssl fixture passphrase", "-noout"]}
+{"name": "pkcs12-password-over-passin-wrong", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-password", "pass:wrong", "-passin", "pass:oxi-ssl fixture passphrase", "-noout"]}
+{"name": "pkcs12-rand-missing", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-rand", "nosuch"]}
+{"name": "pkcs12-rand-before-cipher", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-rand", "nosuch", "-bogus"]}
+{"name": "pkcs12-rand-before-warnings", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-rand", "nosuch", "-name", "n"]}
+{"name": "pkcs12-rand-after-extra", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-rand", "nosuch", "extra"]}
+{"name": "pkcs12-rand", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-rand", "pw.txt"], "files": {"pw.txt": "seed\n"}}
+{"name": "pkcs12-provider-default", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-provider", "default"]}
+{"name": "pkcs12-provider-bogus", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-provider", "bogus"]}
+{"name": "pkcs12-provider-path", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-provider-path", "nosuch"]}
+{"name": "pkcs12-propquery-default", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-info", "-propquery", "provider=default"]}
+{"name": "pkcs12-propquery-other", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-info", "-propquery", "provider=bogus"]}
+{"name": "pkcs12-propquery-other-nomacver", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-info", "-nomacver", "-propquery", "provider=bogus"]}
+{"name": "pkcs12-propquery-other-clear", "args": ["pkcs12", "-in", "pkcs12/files/none.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info", "-nomacver", "-propquery", "provider=bogus"]}
+{"name": "pkcs12-provparam-bogus", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-provparam", "bogus"]}
+{"name": "pkcs12-warn-export-options", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-chain", "-untrusted", "u", "-certfile", "c", "-passcerts", "pass:p", "-caname", "a", "-CSP", "b", "-LMK", "-keyex", "-keysig", "-keypbe", "NONE", "-certpbe", "NONE", "-descert", "-macalg", "sha1", "-pbmac1_pbkdf2", "-pbmac1_pbkdf2_md", "sha1", "-iter", "5", "-noiter", "-nomaciter", "-maciter", "-macsaltlen", "4", "-nomac", "-jdktrust", "anyExtendedKeyUsage", "-inkey", "k", "-CAfile", "f", "-CApath", ".", "-CAstore", "s", "-no-CAfile", "-no-CApath", "-no-CAstore", "-name", "n"]}
+{"name": "pkcs12-warn-keyex", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-keyex"]}
+{"name": "pkcs12-warn-keysig", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-keysig"]}
+{"name": "pkcs12-warn-keysig-keyex", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-keysig", "-keyex"]}
+{"name": "pkcs12-warn-keyex-keysig", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-keyex", "-keysig"]}
+{"name": "pkcs12-warn-keypbe-none", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-keypbe", "NONE"]}
+{"name": "pkcs12-warn-keypbe-aes", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-keypbe", "AES-256-CBC"]}
+{"name": "pkcs12-warn-certpbe-none", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-certpbe", "NONE"]}
+{"name": "pkcs12-warn-certpbe-aes", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-certpbe", "AES-128-CBC"]}
+{"name": "pkcs12-warn-certpbe-oid", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-certpbe", "2.16.840.1.101.3.4.1.2"]}
+{"name": "pkcs12-warn-certpbe-long-name", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-certpbe", "pbeWithSHA1And3-KeyTripleDES-CBC"]}
+{"name": "pkcs12-warn-descert", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-descert"]}
+{"name": "pkcs12-warn-descert-none", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-descert", "-certpbe", "NONE"]}
+{"name": "pkcs12-warn-none-descert", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-certpbe", "NONE", "-descert"]}
+{"name": "pkcs12-warn-macalg", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-macalg", "sha256"]}
+{"name": "pkcs12-warn-macalg-unknown", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-macalg", "bogus"]}
+{"name": "pkcs12-warn-iter", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-iter", "2048"]}
+{"name": "pkcs12-warn-iter-noiter", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-iter", "5", "-noiter"]}
+{"name": "pkcs12-warn-noiter", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-noiter"]}
+{"name": "pkcs12-warn-nomaciter", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-nomaciter"]}
+{"name": "pkcs12-warn-nomaciter-iter", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-nomaciter", "-iter", "5"]}
+{"name": "pkcs12-warn-iter-1", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-iter", "1"]}
+{"name": "pkcs12-warn-nomaciter-maciter", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-nomaciter", "-maciter"]}
+{"name": "pkcs12-warn-maciter", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-maciter"]}
+{"name": "pkcs12-warn-macsaltlen-default", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-macsaltlen", "16"]}
+{"name": "pkcs12-warn-macsaltlen", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-macsaltlen", "8"]}
+{"name": "pkcs12-warn-macsaltlen-back", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-macsaltlen", "8", "-macsaltlen", "16"]}
+{"name": "pkcs12-warn-nomac", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-nomac"]}
+{"name": "pkcs12-warn-nomac-nomaciter", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-nomac", "-nomaciter"]}
+{"name": "pkcs12-warn-nomaciter-nomac", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-nomaciter", "-nomac"]}
+{"name": "pkcs12-warn-nomac-descert", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-nomac", "-descert"]}
+{"name": "pkcs12-warn-descert-nomac", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-descert", "-nomac"]}
+{"name": "pkcs12-warn-nomac-certpbe", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-nomac", "-certpbe", "AES-128-CBC"]}
+{"name": "pkcs12-warn-certpbe-nomac", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-certpbe", "AES-128-CBC", "-nomac"]}
+{"name": "pkcs12-warn-nomac-iter-descert", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-nomac", "-iter", "5", "-descert"]}
+{"name": "pkcs12-warn-iter-1-nomac", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-iter", "1", "-nomac"]}
+{"name": "pkcs12-warn-pbmac1", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-pbmac1_pbkdf2", "-pbmac1_pbkdf2_md", "sha1"]}
+{"name": "pkcs12-warn-jdktrust", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-jdktrust", "anyExtendedKeyUsage"]}
+{"name": "pkcs12-warn-legacy", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-legacy"]}
+{"name": "pkcs12-warn-caname", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-caname", "a", "-caname", "b"]}
+{"name": "pkcs12-warn-chain", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-chain"]}
+{"name": "pkcs12-warn-trust", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-CAfile", "f", "-no-CApath"]}
+{"name": "pkcs12-export-warn-import-options", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12", "-info", "-nomacver", "-clcerts", "-cacerts", "-noenc", "-nodes", "-aes128"]}
+{"name": "pkcs12-read-RSA-2048", "args": ["pkcs12", "-in", "pkcs12/files/RSA-2048.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-RSA-PSS", "args": ["pkcs12", "-in", "pkcs12/files/RSA-PSS.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-P-256", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-P-384", "args": ["pkcs12", "-in", "pkcs12/files/P-384.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-P-521", "args": ["pkcs12", "-in", "pkcs12/files/P-521.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-ED25519", "args": ["pkcs12", "-in", "pkcs12/files/ED25519.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-ED448", "args": ["pkcs12", "-in", "pkcs12/files/ED448.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-X25519", "args": ["pkcs12", "-in", "pkcs12/files/X25519.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-X448", "args": ["pkcs12", "-in", "pkcs12/files/X448.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-ML-KEM-512", "args": ["pkcs12", "-in", "pkcs12/files/ML-KEM-512.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-ML-KEM-768", "args": ["pkcs12", "-in", "pkcs12/files/ML-KEM-768.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-ML-KEM-1024", "args": ["pkcs12", "-in", "pkcs12/files/ML-KEM-1024.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-ML-DSA-44", "args": ["pkcs12", "-in", "pkcs12/files/ML-DSA-44.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-ML-DSA-65", "args": ["pkcs12", "-in", "pkcs12/files/ML-DSA-65.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-ML-DSA-87", "args": ["pkcs12", "-in", "pkcs12/files/ML-DSA-87.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-SLH-DSA-SHA2-128s", "args": ["pkcs12", "-in", "pkcs12/files/SLH-DSA-SHA2-128s.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-SLH-DSA-SHAKE-256f", "args": ["pkcs12", "-in", "pkcs12/files/SLH-DSA-SHAKE-256f.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-DH", "args": ["pkcs12", "-in", "pkcs12/files/DH.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-DHX", "args": ["pkcs12", "-in", "pkcs12/files/DHX.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-default", "args": ["pkcs12", "-in", "pkcs12/files/default.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-descert", "args": ["pkcs12", "-in", "pkcs12/files/descert.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-descert-chain", "args": ["pkcs12", "-in", "pkcs12/files/descert-chain.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-3des-2des", "args": ["pkcs12", "-in", "pkcs12/files/3des-2des.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-2des-3des", "args": ["pkcs12", "-in", "pkcs12/files/2des-3des.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-none", "args": ["pkcs12", "-in", "pkcs12/files/none.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-aes128-aes192", "args": ["pkcs12", "-in", "pkcs12/files/aes128-aes192.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-nomac", "args": ["pkcs12", "-in", "pkcs12/files/nomac.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-nomac-3des", "args": ["pkcs12", "-in", "pkcs12/files/nomac-3des.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-noiter", "args": ["pkcs12", "-in", "pkcs12/files/noiter.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-nomaciter", "args": ["pkcs12", "-in", "pkcs12/files/nomaciter.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-iter-10000", "args": ["pkcs12", "-in", "pkcs12/files/iter-10000.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-iter-1-3des", "args": ["pkcs12", "-in", "pkcs12/files/iter-1-3des.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha1", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha1.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha224", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha224.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha256", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha384", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha384.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha512", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha512.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha512-224", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha512-224.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha512-256", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha512-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha3-224", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha3-224.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha3-256", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha3-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha3-384", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha3-384.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-sha3-512", "args": ["pkcs12", "-in", "pkcs12/files/macalg-sha3-512.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-md5", "args": ["pkcs12", "-in", "pkcs12/files/macalg-md5.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-ripemd160", "args": ["pkcs12", "-in", "pkcs12/files/macalg-ripemd160.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-blake2b512", "args": ["pkcs12", "-in", "pkcs12/files/macalg-blake2b512.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macalg-blake2s256", "args": ["pkcs12", "-in", "pkcs12/files/macalg-blake2s256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha1", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha1.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha224", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha224.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha256", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha384", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha384.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha512", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha512.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha512-224", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha512-224.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha512-256", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha512-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha3-224", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha3-224.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha3-256", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha3-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha3-384", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha3-384.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-sha3-512", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-sha3-512.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-hmac-sha512", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-hmac-sha512.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-hmac-sha3-256", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-hmac-sha3-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbmac1-nomaciter", "args": ["pkcs12", "-in", "pkcs12/files/pbmac1-nomaciter.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macsaltlen-8", "args": ["pkcs12", "-in", "pkcs12/files/macsaltlen-8.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-macsaltlen-32", "args": ["pkcs12", "-in", "pkcs12/files/macsaltlen-32.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-descert", "args": ["pkcs12", "-in", "pkcs12/files/legacy-descert.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-nokeys", "args": ["pkcs12", "-in", "pkcs12/files/nokeys.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-nocerts", "args": ["pkcs12", "-in", "pkcs12/files/nocerts.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-csp-lmk-keyex", "args": ["pkcs12", "-in", "pkcs12/files/csp-lmk-keyex.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-keysig", "args": ["pkcs12", "-in", "pkcs12/files/keysig.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-jdktrust", "args": ["pkcs12", "-in", "pkcs12/files/jdktrust.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-name-non-ascii", "args": ["pkcs12", "-in", "pkcs12/files/name-non-ascii.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-password-empty", "args": ["pkcs12", "-in", "pkcs12/files/password-empty.p12", "-passin", "pass:", "-noenc", "-info"]}
+{"name": "pkcs12-read-password-non-ascii", "args": ["pkcs12", "-in", "pkcs12/files/password-non-ascii.p12", "-passin", "pass:naïve €𝄞", "-noenc", "-info"]}
+{"name": "pkcs12-read-password-non-ascii-aes", "args": ["pkcs12", "-in", "pkcs12/files/password-non-ascii-aes.p12", "-passin", "pass:naïve €𝄞", "-noenc", "-info"]}
+{"name": "pkcs12-read-password-long", "args": ["pkcs12", "-in", "pkcs12/files/password-long.p12", "-passin", "pass:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-PBE-SHA1-RC2-40", "args": ["pkcs12", "-in", "pkcs12/legacy/PBE-SHA1-RC2-40.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-PBE-SHA1-RC2-128", "args": ["pkcs12", "-in", "pkcs12/legacy/PBE-SHA1-RC2-128.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-PBE-SHA1-RC4-128", "args": ["pkcs12", "-in", "pkcs12/legacy/PBE-SHA1-RC4-128.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-PBE-SHA1-RC4-40", "args": ["pkcs12", "-in", "pkcs12/legacy/PBE-SHA1-RC4-40.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-PBE-SHA1-DES", "args": ["pkcs12", "-in", "pkcs12/legacy/PBE-SHA1-DES.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-PBE-MD5-DES", "args": ["pkcs12", "-in", "pkcs12/legacy/PBE-MD5-DES.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-PBE-SHA1-RC2-64", "args": ["pkcs12", "-in", "pkcs12/legacy/PBE-SHA1-RC2-64.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-DES-CBC", "args": ["pkcs12", "-in", "pkcs12/legacy/DES-CBC.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-legacy-legacy", "args": ["pkcs12", "-in", "pkcs12/legacy/legacy.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-passwords-bom", "args": ["pkcs12", "-in", "pkcs12/passwords/bom.p12", "-passin", "pass:﻿abc", "-noenc", "-info"]}
+{"name": "pkcs12-read-passwords-emoji", "args": ["pkcs12", "-in", "pkcs12/passwords/emoji.p12", "-passin", "pass:p😀w", "-noenc", "-info"]}
+{"name": "pkcs12-read-passwords-fffe", "args": ["pkcs12", "-in", "pkcs12/passwords/fffe.p12", "-passin", "pass:ab￾cd", "-noenc", "-info"]}
+{"name": "pkcs12-read-passwords-mixed-widths", "args": ["pkcs12", "-in", "pkcs12/passwords/mixed-widths.p12", "-passin", "pass:é€", "-noenc", "-info"]}
+{"name": "pkcs12-read-passwords-long", "args": ["pkcs12", "-in", "pkcs12/passwords/long.p12", "-passin", "pass:pässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwördpässwörd", "-noenc", "-info"]}
+{"name": "pkcs12-read-rfc9579-A.1", "args": ["pkcs12", "-in", "pkcs12/rfc9579/A.1.p12", "-passin", "pass:1234", "-noenc", "-info"]}
+{"name": "pkcs12-read-rfc9579-A.2", "args": ["pkcs12", "-in", "pkcs12/rfc9579/A.2.p12", "-passin", "pass:1234", "-noenc", "-info"]}
+{"name": "pkcs12-read-rfc9579-A.3", "args": ["pkcs12", "-in", "pkcs12/rfc9579/A.3.p12", "-passin", "pass:1234", "-noenc", "-info"]}
+{"name": "pkcs12-read-rfc9579-A.4", "args": ["pkcs12", "-in", "pkcs12/rfc9579/A.4.p12", "-passin", "pass:1234", "-noenc", "-info"]}
+{"name": "pkcs12-read-rfc9579-A.5", "args": ["pkcs12", "-in", "pkcs12/rfc9579/A.5.p12", "-passin", "pass:1234", "-noenc", "-info"]}
+{"name": "pkcs12-print-nokeys", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nokeys"]}
+{"name": "pkcs12-print-nocerts", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts", "-noenc"]}
+{"name": "pkcs12-print-clcerts", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-clcerts", "-noenc"]}
+{"name": "pkcs12-print-cacerts", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-cacerts", "-noenc"]}
+{"name": "pkcs12-print-clcerts-cacerts", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-clcerts", "-cacerts", "-noenc", "-info"]}
+{"name": "pkcs12-print-clcerts-nokeys", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-clcerts", "-nokeys", "-info"]}
+{"name": "pkcs12-print-noout", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout"]}
+{"name": "pkcs12-print-noout-info", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-info"]}
+{"name": "pkcs12-print-nokeys-info", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nokeys", "-info"]}
+{"name": "pkcs12-print-nodes", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nodes"]}
+{"name": "pkcs12-print-noenc-legacy", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-legacy"]}
+{"name": "pkcs12-print-nomacver", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nomacver", "-noenc", "-info"]}
+{"name": "pkcs12-print-nocerts-nokeys", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts", "-nokeys", "-info"]}
+{"name": "pkcs12-print-out", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-out", "out.pem"]}
+{"name": "pkcs12-print-out-missing-folder", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-out", "nosuch/out.pem"]}
+{"name": "pkcs12-print-nokeys-no-client", "args": ["pkcs12", "-in", "pkcs12/files/nokeys.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-clcerts", "-info"]}
+{"name": "pkcs12-print-attributes", "args": ["pkcs12", "-in", "pkcs12/attrs.p12", "-passin", "pass:x", "-noenc", "-info"]}
+{"name": "pkcs12-print-attributes-clcerts", "args": ["pkcs12", "-in", "pkcs12/attrs.p12", "-passin", "pass:x", "-clcerts"]}
+{"name": "pkcs12-print-bags-info", "args": ["pkcs12", "-in", "pkcs12/bags.p12", "-passin", "pass:x", "-noenc", "-info"]}
+{"name": "pkcs12-print-bags-noout", "args": ["pkcs12", "-in", "pkcs12/bags.p12", "-passin", "pass:x", "-noout", "-info"]}
+{"name": "pkcs12-print-bags-nocerts", "args": ["pkcs12", "-in", "pkcs12/bags.p12", "-passin", "pass:x", "-nocerts"]}
+{"name": "pkcs12-print-bags-nokeys", "args": ["pkcs12", "-in", "pkcs12/bags.p12", "-passin", "pass:x", "-nokeys"]}
+{"name": "pkcs12-print-bags-clcerts", "args": ["pkcs12", "-in", "pkcs12/bags.p12", "-passin", "pass:x", "-clcerts"]}
+{"name": "pkcs12-print-bags-nomacver", "args": ["pkcs12", "-in", "pkcs12/bags.p12", "-passin", "pass:x", "-nomacver"]}
+{"name": "pkcs12-read-missing", "args": ["pkcs12", "-in", "nosuch.p12", "-passin", "pass:oxi-ssl fixture passphrase"]}
+{"name": "pkcs12-read-missing-before-rand", "args": ["pkcs12", "-in", "nosuch.p12", "-rand", "nosuch2"]}
+{"name": "pkcs12-read-not-pkcs12", "args": ["pkcs12", "-in", "pkcs12/ca/root.pem", "-passin", "pass:oxi-ssl fixture passphrase"]}
+{"name": "pkcs12-read-not-pkcs12-no-prompt", "args": ["pkcs12", "-in", "pkcs12/ca/root.pem"]}
+{"name": "pkcs12-read-truncated", "args": ["pkcs12", "-in", "pkcs12/trunc.p12", "-passin", "pass:oxi-ssl fixture passphrase"]}
+{"name": "pkcs12-read-empty", "args": ["pkcs12", "-in", "pkcs12/empty.p12", "-passin", "pass:oxi-ssl fixture passphrase"]}
+{"name": "pkcs12-read-folder", "args": ["pkcs12", "-in", "pkcs12/ca", "-passin", "pass:oxi-ssl fixture passphrase"]}
+{"name": "pkcs12-read-pem", "args": ["pkcs12", "-in", "pkcs12/pem.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout"]}
+{"name": "pkcs12-wrong-password", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:wrong"]}
+{"name": "pkcs12-wrong-password-info", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:wrong", "-info", "-noout"]}
+{"name": "pkcs12-wrong-password-nomacver", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:wrong", "-nomacver", "-noout"]}
+{"name": "pkcs12-wrong-password-nomacver-info", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:wrong", "-nomacver", "-noout", "-info"]}
+{"name": "pkcs12-wrong-password-out", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:wrong", "-out", "nosuch/out.pem"]}
+{"name": "pkcs12-empty-password", "args": ["pkcs12", "-in", "pkcs12/files/password-empty.p12", "-passin", "pass:", "-noout", "-info"]}
+{"name": "pkcs12-empty-password-nomacver", "args": ["pkcs12", "-in", "pkcs12/files/password-empty.p12", "-passin", "pass:", "-noout", "-nomacver"]}
+{"name": "pkcs12-legacy-password", "args": ["pkcs12", "-in", "pkcs12/legacy-password.p12", "-passin", "pass:café", "-noenc", "-info"]}
+{"name": "pkcs12-legacy-password-nomacver", "args": ["pkcs12", "-in", "pkcs12/legacy-password.p12", "-passin", "pass:café", "-noout", "-nomacver"]}
+{"name": "pkcs12-prompt", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-noenc"], "stdin": "oxi-ssl fixture passphrase\n"}
+{"name": "pkcs12-prompt-empty-answer", "args": ["pkcs12", "-in", "pkcs12/files/password-empty.p12", "-noout", "-info"], "stdin": "\n"}
+{"name": "pkcs12-prompt-no-answer", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12"]}
+{"name": "pkcs12-prompt-wrong", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-noout"], "stdin": "wrong\n"}
+{"name": "pkcs12-prompt-no-mac", "args": ["pkcs12", "-in", "pkcs12/files/nomac.p12", "-noenc"]}
+{"name": "pkcs12-twopass", "args": ["pkcs12", "-in", "pkcs12/twopass.p12", "-twopass", "-noenc", "-info"], "stdin": "mac1\nenc1\n"}
+{"name": "pkcs12-twopass-swapped", "args": ["pkcs12", "-in", "pkcs12/twopass.p12", "-twopass", "-noenc"], "stdin": "enc1\nmac1\n"}
+{"name": "pkcs12-twopass-one-answer", "args": ["pkcs12", "-in", "pkcs12/twopass.p12", "-twopass", "-noout"], "stdin": "mac1\n"}
+{"name": "pkcs12-twopass-nomacver", "args": ["pkcs12", "-in", "pkcs12/twopass.p12", "-twopass", "-noenc", "-nomacver"], "stdin": "mac1\nenc1\n"}
+{"name": "pkcs12-twopass-mac-password", "args": ["pkcs12", "-in", "pkcs12/twopass.p12", "-passin", "pass:mac1", "-noenc"]}
+{"name": "pkcs12-twopass-encryption-password", "args": ["pkcs12", "-in", "pkcs12/twopass.p12", "-passin", "pass:enc1", "-noenc", "-nomacver"]}
+{"name": "pkcs12-key-wrong-password-noout", "args": ["pkcs12", "-in", "pkcs12/keyonly.p12", "-passin", "pass:wrong", "-nomacver", "-noout"]}
+{"name": "pkcs12-key-wrong-password-nokeys", "args": ["pkcs12", "-in", "pkcs12/keyonly.p12", "-passin", "pass:wrong", "-nomacver", "-nokeys"]}
+{"name": "pkcs12-key-wrong-password", "args": ["pkcs12", "-in", "pkcs12/keyonly.p12", "-passin", "pass:wrong", "-nomacver", "-nocerts", "-noenc", "-info"]}
+{"name": "pkcs12-key-pem-prompt-no-answer", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts"]}
+{"name": "pkcs12-key-pem-prompt-short", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts"], "stdin": "ab\nab\n"}
+{"name": "pkcs12-key-pem-prompt-mismatch", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts"], "stdin": "abcd\nabce\n"}
+{"name": "pkcs12-key-pem-prompt-after-import", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-nocerts"], "stdin": "oxi-ssl fixture passphrase\nabc\n"}
+{"name": "pkcs12-export-RSA-2048", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/RSA-2048/cert.pem", "-inkey", "pkcs12/keys/RSA-2048/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "RSA-2048 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-RSA-PSS", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/RSA-PSS/cert.pem", "-inkey", "pkcs12/keys/RSA-PSS/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "RSA-PSS key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-P-256", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "P-256 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-P-384", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-384/cert.pem", "-inkey", "pkcs12/keys/P-384/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "P-384 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-P-521", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-521/cert.pem", "-inkey", "pkcs12/keys/P-521/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "P-521 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-ED25519", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ED25519/cert.pem", "-inkey", "pkcs12/keys/ED25519/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "ED25519 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-ED448", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ED448/cert.pem", "-inkey", "pkcs12/keys/ED448/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "ED448 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-X25519", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/X25519/cert.pem", "-inkey", "pkcs12/keys/X25519/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "X25519 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-X448", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/X448/cert.pem", "-inkey", "pkcs12/keys/X448/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "X448 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-ML-KEM-512", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ML-KEM-512/cert.pem", "-inkey", "pkcs12/keys/ML-KEM-512/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "ML-KEM-512 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-ML-KEM-768", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ML-KEM-768/cert.pem", "-inkey", "pkcs12/keys/ML-KEM-768/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "ML-KEM-768 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-ML-KEM-1024", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ML-KEM-1024/cert.pem", "-inkey", "pkcs12/keys/ML-KEM-1024/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "ML-KEM-1024 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-ML-DSA-44", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ML-DSA-44/cert.pem", "-inkey", "pkcs12/keys/ML-DSA-44/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "ML-DSA-44 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-ML-DSA-65", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ML-DSA-65/cert.pem", "-inkey", "pkcs12/keys/ML-DSA-65/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "ML-DSA-65 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-ML-DSA-87", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ML-DSA-87/cert.pem", "-inkey", "pkcs12/keys/ML-DSA-87/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "ML-DSA-87 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-SLH-DSA-SHA2-128s", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/SLH-DSA-SHA2-128s/cert.pem", "-inkey", "pkcs12/keys/SLH-DSA-SHA2-128s/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "SLH-DSA-SHA2-128s key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-SLH-DSA-SHAKE-256f", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/SLH-DSA-SHAKE-256f/cert.pem", "-inkey", "pkcs12/keys/SLH-DSA-SHAKE-256f/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "SLH-DSA-SHAKE-256f key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-DH", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/DH/cert.pem", "-inkey", "pkcs12/keys/DH/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "DH key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-DHX", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/DHX/cert.pem", "-inkey", "pkcs12/keys/DHX/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "DHX key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-basic", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-name", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-name", "clé ✓ ключ", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-caname-past-end", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/ca/int.pem", "-caname", "a", "-caname", "b", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-csp-lmk", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-name", "k", "-CSP", "Microsoft Enhanced Cryptographic Provider v1.0", "-LMK", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-jdktrust", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "n", "-caname", "c", "-jdktrust", "anyExtendedKeyUsage", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-jdktrust-server", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-jdktrust", "serverAuth", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-jdktrust-oid", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-jdktrust", "1.2.3.4", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-jdktrust-unknown", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-jdktrust", "bogus", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-jdktrust-last", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-jdktrust", "anyExtendedKeyUsage", "-jdktrust", "serverAuth", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-nokeys", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nokeys", "-name", "n", "-caname", "c", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-nocerts", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nocerts", "-name", "n", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-nocerts-certfile", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nocerts", "-certfile", "pkcs12/ca/int.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-chain", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "pkcs12/ca/root.pem", "-untrusted", "pkcs12/ca/int.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-chain-cafile", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "pkcs12/ca/chain.pem", "-no-CApath", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-chain-certfile", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "pkcs12/ca/root.pem", "-untrusted", "pkcs12/ca/int.pem", "-certfile", "pkcs12/ca/chain.pem", "-caname", "A", "-caname", "B", "-caname", "C", "-caname", "D", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-chain-untrusted-dup", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "pkcs12/ca/chain.pem", "-untrusted", "pkcs12/ca/chain.pem", "-certfile", "pkcs12/ca/root.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-chain-missing-issuer", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "pkcs12/ca/root.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-chain-no-store", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-no-CAfile", "-no-CApath", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-chain-certfile-not-used", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "pkcs12/ca/root.pem", "-certfile", "pkcs12/ca/int.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-chain-cafile-missing", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "nosuch", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-cafile-missing-no-chain", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-CAfile", "nosuch", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-untrusted-no-chain", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-untrusted", "pkcs12/ca/int.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-untrusted-missing", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-untrusted", "nosuch", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-untrusted-not-certificates", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-untrusted", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-missing", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "nosuch", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-not-certificates", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-der", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/cert.der", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-noiter", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-noiter", "-nomaciter", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-legacy-nomac", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-legacy", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-noout", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-noout", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-nokeys-nocerts", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nokeys", "-nocerts", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-jdktrust-nocerts", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-jdktrust", "anyExtendedKeyUsage", "-nocerts", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-name-outside-bmp", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-name", "smile 😀", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-caname-outside-bmp", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/ca/int.pem", "-caname", "😀", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-macalg-unknown", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-macalg", "bogus", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-passcerts", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-passcerts", "pass:p", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-passcerts-bogus", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-passcerts", "bogus", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-passin-bogus", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-passin", "bogus", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-out-missing-folder", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "nosuch/out.p12"]}
+{"name": "pkcs12-export-macalg-shake", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-macalg", "shake128", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-pbmac1-md-unknown", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-pbmac1_pbkdf2", "-pbmac1_pbkdf2_md", "bogus", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-macalg-unknown-after-prompt", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-macalg", "bogus"]}
+{"name": "pkcs12-export-in-mixed", "args": ["pkcs12", "-export", "-in", "pkcs12/mixed.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-key", "args": ["pkcs12", "-export", "-in", "pkcs12/keyin.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-key-twice", "args": ["pkcs12", "-export", "-in", "pkcs12/twokeys.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-cert-twice", "args": ["pkcs12", "-export", "-in", "pkcs12/ee-twice.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-chain-dedup", "args": ["pkcs12", "-export", "-in", "pkcs12/ee-other.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "pkcs12/ca/chain.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-mixed-nokeys-chain", "args": ["pkcs12", "-export", "-in", "pkcs12/mixed.pem", "-nokeys", "-chain", "-CAfile", "pkcs12/ca/root.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-mixed-chain", "args": ["pkcs12", "-export", "-in", "pkcs12/mixed.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "pkcs12/ca/root.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-nokeys-chain", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-nokeys", "-chain", "-CAfile", "pkcs12/ca/chain.pem", "-caname", "c", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-der", "args": ["pkcs12", "-export", "-in", "pkcs12/cert.der", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-inkey-der", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/key.der", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-inkey-not-key", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/ca/root.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-inkey-missing", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "nosuch", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-missing", "args": ["pkcs12", "-export", "-in", "nosuch", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-and-inkey-missing", "args": ["pkcs12", "-export", "-in", "nosuch1", "-inkey", "nosuch2", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-not-certificates", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-no-key", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-no-matching-cert", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-384/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-no-matching-cert-before-cafile", "args": ["pkcs12", "-export", "-in", "pkcs12/ca/root.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-chain", "-CAfile", "nosuch", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-pkcs12", "args": ["pkcs12", "-export", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-nokeys-inkey-missing", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "nosuch", "-nokeys", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-nocerts-in-missing", "args": ["pkcs12", "-export", "-in", "nosuch", "-inkey", "pkcs12/keys/P-256/key.pem", "-nocerts", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-key-before-untrusted", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "nosuch", "-untrusted", "nosuch2", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-in-before-untrusted", "args": ["pkcs12", "-export", "-in", "nosuch", "-inkey", "pkcs12/keys/P-256/key.pem", "-untrusted", "nosuch2", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-match-before-untrusted", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-384/key.pem", "-untrusted", "nosuch2", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-untrusted-nocerts", "args": ["pkcs12", "-export", "-inkey", "pkcs12/keys/P-256/key.pem", "-untrusted", "nosuch2", "-nocerts", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-chain-before-certfile", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "nosuch", "-chain", "-CAfile", "nosuch2", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-inkey-encrypted", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/enckey.pem", "-passin", "pass:kpw", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-inkey-encrypted-wrong", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/enckey.pem", "-passin", "pass:bad", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-inkey-encrypted-no-answer", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/enckey.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-inkey-encrypted-prompt", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/enckey.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"], "stdin": "kpw\n"}
+{"name": "pkcs12-export-stdin-key-and-certs", "args": ["pkcs12", "-export", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"], "stdin": "-----BEGIN CERTIFICATE-----\nMIIBNDCB26ADAgECAhR06HlU04RKMg5Uugf7gQkYuwkFAjAKBggqhkjOPQQDAjAe\nMRwwGgYDVQQDDBNwa2NzMTItaW50ZXJtZWRpYXRlMB4XDTI2MTIwNjA3NDQ0N1oX\nDTQ2MTIwMTA3NDQ0N1owFzEVMBMGA1UEAwwMcGtjczEyIFAtMjU2MFkwEwYHKoZI\nzj0CAQYIKoZIzj0DAQcDQgAErNl6rBuOWGdjPe+suvFkLFgX8q7t8ZjaeFPaUxkn\njBu/E+BR7HuOHNNPOpxqvsOkEfK5nE/vaDKvarUkPoBa1DAKBggqhkjOPQQDAgNI\nADBFAiEA6L0Cxz0D5VAvTeZRi6qC8T8eiVjSP2JIK2JODVFeTlACIC2+/+/C/RUR\n8SFr5Zt+yX+bMbxYF7qh2avIQFbdFFvE\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg7lT8MNIk3gpo3DAU\n1vGL8koiugvXqlCXah0YBw563VahRANCAASs2XqsG45YZ2M976y68WQsWBfyru3x\nmNp4U9pTGSeMG78T4FHse44c0086nGq+w6QR8rmcT+9oMq9qtSQ+gFrU\n-----END PRIVATE KEY-----\n"}
+{"name": "pkcs12-export-stdin-certs", "args": ["pkcs12", "-export", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"], "stdin": "-----BEGIN CERTIFICATE-----\nMIIBNDCB26ADAgECAhR06HlU04RKMg5Uugf7gQkYuwkFAjAKBggqhkjOPQQDAjAe\nMRwwGgYDVQQDDBNwa2NzMTItaW50ZXJtZWRpYXRlMB4XDTI2MTIwNjA3NDQ0N1oX\nDTQ2MTIwMTA3NDQ0N1owFzEVMBMGA1UEAwwMcGtjczEyIFAtMjU2MFkwEwYHKoZI\nzj0CAQYIKoZIzj0DAQcDQgAErNl6rBuOWGdjPe+suvFkLFgX8q7t8ZjaeFPaUxkn\njBu/E+BR7HuOHNNPOpxqvsOkEfK5nE/vaDKvarUkPoBa1DAKBggqhkjOPQQDAgNI\nADBFAiEA6L0Cxz0D5VAvTeZRi6qC8T8eiVjSP2JIK2JODVFeTlACIC2+/+/C/RUR\n8SFr5Zt+yX+bMbxYF7qh2avIQFbdFFvE\n-----END CERTIFICATE-----\n"}
+{"name": "pkcs12-export-prompt", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "pass:x", "-out", "out.p12"], "stdin": "pw\npw\n"}
+{"name": "pkcs12-export-prompt-empty", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "pass:x", "-out", "out.p12"], "stdin": "\n\n"}
+{"name": "pkcs12-export-prompt-mismatch", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "pass:x", "-out", "out.p12"], "stdin": "abcd\nabce\n"}
+{"name": "pkcs12-export-prompt-no-answer", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-twopass", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "pass:x", "-out", "out.p12", "-twopass"], "stdin": "mac1\nmac1\nenc1\nenc1\n"}
+{"name": "pkcs12-export-twopass-passout", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-twopass", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-twopass-password", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-twopass", "-password", "pass:x", "-nomac", "-keypbe", "NONE", "-certpbe", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-password", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "pass:x", "-out", "out.p12", "-password", "pass:x"]}

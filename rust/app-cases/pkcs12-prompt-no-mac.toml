@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-in", "pkcs12/files/nomac.p12", "-noenc"]
+status.code = 1
+fs.sandbox = true

@@ -72,6 +72,7 @@ mod tests {
             "kdf",
             "list",
             "mac",
+            "pkcs12",
             "pkcs7",
             "pkey",
             "pkeyparam",

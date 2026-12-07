@@ -21184,6 +21184,1390 @@
     "x509-x509toreq-without-key": {
       "digest": "b99fa0982f26d0084bbb8152dca5b183d893d0291c635a86e05ffce8b4b32486",
       "wild": []
+    },
+    "pkcs12-capath-missing": {
+      "digest": "2e51f168abe0a60ed2bf1486ddf54ef5f2406bb1eab0401fb987d0adcb9cc932",
+      "wild": []
+    },
+    "pkcs12-certpbe-unknown": {
+      "digest": "ef24719d6beff07743b83199dae691bede32d5a1204e09e065aac4e09bc8ea31",
+      "wild": []
+    },
+    "pkcs12-empty-password": {
+      "digest": "0b459888e0d4017197d36db4082598593f7152b8ff1b79d9eb6a7ce0477dcb95",
+      "wild": []
+    },
+    "pkcs12-empty-password-nomacver": {
+      "digest": "2dc3797db789347b392b624dbcbe8203c855714ace9f77444c9b4611d3144680",
+      "wild": []
+    },
+    "pkcs12-export-basic": {
+      "digest": "968ab71923e293a8424837dc2b82650b38cbf2ccd080a525396045afda7ac7cd",
+      "wild": []
+    },
+    "pkcs12-export-cafile-missing-no-chain": {
+      "digest": "b1bc2bb0f8437cd47389c0fc40d5e4e2f3153be92f18f32926f7908b99289733",
+      "wild": []
+    },
+    "pkcs12-export-caname-outside-bmp": {
+      "digest": "9f0b34d3cfd64e91339ad0690d5a9855d558174a500715d788ed849cf2ec6a28",
+      "wild": []
+    },
+    "pkcs12-export-caname-past-end": {
+      "digest": "ae6bdde25d66a2a8a1150cd4b8206cc62419735c706e555008d883698da741c7",
+      "wild": []
+    },
+    "pkcs12-export-certfile-der": {
+      "digest": "5fab727f0ca81b202fa3c5052f328bce2a4959fecfb59ebdec0770b55dc1a6e3",
+      "wild": []
+    },
+    "pkcs12-export-certfile-missing": {
+      "digest": "fadebb1d86166c32704dfe2957020c88bf8a51e3042c8a100ceebcdec769677c",
+      "wild": []
+    },
+    "pkcs12-export-certfile-not-certificates": {
+      "digest": "4b95e14c821d6b591f618461b334f55c9e6c2029ac8934f903fad0ad649b9abe",
+      "wild": []
+    },
+    "pkcs12-export-chain": {
+      "digest": "e02f9d92da59fbcb99876da2cda555d4c3d18079ad183c46c9683d43e5569775",
+      "wild": []
+    },
+    "pkcs12-export-chain-before-certfile": {
+      "digest": "a3aa4b64af5eefb615abfdac8bf5ad3e5ff5770cdf9a0884d77a3337af59e90b",
+      "wild": []
+    },
+    "pkcs12-export-chain-cafile": {
+      "digest": "abe8457bc2953e55929523685c5cdb4c57ef88d1fed06181f2ce22990727a8d0",
+      "wild": []
+    },
+    "pkcs12-export-chain-cafile-missing": {
+      "digest": "5919c2cd50125b5c650248f29982d7ec770fde70267061e69269caa3589f4c2e",
+      "wild": []
+    },
+    "pkcs12-export-chain-certfile": {
+      "digest": "0cea70a9c9b78ed0abfa3dcb5cb4a554688797de235a3b920f93e3ca03fda6db",
+      "wild": []
+    },
+    "pkcs12-export-chain-certfile-not-used": {
+      "digest": "2b24ecbc5968054446fbe9b4cf1d691cf3fe143db1951d3375bfc12589270499",
+      "wild": []
+    },
+    "pkcs12-export-chain-missing-issuer": {
+      "digest": "5011a1a22c89b7c0f950da70d3f3ee380b95c68834266e452cffc4411140c7c3",
+      "wild": []
+    },
+    "pkcs12-export-chain-no-store": {
+      "digest": "c9c887ac5515980fec3bc10e0e7b5ad07443d2f87328520f71c2c8be98489652",
+      "wild": []
+    },
+    "pkcs12-export-chain-untrusted-dup": {
+      "digest": "891e884ca134b8b29c395ca7bb5e008915e74f8eb21a180c788ad361f5dd6ffc",
+      "wild": []
+    },
+    "pkcs12-export-csp-lmk": {
+      "digest": "af9933859454619cb55c226a4479dd65fb413c01aec034ced74d10249ac4368e",
+      "wild": []
+    },
+    "pkcs12-export-dh": {
+      "digest": "ea3a4a647999f1c37529b197082d8322a15a88e2933b4dee5f58dc9dbb77026d",
+      "wild": []
+    },
+    "pkcs12-export-dhx": {
+      "digest": "849dbbe2d6bec26b4b90c46c004ed7ba58a5163e2cbfec10372c0aacb7a359bd",
+      "wild": []
+    },
+    "pkcs12-export-ed25519": {
+      "digest": "3f39c343cae19732f180a7fb23bdd9c8ecd6534aa43d8f3b2c19dc1b58facfb2",
+      "wild": []
+    },
+    "pkcs12-export-ed448": {
+      "digest": "1b5e1d061ba32051b2ecf73f4dae44b62f4eddfe877a8e3d07e2e30cdb974f4f",
+      "wild": []
+    },
+    "pkcs12-export-in-and-inkey-missing": {
+      "digest": "c3afa44e1ce625351262e3c5311ec552ba343359b803a08fb27792abdabf5474",
+      "wild": []
+    },
+    "pkcs12-export-in-before-untrusted": {
+      "digest": "bb97379cce210845c5ecfdcdfa15084ec7ab7c53387a781a688120f6b26de683",
+      "wild": []
+    },
+    "pkcs12-export-in-cert-twice": {
+      "digest": "fe06e4a647d6a9b0c2a36f9451c0a6c54ed74c469df6b7f37b76c27ae5047066",
+      "wild": []
+    },
+    "pkcs12-export-in-chain-dedup": {
+      "digest": "6ba682fe6a9189658a258be04db9c953db3d37e346ed3a05a5587c8b02563b74",
+      "wild": []
+    },
+    "pkcs12-export-in-der": {
+      "digest": "66a84bd15fe569cbcb61d6d06b9073257061e132e4d3b3d109a1d275691bafbd",
+      "wild": []
+    },
+    "pkcs12-export-in-key": {
+      "digest": "7fc7bdba4f6ed63a1f54841f2b48db8f3bd7aff9515b5148af3026f09bd26d4d",
+      "wild": []
+    },
+    "pkcs12-export-in-key-twice": {
+      "digest": "707859d1f2af1240189fb09f0229bb28672b6b90c5f08d2c0cfdfeed041df0b2",
+      "wild": []
+    },
+    "pkcs12-export-in-missing": {
+      "digest": "77222dc3e7ab3a1cdcca6c0a1a01196562de17bddd94a0eb47ace64ba9053314",
+      "wild": []
+    },
+    "pkcs12-export-in-mixed": {
+      "digest": "57573a2d2a4eb78e519b9065d50f74f924f9394b5cb2c5134362f76adf7536fc",
+      "wild": []
+    },
+    "pkcs12-export-in-mixed-chain": {
+      "digest": "2cedc4f9e83d55398e1ade0b9ed12249fbe72a4ba998b791121bd7694af27066",
+      "wild": []
+    },
+    "pkcs12-export-in-mixed-nokeys-chain": {
+      "digest": "815a308294d218d0e580d81e32172a9203b1fb2de7811d7e840f234384819003",
+      "wild": []
+    },
+    "pkcs12-export-in-no-key": {
+      "digest": "7b13bd1f710add39bdee762ecdd7f58798d2c5af421f98ba5cb4cda1aa475865",
+      "wild": []
+    },
+    "pkcs12-export-in-nokeys-chain": {
+      "digest": "aeff680fed409ab9ba9ee50f4cdbeccff292a5f6d90d648405ba66a48c8eb5bb",
+      "wild": []
+    },
+    "pkcs12-export-in-not-certificates": {
+      "digest": "cd996df50f24055877cb8fdd31e1ed43c4e6d091291cf2b397e6a454d1301248",
+      "wild": []
+    },
+    "pkcs12-export-in-pkcs12": {
+      "digest": "703ddfedb77acde1fa2d98ae97acdde9508e45a174205908c847ccc18f70ed80",
+      "wild": []
+    },
+    "pkcs12-export-inkey-der": {
+      "digest": "0ea0d83fb20ff1d0bf6245aa6b2a856785c06c23a543fe310cd5c853a931aa10",
+      "wild": []
+    },
+    "pkcs12-export-inkey-encrypted": {
+      "digest": "c7b86d992978f50bdbfbd4d0f3247fb7d4ff40c8857d45e78c20f9eb121e8f5b",
+      "wild": []
+    },
+    "pkcs12-export-inkey-encrypted-no-answer": {
+      "digest": "6711aca8b42ac02d70c3ed47101f7751fda3f253d86fb36dc7da6b7644116a60",
+      "wild": []
+    },
+    "pkcs12-export-inkey-encrypted-prompt": {
+      "digest": "ef9f82c3009376a3bb745ec8adb809b76acc0f9ce5cc90f55bff548f07072c2e",
+      "wild": []
+    },
+    "pkcs12-export-inkey-encrypted-wrong": {
+      "digest": "b64a62b14289780377a0fc71f1b9bfa3b2dd8012f4944fc77f6d6bedd80f020f",
+      "wild": []
+    },
+    "pkcs12-export-inkey-missing": {
+      "digest": "7c3f69dfd2b6932a8cf6ba57e97f0b692a3842e87079cd73b0df0e73d4f55b62",
+      "wild": []
+    },
+    "pkcs12-export-inkey-not-key": {
+      "digest": "61c451c87ac88d981fd831923c6421dfb156b8585910ed012f89b8ed04b87950",
+      "wild": []
+    },
+    "pkcs12-export-jdktrust": {
+      "digest": "62d7b0bb450ff58787408fc0808cc9bb90242cfe7a1fe52982882e80d4255732",
+      "wild": []
+    },
+    "pkcs12-export-jdktrust-last": {
+      "digest": "21600fbb9da8819de28b4c6264216a2762a1b73eb5d399304a2e982d51839d57",
+      "wild": []
+    },
+    "pkcs12-export-jdktrust-nocerts": {
+      "digest": "120980d52d239a2b273162e968e81fd120535dbee1771ca4cb85962e46022deb",
+      "wild": []
+    },
+    "pkcs12-export-jdktrust-oid": {
+      "digest": "3f9375413abd84a1ee0fa78f18cc7d0e77e6758e19497d0b1136d54998806d38",
+      "wild": []
+    },
+    "pkcs12-export-jdktrust-server": {
+      "digest": "8220f2cc49e61582f07f2564583092a2a2453183a2616ff6e68ad5ef39dc6b5b",
+      "wild": []
+    },
+    "pkcs12-export-jdktrust-unknown": {
+      "digest": "047eee4865e746044e88842cdf90216b9bba9406baef02940c82fae9860ff749",
+      "wild": []
+    },
+    "pkcs12-export-key-before-untrusted": {
+      "digest": "18e5a41fb63ce9785dfe10cab3590eb82403fc0ae8f5e8f10e95c385baf8c215",
+      "wild": []
+    },
+    "pkcs12-export-legacy-nomac": {
+      "digest": "d76e2dc4d2f78804a03c57f30a4bc0e8fc8b96be3e9c89e893a719df845e2a07",
+      "wild": []
+    },
+    "pkcs12-export-macalg-shake": {
+      "digest": "4238f8f3c1e2fab0a0711f68f0931780a2e25fcb30695cc83883179ad23aa18c",
+      "wild": []
+    },
+    "pkcs12-export-macalg-unknown": {
+      "digest": "e19d4ac883a09dddea4f2540269655b51e52c51f2181e098a543ba7bc35df6d1",
+      "wild": []
+    },
+    "pkcs12-export-macalg-unknown-after-prompt": {
+      "digest": "56299b4aca4bb27999ab4c26b60106a1a2cc010c82a09c3928dc1905dc43c658",
+      "wild": []
+    },
+    "pkcs12-export-match-before-untrusted": {
+      "digest": "7e3af1167b78e690eaf1895e18ca424e5706190a3b3bf19f59bd7ff85f2708b8",
+      "wild": []
+    },
+    "pkcs12-export-ml-dsa-44": {
+      "digest": "de05bbb9aa20fe942162c17f5742b43345d8084467c71ea53ea6f033b4fac654",
+      "wild": []
+    },
+    "pkcs12-export-ml-dsa-65": {
+      "digest": "40e421299592ca3344b552e0bbcb6dcee962b623953e88eb3ca2176394ee7a18",
+      "wild": []
+    },
+    "pkcs12-export-ml-dsa-87": {
+      "digest": "27e22980ad9a9fd9cba867c86505de9f637767518dcf36b4670e60ebb7cc702f",
+      "wild": []
+    },
+    "pkcs12-export-ml-kem-1024": {
+      "digest": "eaf52952529965d8e2314def5e330cc06efca745e96f6b1b718a45adf848f1b4",
+      "wild": []
+    },
+    "pkcs12-export-ml-kem-512": {
+      "digest": "476be64119a01a43587ec5c119d5df10a12ed0cd5b29cbbef73db5160b77e261",
+      "wild": []
+    },
+    "pkcs12-export-ml-kem-768": {
+      "digest": "9b8b73865ea2b7ee29a05eeaf555b98b00c90e153846b6c02d2a3b3144614f6a",
+      "wild": []
+    },
+    "pkcs12-export-name": {
+      "digest": "803022fbdbc289fe9c3cf338e5d0d19cac1676d5c6fa0a938bd581ed613f55b5",
+      "wild": []
+    },
+    "pkcs12-export-name-outside-bmp": {
+      "digest": "2a63411aa85acf26cd4f0bd5ee48a3fcd0a1998eccd8ef1ccc828c976ea75c76",
+      "wild": []
+    },
+    "pkcs12-export-no-matching-cert": {
+      "digest": "fbbbd2e86f9f1a4bf259d7f09fb6d3cc44580224310e0d82844af37aa130c10f",
+      "wild": []
+    },
+    "pkcs12-export-no-matching-cert-before-cafile": {
+      "digest": "da5f13bf60f59d03626e30d593fa3a6242d7bc522994b0c9f242055ba9cf072e",
+      "wild": []
+    },
+    "pkcs12-export-nocerts": {
+      "digest": "83688f00e540d7ae61c58c03d14adc2f64f58779f9bdb36408027bcf5dfbc6e3",
+      "wild": []
+    },
+    "pkcs12-export-nocerts-certfile": {
+      "digest": "4aaf08528ea4bc174f376cc8228b7d81581b71b9cd752bd49489dbdd9cb8e9d7",
+      "wild": []
+    },
+    "pkcs12-export-nocerts-in-missing": {
+      "digest": "d07d55e98fe3b701ca01ffdb781f89f4b64e2f4e654ffe5673b691610dddc93b",
+      "wild": []
+    },
+    "pkcs12-export-noiter": {
+      "digest": "7957f2df931e1eef24a55a49aaa6c9132b286f9314d2414f43b0bfb393a81366",
+      "wild": []
+    },
+    "pkcs12-export-nokeys": {
+      "digest": "b5edf695890a2f9b346335aa6a141855710dcacd20314e4d7be6300292fef93b",
+      "wild": []
+    },
+    "pkcs12-export-nokeys-inkey-missing": {
+      "digest": "6669b99bf81c4af0c4fba2f3e02a7e24151146d6876c143b50ac55cc834591bb",
+      "wild": []
+    },
+    "pkcs12-export-nokeys-nocerts": {
+      "digest": "ea774bcf62165f63e6e5b48becc1998c8bbb4ba76dc6e3e1204fa8a0ddf0b53e",
+      "wild": []
+    },
+    "pkcs12-export-noout": {
+      "digest": "8c960711853f68e1d97bd615be00038005a073d8ea7fc0bacdc2531424a9df27",
+      "wild": []
+    },
+    "pkcs12-export-out-missing-folder": {
+      "digest": "332099bf0b3325f4dfc9e6f8d69d023ce0d8a0a418a317b4d24a7c1ac73e8975",
+      "wild": []
+    },
+    "pkcs12-export-p-256": {
+      "digest": "ca6027f227416cfe6fd7316324d411b958a195617362ff837349f412ab378c76",
+      "wild": []
+    },
+    "pkcs12-export-p-384": {
+      "digest": "cf5285a56ff5a258daf5e11d8af241ad7d15b71b94174c7b7dc73c94954cc56b",
+      "wild": []
+    },
+    "pkcs12-export-p-521": {
+      "digest": "0ca6dfde770ae6a4c6cf4bd19e5435f0ddb45fd0a1d08311b8c383bee6c446c2",
+      "wild": []
+    },
+    "pkcs12-export-passcerts": {
+      "digest": "569f7415e98ab54f673097dfd6d3a47bb1031b98f4b350546d3250ef3ab7db86",
+      "wild": []
+    },
+    "pkcs12-export-passcerts-bogus": {
+      "digest": "cda0cace3c27d9057e20dd4cb3110542f678903b7ab1bce85fb9b9d43e7f4bbe",
+      "wild": []
+    },
+    "pkcs12-export-passin-bogus": {
+      "digest": "21e50c2f6d1817b12c441ff00ab60c8b0a7c04ddba044c6bd89b22319c88fd60",
+      "wild": []
+    },
+    "pkcs12-export-password": {
+      "digest": "c0f57c29cf4856165015a9ba992eb39730b5329c4d7fcc5b2e2ba7e7ab5fb025",
+      "wild": []
+    },
+    "pkcs12-export-pbmac1-md-unknown": {
+      "digest": "aa11137db6b535fc508558a1c4c6ba1e3eeffa815e8a4d2a2125c6b365ef34da",
+      "wild": []
+    },
+    "pkcs12-export-prompt": {
+      "digest": "0f3a930ea6ad70deaf5e2d3f87383f02a23b6e47c0ed0f245f06cbd73478c1b0",
+      "wild": []
+    },
+    "pkcs12-export-prompt-empty": {
+      "digest": "c8943d5ca48ee612a78c66387ef195f4b6a32b9e717d31d3211ce1c831526ccc",
+      "wild": []
+    },
+    "pkcs12-export-prompt-mismatch": {
+      "digest": "d3611d52cd9e8f7e798e20c8b99221e9bb436d037afdd20dce79db12360144d4",
+      "wild": []
+    },
+    "pkcs12-export-prompt-no-answer": {
+      "digest": "196278434ea1e1797d0fa434072338353ddf7fec01a5978195e53897df8c8da2",
+      "wild": []
+    },
+    "pkcs12-export-rsa-2048": {
+      "digest": "3d7ec809a668fe380264635992087c7d61e2aae6a5ced255ab9eff7fd3cf1b97",
+      "wild": []
+    },
+    "pkcs12-export-rsa-pss": {
+      "digest": "c6ebb6d6894fcbffc3a3e79186dbeecd29654f0b2c6846d44c37f520b08990fd",
+      "wild": []
+    },
+    "pkcs12-export-slh-dsa-sha2-128s": {
+      "digest": "ebbe5c6a70803bf62d446ef9df7dce82b83da10ddecaebd7877c1f80ca9afaeb",
+      "wild": []
+    },
+    "pkcs12-export-slh-dsa-shake-256f": {
+      "digest": "3664d85b6f2d0eab8e5bce5ba59b175c8f6cc47b497d044fd7d7d79269c34b5e",
+      "wild": []
+    },
+    "pkcs12-export-stdin-certs": {
+      "digest": "d9110350f5a5a6ffa86ca935b86547060280ca8185e92412b56f73842b8e2acb",
+      "wild": []
+    },
+    "pkcs12-export-stdin-key-and-certs": {
+      "digest": "01b2fd522d5a2699b1bbfdc386b2cc107197961bdbb739a5c929d90fb57006d6",
+      "wild": []
+    },
+    "pkcs12-export-twopass": {
+      "digest": "719a2911b6265ba6de5459d53302c0310ebe3c43c29569811d0a8c31c327d9d8",
+      "wild": []
+    },
+    "pkcs12-export-twopass-passout": {
+      "digest": "b3653f5818be121177d9b258eec639268a12ff418ad4ac73b46b9a021de4463e",
+      "wild": []
+    },
+    "pkcs12-export-twopass-password": {
+      "digest": "cb920152998b9b380e9cd1635e0f4a73c6760e3180ba5c712db0c4ba95245cac",
+      "wild": []
+    },
+    "pkcs12-export-untrusted-missing": {
+      "digest": "717d7eeebd3acf70c55667b7deb1b972df4ae79d4e5e7b9fc0ba8d8f78678982",
+      "wild": []
+    },
+    "pkcs12-export-untrusted-no-chain": {
+      "digest": "ba4642c03a0ee9e003af9997552d2fd2c59f7f5ff8290318ba1a22760017202d",
+      "wild": []
+    },
+    "pkcs12-export-untrusted-nocerts": {
+      "digest": "01aacc71a7b95c1b00a186d2ec7d432bebf42a606b7847e1f5ae377cc216163d",
+      "wild": []
+    },
+    "pkcs12-export-untrusted-not-certificates": {
+      "digest": "97d00514e5c56a331f6f2574d87d27168d93856a3e630309b5ca89d667d90c51",
+      "wild": []
+    },
+    "pkcs12-export-warn-import-options": {
+      "digest": "e7af846c5d97ceabf233ef195ac4f7858de5b159cd07ae483d0a3f347df26dd6",
+      "wild": []
+    },
+    "pkcs12-export-x25519": {
+      "digest": "6a75305c90695ab9de347a551b500157ad880dc76be7cbfb55d042bf1f7f571b",
+      "wild": []
+    },
+    "pkcs12-export-x448": {
+      "digest": "a0612c9d84efb3f0cf32337238e5650d58a761446d8f6de16f6f15809c01c903",
+      "wild": []
+    },
+    "pkcs12-extra": {
+      "digest": "cd215fdcc228a12ea6f4100447aa5724b8bf7028fe5e30df8b7d42cdd3b66b6b",
+      "wild": []
+    },
+    "pkcs12-extra-unknown": {
+      "digest": "8b92cec4eb964e9139be158d7f0ec575b555931360e329d16bd9faa65a9e34ec",
+      "wild": []
+    },
+    "pkcs12-help": {
+      "digest": "1694ef25c1d31258d01e8de8c44fcf2a86eddb4dcc1ac1cdef94cfe6e87917f6",
+      "wild": []
+    },
+    "pkcs12-iter-negative": {
+      "digest": "a5473a32d19e607f24aef583214bec48179ad3fc4141439c639da1f7aed25245",
+      "wild": []
+    },
+    "pkcs12-iter-not-number": {
+      "digest": "922142008312ff3aa25d42292902bf8adaff52c65c7249392e173fde6fefc13d",
+      "wild": []
+    },
+    "pkcs12-iter-range": {
+      "digest": "66f405b7071debfc341d1f28c5988a626dbf18e75e44b0a85624452212a1fee1",
+      "wild": []
+    },
+    "pkcs12-iter-zero": {
+      "digest": "5a4aa3d6521f39e4af60381c3f792cc25cbca18c2c2834ec42f0d889a3a7c293",
+      "wild": []
+    },
+    "pkcs12-key-pem-prompt-after-import": {
+      "digest": "5ca2f925d3fde207cefbdffbad916da8c6e6f0ad31ccc83a598ff8157354e760",
+      "wild": []
+    },
+    "pkcs12-key-pem-prompt-mismatch": {
+      "digest": "e2f2c8ac9ce0c0067f6f30512df366d7355c52be081616766517e1a5d6c1e637",
+      "wild": []
+    },
+    "pkcs12-key-pem-prompt-no-answer": {
+      "digest": "fc92a829b16f0d0aea1b2af88dd77282609042de19b4961b978f9cdb10c190ac",
+      "wild": []
+    },
+    "pkcs12-key-pem-prompt-short": {
+      "digest": "2e6846d7da4c9f203baf8461695f685e49ea988de9571c8c9eec95dd2e146ff1",
+      "wild": []
+    },
+    "pkcs12-key-wrong-password": {
+      "digest": "983f4e27c6b655699ff9bfb926650ec95b18390d0bb11b06c4ad458517882013",
+      "wild": []
+    },
+    "pkcs12-key-wrong-password-nokeys": {
+      "digest": "6c11ff2d4834063ae25bc0ed5e0d5d60738e5425c01386ba1a80fa88343e67f7",
+      "wild": []
+    },
+    "pkcs12-key-wrong-password-noout": {
+      "digest": "816ebdba1c041f63788aae9215d3d5cb480d746450c916121e4627a9f0943405",
+      "wild": []
+    },
+    "pkcs12-keypbe-after-unknown": {
+      "digest": "1b13fdce722d95a243ae78836da420c4cc00222f5c667209053a155cfbea0292",
+      "wild": []
+    },
+    "pkcs12-keypbe-alias": {
+      "digest": "e26b85ef576c123667a6fa8c0ea58fb51ca375dde0b004824c860c0cb672953d",
+      "wild": []
+    },
+    "pkcs12-keypbe-before-help": {
+      "digest": "b3eb934f52e0c3d51a3a8659d78c58283ebcaa6eba051bab89a9b1568e418393",
+      "wild": []
+    },
+    "pkcs12-keypbe-before-two-unknown": {
+      "digest": "36b4e37f12c2d260d136822691f4ab97d0da670963cfb568c38b20e15f1f9136",
+      "wild": []
+    },
+    "pkcs12-keypbe-case": {
+      "digest": "52c8aa2dfbbfd11618aa00716ea8c1be8ad1ce87b1521fb8a1ce12bf9e34d14d",
+      "wild": []
+    },
+    "pkcs12-keypbe-first": {
+      "digest": "77ab7b50214286c679ed52bc033a58d4eb1108dd7d175d4dd11ba285237347b2",
+      "wild": []
+    },
+    "pkcs12-keypbe-lower-short-name": {
+      "digest": "79312a224dc1ff51e82165727e654ea9dac215ce5d75d021d247871700222a21",
+      "wild": []
+    },
+    "pkcs12-keypbe-none-lower": {
+      "digest": "5fb6cc1c53507953dec433a0940b21b3195e2c763495c8d866697e6a5042aea5",
+      "wild": []
+    },
+    "pkcs12-keypbe-unknown": {
+      "digest": "232e7005bffa1a8f7cb88d14a7c0c843f5f24f0cfc42e0241ecc172dbba640b3",
+      "wild": []
+    },
+    "pkcs12-legacy-password": {
+      "digest": "047e208603cac6d981a56cbbdc4b2986a3c5cbed697c7eca44a07f20667bef33",
+      "wild": []
+    },
+    "pkcs12-legacy-password-nomacver": {
+      "digest": "3250d380583f41deb57fee0e59763a9d2c4a8a71c3744dc441191e57ea087a97",
+      "wild": []
+    },
+    "pkcs12-macsaltlen-zero": {
+      "digest": "55752a58bbca0b2373e7aa4ea7a3ef705d915cafb70a20195d39cbdb97e3b8d7",
+      "wild": []
+    },
+    "pkcs12-needs-value": {
+      "digest": "25e17f80ac0857196033b27c5324db0914a3731858dfdde6c195a47ebced6c11",
+      "wild": []
+    },
+    "pkcs12-passin-bogus": {
+      "digest": "e758629fddbfd13a8ca16c0ec522cc82f2addfbffebb06a7bdbc25077f0262cc",
+      "wild": []
+    },
+    "pkcs12-passin-bogus-after-warning": {
+      "digest": "fcfa0fd288be96cd7b21469d5a534844bd3c3f2edeaa3659796fb687f704bb5d",
+      "wild": []
+    },
+    "pkcs12-passin-file": {
+      "digest": "989760ecaa7ca453bf1c06998689dd8a2ca533826ca226bc319286574457170c",
+      "wild": []
+    },
+    "pkcs12-passin-file-missing": {
+      "digest": "cd51e3834afd4bf0b2ecb2b438228f6c234fc079cd79b5582ed66ce790af0a99",
+      "wild": []
+    },
+    "pkcs12-password": {
+      "digest": "6a22df5850a89f5113c0c167962b48772fb602de699bb039f2f65234c608e8e1",
+      "wild": []
+    },
+    "pkcs12-password-over-passin": {
+      "digest": "e45786d78b86c5e542e09c7e70c6c60b3d1cc01d6493961d0af4c1ec5b995400",
+      "wild": []
+    },
+    "pkcs12-password-over-passin-wrong": {
+      "digest": "d04e3179b023993377ae11a85cb60329078b5c8382455b8fe6ba3ac6bd75abd6",
+      "wild": []
+    },
+    "pkcs12-print-attributes": {
+      "digest": "ecc60fc0b7c6a48aacbb72ed3099e814b1015e82c8d214195327e7d862659727",
+      "wild": []
+    },
+    "pkcs12-print-attributes-clcerts": {
+      "digest": "c1d8981c25ec111076b6975ec3a22f42f0a2cd993482037fb8c02c53323d9025",
+      "wild": []
+    },
+    "pkcs12-print-bags-clcerts": {
+      "digest": "96511a539f01db797c3f945551a227cd5659908b49365338010f202127c13de4",
+      "wild": []
+    },
+    "pkcs12-print-bags-info": {
+      "digest": "ab0d74c1a9ef04a83b8555272367854665c6df2857f54b6b30102aaa56ac1673",
+      "wild": []
+    },
+    "pkcs12-print-bags-nocerts": {
+      "digest": "60c044e95c89ce6142da49e277231d4a76e273afe3a2d6e71daa15f66b44515b",
+      "wild": []
+    },
+    "pkcs12-print-bags-nokeys": {
+      "digest": "689cef945a9cd46e6f9be87c76e0490e3edc581a035d68cd44498c9004cb5391",
+      "wild": []
+    },
+    "pkcs12-print-bags-nomacver": {
+      "digest": "baac33d8c3bfcee9729f0dbb5828e7bd8816883245a7adb4d30aa3ae56bc5fc9",
+      "wild": []
+    },
+    "pkcs12-print-bags-noout": {
+      "digest": "6ac2dfc543f326f23d593cface53a4dce72fe5367b014a2167eb5d88deaf11a5",
+      "wild": []
+    },
+    "pkcs12-print-cacerts": {
+      "digest": "2597c8873c1a9a2f426d454a2bde9d40491c0de489c66c16e4efabb46aecf3e5",
+      "wild": []
+    },
+    "pkcs12-print-clcerts": {
+      "digest": "97fb96a83a7d66bc5ec4b24b075020fae38239b2a22d76e7838b9bbb6029d9a6",
+      "wild": []
+    },
+    "pkcs12-print-clcerts-cacerts": {
+      "digest": "14a3cba46f8e910dc2414e7ba1d191918ca4a6ed8668f616b4e847028e08ada2",
+      "wild": []
+    },
+    "pkcs12-print-clcerts-nokeys": {
+      "digest": "c202b14a370426834ba3cb5f10d5ec443f38a4e2c521dd0f0def2d3f5b0470ea",
+      "wild": []
+    },
+    "pkcs12-print-nocerts": {
+      "digest": "fb5131a6e964832a848100c519dd255799319186cad63e70707e3c28d2b6f0c8",
+      "wild": []
+    },
+    "pkcs12-print-nocerts-nokeys": {
+      "digest": "d0564ad80a0f7246d23f19d2e39c57e5465d12d313a4b99c1dddb0354505f401",
+      "wild": []
+    },
+    "pkcs12-print-nodes": {
+      "digest": "fbc07f93af378318285098541c2f8ebd6c8a4e58f967fc3e2f2b793c0f879c64",
+      "wild": []
+    },
+    "pkcs12-print-noenc-legacy": {
+      "digest": "49012cb28d8148a153e3b45e0fe7390a68e2b532fb1071b2b404d53920fec178",
+      "wild": []
+    },
+    "pkcs12-print-nokeys": {
+      "digest": "d4088fdb153e498204ea3a2b791992832acd01b94f624b16604242d9b49f6b6d",
+      "wild": []
+    },
+    "pkcs12-print-nokeys-info": {
+      "digest": "66c7717ee0afc8a053ddafd6c2b9a85b7f55a42f63de516c26c0d8ea1e675e2a",
+      "wild": []
+    },
+    "pkcs12-print-nokeys-no-client": {
+      "digest": "76f069a30515a5b8c01840f11ee759cf40e059702a2d6bd566ebe100ae753fd2",
+      "wild": []
+    },
+    "pkcs12-print-nomacver": {
+      "digest": "3822a77542c90850e088db83523e07646a0c24f4bdd2ad73f2fc1b2ba55bfd55",
+      "wild": []
+    },
+    "pkcs12-print-noout": {
+      "digest": "2979624bd0734e656a6a989a592170ed482743412faf70ac619d5f459af72f5e",
+      "wild": []
+    },
+    "pkcs12-print-noout-info": {
+      "digest": "7600c4407bd6f97d8683e7337f641fe6f5dc443a272500bc41937df20782779c",
+      "wild": []
+    },
+    "pkcs12-print-out": {
+      "digest": "dbbd29e8f1b5d5023257b1f635f0745dbd350f4d027076460281ba9413e72bff",
+      "wild": []
+    },
+    "pkcs12-print-out-missing-folder": {
+      "digest": "6078bfc815b3a98f2eec8454a80bcefa10b381ef6bd347fabbb72ea2c58f5480",
+      "wild": []
+    },
+    "pkcs12-prompt": {
+      "digest": "8d9c90ad5c960e7439aa80b7f518d960cb06526f5fa1435baf47241bcfc8dace",
+      "wild": []
+    },
+    "pkcs12-prompt-empty-answer": {
+      "digest": "d39ae04c9d14d8c8baacfbaf253fb2814512fa7558abab96fa4f1c3ce1dd1da5",
+      "wild": []
+    },
+    "pkcs12-prompt-no-answer": {
+      "digest": "a99dfa7226e71012fb93c1d3199f2c20018b7478e8bd266d780f73b6246ce670",
+      "wild": []
+    },
+    "pkcs12-prompt-no-mac": {
+      "digest": "ebf4d348a56d3c8f74796e30cada71d663698ecd86e694bc6f21c3561f327c3d",
+      "wild": []
+    },
+    "pkcs12-prompt-wrong": {
+      "digest": "aa1f068555de479f587214c2bcae15bdd0a320c7e933d02280d2bc2c04b32158",
+      "wild": []
+    },
+    "pkcs12-propquery-default": {
+      "digest": "20a7dc4d2c7c88463be8edb7dbf8c9b5bbda8da3defe1d7da7419e40bbec5105",
+      "wild": []
+    },
+    "pkcs12-propquery-other": {
+      "digest": "7697c9b621e690f96a2dd4d63b3fb0da51ba40644f586d4c1b897e6edbb386e9",
+      "wild": []
+    },
+    "pkcs12-propquery-other-clear": {
+      "digest": "1c164446612b267d82635134649938c71df18b1e7ab6ab66e9877294b05244e7",
+      "wild": []
+    },
+    "pkcs12-propquery-other-nomacver": {
+      "digest": "36b718a850aa0dc62ae740b379157c91905f0245db56c2a5e2c1b26c081118c4",
+      "wild": []
+    },
+    "pkcs12-provider-bogus": {
+      "digest": "a9cc6cc7d1d966c5306846b548beb90d9e7d41b8c5538f8bfe43763d119d2f97",
+      "wild": []
+    },
+    "pkcs12-provider-default": {
+      "digest": "48fa12a5785b7346c7d68ef8cdd8b80f190761087bd0ea7b9669ab16f88d5ed3",
+      "wild": []
+    },
+    "pkcs12-provider-path": {
+      "digest": "8aa5077f1c538b92c09a619dc2d0fd99b1391b51042be134aad176a110d405fa",
+      "wild": []
+    },
+    "pkcs12-provparam-bogus": {
+      "digest": "a64fab8e19faad407aa4dc9ed5a30629eae16755cb8dd1724fd2cc5b4854bf0d",
+      "wild": []
+    },
+    "pkcs12-rand": {
+      "digest": "bf493e3a93647386e86b419faf5cfe838a89b161f449ae79b612deb54133fc67",
+      "wild": []
+    },
+    "pkcs12-rand-after-extra": {
+      "digest": "87f68484b2ebf177c49835eb4d34916ef57085232fda88c19630d30dc9681ece",
+      "wild": []
+    },
+    "pkcs12-rand-before-cipher": {
+      "digest": "6131a93ebeacf49a49ef2813daa8324f6801b99fb5b5a171511600b0929ddcc5",
+      "wild": []
+    },
+    "pkcs12-rand-before-warnings": {
+      "digest": "3cd0ce90636e899f7745e12d00a89910f26b16b9de14d018dce906cd73a85fea",
+      "wild": []
+    },
+    "pkcs12-rand-missing": {
+      "digest": "3f8a015ae5d3a7c290c70cfade6827b1240ff818f04decbed53af18cc6bcf1af",
+      "wild": []
+    },
+    "pkcs12-read-2des-3des": {
+      "digest": "704a5d8b6497f0925f0f4c527febed32d89122e87c880f209e3a4d0a914de1a6",
+      "wild": []
+    },
+    "pkcs12-read-3des-2des": {
+      "digest": "a761a135f10b1ac91bc9de9b50bece7e58640bb5eaa8be96a70eb2070b86ffaf",
+      "wild": []
+    },
+    "pkcs12-read-aes128-aes192": {
+      "digest": "f7df02d0a960d407a7540aac230d6c7ea9aa27d32594ab14bfbdaa74cb90e976",
+      "wild": []
+    },
+    "pkcs12-read-csp-lmk-keyex": {
+      "digest": "5da35173d5d4279a9f6e8bf5fea7aa95a17dca67ad19df38a029fcf07d7b3a06",
+      "wild": []
+    },
+    "pkcs12-read-default": {
+      "digest": "738e00616661d19bbe27d3527460ba2058cf8a98bfcec0733c1fe127d4030291",
+      "wild": []
+    },
+    "pkcs12-read-descert": {
+      "digest": "a4cc2bd5cda4531d64ce711f46206f90ccda43d3d3922989dac226012010f5f8",
+      "wild": []
+    },
+    "pkcs12-read-descert-chain": {
+      "digest": "bf619411adaeb8afb9ba6b8f76751e91b64a47f9df19109c9b410d657c030fef",
+      "wild": []
+    },
+    "pkcs12-read-dh": {
+      "digest": "6bfb075dad3ef0d0dcb62cf6239e32ee78bf55e6151ddd9096168894a66c68ce",
+      "wild": []
+    },
+    "pkcs12-read-dhx": {
+      "digest": "1ebc0984fa606f1bdb7c6c89e3517b9939a46bff31f93a4669da1419dbf55c93",
+      "wild": []
+    },
+    "pkcs12-read-ed25519": {
+      "digest": "04eec398a44b49ce638741ffc6a970c8c67fb2d1eab5a128ab100d0f3e8082c6",
+      "wild": []
+    },
+    "pkcs12-read-ed448": {
+      "digest": "fd7b665dd75b0682b3fb2a81ac2ade874afc973dd2ff43ed9598d0111efd65da",
+      "wild": []
+    },
+    "pkcs12-read-empty": {
+      "digest": "967ff87d43f7733c3c49b49a984b388f2fa3f905ff35c47086ba156d295d491d",
+      "wild": []
+    },
+    "pkcs12-read-folder": {
+      "digest": "4cf9682dac5c884f3ca08d4ddeef9cb3b58753c72002f3aaee3cb0b17cb8e9b8",
+      "wild": []
+    },
+    "pkcs12-read-iter-1-3des": {
+      "digest": "aea91ec5502cfcdc5d486034897234ccb97ec483916f5cb3d1e800c726bbb112",
+      "wild": []
+    },
+    "pkcs12-read-iter-10000": {
+      "digest": "6902db89ba49f3f78d00ce4566dfc3ce5176c720df318875c276fedb6d98357a",
+      "wild": []
+    },
+    "pkcs12-read-jdktrust": {
+      "digest": "fd9476c7ca88e7a7887a29973636b049b8f4671dd9ca260e0f050222b29fde27",
+      "wild": []
+    },
+    "pkcs12-read-keysig": {
+      "digest": "049217244f32d5b5ff147ce32c2b11651dc765dc0344ab4e5ff08eadb6639bfc",
+      "wild": []
+    },
+    "pkcs12-read-legacy-des-cbc": {
+      "digest": "f1040e78fc4f8d69358ae1b8ce60e274a58862f605eb7079c1c834e1432f9551",
+      "wild": []
+    },
+    "pkcs12-read-legacy-descert": {
+      "digest": "36c6b956fdee639606925f59a689800c40a16f11b24839b8e1c1d47745f36969",
+      "wild": []
+    },
+    "pkcs12-read-legacy-legacy": {
+      "digest": "82d3f42c22606c3579e63bba75bb8f891689e101885adf5531913356595dfc35",
+      "wild": []
+    },
+    "pkcs12-read-legacy-pbe-md5-des": {
+      "digest": "11207ccc73882b24ab36d09bd93523ead37f7add24193015da4df4fe68605a17",
+      "wild": []
+    },
+    "pkcs12-read-legacy-pbe-sha1-des": {
+      "digest": "92e0e8a24259c4de228497acc3898d4646d6c378c71133d299c1e2d1f1f56203",
+      "wild": []
+    },
+    "pkcs12-read-legacy-pbe-sha1-rc2-128": {
+      "digest": "0420496aec3bda1332fc26e1d2ae6a204ca05b0c326c49198dbd54ead7f1d8de",
+      "wild": []
+    },
+    "pkcs12-read-legacy-pbe-sha1-rc2-40": {
+      "digest": "efa6f80be5f8bd92940921c8efcc20380df3b19ce9a7ecf069fde57f1078d867",
+      "wild": []
+    },
+    "pkcs12-read-legacy-pbe-sha1-rc2-64": {
+      "digest": "b4d488957a48b769d74bc1b2f081a91347d680777571f45078726f5ac2dd6b8a",
+      "wild": []
+    },
+    "pkcs12-read-legacy-pbe-sha1-rc4-128": {
+      "digest": "6fbb616e517e6e2fbaa4dac69b4c414545b01a6bf6030ce6fbee80b18b69c7ff",
+      "wild": []
+    },
+    "pkcs12-read-legacy-pbe-sha1-rc4-40": {
+      "digest": "f22f10c86c00b9b2bc7bf0d94d4257ddf275057e077bc1582f554ca221288645",
+      "wild": []
+    },
+    "pkcs12-read-macalg-blake2b512": {
+      "digest": "c0857f5391cb029931dac047965c04562a798a2031cbe2c263a2a40867256f18",
+      "wild": []
+    },
+    "pkcs12-read-macalg-blake2s256": {
+      "digest": "79cd976d327dac25b67de768bcdb8f13a2372f02cf112eb735e6dcc3791266aa",
+      "wild": []
+    },
+    "pkcs12-read-macalg-md5": {
+      "digest": "19b1543fbd01295e613991560609e81fe324553e260d086f39742448fef40c13",
+      "wild": []
+    },
+    "pkcs12-read-macalg-ripemd160": {
+      "digest": "1e9de90bc6ffadfd49325fe282d3ad9b5adbf721e6ef65ab101d55287d93f621",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha1": {
+      "digest": "6196b9b331cb6291c089d22ce7815a6dcdcc62fc69576cab9d1f2c366e87f27e",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha224": {
+      "digest": "683f4aab0c3e67e0aac08e2e3637c34463b7b3a2446f4945b6b09b89f05f822a",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha256": {
+      "digest": "de2e1c3950a46c79ab6923bb39f9b12b895181290462c3153d0aa50489b1b513",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha3-224": {
+      "digest": "78f6c71fa773bd71e3c8c6f11ce9a9a0f81fc6f3f5d74e43d6c1a31db24fef80",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha3-256": {
+      "digest": "551231ce67ca809535841d67022bbc817c9d99bcbd7398158f8570e03eac4023",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha3-384": {
+      "digest": "d513638c1837d31a6bf2b5187ab008bc19c6611fb6038a4ffcb9c955ebcf8a37",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha3-512": {
+      "digest": "5978b0108e688bc40fca51e257c5511dd4c6f7e862f6d70a41e47cb6475805af",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha384": {
+      "digest": "59daea1079970e5f2bda8faf5a584210647e98b8f675252afdc573e2b398c511",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha512": {
+      "digest": "cfde42d085af31fa96adca836b677b03c42504dceadbc5ad5a9b3267e5a66e2f",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha512-224": {
+      "digest": "2e472934aef5a7a91c53fd8f2b9403637f2b86c64d56eb183ba4889b40a26cd6",
+      "wild": []
+    },
+    "pkcs12-read-macalg-sha512-256": {
+      "digest": "ecc61f2d63f09bc6465163290e4c58bd28db9f7fc562925c59d695ac56863850",
+      "wild": []
+    },
+    "pkcs12-read-macsaltlen-32": {
+      "digest": "c667293e99b68f18a9d5d72aaa7e3efa27cef9df80e230f3e50f8e9e5f6b96a5",
+      "wild": []
+    },
+    "pkcs12-read-macsaltlen-8": {
+      "digest": "cb7e63742cd06c416438ed08a9c5b7a4bed3812d6f5816c47fd9bb014d135239",
+      "wild": []
+    },
+    "pkcs12-read-missing": {
+      "digest": "9e836b2a0d4d0651af09a5002528307dd4c8f344e5027f66a347ff54be4d7308",
+      "wild": []
+    },
+    "pkcs12-read-missing-before-rand": {
+      "digest": "a8ed3abe706d8bd9baa9038586ff98a5445884da0a08727598e2f616e75cb99f",
+      "wild": []
+    },
+    "pkcs12-read-ml-dsa-44": {
+      "digest": "c10df28c5cf9929c7b42eaee43465c13caeb7690dcd89fc27927a5472f2a2c68",
+      "wild": []
+    },
+    "pkcs12-read-ml-dsa-65": {
+      "digest": "46ddc5dacb301a30238ec5aedbddaa4933c63ce6c5c55a60b271a97d1798d01c",
+      "wild": []
+    },
+    "pkcs12-read-ml-dsa-87": {
+      "digest": "1e5da6beff9be203bf6925ac6bdc3468faa89438fcd2e6638c591e02578b54f0",
+      "wild": []
+    },
+    "pkcs12-read-ml-kem-1024": {
+      "digest": "982cfae2fd9af5ccd5a279aa8273802929571a63fca867be629ffd3f258939f6",
+      "wild": []
+    },
+    "pkcs12-read-ml-kem-512": {
+      "digest": "02ebdea49cd8c8efab5a089d51c925a26da5c123f0e9e37ae88f41996349a213",
+      "wild": []
+    },
+    "pkcs12-read-ml-kem-768": {
+      "digest": "a012fe6ed8e7a45b4a87922322ff9960ff0cf7cd688ecbce6a658fff00aab470",
+      "wild": []
+    },
+    "pkcs12-read-name-non-ascii": {
+      "digest": "028e2a092c0e69672d62f6150a8d282c20f6fe895e6b72b6dba4452c396e9ec4",
+      "wild": []
+    },
+    "pkcs12-read-nocerts": {
+      "digest": "9abdbb4a921bb8eb0e67328eb8b4d09de21d8ef58a7f25fd168b5c2fab4c3871",
+      "wild": []
+    },
+    "pkcs12-read-noiter": {
+      "digest": "2db81d848338fb550f47d364a784558fc6d2f54f13519cebebe51748a4367442",
+      "wild": []
+    },
+    "pkcs12-read-nokeys": {
+      "digest": "f3ea95673e700d31534343afcbc2489c0d6ad9632c129f291dd75746d50d4a0c",
+      "wild": []
+    },
+    "pkcs12-read-nomac": {
+      "digest": "90b6226adc963a5d722b12bcff7f8ed48e93dc3ecb616d5ad7254f442b1a90e5",
+      "wild": []
+    },
+    "pkcs12-read-nomac-3des": {
+      "digest": "9d5da606485ae84b6a6f15eee5d5f265a0944afb56e2f5f275c167cc3d7e80ff",
+      "wild": []
+    },
+    "pkcs12-read-nomaciter": {
+      "digest": "57abbf06e1365a8974224d6e62c8b150ae459668ada7068cea026e377251a611",
+      "wild": []
+    },
+    "pkcs12-read-none": {
+      "digest": "7b30885cb0e4efe066c6217d0ca675d48fc0943a9b1f3a203486669454ed0e64",
+      "wild": []
+    },
+    "pkcs12-read-not-pkcs12": {
+      "digest": "ba30a968fea6658f91143f583358e03c576ee5213f803f713be53e376b9ea80b",
+      "wild": []
+    },
+    "pkcs12-read-not-pkcs12-no-prompt": {
+      "digest": "ab4473a881144c67fc7a12175c84fa31c70fdbf96bb6727c49984414fa23396f",
+      "wild": []
+    },
+    "pkcs12-read-p-256": {
+      "digest": "2054d940a9738531fa6d12d3039e1776df09df45153bca9520370b28d072f10a",
+      "wild": []
+    },
+    "pkcs12-read-p-384": {
+      "digest": "2ba168dcc9e5e6ddbba8d4c68a65dd1a2b972b49ef1b1bab29b7afe422a3bc0a",
+      "wild": []
+    },
+    "pkcs12-read-p-521": {
+      "digest": "4456497a858642796043baa143760569286c13847141a97a241375ac9f691eac",
+      "wild": []
+    },
+    "pkcs12-read-password-empty": {
+      "digest": "4ad07407658c830a5decb4095bb78a0b6eee8818ce7a1e2eeece63a848aae520",
+      "wild": []
+    },
+    "pkcs12-read-password-long": {
+      "digest": "7e30647104bbce9473dc3b341e9cf2f9a2bb7110ecd11061580a2b6695e61213",
+      "wild": []
+    },
+    "pkcs12-read-password-non-ascii": {
+      "digest": "9f084ebd4260f1722b1f6ee3c730270eb44b04e9ac7d68ae39ddfc579477a8c8",
+      "wild": []
+    },
+    "pkcs12-read-password-non-ascii-aes": {
+      "digest": "4e30f53e48b90c04c106045c1ba30fb5be1eaae8a3d717114a6ba7172f4f2d98",
+      "wild": []
+    },
+    "pkcs12-read-passwords-bom": {
+      "digest": "0f42bd86ac5fda6310edab9492d5e1dda52c9f9a28dcb6ee6a37a914025913ee",
+      "wild": []
+    },
+    "pkcs12-read-passwords-emoji": {
+      "digest": "43712b2f1c2e6b062c55067f83404eaff65546106cc1e107be99bc5c85297084",
+      "wild": []
+    },
+    "pkcs12-read-passwords-fffe": {
+      "digest": "7e4ac5503394c213a5853c92a646a0f552ba08fc47263bf591368cfad7e3cd69",
+      "wild": []
+    },
+    "pkcs12-read-passwords-long": {
+      "digest": "b0ae6a04d8e6ede31080812ed353a48f78ad801893c55fac3880b37bbf26a4d1",
+      "wild": []
+    },
+    "pkcs12-read-passwords-mixed-widths": {
+      "digest": "e62b4d3c05c4d8bc1f99607cb1f87c6af1ef9111d0b407284d4770a2b7ec29ef",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-hmac-sha3-256": {
+      "digest": "3d6377fc1b77f987bababa99fce8263661fd98a557ec918aa053ccbddde62797",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-hmac-sha512": {
+      "digest": "c39e3916280a5373c238d98381e99d5d87541c30cad313b99ca03f8cd150758d",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-nomaciter": {
+      "digest": "9a5fa33d3483932b417122c1d7f5fdc914ec266762fe60a1fd1f9670bda8ce36",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha1": {
+      "digest": "a9882bfe3099d1c1df96f4cf8eca7d0b124e8fdf7336d83559ad604afc557228",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha224": {
+      "digest": "b6762cc9515740e7d9f184b1f0dd22eafbf92aa8871c4ae4b8188fc34a1dc355",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha256": {
+      "digest": "1e0182123d8341944fe29af5a8c4cca9b29aae30af2d24e15faeaa78b2992195",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha3-224": {
+      "digest": "45f0de3a38a517a1164d3a3f716e61f5c8e135aec97f94b0949d107aabe25c4d",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha3-256": {
+      "digest": "e1d556ce871cf2b6571506ea2b75e2abc07b3f911a916f6af27698fc8000c33a",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha3-384": {
+      "digest": "07530a2ea52a8169e779a5cf24eb23b3241dfb78ada83c1819e95667393abf17",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha3-512": {
+      "digest": "b1f0ea54181f5e2a607071cd55939ea0ceeaddea62e6ac5abe1c31c72f3871fc",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha384": {
+      "digest": "bfdfa65c100995a9631eb43a12499361a9dd38a58741d1e3959d5219b5c5e547",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha512": {
+      "digest": "ab6dbfb3a43a9f67041cbcd6ce3ce38e7c6828baf0199c7c8023d577b0207742",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha512-224": {
+      "digest": "2129d73d82b28914e79febc1b20132b2c799f780172ea02306d0ea765de8d998",
+      "wild": []
+    },
+    "pkcs12-read-pbmac1-sha512-256": {
+      "digest": "08a8525b15f52000a6782136b2aab5f2c5433c2fa5fd66c2b77890726c2361c6",
+      "wild": []
+    },
+    "pkcs12-read-pem": {
+      "digest": "f171aa3314bf42567cdaecce9ecfcd617eac2a703ce03a2d810773942e25497c",
+      "wild": []
+    },
+    "pkcs12-read-rfc9579-a-1": {
+      "digest": "84a0afe11c5ffb8932bca9a9011b91f64106a0f7bc3fd7e3f79a4a5de72db9f0",
+      "wild": []
+    },
+    "pkcs12-read-rfc9579-a-2": {
+      "digest": "224caf94a6ea99db9bc13d365c9fe9d95869925f9c7d4e97b24ed18d04e45ae6",
+      "wild": []
+    },
+    "pkcs12-read-rfc9579-a-3": {
+      "digest": "c80e0f9e0a533c0771f445311016c500f33577479db283049f159bc42ef26c4c",
+      "wild": []
+    },
+    "pkcs12-read-rfc9579-a-4": {
+      "digest": "8753de76abf20467c5acd3357c151295c100065535156a633436fb5cae8523c4",
+      "wild": []
+    },
+    "pkcs12-read-rfc9579-a-5": {
+      "digest": "710507b3b229b5361d0c2fca9846fb7c55c8638251161ce90e56b184651f82b6",
+      "wild": []
+    },
+    "pkcs12-read-rsa-2048": {
+      "digest": "823b12baddd095862dfa97d09187c0a406eee6ec288afc5d2ff3e314010bb2c7",
+      "wild": []
+    },
+    "pkcs12-read-rsa-pss": {
+      "digest": "b481bf3d2a98f1a7898e2243b1a5f475724a994903856605f09cdea804df38a7",
+      "wild": []
+    },
+    "pkcs12-read-slh-dsa-sha2-128s": {
+      "digest": "a251889d40c2664a8d5d005cd6f7575e23887e5a46da4a45973b8d3b65c8b4a2",
+      "wild": []
+    },
+    "pkcs12-read-slh-dsa-shake-256f": {
+      "digest": "12a119d56ea7e21bf7988963fdfd70542282f00637260b2f398092fb5a6618ae",
+      "wild": []
+    },
+    "pkcs12-read-truncated": {
+      "digest": "b278367ae5def841d39a0e9b2a274df912b52941579d69545a0d2217f19ec1fe",
+      "wild": []
+    },
+    "pkcs12-read-x25519": {
+      "digest": "d2fadb47c1458cec27c8af0728c25d891593d3a0c77e4975c4b1ba8c134fea7c",
+      "wild": []
+    },
+    "pkcs12-read-x448": {
+      "digest": "0eace487b1625a262ba101d6e3c86d01f6591d98085393db2cb501d72e61d59d",
+      "wild": []
+    },
+    "pkcs12-two-ciphers": {
+      "digest": "b10767e1a6f787eb4f04c0d7b82c6c5b03bf31b0cb3e0ddca064bd019f7370d3",
+      "wild": []
+    },
+    "pkcs12-two-unknown": {
+      "digest": "b0cbc8c71a6cbc066e8f2916723c655bbf059b92fd34000af519c1614814615e",
+      "wild": []
+    },
+    "pkcs12-two-unknown-before-keypbe": {
+      "digest": "1b0e8dd430bbe139b4ed589aa67841c1e2056fe01baa93e4134da551178c5768",
+      "wild": []
+    },
+    "pkcs12-twopass": {
+      "digest": "6b0f57e6968dcdde29dd09c685f894598d8df946cedd573a6d4a8251b0c5f85e",
+      "wild": []
+    },
+    "pkcs12-twopass-after-warning": {
+      "digest": "f395b392d4d99c93fd8942b12301cac157885f4fc676ac8082bdf5a8347a9fae",
+      "wild": []
+    },
+    "pkcs12-twopass-encryption-password": {
+      "digest": "a82f66c924331283f9a91e766c8d344ed6dfc9ec60b861118bb35fe7729a9471",
+      "wild": []
+    },
+    "pkcs12-twopass-mac-password": {
+      "digest": "efcafe004cd7d92c6877a8a9d92e8f7b46d863d2557eba412f8dc7d4170cebf0",
+      "wild": []
+    },
+    "pkcs12-twopass-nomacver": {
+      "digest": "1e1fcd51dda39accf0714f4f33b358267518fab12dec4bdd780c217b2fae6a0a",
+      "wild": []
+    },
+    "pkcs12-twopass-one-answer": {
+      "digest": "28e42aef765a848a451109779596f17420d39b4e4394834beb51569aa49b9816",
+      "wild": []
+    },
+    "pkcs12-twopass-passin": {
+      "digest": "10fb576b8ce2d1560a5cb800c1e112336466c273aac9c12d513adede0f1a559e",
+      "wild": []
+    },
+    "pkcs12-twopass-password": {
+      "digest": "49f6e441415c4a5f43293251724efc17189532cd5107f98fc31cb9e7bac17d24",
+      "wild": []
+    },
+    "pkcs12-twopass-swapped": {
+      "digest": "6441eb0f00b773566231ac9a3f5ee908e12bc248bd47d7da3e9e175cc7819819",
+      "wild": []
+    },
+    "pkcs12-unknown-cipher-des": {
+      "digest": "75b3b59eccdba0f29d95d7290b80e77e714e7a34ddfd44c4acdc296b78502b0c",
+      "wild": []
+    },
+    "pkcs12-unknown-cipher-digest": {
+      "digest": "67143f7dd7a4a507cdacb91874be75512607c144977450f4d7db022e9b58972d",
+      "wild": []
+    },
+    "pkcs12-unknown-option": {
+      "digest": "c82afb2b0732587fff0aca54fb5e6edc7f39cc59d431af3fad60dc9a05b6322f",
+      "wild": []
+    },
+    "pkcs12-unknown-option-help": {
+      "digest": "b03d5ea69d770aa54d1f0c1fbd194ed110430fd76c76daef5ae66b6e8d46eda2",
+      "wild": []
+    },
+    "pkcs12-warn-caname": {
+      "digest": "a44006f66c3aea81cb5179f44ad4abfd06c9dbe8136984a2a6bb189cc7c0a3af",
+      "wild": []
+    },
+    "pkcs12-warn-certpbe-aes": {
+      "digest": "d345073cd05b93a3bd064e725270b652401bc0887e5d71a0aea5c7b6523c7700",
+      "wild": []
+    },
+    "pkcs12-warn-certpbe-long-name": {
+      "digest": "a4a747e804abad7b5c742d9d87c65d794c493ec06f2ae6fe02723d4e9e0b6cbd",
+      "wild": []
+    },
+    "pkcs12-warn-certpbe-nomac": {
+      "digest": "07d657e69bf22fc3e4d56d06f9e8a0a48c323120a7a32381d481da3763b8db28",
+      "wild": []
+    },
+    "pkcs12-warn-certpbe-none": {
+      "digest": "da24664a1f5f4f600b9d9b04c61bdb53b9fee1889707c3da36a8e65b5f00f960",
+      "wild": []
+    },
+    "pkcs12-warn-certpbe-oid": {
+      "digest": "419743f721c4989cd60c4faec05597dd1b19f2e187ee040782d7b0e5660a3c4e",
+      "wild": []
+    },
+    "pkcs12-warn-chain": {
+      "digest": "f34610f8ed16fd86ed8437f9ef4fac292642f278d07c964f43c61bc2c85fab4d",
+      "wild": []
+    },
+    "pkcs12-warn-descert": {
+      "digest": "0c5a968c862aa831f65cc4d9bcbf41d5d7dbf80669ab52352582bf065fd061e4",
+      "wild": []
+    },
+    "pkcs12-warn-descert-nomac": {
+      "digest": "f6d228d389452b656428432dfa25ed5cff6835544fdf1b4b7778d3489aed31a6",
+      "wild": []
+    },
+    "pkcs12-warn-descert-none": {
+      "digest": "30e30ee79f7c1d450ff6858c9c45951b9cb4cc984eaa55398ae2c94b8ec291c5",
+      "wild": []
+    },
+    "pkcs12-warn-export-options": {
+      "digest": "471a2090fb0b23977c9c499366189af035585228eba33cedf3b75e3aa84ca805",
+      "wild": []
+    },
+    "pkcs12-warn-iter": {
+      "digest": "a3ab8c893ea06cb6eae31629d46ab4f2611612ebd09a05d631b9ca79fe920b6f",
+      "wild": []
+    },
+    "pkcs12-warn-iter-1": {
+      "digest": "e322dd5869f025b1d9e9f7db8f0ed08802919fdae009c4993f579ab714004ff7",
+      "wild": []
+    },
+    "pkcs12-warn-iter-1-nomac": {
+      "digest": "0e9311666aad8503f2cf28265818f840cb183a6924106338523c51936b507178",
+      "wild": []
+    },
+    "pkcs12-warn-iter-noiter": {
+      "digest": "bea9f1f4652a5f0c1246660ee9ea52c580861d960351a4ec721a432019ac4103",
+      "wild": []
+    },
+    "pkcs12-warn-jdktrust": {
+      "digest": "9892606fa50d3c51b0a16df41906465a1bd59eb600d9dc3eab5e9062c985092a",
+      "wild": []
+    },
+    "pkcs12-warn-keyex": {
+      "digest": "a33d90a156fc1ac7d140fd5d25c74044106a1eae5099fbde597e46bd6944b04b",
+      "wild": []
+    },
+    "pkcs12-warn-keyex-keysig": {
+      "digest": "471219d3604d3274a2a6ccef46102d9b602d2527614f67ce30064e968bd0c8ce",
+      "wild": []
+    },
+    "pkcs12-warn-keypbe-aes": {
+      "digest": "8f0d97864bd7875ee95ff0eed64daeaf97a5717fe35dfbfe862e9a6b58c8d077",
+      "wild": []
+    },
+    "pkcs12-warn-keypbe-none": {
+      "digest": "9c87dec03d311ebb86190a732cafe1aa03bcf89815140418a4044651e701623f",
+      "wild": []
+    },
+    "pkcs12-warn-keysig": {
+      "digest": "f6c50a12a3febbd58117fe0debeba9c161533d11ac35e9ded6d62c57942a21ed",
+      "wild": []
+    },
+    "pkcs12-warn-keysig-keyex": {
+      "digest": "3d58a4813520ad1e7e0f962a469924a86c3604f13a571b919073d1feaa0f48f2",
+      "wild": []
+    },
+    "pkcs12-warn-legacy": {
+      "digest": "0ab0dcdc2a7c5ff069831dd889aed754d128d267baad66ec68a87489724da1da",
+      "wild": []
+    },
+    "pkcs12-warn-macalg": {
+      "digest": "8f16c208ad4f69062a389da0a8c6322251da296de2670695926f934e2059bae4",
+      "wild": []
+    },
+    "pkcs12-warn-macalg-unknown": {
+      "digest": "9e72720418534c052c058114e226091369df9b222f4f79a9b08e935fb7ba36b7",
+      "wild": []
+    },
+    "pkcs12-warn-maciter": {
+      "digest": "1892045956044b175526431851cd30566df2d86e3698caf59f2a6b1b648034f5",
+      "wild": []
+    },
+    "pkcs12-warn-macsaltlen": {
+      "digest": "a46d1a5140c2317a04368dbb82f2ae49baaa69ffce368bf84fe5afe0722d0838",
+      "wild": []
+    },
+    "pkcs12-warn-macsaltlen-back": {
+      "digest": "cb7b093304aae2d0d2643b2fe519de4ac2d7f090d0e451f38198ef2eef74ddcd",
+      "wild": []
+    },
+    "pkcs12-warn-macsaltlen-default": {
+      "digest": "b07b953145d65626f4220076544d7cd99885ad9abbf4bd044bca3d1c96f7bc4f",
+      "wild": []
+    },
+    "pkcs12-warn-noiter": {
+      "digest": "3da2357dc0b298b83d7343fe9379ec20e84cd453475f86a5d888760cfe6d35e0",
+      "wild": []
+    },
+    "pkcs12-warn-nomac": {
+      "digest": "44e5f5351de38d8630d5514a1f6c13e74cb43ec9b6c3abeb4cab83e52ad5ede9",
+      "wild": []
+    },
+    "pkcs12-warn-nomac-certpbe": {
+      "digest": "269cdff4099c3572e1e98f789eb2c23efd3d6a036703b2f47807d3e073a3f317",
+      "wild": []
+    },
+    "pkcs12-warn-nomac-descert": {
+      "digest": "dbc74b19210f5cd6f5e9049e4a97b5c88cc4b8a929de9f71244033b63b96c00d",
+      "wild": []
+    },
+    "pkcs12-warn-nomac-iter-descert": {
+      "digest": "1575177fbc8546451adb43056db27a4efdcef56bb4adc554e0deecab4340be60",
+      "wild": []
+    },
+    "pkcs12-warn-nomac-nomaciter": {
+      "digest": "58d813f5e181ea14ce65e4776bfce8555cc121fd41f0cefdb1e98a991b8785e3",
+      "wild": []
+    },
+    "pkcs12-warn-nomaciter": {
+      "digest": "280cac42353a8b26f4a90daf38ab38b554ef5dfba73a694266fbb046325705a8",
+      "wild": []
+    },
+    "pkcs12-warn-nomaciter-iter": {
+      "digest": "932aace74b28aa1c79bd812009a500f92cc7f5e2fa34d01233de888c47673cf0",
+      "wild": []
+    },
+    "pkcs12-warn-nomaciter-maciter": {
+      "digest": "813ac833ff999dde4ee9017c75274ff6d3f4c56f5df394c65cb98708fad447ee",
+      "wild": []
+    },
+    "pkcs12-warn-nomaciter-nomac": {
+      "digest": "b226ccd38af9af895149a128da7434babb165c945d073fbf846418401f826913",
+      "wild": []
+    },
+    "pkcs12-warn-none-descert": {
+      "digest": "4074549d722d480893831cd58e2a91ff47e40ac5818dbf04d327bbfa61f413df",
+      "wild": []
+    },
+    "pkcs12-warn-pbmac1": {
+      "digest": "34fe81a7aa135c1783ac91cd9af3bde822a487a64fc5e9ecd1c0eee9cce82e61",
+      "wild": []
+    },
+    "pkcs12-warn-trust": {
+      "digest": "9ee6a31233328286cc68583fbacfc005dfe7239fa9d85a93ef11db39b12731d2",
+      "wild": []
+    },
+    "pkcs12-wrong-password": {
+      "digest": "569e4b6802cf8b30ed7109b2e40439260969cda96b7386be3d6f2e4e900dac34",
+      "wild": []
+    },
+    "pkcs12-wrong-password-info": {
+      "digest": "de833ae274e6bb99cbda225c2cfa26552291e589d2264944f91843ded1960c86",
+      "wild": []
+    },
+    "pkcs12-wrong-password-nomacver": {
+      "digest": "f6ddcff574b36fd76d987348874313bfa887199211dd54ea03d7b3989f2013ab",
+      "wild": []
+    },
+    "pkcs12-wrong-password-nomacver-info": {
+      "digest": "35c68103287abbcaa26515f21395118ac14dfbd6051955d0f507734d4e10ecae",
+      "wild": []
+    },
+    "pkcs12-wrong-password-out": {
+      "digest": "962439cbeb9adf22df23336ae1aa9451cbc6a340d1afb285ce3415228641b6a7",
+      "wild": []
     }
   }
 }

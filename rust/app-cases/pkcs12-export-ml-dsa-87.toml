@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-export", "-in", "pkcs12/keys/ML-DSA-87/cert.pem", "-inkey", "pkcs12/keys/ML-DSA-87/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "ML-DSA-87 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]
+status.code = 0
+fs.sandbox = true

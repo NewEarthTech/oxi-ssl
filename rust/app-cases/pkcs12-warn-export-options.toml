@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-chain", "-untrusted", "u", "-certfile", "c", "-passcerts", "pass:p", "-caname", "a", "-CSP", "b", "-LMK", "-keyex", "-keysig", "-keypbe", "NONE", "-certpbe", "NONE", "-descert", "-macalg", "sha1", "-pbmac1_pbkdf2", "-pbmac1_pbkdf2_md", "sha1", "-iter", "5", "-noiter", "-nomaciter", "-maciter", "-macsaltlen", "4", "-nomac", "-jdktrust", "anyExtendedKeyUsage", "-inkey", "k", "-CAfile", "f", "-CApath", ".", "-CAstore", "s", "-no-CAfile", "-no-CApath", "-no-CAstore", "-name", "n"]
+status.code = 0
+fs.sandbox = true

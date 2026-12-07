@@ -3694,6 +3694,135 @@
     ],
     "x509-x509toreq-extfile": [
       "stderr"
+    ],
+    "pkcs12-rand-before-cipher": [
+      "stderr"
+    ],
+    "pkcs12-key-pem-prompt-after-import": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc4-40": [
+      "stderr"
+    ],
+    "pkcs12-export-chain-cafile-missing": [
+      "stderr"
+    ],
+    "pkcs12-key-pem-prompt-no-answer": [
+      "stderr"
+    ],
+    "pkcs12-export-caname-outside-bmp": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-not-certificates": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-des-cbc": [
+      "stderr"
+    ],
+    "pkcs12-key-pem-prompt-short": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc4-128": [
+      "stderr"
+    ],
+    "pkcs12-export-chain-before-certfile": [
+      "stderr"
+    ],
+    "pkcs12-export-macalg-unknown-after-prompt": [
+      "stderr"
+    ],
+    "pkcs12-export-untrusted-not-certificates": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-legacy": [
+      "stderr"
+    ],
+    "pkcs12-read-truncated": [
+      "stderr"
+    ],
+    "pkcs12-rand-before-warnings": [
+      "stderr"
+    ],
+    "pkcs12-provider-bogus": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-md5-des": [
+      "stderr"
+    ],
+    "pkcs12-legacy-password-nomacver": [
+      "stderr"
+    ],
+    "pkcs12-read-not-pkcs12": [
+      "stderr"
+    ],
+    "pkcs12-rand-missing": [
+      "stderr"
+    ],
+    "pkcs12-export-jdktrust-unknown": [
+      "stderr"
+    ],
+    "pkcs12-twopass-mac-password": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc2-40": [
+      "stderr"
+    ],
+    "pkcs12-export-inkey-encrypted-wrong": [
+      "stderr"
+    ],
+    "pkcs12-wrong-password-nomacver": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-des": [
+      "stderr"
+    ],
+    "pkcs12-export-pbmac1-md-unknown": [
+      "stderr"
+    ],
+    "pkcs12-export-inkey-encrypted-no-answer": [
+      "stderr"
+    ],
+    "pkcs12-key-wrong-password": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc2-64": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc2-128": [
+      "stderr"
+    ],
+    "pkcs12-export-macalg-shake": [
+      "stderr"
+    ],
+    "pkcs12-export-name-outside-bmp": [
+      "stderr"
+    ],
+    "pkcs12-read-not-pkcs12-no-prompt": [
+      "stderr"
+    ],
+    "pkcs12-read-missing-before-rand": [
+      "stderr"
+    ],
+    "pkcs12-wrong-password-nomacver-info": [
+      "stderr"
+    ],
+    "pkcs12-propquery-other-nomacver": [
+      "stderr"
+    ],
+    "pkcs12-read-missing": [
+      "stderr"
+    ],
+    "pkcs12-key-pem-prompt-mismatch": [
+      "stderr"
+    ],
+    "pkcs12-export-in-not-certificates": [
+      "stderr"
+    ],
+    "pkcs12-read-folder": [
+      "stderr"
+    ],
+    "pkcs12-read-pem": [
+      "stderr"
     ]
   },
   "fresh": [
@@ -3702,7 +3831,8 @@
     "verify",
     "x509",
     "sessions",
-    "cms"
+    "cms",
+    "pkcs12"
   ],
   "recorded": [
     "dgst-sha1",
@@ -9000,6 +9130,352 @@
     "cms-sign-long-line",
     "cms-encrypt-recip-before-encrypt",
     "cms-verify-retcode-signer-not-found",
-    "cms-verify-retcode-not-signed"
+    "cms-verify-retcode-not-signed",
+    "pkcs12-help",
+    "pkcs12-unknown-option",
+    "pkcs12-unknown-option-help",
+    "pkcs12-unknown-cipher-des",
+    "pkcs12-unknown-cipher-digest",
+    "pkcs12-two-ciphers",
+    "pkcs12-two-unknown",
+    "pkcs12-two-unknown-before-keypbe",
+    "pkcs12-extra",
+    "pkcs12-extra-unknown",
+    "pkcs12-needs-value",
+    "pkcs12-keypbe-unknown",
+    "pkcs12-certpbe-unknown",
+    "pkcs12-keypbe-before-help",
+    "pkcs12-keypbe-after-unknown",
+    "pkcs12-keypbe-before-two-unknown",
+    "pkcs12-keypbe-first",
+    "pkcs12-keypbe-none-lower",
+    "pkcs12-keypbe-alias",
+    "pkcs12-keypbe-case",
+    "pkcs12-keypbe-lower-short-name",
+    "pkcs12-iter-zero",
+    "pkcs12-iter-negative",
+    "pkcs12-iter-not-number",
+    "pkcs12-iter-range",
+    "pkcs12-macsaltlen-zero",
+    "pkcs12-capath-missing",
+    "pkcs12-twopass-passin",
+    "pkcs12-twopass-password",
+    "pkcs12-twopass-after-warning",
+    "pkcs12-passin-bogus",
+    "pkcs12-passin-bogus-after-warning",
+    "pkcs12-passin-file",
+    "pkcs12-passin-file-missing",
+    "pkcs12-password",
+    "pkcs12-password-over-passin",
+    "pkcs12-password-over-passin-wrong",
+    "pkcs12-rand-missing",
+    "pkcs12-rand-before-cipher",
+    "pkcs12-rand-before-warnings",
+    "pkcs12-rand-after-extra",
+    "pkcs12-rand",
+    "pkcs12-provider-default",
+    "pkcs12-provider-bogus",
+    "pkcs12-provider-path",
+    "pkcs12-propquery-default",
+    "pkcs12-propquery-other",
+    "pkcs12-propquery-other-nomacver",
+    "pkcs12-propquery-other-clear",
+    "pkcs12-provparam-bogus",
+    "pkcs12-warn-export-options",
+    "pkcs12-warn-keyex",
+    "pkcs12-warn-keysig",
+    "pkcs12-warn-keysig-keyex",
+    "pkcs12-warn-keyex-keysig",
+    "pkcs12-warn-keypbe-none",
+    "pkcs12-warn-keypbe-aes",
+    "pkcs12-warn-certpbe-none",
+    "pkcs12-warn-certpbe-aes",
+    "pkcs12-warn-certpbe-oid",
+    "pkcs12-warn-certpbe-long-name",
+    "pkcs12-warn-descert",
+    "pkcs12-warn-descert-none",
+    "pkcs12-warn-none-descert",
+    "pkcs12-warn-macalg",
+    "pkcs12-warn-macalg-unknown",
+    "pkcs12-warn-iter",
+    "pkcs12-warn-iter-noiter",
+    "pkcs12-warn-noiter",
+    "pkcs12-warn-nomaciter",
+    "pkcs12-warn-nomaciter-iter",
+    "pkcs12-warn-iter-1",
+    "pkcs12-warn-nomaciter-maciter",
+    "pkcs12-warn-maciter",
+    "pkcs12-warn-macsaltlen-default",
+    "pkcs12-warn-macsaltlen",
+    "pkcs12-warn-macsaltlen-back",
+    "pkcs12-warn-nomac",
+    "pkcs12-warn-nomac-nomaciter",
+    "pkcs12-warn-nomaciter-nomac",
+    "pkcs12-warn-nomac-descert",
+    "pkcs12-warn-descert-nomac",
+    "pkcs12-warn-nomac-certpbe",
+    "pkcs12-warn-certpbe-nomac",
+    "pkcs12-warn-nomac-iter-descert",
+    "pkcs12-warn-iter-1-nomac",
+    "pkcs12-warn-pbmac1",
+    "pkcs12-warn-jdktrust",
+    "pkcs12-warn-legacy",
+    "pkcs12-warn-caname",
+    "pkcs12-warn-chain",
+    "pkcs12-warn-trust",
+    "pkcs12-export-warn-import-options",
+    "pkcs12-read-rsa-2048",
+    "pkcs12-read-rsa-pss",
+    "pkcs12-read-p-256",
+    "pkcs12-read-p-384",
+    "pkcs12-read-p-521",
+    "pkcs12-read-ed25519",
+    "pkcs12-read-ed448",
+    "pkcs12-read-x25519",
+    "pkcs12-read-x448",
+    "pkcs12-read-ml-kem-512",
+    "pkcs12-read-ml-kem-768",
+    "pkcs12-read-ml-kem-1024",
+    "pkcs12-read-ml-dsa-44",
+    "pkcs12-read-ml-dsa-65",
+    "pkcs12-read-ml-dsa-87",
+    "pkcs12-read-slh-dsa-sha2-128s",
+    "pkcs12-read-slh-dsa-shake-256f",
+    "pkcs12-read-dh",
+    "pkcs12-read-dhx",
+    "pkcs12-read-default",
+    "pkcs12-read-descert",
+    "pkcs12-read-descert-chain",
+    "pkcs12-read-3des-2des",
+    "pkcs12-read-2des-3des",
+    "pkcs12-read-none",
+    "pkcs12-read-aes128-aes192",
+    "pkcs12-read-nomac",
+    "pkcs12-read-nomac-3des",
+    "pkcs12-read-noiter",
+    "pkcs12-read-nomaciter",
+    "pkcs12-read-iter-10000",
+    "pkcs12-read-iter-1-3des",
+    "pkcs12-read-macalg-sha1",
+    "pkcs12-read-macalg-sha224",
+    "pkcs12-read-macalg-sha256",
+    "pkcs12-read-macalg-sha384",
+    "pkcs12-read-macalg-sha512",
+    "pkcs12-read-macalg-sha512-224",
+    "pkcs12-read-macalg-sha512-256",
+    "pkcs12-read-macalg-sha3-224",
+    "pkcs12-read-macalg-sha3-256",
+    "pkcs12-read-macalg-sha3-384",
+    "pkcs12-read-macalg-sha3-512",
+    "pkcs12-read-macalg-md5",
+    "pkcs12-read-macalg-ripemd160",
+    "pkcs12-read-macalg-blake2b512",
+    "pkcs12-read-macalg-blake2s256",
+    "pkcs12-read-pbmac1-sha1",
+    "pkcs12-read-pbmac1-sha224",
+    "pkcs12-read-pbmac1-sha256",
+    "pkcs12-read-pbmac1-sha384",
+    "pkcs12-read-pbmac1-sha512",
+    "pkcs12-read-pbmac1-sha512-224",
+    "pkcs12-read-pbmac1-sha512-256",
+    "pkcs12-read-pbmac1-sha3-224",
+    "pkcs12-read-pbmac1-sha3-256",
+    "pkcs12-read-pbmac1-sha3-384",
+    "pkcs12-read-pbmac1-sha3-512",
+    "pkcs12-read-pbmac1-hmac-sha512",
+    "pkcs12-read-pbmac1-hmac-sha3-256",
+    "pkcs12-read-pbmac1-nomaciter",
+    "pkcs12-read-macsaltlen-8",
+    "pkcs12-read-macsaltlen-32",
+    "pkcs12-read-legacy-descert",
+    "pkcs12-read-nokeys",
+    "pkcs12-read-nocerts",
+    "pkcs12-read-csp-lmk-keyex",
+    "pkcs12-read-keysig",
+    "pkcs12-read-jdktrust",
+    "pkcs12-read-name-non-ascii",
+    "pkcs12-read-password-empty",
+    "pkcs12-read-password-non-ascii",
+    "pkcs12-read-password-non-ascii-aes",
+    "pkcs12-read-password-long",
+    "pkcs12-read-legacy-pbe-sha1-rc2-40",
+    "pkcs12-read-legacy-pbe-sha1-rc2-128",
+    "pkcs12-read-legacy-pbe-sha1-rc4-128",
+    "pkcs12-read-legacy-pbe-sha1-rc4-40",
+    "pkcs12-read-legacy-pbe-sha1-des",
+    "pkcs12-read-legacy-pbe-md5-des",
+    "pkcs12-read-legacy-pbe-sha1-rc2-64",
+    "pkcs12-read-legacy-des-cbc",
+    "pkcs12-read-legacy-legacy",
+    "pkcs12-read-passwords-bom",
+    "pkcs12-read-passwords-emoji",
+    "pkcs12-read-passwords-fffe",
+    "pkcs12-read-passwords-mixed-widths",
+    "pkcs12-read-passwords-long",
+    "pkcs12-read-rfc9579-a-1",
+    "pkcs12-read-rfc9579-a-2",
+    "pkcs12-read-rfc9579-a-3",
+    "pkcs12-read-rfc9579-a-4",
+    "pkcs12-read-rfc9579-a-5",
+    "pkcs12-print-nokeys",
+    "pkcs12-print-nocerts",
+    "pkcs12-print-clcerts",
+    "pkcs12-print-cacerts",
+    "pkcs12-print-clcerts-cacerts",
+    "pkcs12-print-clcerts-nokeys",
+    "pkcs12-print-noout",
+    "pkcs12-print-noout-info",
+    "pkcs12-print-nokeys-info",
+    "pkcs12-print-nodes",
+    "pkcs12-print-noenc-legacy",
+    "pkcs12-print-nomacver",
+    "pkcs12-print-nocerts-nokeys",
+    "pkcs12-print-out",
+    "pkcs12-print-out-missing-folder",
+    "pkcs12-print-nokeys-no-client",
+    "pkcs12-print-attributes",
+    "pkcs12-print-attributes-clcerts",
+    "pkcs12-print-bags-info",
+    "pkcs12-print-bags-noout",
+    "pkcs12-print-bags-nocerts",
+    "pkcs12-print-bags-nokeys",
+    "pkcs12-print-bags-clcerts",
+    "pkcs12-print-bags-nomacver",
+    "pkcs12-read-missing",
+    "pkcs12-read-missing-before-rand",
+    "pkcs12-read-not-pkcs12",
+    "pkcs12-read-not-pkcs12-no-prompt",
+    "pkcs12-read-truncated",
+    "pkcs12-read-empty",
+    "pkcs12-read-folder",
+    "pkcs12-read-pem",
+    "pkcs12-wrong-password",
+    "pkcs12-wrong-password-info",
+    "pkcs12-wrong-password-nomacver",
+    "pkcs12-wrong-password-nomacver-info",
+    "pkcs12-wrong-password-out",
+    "pkcs12-empty-password",
+    "pkcs12-empty-password-nomacver",
+    "pkcs12-legacy-password",
+    "pkcs12-legacy-password-nomacver",
+    "pkcs12-prompt",
+    "pkcs12-prompt-empty-answer",
+    "pkcs12-prompt-no-answer",
+    "pkcs12-prompt-wrong",
+    "pkcs12-prompt-no-mac",
+    "pkcs12-twopass",
+    "pkcs12-twopass-swapped",
+    "pkcs12-twopass-one-answer",
+    "pkcs12-twopass-nomacver",
+    "pkcs12-twopass-mac-password",
+    "pkcs12-twopass-encryption-password",
+    "pkcs12-key-wrong-password-noout",
+    "pkcs12-key-wrong-password-nokeys",
+    "pkcs12-key-wrong-password",
+    "pkcs12-key-pem-prompt-no-answer",
+    "pkcs12-key-pem-prompt-short",
+    "pkcs12-key-pem-prompt-mismatch",
+    "pkcs12-key-pem-prompt-after-import",
+    "pkcs12-export-rsa-2048",
+    "pkcs12-export-rsa-pss",
+    "pkcs12-export-p-256",
+    "pkcs12-export-p-384",
+    "pkcs12-export-p-521",
+    "pkcs12-export-ed25519",
+    "pkcs12-export-ed448",
+    "pkcs12-export-x25519",
+    "pkcs12-export-x448",
+    "pkcs12-export-ml-kem-512",
+    "pkcs12-export-ml-kem-768",
+    "pkcs12-export-ml-kem-1024",
+    "pkcs12-export-ml-dsa-44",
+    "pkcs12-export-ml-dsa-65",
+    "pkcs12-export-ml-dsa-87",
+    "pkcs12-export-slh-dsa-sha2-128s",
+    "pkcs12-export-slh-dsa-shake-256f",
+    "pkcs12-export-dh",
+    "pkcs12-export-dhx",
+    "pkcs12-export-basic",
+    "pkcs12-export-name",
+    "pkcs12-export-caname-past-end",
+    "pkcs12-export-csp-lmk",
+    "pkcs12-export-jdktrust",
+    "pkcs12-export-jdktrust-server",
+    "pkcs12-export-jdktrust-oid",
+    "pkcs12-export-jdktrust-unknown",
+    "pkcs12-export-jdktrust-last",
+    "pkcs12-export-nokeys",
+    "pkcs12-export-nocerts",
+    "pkcs12-export-nocerts-certfile",
+    "pkcs12-export-chain",
+    "pkcs12-export-chain-cafile",
+    "pkcs12-export-chain-certfile",
+    "pkcs12-export-chain-untrusted-dup",
+    "pkcs12-export-chain-missing-issuer",
+    "pkcs12-export-chain-no-store",
+    "pkcs12-export-chain-certfile-not-used",
+    "pkcs12-export-chain-cafile-missing",
+    "pkcs12-export-cafile-missing-no-chain",
+    "pkcs12-export-untrusted-no-chain",
+    "pkcs12-export-untrusted-missing",
+    "pkcs12-export-untrusted-not-certificates",
+    "pkcs12-export-certfile-missing",
+    "pkcs12-export-certfile-not-certificates",
+    "pkcs12-export-certfile-der",
+    "pkcs12-export-noiter",
+    "pkcs12-export-legacy-nomac",
+    "pkcs12-export-noout",
+    "pkcs12-export-nokeys-nocerts",
+    "pkcs12-export-jdktrust-nocerts",
+    "pkcs12-export-name-outside-bmp",
+    "pkcs12-export-caname-outside-bmp",
+    "pkcs12-export-macalg-unknown",
+    "pkcs12-export-passcerts",
+    "pkcs12-export-passcerts-bogus",
+    "pkcs12-export-passin-bogus",
+    "pkcs12-export-out-missing-folder",
+    "pkcs12-export-macalg-shake",
+    "pkcs12-export-pbmac1-md-unknown",
+    "pkcs12-export-macalg-unknown-after-prompt",
+    "pkcs12-export-in-mixed",
+    "pkcs12-export-in-key",
+    "pkcs12-export-in-key-twice",
+    "pkcs12-export-in-cert-twice",
+    "pkcs12-export-in-chain-dedup",
+    "pkcs12-export-in-mixed-nokeys-chain",
+    "pkcs12-export-in-mixed-chain",
+    "pkcs12-export-in-nokeys-chain",
+    "pkcs12-export-in-der",
+    "pkcs12-export-inkey-der",
+    "pkcs12-export-inkey-not-key",
+    "pkcs12-export-inkey-missing",
+    "pkcs12-export-in-missing",
+    "pkcs12-export-in-and-inkey-missing",
+    "pkcs12-export-in-not-certificates",
+    "pkcs12-export-in-no-key",
+    "pkcs12-export-no-matching-cert",
+    "pkcs12-export-no-matching-cert-before-cafile",
+    "pkcs12-export-in-pkcs12",
+    "pkcs12-export-nokeys-inkey-missing",
+    "pkcs12-export-nocerts-in-missing",
+    "pkcs12-export-key-before-untrusted",
+    "pkcs12-export-in-before-untrusted",
+    "pkcs12-export-match-before-untrusted",
+    "pkcs12-export-untrusted-nocerts",
+    "pkcs12-export-chain-before-certfile",
+    "pkcs12-export-inkey-encrypted",
+    "pkcs12-export-inkey-encrypted-wrong",
+    "pkcs12-export-inkey-encrypted-no-answer",
+    "pkcs12-export-inkey-encrypted-prompt",
+    "pkcs12-export-stdin-key-and-certs",
+    "pkcs12-export-stdin-certs",
+    "pkcs12-export-prompt",
+    "pkcs12-export-prompt-empty",
+    "pkcs12-export-prompt-mismatch",
+    "pkcs12-export-prompt-no-answer",
+    "pkcs12-export-twopass",
+    "pkcs12-export-twopass-passout",
+    "pkcs12-export-twopass-password",
+    "pkcs12-export-password"
   ]
 }
