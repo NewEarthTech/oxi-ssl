@@ -41,7 +41,6 @@
 extern crate alloc;
 
 mod ber;
-mod build;
 mod cert_id;
 mod error;
 mod ext;
@@ -49,18 +48,19 @@ mod limits;
 pub mod oid;
 mod print;
 mod request;
+mod responder;
 mod response;
 mod signature;
 mod time;
 mod verify;
 
-pub use build::{BasicResponseBuilder, Responder, StatusSource};
 pub use cert_id::{CertId, key_hash};
 pub use error::Error;
 pub use ext::nonce_extension;
 pub use limits::Limits;
 pub use print::{print_request, print_response};
 pub use request::{OcspRequest, Request, RequestBuilder, RequestSignature};
+pub use responder::{BasicResponseBuilder, Responder, StatusSource};
 pub use response::{
     BasicResponse, CertStatus, OcspResponse, ResponderId, ResponseBytes, ResponseStatus,
     RevocationReason, SingleResponse,
