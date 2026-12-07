@@ -585,10 +585,27 @@ fn a_silent_client_is_dropped_at_its_deadline() {
     let mut silent = server.connect();
     let reply = server.exchange(&post(&request()));
     assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
+    let waited = std::time::Instant::now();
     let mut rest = Vec::new();
     let _ = silent.read_to_end(&mut rest);
     assert!(rest.is_empty());
+    assert!(
+        waited.elapsed() < Duration::from_secs(20),
+        "dropped at one second"
+    );
     assert_eq!(server.finish().0, 0);
+}
+
+/// A body that reads as DER but is no OCSPRequest is malformed, and ends
+/// the server without `-ignore_err`.
+#[test]
+fn a_request_that_is_not_ocsp_ends_the_server() {
+    let server = Server::start(&[]);
+    let reply = server.exchange(b"POST / HTTP/1.0\r\n\r\n\x30\x03\x02\x01\x05");
+    assert!(reply.starts_with(b"HTTP/1.0 400 Bad Request\r\n\r\n\r\n"));
+    let (code, _, err) = server.finish();
+    assert_eq!(code, 1);
+    assert!(err.contains("ocsp: error parsing DER-encoded request content\n"));
 }
 
 /// Without `-multi` too, silent clients hold up only their own readers,

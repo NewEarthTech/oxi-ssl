@@ -743,6 +743,23 @@ mod tests {
         assert!(matches!(received(&long_post), Received::Malformed { .. }));
     }
 
+    /// Both oracles take a line of 2,047 bytes, its line end included, and
+    /// refuse one of 2,048, first line or header.
+    #[test]
+    fn lines_of_2047_bytes_fit() {
+        let request = |first: usize, header: usize| {
+            let mut bytes = b"POST /".to_vec();
+            bytes.extend(std::iter::repeat_n(b'a', first));
+            bytes.extend_from_slice(b" HTTP/1.0\r\nX: ");
+            bytes.extend(std::iter::repeat_n(b'b', header));
+            bytes.extend_from_slice(b"\r\n\r\n\x30\x03\x02\x01\x05");
+            matches!(received(&bytes), Received::Request { .. })
+        };
+        assert!(request(2030, 2042));
+        assert!(!request(2031, 2042));
+        assert!(!request(2030, 2043));
+    }
+
     #[test]
     fn refusals_say_why() {
         let why = |bytes: &[u8]| match received(bytes) {
@@ -757,6 +774,17 @@ mod tests {
             )
         );
         assert_eq!(why(b"GET / HTTP/1.0\r\n\r\n"), (vec![], "HTTP/1.0 200 OK"));
+        for (line, refused) in [
+            ("PUT / HTTP/1.0", &b"PUT / HTTP/1.0\r\n\r\n"[..]),
+            ("post / HTTP/1.0", b"post / HTTP/1.0\r\n\r\n"),
+            ("POST", b"POST\r\n\r\n"),
+        ] {
+            let said = format!("HTTP request does not begin with GET or POST: {line}");
+            assert_eq!(
+                why(refused),
+                (vec![said.into_bytes()], "HTTP/1.0 400 Bad Request")
+            );
+        }
         assert_eq!(
             why(b"GET /%%%% HTTP/1.0\r\n\r\n").0,
             vec![b"invalid GET request -- bad URL encoding: %%%%".to_vec()]

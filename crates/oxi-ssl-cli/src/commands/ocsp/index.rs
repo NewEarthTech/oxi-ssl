@@ -381,6 +381,19 @@ mod tests {
     }
 
     #[test]
+    fn utc_times_turn_at_1950_and_must_name_a_day() {
+        let year = |text: &[u8]| super::utc_time(text).map(|time| time.year());
+        assert_eq!(year(b"491231235959Z"), Some(2049));
+        assert_eq!(year(b"500101000000Z"), Some(1950));
+        assert_eq!(year(b"260231000000Z"), None);
+        assert_eq!(year(b"20260301000000Z"), None);
+        assert_eq!(year(b"260301000000z"), None);
+        let generalized = |text: &[u8]| super::generalized_time(text).map(|time| time.year());
+        assert_eq!(generalized(b"20260201000000Z"), Some(2026));
+        assert_eq!(generalized(b"260201000000Z"), None);
+    }
+
+    #[test]
     fn a_file_loads_only_when_each_line_is_whole_and_unique() {
         let line =
             |serial: &str, subject: &str| format!("V\t36Z\t\t{serial}\tunknown\t{subject}\n");

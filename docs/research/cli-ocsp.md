@@ -129,4 +129,14 @@ The oracles' `-multi` runs until stopped: each child ends after its `-nrequest` 
 
 ## Mutations
 
-MUTATION_TABLE
+51 one-line mutants of the new code (`mutants.py`, kept with the unit's scratch files), each run against the CLI's unit tests (the x509 ones against x509's) after the unchanged tree passed. All 51 are killed; a first run left four alive, and the tests gained what kills them.
+
+| Area | Mutants | Killed by |
+| --- | --- | --- |
+| HTTP (`http.rs`): line limit, schemes, query path, `Host`, status, type, length, indefinite DER, the DER cap, `GET /`, `%`-decoding, the error prefix, the deadline, the method | 14 | `http::tests` and the server tests; the deadline only by `a_client_gives_up_on_a_silent_responder` hanging, stopped by hand after ten minutes |
+| server (`serve.rs`): `-nrequest`, the Responder Error line, `-ignore_err`, `-multi`, the readers, a body that is DER but no request | 6 | the in-process server tests |
+| command (`mod.rs`): missing status, window, nonce warning, second try, `-no_nonce`, `-ignore_err`'s line, `-rsigopt`, `-rmd`, `-badsig`, `-resp_no_certs`, `-resp_key_id`, `-nmin`, `-rcid`, negative serials, the status check's place, the verify exit code | 16 | the command tests |
+| index (`index.rs`): odd hex digits, comments, subject clashes, clash rows, invalidity date, reason case, the 1950 pivot, bad dates, expired lines, an unterminated last line | 10 | the index and command tests |
+| `ulong`, `-badsig`'s bit (OCSP crate), x509's `decode_list` duplicates and limit | 4 | `opts`, command and `extension` tests |
+
+The four first left alive: the line limit (the test used the constant), the method check (`PUT` failed later for another reason), a body that is DER but no request, and the 1950 pivot; each now has a test with the oracle's literal values.
