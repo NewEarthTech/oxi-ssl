@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-noout", "-text", "-issuer"]
+status.code = 0
+fs.sandbox = true
+fs.base = "crl-prints-text-first.in"

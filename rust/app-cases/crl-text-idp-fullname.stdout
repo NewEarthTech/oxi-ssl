@@ -1,0 +1,18 @@
+Certificate Revocation List (CRL):
+    Version 2 (0x1)
+    Signature Algorithm: ED25519
+    Issuer: CN=x-ca
+    Last Update: Jan  1 00:00:00 2026 GMT
+    Next Update: Jan  1 00:00:00 2036 GMT
+    CRL extensions:
+        X509v3 Issuing Distribution Point: critical
+            Full Name:
+              URI:http://crl.example/a.crl
+
+No Revoked Certificates.
+    Signature Algorithm: ED25519
+    Signature Value:
+        9e:0a:f0:aa:70:fd:9d:38:b8:49:cc:40:c0:19:f4:39:72:37:b5:57:2c:d9:46:c0:
+        98:6e:53:e7:cf:c3:09:7d:d9:8d:06:86:43:48:78:e4:e3:24:ef:2b:3e:94:ed:fe:
+        c9:61:85:62:bd:b6:a1:04:58:f3:41:28:91:b8:08:0e
+[..]

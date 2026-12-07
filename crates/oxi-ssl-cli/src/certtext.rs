@@ -1,5 +1,6 @@
 //! A certificate in text form, as `openssl x509 -text` 4.1.1 prints it,
-//! and its extensions as `-ext` prints them.
+//! and its extensions as `-ext` prints them; a CRL as `openssl crl -text`
+//! prints it.
 //!
 //! Each known extension decodes with its own reader here and prints in one
 //! of the oracle's three shapes (`Shape`): one line, a list of lines, or
@@ -12,8 +13,8 @@ use oxi_ssl::asn1::{Class, DateTime, Element, ObjectIdentifier, Reader, Tag};
 use oxi_ssl::pkcs::PublicKey;
 use oxi_ssl::x509::name::{NameContext, NameFlags, object_name};
 use oxi_ssl::x509::{
-    AttributeValue, Certificate, CertificateRequest, Extension, Name, RequestAttribute,
-    SignatureAlgorithm, Time, Version,
+    AttributeValue, Certificate, CertificateRequest, CertificateRevocationList, CrlVersion,
+    Extension, Name, RequestAttribute, SignatureAlgorithm, Time, Version,
 };
 
 use crate::commands::hex_pair;
@@ -477,6 +478,129 @@ pub fn certificate(certificate: &Certificate, options: &TextOptions<'_>) -> Vec<
         trust_text(&mut out, aux);
     }
     out
+}
+
+/// A CRL's `-text` form, as `openssl crl -text` prints it: the fields of
+/// the TBSCertList, its extensions, each entry with its own, then the
+/// signature.
+pub fn crl(crl: &CertificateRevocationList, options: &TextOptions<'_>) -> Vec<u8> {
+    let unknown = options.certopt.unknown;
+    let mut out = Vec::new();
+    let (number, raw) = match crl.version() {
+        CrlVersion::V1 => (1, 0),
+        _ => (2, 1),
+    };
+    push_str(
+        &mut out,
+        &format!("Certificate Revocation List (CRL):\n    Version {number} (0x{raw:x})\n"),
+    );
+    let algorithm = crl.tbs_signature();
+    push_str(
+        &mut out,
+        &format!("    Signature Algorithm: {}", signature_name(algorithm)),
+    );
+    if matches!(algorithm, SignatureAlgorithm::RsaPss(_)) {
+        push_str(&mut out, "        ");
+    }
+    out.push(b'\n');
+    pss_lines(&mut out, algorithm, 8);
+    push_str(&mut out, "    Issuer:");
+    if !options.names.is_multiline() {
+        out.push(b' ');
+    }
+    let mut issuer = crl.issuer().print(options.names, NameContext::Indented(8));
+    if options.names.is_multiline() {
+        issuer.insert(0, b'\n');
+    }
+    out.extend(issuer);
+    out.push(b'\n');
+    push_str(
+        &mut out,
+        &format!(
+            "    Last Update: {}\n    Next Update: {}\n",
+            time_text(crl.this_update(), options.dates),
+            crl.next_update()
+                .map_or_else(|| "NONE".to_string(), |time| time_text(time, options.dates))
+        ),
+    );
+    if !crl.extensions().is_empty() {
+        push_str(&mut out, "    CRL extensions:\n");
+        for extension in crl.extensions() {
+            self::extension(&mut out, extension, 8, unknown);
+        }
+    }
+    if crl.revoked_count() == 0 {
+        push_str(&mut out, "No Revoked Certificates.\n");
+    } else {
+        push_str(&mut out, "Revoked Certificates:\n");
+    }
+    for entry in crl.revoked() {
+        push_str(&mut out, "    Serial Number: ");
+        out.extend(integer_hex(entry.serial_number().as_bytes()));
+        push_str(
+            &mut out,
+            &format!(
+                "\n        Revocation Date: {}\n",
+                time_text(entry.revocation_date(), options.dates)
+            ),
+        );
+        if !entry.extensions().is_empty() {
+            push_str(&mut out, "        CRL entry extensions:\n");
+            for extension in entry.extensions() {
+                self::extension(&mut out, extension, 12, unknown);
+            }
+        }
+    }
+    let algorithm = crl.signature_algorithm();
+    push_str(
+        &mut out,
+        &format!(
+            "    Signature Algorithm: {}\n    Signature Value:",
+            signature_name(algorithm)
+        ),
+    );
+    if matches!(algorithm, SignatureAlgorithm::RsaPss(_)) {
+        push_str(&mut out, "        ");
+    }
+    out.push(b'\n');
+    pss_lines(&mut out, algorithm, 8);
+    dump(&mut out, crl.signature_value(), 8, 24);
+    out
+}
+
+/// An INTEGER as `-serial` and a CRL's entries print it: upper-case hex
+/// of its octets, `00` for zero, a `-` before a negative one's magnitude.
+pub fn integer_hex(bytes: &[u8]) -> Vec<u8> {
+    let negative = bytes.first().is_some_and(|first| first & 0x80 != 0);
+    let magnitude = magnitude(bytes);
+    let mut text: Vec<u8> = if negative { b"-".to_vec() } else { Vec::new() };
+    if magnitude.is_empty() {
+        text.extend_from_slice(b"00");
+    }
+    text.extend(
+        colon_hex(&magnitude, true)
+            .bytes()
+            .filter(|&byte| byte != b':'),
+    );
+    text
+}
+
+/// A CRL number as `crl -crlnumber` and `-text` print it: in decimal up to
+/// 128 bits, past that `0x` and its octets in upper-case hex.
+pub fn crl_number(bytes: &[u8]) -> String {
+    let magnitude = magnitude(bytes);
+    let bits = magnitude.first().map_or(0, |first| {
+        (magnitude.len() - 1) * 8 + (8 - first.leading_zeros() as usize)
+    });
+    if bits <= 128 {
+        return integer_decimal(bytes);
+    }
+    let sign = if bytes.first().is_some_and(|first| first & 0x80 != 0) {
+        "-"
+    } else {
+        ""
+    };
+    format!("{sign}0x{}", colon_hex(&magnitude, true).replace(':', ""))
 }
 
 /// The request's `-text` form, as `openssl req -text` prints it: the
@@ -993,6 +1117,36 @@ fn value(extension: &Extension, width: usize) -> Option<Shape> {
             Some(Shape::Line(integer_decimal(number).into_bytes()))
         }
         (Some("31" | "46"), _) => distribution_points(bytes, width),
+        (Some("20" | "27"), _) => {
+            let number = single(bytes, Tag::INTEGER)?;
+            Some(Shape::Line(crl_number(number).into_bytes()))
+        }
+        (Some("21"), _) => {
+            let code = single(bytes, Tag::ENUMERATED)?;
+            Some(Shape::Line(reason_code(code)?.as_bytes().to_vec()))
+        }
+        (Some("24"), _) => {
+            let time = Time::decode(&mut Reader::new(bytes)).ok()?;
+            Some(Shape::Line(
+                time_text(&time, DateFormat::Rfc822).into_bytes(),
+            ))
+        }
+        (Some("23"), _) => {
+            let oid = Reader::new(bytes).read::<ObjectIdentifier>().ok()?;
+            Some(Shape::Line(long_name(&oid).into_bytes()))
+        }
+        (Some("28"), _) => issuing_distribution_point(bytes, width),
+        (Some("29"), _) => {
+            let names = general_names(&mut whole_sequence(bytes)?)?;
+            let items = names
+                .iter()
+                .map(|name| alt_name(name))
+                .collect::<Option<_>>()?;
+            Some(Shape::List {
+                items,
+                multiline: false,
+            })
+        }
         (_, "1.3.6.1.5.5.7.1.1" | "1.3.6.1.5.5.7.1.11") => access_descriptions(bytes),
         (_, "2.16.840.1.113730.1.1") => bit_names(bytes, &NS_CERT_TYPE),
         (
@@ -1490,6 +1644,10 @@ fn name_constraints(bytes: &[u8], width: usize) -> Option<Shape> {
         }
     }
     fields.finish().ok()?;
+    if out.is_empty() {
+        indent(&mut out, width);
+        push_str(&mut out, "<EMPTY>\n");
+    }
     Some(Shape::Raw(out))
 }
 
@@ -1738,6 +1896,99 @@ fn distribution_points(bytes: &[u8], width: usize) -> Option<Shape> {
     Some(Shape::Raw(out))
 }
 
+/// The CRL reason code a CRLReason's contents give, by OpenSSL's name.
+fn reason_code(contents: &[u8]) -> Option<&'static str> {
+    const NAMES: [&str; 11] = [
+        "Unspecified",
+        "Key Compromise",
+        "CA Compromise",
+        "Affiliation Changed",
+        "Superseded",
+        "Cessation Of Operation",
+        "Certificate Hold",
+        "",
+        "Remove From CRL",
+        "Privilege Withdrawn",
+        "AA Compromise",
+    ];
+    let [code] = contents else {
+        return None;
+    };
+    NAMES
+        .get(usize::from(*code))
+        .copied()
+        .filter(|name| !name.is_empty())
+}
+
+/// The issuingDistributionPoint (RFC 5280 section 5.2.5): the point's
+/// name as a distribution point prints it, then a line for each flag and
+/// the reasons it covers.
+fn issuing_distribution_point(bytes: &[u8], width: usize) -> Option<Shape> {
+    let mut fields = whole_sequence(bytes)?;
+    let mut out = Vec::new();
+    if let Some(mut name) = fields.read_optional_explicit(0).ok()? {
+        let element = name.read_element().ok()?;
+        match element.tag() {
+            tag if tag == Tag::context_constructed(0) => {
+                indent(&mut out, width);
+                push_str(&mut out, "Full Name:\n");
+                for general in general_names(&mut Reader::new(element.contents()))? {
+                    indent(&mut out, width + 2);
+                    out.extend(general_name_text(&general, Form::Line)?);
+                    out.push(b'\n');
+                }
+            }
+            tag if tag == Tag::context_constructed(1) => {
+                let rdn = relative_name(element.contents())?;
+                indent(&mut out, width);
+                push_str(&mut out, "Relative Name:\n");
+                indent(&mut out, width + 2);
+                out.extend(rdn.print(NameFlags::ONELINE, NameContext::Indented(0)));
+                out.push(b'\n');
+            }
+            _ => return None,
+        }
+    }
+    let flag = |fields: &mut Reader<'_>, number: u32| -> Option<bool> {
+        if fields.peek_tag().ok()? != Some(Tag::context(number)) {
+            return Some(false);
+        }
+        let element = fields.read_element().ok()?;
+        Some(element.contents().first().is_some_and(|&byte| byte != 0))
+    };
+    let line = |out: &mut Vec<u8>, text: &str| {
+        indent(out, width);
+        push_str(out, text);
+        out.push(b'\n');
+    };
+    if flag(&mut fields, 1)? {
+        line(&mut out, "Only User Certificates");
+    }
+    if flag(&mut fields, 2)? {
+        line(&mut out, "Only CA Certificates");
+    }
+    if fields.peek_tag().ok()? == Some(Tag::context(3)) {
+        let reasons = fields.read_element().ok()?;
+        let names = set_bits(reasons.contents(), &REASONS)?;
+        line(&mut out, "Only Some Reasons:");
+        indent(&mut out, width + 2);
+        push_str(&mut out, &names.join(", "));
+        out.push(b'\n');
+    }
+    if flag(&mut fields, 4)? {
+        line(&mut out, "Indirect CRL");
+    }
+    if flag(&mut fields, 5)? {
+        line(&mut out, "Only Attribute Certificates");
+    }
+    fields.finish().ok()?;
+    if out.is_empty() {
+        indent(&mut out, width);
+        push_str(&mut out, "<EMPTY>\n");
+    }
+    Some(Shape::Raw(out))
+}
+
 /// A RelativeDistinguishedName's contents as a one-RDN name.
 fn relative_name(contents: &[u8]) -> Option<Name> {
     let mut der = vec![0x31];
@@ -1771,10 +2022,26 @@ pub fn time_text(time: &Time, format: DateFormat) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CertOpt, Form, GeneralName, Shape, distribution_points, edi_party_name, general_name_text,
-        integer_decimal, ip_text, name_constraints,
+        CertOpt, Form, GeneralName, Shape, crl_number, distribution_points, edi_party_name,
+        general_name_text, integer_decimal, integer_hex, ip_text, name_constraints,
     };
     use oxi_ssl::asn1::Tag;
+
+    // As the oracle prints a CRL number: in decimal up to 128 bits, in hex
+    // past them; and an entry's serial number in hex, `00` for zero.
+    #[test]
+    fn crl_numbers_and_serials_print_as_the_oracles() {
+        let mut wide = vec![0x7f];
+        wide.extend([0xff; 15]);
+        assert_eq!(crl_number(&wide), "170141183460469231731687303715884105727");
+        let mut wider = vec![0x01];
+        wider.extend([0; 16]);
+        assert_eq!(crl_number(&wider), "0x0100000000000000000000000000000000");
+        assert_eq!(crl_number(&[0x04]), "4");
+        assert_eq!(integer_hex(&[0]), b"00");
+        assert_eq!(integer_hex(&[0x01, 0x00]), b"0100");
+        assert_eq!(integer_hex(&[0xff]), b"-01");
+    }
 
     // As the oracle's -certopt and -reqopt read a list: words in any case,
     // values after `:` ignored, and a list with an empty item or value

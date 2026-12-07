@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["mac", "-help"]
+status.code = 0
+fs.sandbox = true

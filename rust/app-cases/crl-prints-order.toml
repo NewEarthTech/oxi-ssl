@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-noout", "-nextupdate", "-issuer", "-hash", "-lastupdate", "-crlnumber", "-fingerprint", "-hash_old"]
+status.code = 0
+fs.sandbox = true
+fs.base = "crl-prints-order.in"

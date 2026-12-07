@@ -1,0 +1,44 @@
+Certificate Revocation List (CRL):
+    Version 2 (0x1)
+    Signature Algorithm: rsassaPss        
+        Hash Algorithm: sha256
+        Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x20
+        Trailer Field: 0x01 (default)
+    Issuer: CN=fam-RSA-PSS
+    Last Update: Jan  1 00:00:00 2026 GMT
+    Next Update: Jan  1 00:00:00 2036 GMT
+    CRL extensions:
+        X509v3 Authority Key Identifier: 
+            7E:09:23:0A:08:01:4B:61:73:E5:4C:EE:68:6B:11:15:92:E6:C3:2C
+        X509v3 CRL Number: 
+            7
+Revoked Certificates:
+    Serial Number: 10
+        Revocation Date: Mar  1 00:00:00 2026 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code: 
+                Key Compromise
+    Serial Number: 2A
+        Revocation Date: Mar  1 00:00:00 2026 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code: 
+                Superseded
+    Signature Algorithm: rsassaPss
+    Signature Value:        
+        Hash Algorithm: sha256
+        Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x20
+        Trailer Field: 0x01 (default)
+        7e:6d:8e:d6:94:9b:70:ed:a5:9c:2d:f6:46:b9:04:66:e0:18:fd:9a:bf:23:de:32:
+        79:8f:3c:d7:6f:fa:5d:e5:fa:29:ae:9c:41:2a:c2:e2:54:57:a1:26:aa:1f:d2:80:
+        de:f4:18:ad:5e:c0:48:b3:6e:7f:d7:9f:ce:d7:66:11:fe:20:6d:de:c7:57:20:dc:
+        05:76:82:be:1c:a8:c3:4a:df:3b:c2:c1:ef:7b:55:09:dd:cf:d7:a5:fe:90:1a:cf:
+        2e:37:2c:40:9e:be:4a:e8:03:8a:da:d6:f1:c6:2d:ce:11:03:c1:07:dd:66:31:28:
+        9a:da:2a:95:98:de:22:06:0d:16:68:98:eb:b2:0d:53:86:13:f6:49:ff:e3:da:7d:
+        06:31:c0:ab:8f:7f:2e:35:62:3a:c1:7f:1e:c3:81:b9:d0:20:52:f4:de:82:4d:a1:
+        03:4f:6a:18:55:f8:71:6b:ae:fa:82:4b:ed:7f:91:1c:93:5b:7d:ca:65:6f:de:1c:
+        0a:a0:62:b4:89:58:f1:5f:51:7b:54:3a:a8:ef:d5:00:e0:44:aa:71:db:f5:b9:cf:
+        3c:a2:a8:6e:18:de:7c:59:de:2b:a9:d1:c9:1c:4b:80:ca:87:ba:1a:4e:68:3d:9c:
+        bc:26:ab:15:a2:fe:a5:63:72:d5:9c:e4:72:04:fb:db
+[..]

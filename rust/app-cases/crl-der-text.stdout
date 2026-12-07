@@ -1,0 +1,15 @@
+Certificate Revocation List (CRL):
+    Version 1 (0x0)
+    Signature Algorithm: ED25519
+    Issuer: CN=int
+    Last Update: Jan  1 00:00:00 2026 GMT
+    Next Update: Jan  1 00:00:00 2036 GMT
+Revoked Certificates:
+    Serial Number: 04
+        Revocation Date: Mar  1 00:00:00 2026 GMT
+    Signature Algorithm: ED25519
+    Signature Value:
+        24:1d:0f:8e:2e:99:f7:d4:c2:fe:d2:47:d3:f6:12:4c:5b:9e:23:6a:aa:80:51:5d:
+        46:30:2b:48:33:12:df:5b:d0:1e:b4:9e:bb:f4:37:54:c5:68:62:76:66:5b:0d:7e:
+        a3:73:62:47:9c:25:97:42:a1:9f:17:05:c3:83:37:07
+[..]

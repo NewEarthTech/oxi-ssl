@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dhparam", "-in", "g4.pem", "-noout", "-check"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dhparam-bad-g4-check.in"

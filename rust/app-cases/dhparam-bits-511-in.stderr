@@ -1,0 +1,4 @@
+Warning, input file keys/DH.params.pem ignored
+Generating DH parameters, 511 bit long safe prime
+dhparam: Generating DH key parameters failed
+[..]

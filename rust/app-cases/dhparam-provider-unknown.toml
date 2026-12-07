@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dhparam", "-provider", "nope", "-in", "keys/DH.params.pem", "-noout"]
+status.code = 1
+fs.sandbox = true

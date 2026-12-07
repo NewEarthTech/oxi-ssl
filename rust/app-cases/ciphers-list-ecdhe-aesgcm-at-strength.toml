@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ciphers", "-ciphersuites", "", "ECDHE+AESGCM:@STRENGTH"]
+status.code = 0
+fs.sandbox = true

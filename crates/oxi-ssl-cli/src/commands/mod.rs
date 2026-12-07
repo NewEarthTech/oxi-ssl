@@ -1,10 +1,16 @@
 //! The command table and the dispatcher.
 
+mod ciphers;
+mod crl;
 mod dgst;
+mod dhparam;
 mod enc;
 mod genpkey;
 mod help;
+mod kdf;
 mod list;
+mod mac;
+mod params;
 mod pkey;
 mod pkeyparam;
 mod pkeyutl;
@@ -36,8 +42,20 @@ pub struct Command {
 /// Every standard command, in the order `help` lists them.
 pub const STANDARD: &[Command] = &[
     Command {
+        name: "ciphers",
+        run: ciphers::run,
+    },
+    Command {
+        name: "crl",
+        run: crl::run,
+    },
+    Command {
         name: "dgst",
         run: dgst::run,
+    },
+    Command {
+        name: "dhparam",
+        run: dhparam::run,
     },
     Command {
         name: "enc",
@@ -52,8 +70,16 @@ pub const STANDARD: &[Command] = &[
         run: help::run,
     },
     Command {
+        name: "kdf",
+        run: kdf::run,
+    },
+    Command {
         name: "list",
         run: list::run,
+    },
+    Command {
+        name: "mac",
+        run: mac::run,
     },
     Command {
         name: "pkey",

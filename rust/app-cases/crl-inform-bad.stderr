@@ -1,0 +1,4 @@
+crl: Bad format "XYZ"
+crl: Invalid format "XYZ" for option -inform
+crl: Use -help for summary.
+[..]

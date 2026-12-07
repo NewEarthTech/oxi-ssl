@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ciphers", "-convert", "TLS_AES_128_GCM_SHA256"]
+status.code = 0
+fs.sandbox = true

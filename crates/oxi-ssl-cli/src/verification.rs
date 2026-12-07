@@ -640,6 +640,7 @@ mod tests {
                 Entry::Section(title) => (*title).to_string(),
                 Entry::Opt(opt) => opt.name.to_string(),
                 Entry::Param(name, _) => (*name).to_string(),
+                Entry::Note(text) => (*text).to_string(),
             })
             .collect();
         assert_eq!(names.first().map(String::as_str), Some("General options"));
