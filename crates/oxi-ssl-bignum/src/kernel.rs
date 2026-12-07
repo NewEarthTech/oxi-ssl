@@ -24,7 +24,10 @@
 //! up it took 1.05 to 1.5 times less time than the operand scanning loops
 //! below, more the wider the operands, though it runs more instructions;
 //! at 16 to 32 words the unrolled columns take 1.1 to 1.6 times less time
-//! than it.
+//! than it. The widths of 3072-, 4096-, 6144-, and 8192-bit moduli (48,
+//! 64, 96, and 128 words) get their own copies of the loops, in which
+//! every length is a constant: 2 to 4% fewer instructions, for 31 KiB of
+//! code.
 //!
 //! Below 16 words, products follow the separated operand scanning (SOS)
 //! method of the same paper, which is faster there: the double-width
@@ -69,7 +72,7 @@ pub(crate) fn mont_mul(
         || scanned::<32, false, Words32>(n, n0inv, out, a, b, t);
     if fixed {
     } else if len >= COLUMNS_FROM {
-        columns::<false>(n, n0inv, out, a, b, t);
+        columns_at::<false>(n, n0inv, out, a, b, t);
     } else {
         mul_rows(n, n0inv, out, a, b, t);
     }
@@ -87,7 +90,7 @@ pub(crate) fn mont_sqr(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], t: &mu
         || scanned::<32, true, Words32>(n, n0inv, out, a, a, t);
     if fixed {
     } else if len >= COLUMNS_FROM {
-        columns::<true>(n, n0inv, out, a, a, t);
+        columns_at::<true>(n, n0inv, out, a, a, t);
     } else {
         sqr_rows(n, n0inv, out, a, t);
     }
@@ -126,6 +129,50 @@ fn scanned<const N: usize, const SQUARE: bool, W: Columns<N>>(
     true
 }
 
+/// [`columns`], with a copy of its loops for each width of a 3072- to
+/// 8192-bit modulus, in which every length is a constant.
+fn columns_at<const SQUARE: bool>(
+    n: &[u64],
+    n0inv: u64,
+    out: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    t: &mut [u64],
+) {
+    macro_rules! widths {
+        ($($width:literal)*) => {
+            match n.len() {
+                $($width => columns_fixed::<$width, SQUARE>(n, n0inv, out, a, b, t),)*
+                _ => columns::<SQUARE>(n, n0inv, out, a, b, t),
+            }
+        };
+    }
+    widths!(48 64 96 128);
+}
+
+/// [`columns`] at `N` words, a constant.
+fn columns_fixed<const N: usize, const SQUARE: bool>(
+    n: &[u64],
+    n0inv: u64,
+    out: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    t: &mut [u64],
+) {
+    let (Ok(n), Ok(out), Ok(a), Ok(b), Some(t)) = (
+        <&[u64; N]>::try_from(n),
+        <&mut [u64; N]>::try_from(out),
+        <&[u64; N]>::try_from(a),
+        <&[u64; N]>::try_from(b),
+        t.get_mut(..2 * N),
+    ) else {
+        return;
+    };
+    #[cfg(test)]
+    tally::record(SQUARE, tally::Kernel::ColumnsAt(N));
+    columns_body::<SQUARE>(n, n0inv, out, a, b, t);
+}
+
 /// [`mont_mul`], or [`mont_sqr`] when `SQUARE` (with `b` = `a`), by product
 /// scanning at any width, with each column's bounds found at run time; all
 /// operands of `n`'s width and `t` of twice it, which holds the multipliers
@@ -145,6 +192,19 @@ fn columns<const SQUARE: bool>(
 ) {
     #[cfg(test)]
     tally::record(SQUARE, tally::Kernel::Columns);
+    columns_body::<SQUARE>(n, n0inv, out, a, b, t);
+}
+
+/// The body of [`columns`], inlined into each copy.
+#[inline(always)]
+fn columns_body<const SQUARE: bool>(
+    n: &[u64],
+    n0inv: u64,
+    out: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    t: &mut [u64],
+) {
     let len = n.len();
     let (m, spare) = t.split_at_mut(len);
     let mut sum = Column::ZERO;
@@ -537,6 +597,8 @@ pub(crate) mod tally {
         Unrolled(usize),
         /// The column loops of any width.
         Columns,
+        /// The column loops' copy for one width.
+        ColumnsAt(usize),
         /// The operand scanning rows below [`super::COLUMNS_FROM`] words.
         Rows,
     }
@@ -708,10 +770,11 @@ mod tests {
             (24, Kernel::Unrolled(24)),
             (32, Kernel::Unrolled(32)),
             (17, Kernel::Columns),
-            (48, Kernel::Columns),
-            (64, Kernel::Columns),
-            (96, Kernel::Columns),
-            (128, Kernel::Columns),
+            (40, Kernel::Columns),
+            (48, Kernel::ColumnsAt(48)),
+            (64, Kernel::ColumnsAt(64)),
+            (96, Kernel::ColumnsAt(96)),
+            (128, Kernel::ColumnsAt(128)),
             (1, Kernel::Rows),
             (15, Kernel::Rows),
         ] {
