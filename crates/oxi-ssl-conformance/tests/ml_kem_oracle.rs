@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use oxi_ssl::asn1::{BitString, Error as DerError, ObjectIdentifier, OctetString, Reader, Writer};
 use oxi_ssl::pkey::ml_kem::{DecapsulationKey, EncapsulationKey, Error, ParameterSet, SEED_LEN};
 use oxi_ssl::rand::{Rng, SystemRng};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, hex, oracles, to_hex};
 
@@ -198,7 +199,7 @@ fn oracle_unreduced_s_hat(oracle: &Oracle, dir: &Path, set: ParameterSet) -> usi
             .command()
             .args(["pkey", "-inform", "DER", "-noout", "-in"])
             .arg(&path)
-            .output()
+            .output_in_time()
             .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
         assert_eq!(
             output.status.success(),
@@ -270,7 +271,7 @@ fn run(oracle: &Oracle, dir: &Path, args: &[&str]) {
         .command()
         .current_dir(dir)
         .args(args)
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     assert!(
         output.status.success(),

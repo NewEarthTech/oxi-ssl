@@ -14,6 +14,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+mod common;
+
 /// A fresh folder for `test` holding the corpus's RSA and ED25519 keys, the
 /// ED25519 key encrypted under `secret`, and `msg.txt` with its SHA-256
 /// digest.
@@ -39,12 +41,15 @@ fn folder(test: &str) -> PathBuf {
 
 /// Runs `oxi-ssl` with `args` in `dir` and asserts that it succeeded.
 fn ok(dir: &Path, args: &[&str]) -> Output {
-    let output = Command::new(env!("CARGO_BIN_EXE_oxi-ssl"))
+    let child = Command::new(env!("CARGO_BIN_EXE_oxi-ssl"))
         .current_dir(dir)
         .args(args)
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap_or_else(|err| panic!("{args:?}: {err}"));
+    let output = common::finish(child, &format!("{args:?}"));
     assert!(
         output.status.success(),
         "{args:?}: {}",

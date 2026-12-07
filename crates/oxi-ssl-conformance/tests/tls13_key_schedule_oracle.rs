@@ -13,6 +13,7 @@
 use std::process::Stdio;
 
 use oxi_ssl::tls::{CipherSuite, EarlySecret, PskKind, Transcript};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, hex, oracles, to_hex};
 
 /// One run of `openssl kdf ... HKDF`.
@@ -39,7 +40,7 @@ fn hkdf(
     let out = command
         .arg("HKDF")
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     assert!(
         out.status.success(),
@@ -93,7 +94,7 @@ fn empty_hash(oracle: &Oracle, suite: CipherSuite) -> Vec<u8> {
         .command()
         .args(["dgst", "-binary", &format!("-{}", suite.hash().name())])
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     assert!(out.status.success(), "{} dgst", oracle.version);
     out.stdout

@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use oxi_ssl::hash::{Algorithm, Hasher};
 use oxi_ssl::pkey::ec::{Curve, PrivateKey, PublicKey, Signature};
 use oxi_ssl::rand::{self, Rng};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles};
 
 const CURVES: [Curve; 3] = [Curve::P256, Curve::P384, Curve::P521];
@@ -48,7 +49,7 @@ fn run(oracle: &Oracle, args: &[&str]) -> Vec<u8> {
         .command()
         .args(args)
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     assert!(
         out.status.success(),
@@ -66,7 +67,7 @@ fn succeeds(oracle: &Oracle, args: &[&str]) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
+        .status_in_time()
         .is_ok_and(|status| status.success())
 }
 

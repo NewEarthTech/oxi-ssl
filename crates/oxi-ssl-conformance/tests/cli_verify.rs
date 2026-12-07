@@ -32,6 +32,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::{self, Record, vectors_dir};
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -202,7 +203,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -254,7 +255,7 @@ fn run(binary: &Path, command: &str, dir: &Path, args: &[String]) -> Printed {
         .env_remove("SSL_CERT_FILE")
         .env_remove("SSL_CERT_DIR")
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
     let stderr = String::from_utf8_lossy(&output.stderr);
     Printed {

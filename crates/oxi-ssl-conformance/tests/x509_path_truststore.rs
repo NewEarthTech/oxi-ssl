@@ -23,6 +23,7 @@ use oxi_ssl::x509::{
     CertificateBuilder, Extension, Name, RelativeDistinguishedName, TrustStore, Validity,
     VerifyOptions, subject_hash, verify,
 };
+use oxi_ssl_conformance::ChildDeadline;
 use oxi_ssl_conformance::{Oracle, oracles};
 
 const SYSTEM_BUNDLE: &str = "/etc/ssl/certs/ca-certificates.crt";
@@ -221,7 +222,7 @@ fn run(oracle: &Oracle, args: &[&str], input: &[u8], dir: Option<&Path>) -> Stri
     }
     let mut child = command.spawn().expect("spawn oracle");
     oxi_ssl_conformance::send_input(&mut child, input);
-    let output = child.wait_with_output().expect("oracle output");
+    let output = child.wait_with_output_in_time().expect("oracle output");
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     text.trim().to_string()

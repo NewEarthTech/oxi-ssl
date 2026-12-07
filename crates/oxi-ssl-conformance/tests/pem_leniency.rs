@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use oxi_ssl::pem::{self, Error};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -807,7 +808,7 @@ fn run_asn1parse(oracle: &Oracle, fixture: &Fixture, input: &Path, out: &Path) -
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .status_in_time();
     if !status.is_ok_and(|status| status.success()) {
         return Asn1parse::Fails;
     }
@@ -830,7 +831,7 @@ fn run_pkey(oracle: &Oracle, input: &Path, public: bool) -> Pkey {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .status_in_time();
     if status.is_ok_and(|status| status.success()) {
         Pkey::Reads
     } else {

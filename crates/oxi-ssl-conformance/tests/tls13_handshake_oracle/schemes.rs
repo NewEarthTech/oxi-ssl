@@ -10,6 +10,7 @@ use oxi_ssl::tls::{CertificateVerifier, CertifiedKey, PathVerifier, SignatureSch
 use oxi_ssl_conformance::Oracle;
 
 use super::support::{certificates, oracle_command, private_key, store};
+use oxi_ssl_conformance::CommandDeadline;
 
 /// The name of the self-signed fixture whose key signs with `scheme`: the
 /// scheme's name, or one RSA key for the three digests of each kind of
@@ -125,7 +126,7 @@ pub fn traced(output: &str) -> Traced {
 pub fn oracle_has_scheme(oracle: &Oracle, scheme: SignatureScheme) -> bool {
     let out = oracle_command(oracle)
         .args(["list", "-tls-signature-algorithms"])
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     String::from_utf8_lossy(&out.stdout)
         .split([':', '\n'])

@@ -20,6 +20,7 @@ use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{PrivateKey, PublicKey};
 use oxi_ssl::pkey::rsa::{Error, F4, OaepParams, RsaPrivateKey, RsaPublicKey};
 use oxi_ssl::rand::{self, Rng};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, kat, oracles};
 
 /// Every fixed-length hash in oxi-ssl-hash, all of which OpenSSL takes for
@@ -97,7 +98,7 @@ fn output(oracle: &Oracle, args: &[&str]) -> Result<Vec<u8>, String> {
         .command()
         .args(args)
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     if out.status.success() {
         Ok(out.stdout)

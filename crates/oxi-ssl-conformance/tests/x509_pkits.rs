@@ -26,6 +26,7 @@ use oxi_ssl::x509::{
     Certificate, CertificateRevocationList, CrlCheck, TrustStore, VerifyOptions,
     date_time_from_unix, verify,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::{self, Record};
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -139,7 +140,7 @@ fn oracle_verdict(oracle: &Oracle, case: &Case, dir: &Path) -> Result<(), u32> {
             .current_dir(dir)
             .env("OPENSSL_CONF", "/dev/null")
             .stdin(std::process::Stdio::null())
-            .output()
+            .output_in_time()
             .expect("convert");
         assert!(status.status.success(), "{}: {name}", case.id);
         out
@@ -189,7 +190,7 @@ fn oracle_verdict(oracle: &Oracle, case: &Case, dir: &Path) -> Result<(), u32> {
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
         .stdin(std::process::Stdio::null())
-        .output()
+        .output_in_time()
         .expect("verify");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);

@@ -22,6 +22,7 @@ use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::x509::Certificate;
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, kat::vectors_dir, oracles};
 
 const FAMILIES: [&str; 23] = [
@@ -435,7 +436,7 @@ fn oracle_verify(
     if let Some(certfile) = certfile {
         command.arg("-certfile").arg(certfile);
     }
-    let output = command.output().expect("oracle runs");
+    let output = command.output_in_time().expect("oracle runs");
     if output.status.success() && fs::read(&out).ok().as_deref() == Some(content) {
         None
     } else {
@@ -663,7 +664,7 @@ fn oracle_sign(oracle: &Oracle, work: &Path, dir: &Path, args: &[OsString]) -> V
         .args(args)
         .env("OPENSSL_CONF", empty_config(work))
         .stdin(std::process::Stdio::null())
-        .status()
+        .status_in_time()
         .expect("oracle runs");
     assert!(status.success(), "cms -sign {args:?}");
     read(&out)

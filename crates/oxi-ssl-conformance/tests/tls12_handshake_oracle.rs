@@ -34,6 +34,7 @@ use oxi_ssl::tls::{
     PathVerifier, ProtocolVersion, ServerConfig, ServerConfigBuilder, SignatureScheme, Stream,
     Tls12Authentication, Tls12CipherSuite, Tls12KeyExchange,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles};
 
 use support::{
@@ -500,7 +501,7 @@ fn dhparam(oracle: &Oracle, dir: &Path, group: dh::Group) -> Vec<String> {
             .arg("-out")
             .arg(&path)
             .stdin(std::process::Stdio::null())
-            .status()
+            .status_in_time()
             .expect("genpkey runs");
         assert!(status.success(), "genpkey -genparam {}", group.name());
     }

@@ -12,6 +12,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+mod common;
+
 /// The ML-DSA-44 seed the key tests generate from; they run on Unix only.
 #[cfg(unix)]
 const SEED: &str = "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
@@ -38,13 +40,15 @@ fn folder(test: &str) -> PathBuf {
 }
 
 fn oxi_ssl(dir: &Path, args: &[&str], stdout: Stdio) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_oxi-ssl"))
+    let child = Command::new(env!("CARGO_BIN_EXE_oxi-ssl"))
         .current_dir(dir)
         .args(args)
         .stdin(Stdio::null())
         .stdout(stdout)
-        .output()
-        .unwrap_or_else(|err| panic!("{args:?}: {err}"))
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|err| panic!("{args:?}: {err}"));
+    common::finish(child, &format!("{args:?}"))
 }
 
 #[cfg(unix)]

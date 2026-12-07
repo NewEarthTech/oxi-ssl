@@ -40,6 +40,7 @@ use oxi_ssl::x509::{
     Extension, ExtensionValue, GeneralName, KeyUsage, Name, RequestAttribute, RsaPssParameters,
     SignatureAlgorithm, SubjectAltName, Validity,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -181,7 +182,7 @@ fn run(oracle: &Oracle, dir: &Path, args: &[&str]) -> Output {
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
         .stdin(std::process::Stdio::null())
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()))
 }
 

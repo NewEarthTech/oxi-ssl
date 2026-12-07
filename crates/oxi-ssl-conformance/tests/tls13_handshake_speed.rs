@@ -33,6 +33,7 @@ use oxi_ssl::tls::{
     SignatureScheme, UnixTime,
 };
 use oxi_ssl::x509::Certificate;
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{kat, oracle};
 
 const RUNS: usize = 5;
@@ -247,7 +248,7 @@ fn handshake_speed() {
         let out = Command::new(&oracle.path)
             .args(args)
             .env("OPENSSL_CONF", "/dev/null")
-            .output()
+            .output_in_time()
             .expect("openssl speed runs");
         println!("{} {}:", oracle.version, args.join(" "));
         for line in String::from_utf8_lossy(&out.stdout).lines().filter(|line| {

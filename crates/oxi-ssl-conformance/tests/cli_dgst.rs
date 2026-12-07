@@ -22,6 +22,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
 use oxi_ssl::hash::Algorithm;
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 use oxi_ssl_conformance::{Oracle, to_hex};
 
 /// Every file length from 0 to this one is digested.
@@ -72,7 +73,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -133,7 +134,7 @@ fn run(binary: &Path, args: &[String], stdin: &[u8]) -> Output {
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
     oxi_ssl_conformance::send_input(&mut child, stdin);
     child
-        .wait_with_output()
+        .wait_with_output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()))
 }
 
@@ -183,7 +184,7 @@ fn listed(oracle: &Oracle) -> Vec<Algorithm> {
     let output = oracle
         .command()
         .args(["list", "-digest-algorithms"])
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     let text = String::from_utf8_lossy(&output.stdout);
     let provided = text.find("Provided:").map_or(&*text, |at| &text[at..]);
@@ -427,7 +428,7 @@ mod byte_arguments {
     use std::path::{Path, PathBuf};
     use std::process::Output;
 
-    use super::{Oracle, fs, oxi_ssl};
+    use super::{CommandDeadline, Oracle, fs, oxi_ssl};
 
     /// The files of the folder the commands run in, by their names.
     const FILES: &[(&[u8], &[u8])] = &[
@@ -480,7 +481,7 @@ mod byte_arguments {
             .current_dir(dir)
             .env("OPENSSL_CONF", "/dev/null")
             .args(args.iter().map(|arg| OsStr::from_bytes(arg)))
-            .output()
+            .output_in_time()
             .unwrap_or_else(|err| panic!("{}: {err}", binary.display()))
     }
 

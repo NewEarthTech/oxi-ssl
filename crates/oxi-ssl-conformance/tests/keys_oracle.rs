@@ -64,7 +64,7 @@ fn run(oracle: &Oracle, dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()))
 }
 
@@ -331,6 +331,7 @@ impl Verdict {
 }
 
 use Verdict::{Read, ReadBefore41, Refused};
+use oxi_ssl_conformance::CommandDeadline;
 
 /// The form of a hand-built key file, which says how each side reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

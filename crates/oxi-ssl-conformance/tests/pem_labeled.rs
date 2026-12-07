@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use oxi_ssl::pem::{self, Error};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -392,7 +393,10 @@ fn run_pkey(oracle: &Oracle, fixture: &Fixture, input: &Path, public: bool) -> P
     if public {
         command.arg("-pubin");
     }
-    let output = command.stdin(Stdio::null()).stderr(Stdio::null()).output();
+    let output = command
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output_in_time();
     match output {
         Ok(output) if output.status.success() => {
             let written = output.stdout.as_slice();

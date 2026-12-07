@@ -39,6 +39,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl::hash::{Digest, Sha256};
 use oxi_ssl_conformance::kat::vectors_dir;
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 use oxi_ssl_conformance::{Oracle, oracles};
 
 const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
@@ -99,7 +100,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -158,7 +159,7 @@ fn run(program: &Path, args: &[&OsStr], dir: &Path, stdin: &[u8]) -> Ran {
         let _ = std::io::Write::write_all(&mut input, stdin);
     }
     let out = child
-        .wait_with_output()
+        .wait_with_output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", program.display()));
     Ran {
         status: out.status.code(),

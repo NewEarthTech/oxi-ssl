@@ -25,6 +25,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 use oxi_ssl_conformance::{Oracle, to_hex};
 
 const KEMS: &[&str] = &["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"];
@@ -133,7 +134,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -242,7 +243,7 @@ impl Bench {
             .current_dir(&self.dir)
             .env("OPENSSL_CONF", "/dev/null")
             .args(args)
-            .output()
+            .output_in_time()
             .unwrap_or_else(|err| panic!("{}: {err}", side.name()))
     }
 
@@ -268,7 +269,7 @@ impl Bench {
             .unwrap_or_else(|err| panic!("{}: {err}", side.name()));
         oxi_ssl_conformance::send_input(&mut child, stdin);
         child
-            .wait_with_output()
+            .wait_with_output_in_time()
             .unwrap_or_else(|err| panic!("{}: {err}", side.name()))
     }
 
@@ -331,7 +332,7 @@ fn lists(oracle: &Oracle, algorithm: &str) -> bool {
         .command()
         .args(["list", "-public-key-algorithms", "-select", name])
         .env("OPENSSL_CONF", "/dev/null")
-        .output()
+        .output_in_time()
         .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("Name:"))
 }
 
@@ -885,7 +886,7 @@ impl Bench {
             .current_dir(&self.dir)
             .env("OPENSSL_CONF", "/dev/null")
             .args(["asn1parse", "-in", name, "-inform", "PEM"])
-            .output()
+            .output_in_time()
             .unwrap_or_else(|err| panic!("asn1parse: {err}"));
         let text = String::from_utf8_lossy(&output.stdout);
         CIPHERS
@@ -1203,7 +1204,7 @@ fn traditional_files_pass_both_ways() {
                         "-out",
                         "pkcs1.pem",
                     ])
-                    .output()
+                    .output_in_time()
                     .is_ok_and(|output| output.status.success());
                 assert!(pkcs1, "{}: rsa -RSAPublicKey_out", oracle.version);
                 let read = bench.ok(
@@ -1391,7 +1392,7 @@ fn descriptors_are_read_from_where_they_stand() {
                         .args(["pkey", "-in", "enc.pem"])
                         .args(args)
                         .stdin(Stdio::null())
-                        .output()
+                        .output_in_time()
                         .unwrap_or_else(|err| panic!("sh: {err}"));
                     let stderr: String = String::from_utf8_lossy(&output.stderr)
                         .lines()

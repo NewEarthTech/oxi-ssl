@@ -31,6 +31,7 @@ use oxi_ssl::tls::{
     Alert, AlertDescription, CipherSuite, ContentType, Deframer, ExporterSecret,
     HandshakeReassembler, Opener, RecordReader, TrafficSecret, Transcript,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, hex, oracles, to_hex};
 
 /// How long any one step of a session may take.
@@ -122,7 +123,7 @@ fn credentials(oracle: &Oracle, dir: &Path) -> Credentials {
         .args(["-nodes", "-subj", "/CN=localhost", "-days", "1"])
         .args(["-keyout", path_str(&key), "-out", path_str(&cert)])
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     assert!(
         out.status.success(),

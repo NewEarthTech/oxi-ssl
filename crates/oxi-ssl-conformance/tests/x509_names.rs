@@ -46,6 +46,7 @@ use oxi_ssl::x509::{
     Algorithm, Any, AttributeTypeAndValue, AttributeValue, Certificate, CertificateBuilder, Name,
     RelativeDistinguishedName, Validity,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::{self, vectors_dir};
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -546,7 +547,7 @@ fn x509_context(oracle: &Oracle, names: &[(String, Name)], tally: &mut Tally) {
             .current_dir(&dir)
             .env("OPENSSL_CONF", "/dev/null")
             .stdin(std::process::Stdio::null())
-            .output()
+            .output_in_time()
             .expect("x509")
     });
     for (job, output) in outputs.into_iter().enumerate() {
@@ -616,7 +617,7 @@ fn verify_context(
             .current_dir(&dir)
             .env("OPENSSL_CONF", "/dev/null")
             .stdin(std::process::Stdio::null())
-            .output()
+            .output_in_time()
             .expect("verify")
     });
     for (job, output) in outputs.into_iter().enumerate() {
@@ -846,7 +847,7 @@ fn object_names_match_the_oracle() {
         .args(["list", "-objects"])
         .env("OPENSSL_CONF", "/dev/null")
         .stdin(std::process::Stdio::null())
-        .output()
+        .output_in_time()
         .expect("list");
     let text = String::from_utf8(output.stdout).expect("text");
     let mut checked = 0;
@@ -1070,7 +1071,7 @@ fn value_types_read_as_the_oracles_read_them() {
                 .env("OPENSSL_CONF", "/dev/null")
                 .current_dir(&dir)
                 .stdin(std::process::Stdio::null())
-                .output()
+                .output_in_time()
                 .expect("oracle")
                 .status
                 .success()
@@ -1111,7 +1112,7 @@ fn value_types_read_as_the_oracles_read_them() {
             .env("OPENSSL_CONF", "/dev/null")
             .current_dir(&dir)
             .stdin(std::process::Stdio::null())
-            .output()
+            .output_in_time()
             .expect("oracle");
         let said = String::from_utf8_lossy(&output.stderr);
         assert!(
