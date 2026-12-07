@@ -647,6 +647,41 @@ mod tests {
         }
     }
 
+    /// A friendly name that is not UTF-8 fails the export where the safes
+    /// are made, as the oracle's does, after the password is read.
+    #[test]
+    fn a_name_that_is_not_utf8_fails_the_export() {
+        let cert = fixture(&["keys", "P-256", "cert.pem"]);
+        let key = fixture(&["keys", "P-256", "key.pem"]);
+        let mut args: Vec<Vec<u8>> = [
+            "-export", "-in", &cert, "-inkey", &key, "-nomac", "-keypbe", "NONE", "-certpbe",
+            "NONE", "-passout", "pass:x", "-name",
+        ]
+        .iter()
+        .map(|arg| arg.as_bytes().to_vec())
+        .collect();
+        args.push(b"caf\xe9".to_vec());
+        let mut stdin: &[u8] = b"";
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let code = super::run(
+            &args,
+            &mut crate::Io {
+                stdin: crate::Stdin::new(&mut stdin),
+                stdout: &mut out,
+                stderr: &mut err,
+            },
+        );
+        assert_eq!(
+            (code, out.len(), String::from_utf8_lossy(&err).into_owned()),
+            (
+                1,
+                0,
+                "Error creating PKCS12 structure for (null)\n".to_string()
+            )
+        );
+    }
+
     /// Both modes write their output for its owner only: a file of keys,
     /// and a PKCS #12 file, whose keys may be in the clear.
     #[cfg(unix)]

@@ -85,7 +85,7 @@ The cases sign only with keys that sign the same way twice (EdDSA, RSA PKCS #1 v
 The `pkcs12` cases read `pkcs12/`, which `pkcs12_fixtures` in `scripts/cli-cases.sh` makes and which is snapshotted into `files/pkcs12/` and copied into every case's folder like `keys/`. Recording again makes the same files:
 
 - `ca/`, `keys/<type>/` (a key and its certificate for every key type), `files/`, `passwords/`, `legacy/` and `unsupported/`: copied from `crates/oxi-ssl-conformance/vectors/oracle/4.1.1/pkcs12/` (made once by `scripts/pkcs12-fixtures.sh`, whose `cases.tsv` names each file's options and password); `rfc9579/`: RFC 9579's appendix A files.
-- `twopass.p12`, `keyonly.p12` and `enckey.pem`: written once by the oracle and kept in the script, as their salts are random.
+- `twopass.p12`, `keyonly.p12`, `legacy-password.p12` (whose password opens it only in its legacy form) and `enckey.pem`: written once by the oracle and kept in the script, as their salts are random.
 - `attrs.p12` and `bags.p12`: built with the oracle's `asn1parse -genconf`, with no MAC and nothing encrypted: a certificate carrying attribute values of every kind, and secret, nested, CRL, non-X.509 and unknown bags.
 - export inputs (`mixed.pem`, `keyin.pem`, `ee-other.pem`, `ee-twice.pem`, `twokeys.pem`, `cert.der`, `key.der`) and unreadable files (`pem.p12`, `trunc.p12`, `empty.p12`).
 

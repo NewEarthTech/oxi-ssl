@@ -126,8 +126,9 @@ fn file_passwords(
 
 /// Checks the MAC as the oracle does, saying it with `-info`, and returns
 /// the password the file decrypts with: the form of the given one that
-/// verified, or with `-twopass` the import password as given. A file with
-/// no MAC is read with a warning.
+/// verified, with a warning when that is the legacy Latin-1 form, or with
+/// `-twopass` the import password as given. A file with no MAC is read
+/// with a warning.
 fn check_mac(
     request: &Request<'_>,
     pfx: &Pfx,
@@ -157,9 +158,14 @@ fn check_mac(
     }
     match pfx.resolve_password(mac_password) {
         Ok(_) if request.twopass => Ok(Some(password)),
-        Ok(resolved) => Ok(resolved
-            .password()
-            .map(|password| Zeroizing::new(password.to_vec()))),
+        Ok(resolved) => {
+            if resolved.is_legacy() {
+                say!(io.stderr, "Warning: using broken algorithm");
+            }
+            Ok(resolved
+                .password()
+                .map(|password| Zeroizing::new(password.to_vec())))
+        }
         Err(Error::MacMismatch) => {
             say!(io.stderr, "Mac verify error: invalid password?");
             Err(Failed)

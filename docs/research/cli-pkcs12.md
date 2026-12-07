@@ -15,7 +15,7 @@ Black-box behavior of `openssl pkcs12` in OpenSSL 4.1.1 that openssl-pkcs12(1) d
 1. The file is read whole from `-in` or stdin (`Can't open "F" for reading, REASON`). DER and BER only: PEM, a certificate, a truncated or empty file, and on Unix a folder, get nothing but the error stack, exit 1, before any prompt.
 2. The password is `-passin`, else `Enter Import Password:` asked once; with `-twopass`, `Enter MAC Password:` then `Enter Import Password:`. No answer is `Can't read Password`, exit 1.
 3. With `-info`, the MAC: `MAC: DIGEST, Iteration N` and `MAC length: L, salt length: S`, the digest by OpenSSL's long name; for PBMAC1, `MAC: PBMAC1 using PBKDF2, Iteration N`, `Key length: K, Salt length: S` and `PBKDF2 PRF: NAME`, all from PBKDF2's parameters (RFC 9579 A.1 holds MacData iterations 1 and PBKDF2 iterations 2048; the oracle prints 2048). These print with `-nomacver` too.
-4. Unless `-nomacver`, the MAC is checked: `Mac verify error: invalid password?`, exit 1. The password is tried as given, then for an empty one as absent, then for one outside ASCII in its legacy Latin-1 form; the form that verifies decrypts the rest. With `-twopass` the import password decrypts, as given. A file with no MAC prints `Warning: MAC is absent!` (not with `-nomacver`) and is read anyway. A `-propquery` that leaves no algorithm to fetch fails an HMAC MAC with `Error verifying PKCS12 MAC; no PKCS12KDF support.` and `Use -nomacver if MAC verification is not required.`, and any encrypted part under `-nomacver`.
+4. Unless `-nomacver`, the MAC is checked: `Mac verify error: invalid password?`, exit 1. The password is tried as given, then for an empty one as absent, then for one outside ASCII in its legacy Latin-1 form, which prints `Warning: using broken algorithm` when it verifies (`-nomacver` tries no other form); the form that verifies decrypts the rest. With `-twopass` the import password decrypts, as given. A file with no MAC prints `Warning: MAC is absent!` (not with `-nomacver`) and is read anyway. A `-propquery` that leaves no algorithm to fetch fails an HMAC MAC with `Error verifying PKCS12 MAC; no PKCS12KDF support.` and `Use -nomacver if MAC verification is not required.`, and any encrypted part under `-nomacver`.
 5. `-out` opens (`pkcs12: Can't open "F" for writing, REASON`), readable by its owner only whatever it holds; then the safes are walked in order. Any failure there is `Error outputting keys and certificates`, exit 1, after what came before it was written.
 
 The walk. With `-info`, each safe is named on stderr as it is reached (`PKCS7 Data`, or `PKCS7 Encrypted data: SCHEME`) and each bag as it is met (`Key bag`, `Shrouded Keybag: SCHEME`, `Certificate bag`, `Secret bag`, `Safe Contents bag`). A scheme is `PBES2, PBKDF2, CIPHER, Iteration N, PRF NAME` (cipher and PRF by short name) or `LONG NAME, Iteration N` (`pbeWithSHA1And3-KeyTripleDES-CBC`); it is named before it is decrypted, so a scheme oxi-ssl does not decrypt is named too. `-noout` stands for `-nokeys -nocerts`.
@@ -38,13 +38,25 @@ The certificate that matches the key is the key's own: both get `-name` and a `l
 
 | What | 4.1.1 | 3.5.10 |
 | --- | --- | --- |
-| corpus cases (`rust/app-cases/pkcs12-*`), recorded from 4.1.1 and replayed by `corpus.rs` | 344/344 | 328/344; 16 where the oracles differ (the `-help` text, 3.5.10's default MAC salt of 8 bytes, and its wording for a key or certificate file that does not load) |
+| corpus cases (`rust/app-cases/pkcs12-*`), recorded from 4.1.1 and replayed by `corpus.rs` | 346/346 | 330/346; 16 where the oracles differ (the `-help` text, 3.5.10's default MAC salt of 8 bytes, and its wording for a key or certificate file that does not load) |
 | oxi-ssl writes, the oracle reads, against 4.1.1's file of the same command line (`cli_pkcs12.rs`) | 65/67, 2 limits | 65/67, 2 limits |
 | the oracle writes, oxi-ssl reads, against the oracle's own reading | 65/67, 2 limits | 65/67, 2 limits |
 | keys written encrypted (`-passout`, default cipher and `-aes128`), decrypted by the other side's `pkey` | 76/76 | 76/76 |
 | a file on stdin reads as from `-in` | 1/1 | 1/1 |
 
 The round trips cover all 19 key types at the defaults, and P-256 and ML-DSA-44 under each of 24 command lines: `-legacy` (alone, with `-descert`, with `-nomac`), `-keypbe NONE -certpbe NONE`, `-nomac`, `-pbmac1_pbkdf2` (and over SHA-512 with `-macalg sha384`), `-macalg` SHA-512, SHA3-256 and SHA-1, `-iter 4096`, `-noiter -nomaciter`, `-macsaltlen 8`, `-descert`, the Triple DES schemes, AES-128 and AES-192, `-chain`, `-name` and `-caname`, `-CSP`, `-LMK`, `-keyex`, `-keysig`, `-jdktrust` and `-twopass`. The limits are `-legacy` alone, whose RC2-40 certificates oxi-ssl neither writes nor reads. 32 lines of `pending.jsonl` are the places oxi-ssl differs, below.
+
+## Speed
+
+`cli_pkcs12.rs`'s ignored `export_and_parse_speed`, on the release build, with a load average of 34 to 42: the least of 20 interleaved runs of exporting a P-256 key with its two-certificate chain at the defaults, of parsing that file with `-noenc`, and of `version` alone, which is process start-up.
+
+| | export | parse | start-up |
+| --- | --- | --- | --- |
+| oxi-ssl | 10.7 ms | 8.0 ms | 5.5 ms |
+| 4.1.1 | 10.8 ms | 10.8 ms | 5.6 ms |
+| 3.5.10 | 10.7 ms | 10.7 ms | 5.6 ms |
+
+Past start-up, both an export and a parse are three key derivations of 2,048 iterations (the MAC's through appendix B, the key's and the certificates' through PBKDF2) and the key's encoding, the same work in each binary: 5.2 ms of export in all three, and 2.5 ms of parse in oxi-ssl to the oracles' 5.1 to 5.2 ms. Why the oracles' parse takes longer was not traced.
 
 ## Differences, each with its rule
 

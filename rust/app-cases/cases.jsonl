@@ -5472,6 +5472,8 @@
 {"name": "pkcs12-wrong-password-out", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:wrong", "-out", "nosuch/out.pem"]}
 {"name": "pkcs12-empty-password", "args": ["pkcs12", "-in", "pkcs12/files/password-empty.p12", "-passin", "pass:", "-noout", "-info"]}
 {"name": "pkcs12-empty-password-nomacver", "args": ["pkcs12", "-in", "pkcs12/files/password-empty.p12", "-passin", "pass:", "-noout", "-nomacver"]}
+{"name": "pkcs12-legacy-password", "args": ["pkcs12", "-in", "pkcs12/legacy-password.p12", "-passin", "pass:café", "-noenc", "-info"]}
+{"name": "pkcs12-legacy-password-nomacver", "args": ["pkcs12", "-in", "pkcs12/legacy-password.p12", "-passin", "pass:café", "-noout", "-nomacver"]}
 {"name": "pkcs12-prompt", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-noenc"], "stdin": "oxi-ssl fixture passphrase\n"}
 {"name": "pkcs12-prompt-empty-answer", "args": ["pkcs12", "-in", "pkcs12/files/password-empty.p12", "-noout", "-info"], "stdin": "\n"}
 {"name": "pkcs12-prompt-no-answer", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12"]}

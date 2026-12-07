@@ -2074,6 +2074,9 @@
     "pkcs12-key-wrong-password": [
       "stderr"
     ],
+    "pkcs12-legacy-password-nomacver": [
+      "stderr"
+    ],
     "pkcs12-propquery-other-nomacver": [
       "stderr"
     ],
@@ -9297,6 +9300,8 @@
     "pkcs12-wrong-password-out",
     "pkcs12-empty-password",
     "pkcs12-empty-password-nomacver",
+    "pkcs12-legacy-password",
+    "pkcs12-legacy-password-nomacver",
     "pkcs12-prompt",
     "pkcs12-prompt-empty-answer",
     "pkcs12-prompt-no-answer",

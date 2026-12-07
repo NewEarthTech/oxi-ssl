@@ -11905,6 +11905,14 @@
       "digest": "232e7005bffa1a8f7cb88d14a7c0c843f5f24f0cfc42e0241ecc172dbba640b3",
       "wild": []
     },
+    "pkcs12-legacy-password": {
+      "digest": "047e208603cac6d981a56cbbdc4b2986a3c5cbed697c7eca44a07f20667bef33",
+      "wild": []
+    },
+    "pkcs12-legacy-password-nomacver": {
+      "digest": "3250d380583f41deb57fee0e59763a9d2c4a8a71c3744dc441191e57ea087a97",
+      "wild": []
+    },
     "pkcs12-macsaltlen-zero": {
       "digest": "55752a58bbca0b2373e7aa4ea7a3ef705d915cafb70a20195d39cbdb97e3b8d7",
       "wild": []

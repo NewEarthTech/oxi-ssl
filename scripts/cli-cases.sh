@@ -1114,7 +1114,8 @@ cms_fixtures() {
 #   is `oxi-ssl fixture passphrase`, and cases.tsv there names each file's
 #   options and password); rfc9579/: RFC 9579's appendix A files.
 # - twopass.p12 (the MAC under mac1, the rest under enc1), keyonly.p12
-#   (certificates in the clear, the key shrouded under `right`) and
+#   (certificates in the clear, the key shrouded under `right`),
+#   legacy-password.p12 (under `cafÃ©`, the legacy form of `café`) and
 #   enckey.pem (P-256's key encrypted under kpw): written once by the
 #   oracle and kept as written, as their salts are random.
 # - attrs.p12 and bags.p12: files without a MAC or encryption, built with
@@ -1181,6 +1182,31 @@ fV3UOeJlZlSU3biXvwrAyHEyMs1Mtli4lVC9O1paejElMCMGCSqGSIb3DQEJFTEW
 BBTglXm4U3g8NVin0sENjNG//p3EITBJMDEwDQYJYIZIAWUDBAIBBQAEIB4ZPihL
 EbYQU4pYX9yd/aEF1dYBio6meHhFzw6HoO5iBBDwdyijoQ1SKo5YDWXo5ZSVAgII
 AA==
+B64
+  "$oracle" base64 -d -out "$dir/legacy-password.p12" <<'B64'
+MIIEJwIBAzCCA9UGCSqGSIb3DQEHAaCCA8YEggPCMIIDvjCCAkoGCSqGSIb3DQEH
+BqCCAjswggI3AgEAMIICMAYJKoZIhvcNAQcBMF8GCSqGSIb3DQEFDTBSMDEGCSqG
+SIb3DQEFDDAkBBBpPUCTMy9HP7pFaPFDoqQaAgIIADAMBggqhkiG9w0CCQUAMB0G
+CWCGSAFlAwQBKgQQoExwRrXKXPv+C3E7QOH074CCAcCix5ufgR2OQ81Wfm+lwYxH
+y01RfSYbl8xFoRMl7ILGH50KaxAieV2bKKPt60wTDZ91gTCVgI3pdwaQ9GU+Qs54
+QnsKusvuTLqnc3nQ9oMTsGp6bKaUGWhILyzHpXm95PHqlcsMa44DwvYjcUwD3349
+TJmpGpZkX4HdKRgufNJXJILxFcfDvNBJjIPtvxmgQgukkz0q306KcW7fdEM0dg8u
+4hyXdT+qS6Z/uLFLc/zRKpOazXy8Dl9hPwXc6iZZnk3phigeADpvQn/U8Hxo6e6l
+aVBIXYZPzR7I/yN3Qo555oqxvat7/g1RDe7P8uS8trghwk6671AoLKjKACmCqNem
+xQ4dlyHEry/p4NpXplwOPvmynqdATf5IJYEIV/c5bCkHvkdsNv8kUXn1NVjIHQAP
+ut9t9Yg88+pAQTMcq2KVkalWdPty+ixNvJujtuYBoNsrEpu7xhjvygsxvS7LaAPD
+rXhIvux9fqdnflBMHcFm+dRjekjUGFfyV5Ttvip0HDO2EeFxXuCNNxLTiHf8XoZD
+Sh+3v5IqmDfdvbfRhk6SEUD9Ewd0Ibp86F9IdwS9pMSR14NceoWnOa44Re3NRfwO
+MIIBbAYJKoZIhvcNAQcBoIIBXQSCAVkwggFVMIIBUQYLKoZIhvcNAQwKAQKggfcw
+gfQwXwYJKoZIhvcNAQUNMFIwMQYJKoZIhvcNAQUMMCQEEGohqBHa3pzTDwNjfVgd
+GIQCAggAMAwGCCqGSIb3DQIJBQAwHQYJYIZIAWUDBAEqBBCPOx+l2B61W6idynEy
+S7p6BIGQ3+Sb6RAAgTNIxnzYZAOCxHK/NUTiPx8WDyYe129uPQeZee40nxA4zJ6p
+9RugQhKM1ElpByniQA6e9uPJEFh6uAUaAOHAZPHT2EOonnqSKquDhihZ2f/pRjD/
+uqU3xqbe8V3813nz61VRu7r8pwONYuBxB6e2cg0RD4ZjZDtGd9qT5O2S1RMnfY4U
+hMmveMm5MUgwIQYJKoZIhvcNAQkUMRQeEgBQAC0AMgA1ADYAIABrAGUAeTAjBgkq
+hkiG9w0BCRUxFgQU4JV5uFN4PDVYp9LBDYzRv/6dxCEwSTAxMA0GCWCGSAFlAwQC
+AQUABCBDalW41gNlYE6mR5/nHDCO5wv299fZe70Fvh6RV1RvPgQQm8MTLyWcRql2
+uokpAVDNewICCAA=
 B64
   cat >"$dir/enckey.pem" <<'PEM'
 -----BEGIN ENCRYPTED PRIVATE KEY-----
