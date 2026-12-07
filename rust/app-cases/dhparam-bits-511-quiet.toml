@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dhparam", "-quiet", "-noout", "511"]
+status.code = 1
+fs.sandbox = true

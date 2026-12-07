@@ -1,0 +1,32 @@
+crlNumber=0x0B
+Certificate Revocation List (CRL):
+    Version 2 (0x1)
+    Signature Algorithm: sha256WithRSAEncryption
+    Issuer: CN=delta-ca
+    Last Update: Feb  1 00:00:00 2026 GMT
+    Next Update: Jan  1 00:00:00 2036 GMT
+    CRL extensions:
+        X509v3 Delta CRL Indicator: critical
+            10
+        X509v3 CRL Number: 
+            11
+Revoked Certificates:
+    Serial Number: 03
+        Revocation Date: Feb  1 00:00:00 2026 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code: 
+                Superseded
+    Signature Algorithm: sha256WithRSAEncryption
+    Signature Value:
+        2c:f3:d4:3f:9d:d8:09:58:d5:45:9d:7e:b8:f9:c4:40:dc:5e:9f:ab:40:55:81:0e:
+        2e:a8:cb:9d:b2:b9:f8:55:c3:99:3a:1b:a8:c3:4b:ee:d4:8f:97:4a:ba:ee:38:9f:
+        48:2b:40:01:02:0b:3a:8e:6b:21:ed:f4:bc:d1:df:ca:ad:3c:23:d5:43:54:8b:63:
+        eb:e3:df:c4:da:bb:35:b6:31:1c:85:78:99:ae:93:eb:12:65:1a:ad:4f:60:99:1e:
+        e0:a2:e2:8c:be:80:35:2b:bc:36:c2:23:d6:c3:0a:21:7e:51:cf:0c:b7:1a:87:8f:
+        58:85:6c:11:57:79:6b:6f:40:c8:ee:2d:6a:fe:8b:92:1f:a7:c2:c3:d7:12:dd:b3:
+        13:1c:73:12:f7:ce:01:c9:64:60:72:1b:e1:eb:af:b1:fb:5d:93:1c:4d:70:e0:1c:
+        d6:3e:cf:bf:88:15:7e:e5:4f:89:d7:b9:b1:bb:c6:0a:94:fd:9c:d4:7f:28:c5:b0:
+        c9:0a:9d:0e:3a:b9:16:b9:99:66:dd:5c:c3:4b:ae:b8:ee:b9:37:48:1d:e6:3d:a8:
+        2d:34:78:46:d7:14:ca:d5:3a:b8:82:7d:ed:85:09:04:4a:9e:27:3f:43:57:7a:00:
+        86:cc:20:6d:e1:63:9c:0d:c3:6c:f9:0a:3d:8b:22:c1
+[..]

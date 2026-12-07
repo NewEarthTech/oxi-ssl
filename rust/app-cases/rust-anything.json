@@ -12,10 +12,91 @@
   },
   "timeout_secs": 30,
   "across_lines": {
+    "ciphers-error-at-bogus": [
+      "stderr"
+    ],
+    "ciphers-error-bogus": [
+      "stderr"
+    ],
+    "ciphers-error-not-all": [
+      "stderr"
+    ],
+    "ciphers-error-nothing": [
+      "stderr"
+    ],
+    "ciphers-error-seclevel-x": [
+      "stderr"
+    ],
+    "ciphers-list-sha384-krsa": [
+      "stderr"
+    ],
+    "ciphers-provider-unknown": [
+      "stderr"
+    ],
+    "ciphers-tls13-unknown": [
+      "stderr"
+    ],
+    "ciphers-tls13-unknown-and-list": [
+      "stderr"
+    ],
     "cmd-alias-unknown-option": [
       "stderr"
     ],
     "cmd-sha256-unknown-option": [
+      "stderr"
+    ],
+    "crl-gendelta-ed25519": [
+      "stderr"
+    ],
+    "crl-gendelta-older": [
+      "stderr"
+    ],
+    "crl-gendelta-other-issuer": [
+      "stderr"
+    ],
+    "crl-gendelta-same": [
+      "stderr"
+    ],
+    "crl-gendelta-wrong-key": [
+      "stderr"
+    ],
+    "crl-in-key": [
+      "stderr"
+    ],
+    "crl-out-dir": [
+      "stderr"
+    ],
+    "crl-out-dir-issuer": [
+      "stderr"
+    ],
+    "crl-pem-inform-der": [
+      "stderr"
+    ],
+    "crl-print-hash": [
+      "stdout"
+    ],
+    "crl-print-hash-old": [
+      "stdout"
+    ],
+    "crl-provider-unknown": [
+      "stderr"
+    ],
+    "crl-unknown-option": [
+      "stderr"
+    ],
+    "crl-verify-badsig": [
+      "stderr"
+    ],
+    "crl-verify-cafile-missing": [
+      "stderr"
+    ],
+    "crl-verify-cafile-not-cert": [
+      "stderr"
+    ],
+    "crl-verify-castore-missing": [
+      "stderr"
+    ],
+    "crl-verify-then-out-dir": [
       "stderr"
     ],
     "dgst-abbreviated-option": [
@@ -478,6 +559,84 @@
       "stderr"
     ],
     "dgst-xoflen-zero": [
+      "stderr"
+    ],
+    "dhparam-bad-check-out-dir": [
+      "stderr"
+    ],
+    "dhparam-bad-composite-check": [
+      "stderr"
+    ],
+    "dhparam-bad-notsafe-check": [
+      "stderr"
+    ],
+    "dhparam-bits-10001": [
+      "stderr"
+    ],
+    "dhparam-bits-3": [
+      "stderr"
+    ],
+    "dhparam-bits-511": [
+      "stderr"
+    ],
+    "dhparam-bits-511-in": [
+      "stderr"
+    ],
+    "dhparam-bits-511-out-dir": [
+      "stderr"
+    ],
+    "dhparam-bits-511-quiet": [
+      "stderr"
+    ],
+    "dhparam-bits-511-verbose": [
+      "stderr"
+    ],
+    "dhparam-dsaparam-generate-511": [
+      "stderr"
+    ],
+    "dhparam-dsaparam-missing": [
+      "stderr"
+    ],
+    "dhparam-ec-key": [
+      "stderr"
+    ],
+    "dhparam-empty-stdin": [
+      "stderr"
+    ],
+    "dhparam-garbage": [
+      "stderr"
+    ],
+    "dhparam-gen-3-no-group": [
+      "stderr"
+    ],
+    "dhparam-in-missing": [
+      "stderr"
+    ],
+    "dhparam-in-missing-out": [
+      "stderr"
+    ],
+    "dhparam-inform-der-pem": [
+      "stderr"
+    ],
+    "dhparam-not-params": [
+      "stderr"
+    ],
+    "dhparam-out-dir": [
+      "stderr"
+    ],
+    "dhparam-private-key": [
+      "stderr"
+    ],
+    "dhparam-provider-unknown": [
+      "stderr"
+    ],
+    "dhparam-rand-missing": [
+      "stderr"
+    ],
+    "dhparam-truncated": [
+      "stderr"
+    ],
+    "dhparam-two-blocks": [
       "stderr"
     ],
     "enc-aes-128-cbc-d-s": [
@@ -1039,6 +1198,561 @@
       "stderr"
     ],
     "genpkey-x25519-seed": [
+      "stderr"
+    ],
+    "kdf-argon2-iter-0": [
+      "stderr"
+    ],
+    "kdf-argon2-keylen-3": [
+      "stderr"
+    ],
+    "kdf-argon2-lanes-0": [
+      "stderr"
+    ],
+    "kdf-argon2-memcost-7": [
+      "stderr"
+    ],
+    "kdf-argon2-memcost-small": [
+      "stderr"
+    ],
+    "kdf-argon2-no-salt": [
+      "stderr"
+    ],
+    "kdf-argon2-short-salt": [
+      "stderr"
+    ],
+    "kdf-argon2-threads-2": [
+      "stderr"
+    ],
+    "kdf-argon2-version-bad": [
+      "stderr"
+    ],
+    "kdf-bad-param": [
+      "stderr"
+    ],
+    "kdf-hkdf-digest-repeat": [
+      "stderr"
+    ],
+    "kdf-hkdf-extract-short": [
+      "stderr"
+    ],
+    "kdf-hkdf-key-repeat": [
+      "stderr"
+    ],
+    "kdf-hkdf-mode-1": [
+      "stderr"
+    ],
+    "kdf-hkdf-mode-bogus": [
+      "stderr"
+    ],
+    "kdf-hkdf-no-digest": [
+      "stderr"
+    ],
+    "kdf-hkdf-no-key": [
+      "stderr"
+    ],
+    "kdf-hkdf-nope": [
+      "stderr"
+    ],
+    "kdf-hkdf-nothing": [
+      "stderr"
+    ],
+    "kdf-hkdf-properties": [
+      "stderr"
+    ],
+    "kdf-hkdf-properties-only": [
+      "stderr"
+    ],
+    "kdf-hkdf-salt-repeat": [
+      "stderr"
+    ],
+    "kdf-hkdf-shake128": [
+      "stderr"
+    ],
+    "kdf-kbkdf-bogus-mac": [
+      "stderr"
+    ],
+    "kdf-kbkdf-counter-seed": [
+      "stderr"
+    ],
+    "kdf-kbkdf-empty-key": [
+      "stderr"
+    ],
+    "kdf-kbkdf-feedback-short-seed": [
+      "stderr"
+    ],
+    "kdf-kbkdf-kmac-short-key": [
+      "stderr"
+    ],
+    "kdf-kbkdf-mode-bogus": [
+      "stderr"
+    ],
+    "kdf-kbkdf-no-key": [
+      "stderr"
+    ],
+    "kdf-kbkdf-no-mac": [
+      "stderr"
+    ],
+    "kdf-kbkdf-siphash": [
+      "stderr"
+    ],
+    "kdf-no-keylen-bogus": [
+      "stderr"
+    ],
+    "kdf-out-dir": [
+      "stderr"
+    ],
+    "kdf-out-dir-bad-digest": [
+      "stderr"
+    ],
+    "kdf-out-dir-no-key": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-iter-0": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-iter-1-4369": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-no-pass": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-no-salt": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-pkcs5-0": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-pkcs5-0-few-iter": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-pkcs5-0-short-key": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-pkcs5-0-short-salt": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-pkcs5-1-4377": [
+      "stderr"
+    ],
+    "kdf-pbkdf2-shake": [
+      "stderr"
+    ],
+    "kdf-propquery-fips": [
+      "stderr"
+    ],
+    "kdf-provider-base": [
+      "stderr"
+    ],
+    "kdf-provider-unknown": [
+      "stderr"
+    ],
+    "kdf-scrypt-maxmem-small": [
+      "stderr"
+    ],
+    "kdf-scrypt-n-too-big-for-r": [
+      "stderr"
+    ],
+    "kdf-scrypt-no-pass": [
+      "stderr"
+    ],
+    "kdf-scrypt-no-salt": [
+      "stderr"
+    ],
+    "kdf-scrypt-r-big": [
+      "stderr"
+    ],
+    "kdf-sshkdf-no-digest": [
+      "stderr"
+    ],
+    "kdf-sshkdf-no-key": [
+      "stderr"
+    ],
+    "kdf-sshkdf-no-session": [
+      "stderr"
+    ],
+    "kdf-sshkdf-no-type": [
+      "stderr"
+    ],
+    "kdf-sshkdf-no-xcghash": [
+      "stderr"
+    ],
+    "kdf-sshkdf-type-a-4444": [
+      "stderr"
+    ],
+    "kdf-sshkdf-type-g": [
+      "stderr"
+    ],
+    "kdf-sskdf-bogus-mac": [
+      "stderr"
+    ],
+    "kdf-sskdf-cmac": [
+      "stderr"
+    ],
+    "kdf-sskdf-empty-key": [
+      "stderr"
+    ],
+    "kdf-sskdf-gmac": [
+      "stderr"
+    ],
+    "kdf-sskdf-hmac-no-digest": [
+      "stderr"
+    ],
+    "kdf-sskdf-key-and-secret": [
+      "stderr"
+    ],
+    "kdf-sskdf-kmac256-short-salt": [
+      "stderr"
+    ],
+    "kdf-sskdf-no-digest": [
+      "stderr"
+    ],
+    "kdf-sskdf-no-key": [
+      "stderr"
+    ],
+    "kdf-tls1-prf-empty-seed": [
+      "stderr"
+    ],
+    "kdf-tls1-prf-no-digest": [
+      "stderr"
+    ],
+    "kdf-tls1-prf-no-secret": [
+      "stderr"
+    ],
+    "kdf-tls1-prf-no-seed": [
+      "stderr"
+    ],
+    "kdf-tls1-prf-secret-twice": [
+      "stderr"
+    ],
+    "kdf-tls1-prf-shake256": [
+      "stderr"
+    ],
+    "kdf-unknown-name": [
+      "stderr"
+    ],
+    "kdf-unknown-name-param": [
+      "stderr"
+    ],
+    "kdf-x942-acvp-and-info": [
+      "stderr"
+    ],
+    "kdf-x942-bogus": [
+      "stderr"
+    ],
+    "kdf-x942-no-cekalg": [
+      "stderr"
+    ],
+    "kdf-x942-no-digest": [
+      "stderr"
+    ],
+    "kdf-x942-no-key": [
+      "stderr"
+    ],
+    "kdf-x942-ukm-and-partyu": [
+      "stderr"
+    ],
+    "kdf-x963kdf-empty-key": [
+      "stderr"
+    ],
+    "kdf-x963kdf-no-digest": [
+      "stderr"
+    ],
+    "kdf-x963kdf-no-key": [
+      "stderr"
+    ],
+    "mac-blake2-1-3-6-1-4-1-1722-12-2-2": [
+      "stdout"
+    ],
+    "mac-blake2-blake2smac": [
+      "stdout"
+    ],
+    "mac-blake2b-empty-key": [
+      "stderr"
+    ],
+    "mac-blake2b-key-65": [
+      "stderr"
+    ],
+    "mac-blake2b-no-key": [
+      "stderr"
+    ],
+    "mac-blake2b-salt-17": [
+      "stderr"
+    ],
+    "mac-blake2b-size-0": [
+      "stderr"
+    ],
+    "mac-blake2b-size-32": [
+      "stdout"
+    ],
+    "mac-blake2b-size-65": [
+      "stderr"
+    ],
+    "mac-blake2s-custom-9": [
+      "stderr"
+    ],
+    "mac-blake2s-key-33": [
+      "stderr"
+    ],
+    "mac-blake2s-salt-9": [
+      "stderr"
+    ],
+    "mac-blake2s-size-0": [
+      "stderr"
+    ],
+    "mac-blake2s-size-1": [
+      "stdout"
+    ],
+    "mac-blake2s-size-32": [
+      "stdout"
+    ],
+    "mac-blake2s-size-33": [
+      "stderr"
+    ],
+    "mac-blake2s-size-64": [
+      "stderr"
+    ],
+    "mac-blake2s-size-65": [
+      "stderr"
+    ],
+    "mac-cmac-aes-128-ctr": [
+      "stderr"
+    ],
+    "mac-cmac-aes-128-ecb": [
+      "stderr"
+    ],
+    "mac-cmac-aes-128-gcm": [
+      "stderr"
+    ],
+    "mac-cmac-chacha20": [
+      "stderr"
+    ],
+    "mac-cmac-nope": [
+      "stderr"
+    ],
+    "mac-cmac-short-key": [
+      "stderr"
+    ],
+    "mac-gmac-aes-128-cbc": [
+      "stderr"
+    ],
+    "mac-gmac-empty-iv": [
+      "stderr"
+    ],
+    "mac-gmac-iv-no-cipher": [
+      "stderr"
+    ],
+    "mac-gmac-no-key": [
+      "stderr"
+    ],
+    "mac-gmac-wrong-key": [
+      "stderr"
+    ],
+    "mac-hmac-2-16-840-1-101-3-4-2-1": [
+      "stdout"
+    ],
+    "mac-hmac-bad-then-unknown": [
+      "stderr"
+    ],
+    "mac-hmac-blake2s256": [
+      "stdout"
+    ],
+    "mac-hmac-empty-input": [
+      "stdout"
+    ],
+    "mac-hmac-empty-key": [
+      "stdout"
+    ],
+    "mac-hmac-hexdigest": [
+      "stderr"
+    ],
+    "mac-hmac-hexkey": [
+      "stdout"
+    ],
+    "mac-hmac-hexkey-01colon02": [
+      "stderr"
+    ],
+    "mac-hmac-hexkey-01space02": [
+      "stderr"
+    ],
+    "mac-hmac-hexkey-0x01": [
+      "stderr"
+    ],
+    "mac-hmac-hexkey-123": [
+      "stderr"
+    ],
+    "mac-hmac-hexkey-upper": [
+      "stdout"
+    ],
+    "mac-hmac-hexkey-zz": [
+      "stderr"
+    ],
+    "mac-hmac-in": [
+      "stdout"
+    ],
+    "mac-hmac-in-dash": [
+      "stdout"
+    ],
+    "mac-hmac-keccak-256": [
+      "stdout"
+    ],
+    "mac-hmac-key-and-hexkey": [
+      "stderr"
+    ],
+    "mac-hmac-long-key": [
+      "stdout"
+    ],
+    "mac-hmac-lower-name": [
+      "stdout"
+    ],
+    "mac-hmac-nope": [
+      "stderr"
+    ],
+    "mac-hmac-properties": [
+      "stderr"
+    ],
+    "mac-hmac-repeated-digest": [
+      "stderr"
+    ],
+    "mac-hmac-repeated-key": [
+      "stderr"
+    ],
+    "mac-hmac-sha256": [
+      "stdout"
+    ],
+    "mac-hmac-sha256-lower": [
+      "stdout"
+    ],
+    "mac-hmac-sha3-256": [
+      "stdout"
+    ],
+    "mac-hmac-sha512-256": [
+      "stdout"
+    ],
+    "mac-in-missing": [
+      "stderr"
+    ],
+    "mac-in-missing-bad-digest": [
+      "stderr"
+    ],
+    "mac-in-missing-name": [
+      "stderr"
+    ],
+    "mac-in-missing-no-key": [
+      "stderr"
+    ],
+    "mac-keyenv": [
+      "stdout"
+    ],
+    "mac-keyenvhex": [
+      "stdout"
+    ],
+    "mac-keyenvhex-bad": [
+      "stderr"
+    ],
+    "mac-keyfile": [
+      "stdout"
+    ],
+    "mac-keyfile-before-name": [
+      "stderr"
+    ],
+    "mac-keyfile-before-unknown": [
+      "stderr"
+    ],
+    "mac-keyfile-missing": [
+      "stderr"
+    ],
+    "mac-keystdin": [
+      "stdout"
+    ],
+    "mac-keystdin-in": [
+      "stdout"
+    ],
+    "mac-keystdin-nul": [
+      "stdout"
+    ],
+    "mac-kmac-2-16-840-1-101-3-4-2-19": [
+      "stdout"
+    ],
+    "mac-kmac-hexcustom": [
+      "stdout"
+    ],
+    "mac-kmac-key-3": [
+      "stderr"
+    ],
+    "mac-kmac-key-4": [
+      "stdout"
+    ],
+    "mac-kmac-key-512": [
+      "stdout"
+    ],
+    "mac-kmac-key-513": [
+      "stderr"
+    ],
+    "mac-kmac-kmac-128": [
+      "stdout"
+    ],
+    "mac-kmac-kmac128": [
+      "stdout"
+    ],
+    "mac-kmac-long-custom": [
+      "stderr"
+    ],
+    "mac-kmac-max-custom": [
+      "stdout"
+    ],
+    "mac-kmac-no-key": [
+      "stderr"
+    ],
+    "mac-kmac-size-1-4213": [
+      "stderr"
+    ],
+    "mac-kmac-xof-0": [
+      "stdout"
+    ],
+    "mac-kmac-xof-2": [
+      "stdout"
+    ],
+    "mac-out-bad-digest": [
+      "stderr"
+    ],
+    "mac-out-dir": [
+      "stderr"
+    ],
+    "mac-out-no-key": [
+      "stderr"
+    ],
+    "mac-poly1305-no-key": [
+      "stderr"
+    ],
+    "mac-poly1305-short-key": [
+      "stderr"
+    ],
+    "mac-propquery": [
+      "stderr"
+    ],
+    "mac-propquery-default": [
+      "stdout"
+    ],
+    "mac-provider-base": [
+      "stderr"
+    ],
+    "mac-provider-default": [
+      "stdout"
+    ],
+    "mac-provider-path": [
+      "stdout"
+    ],
+    "mac-provider-unknown": [
+      "stderr"
+    ],
+    "mac-provparam": [
+      "stdout"
+    ],
+    "mac-siphash-rounds-big": [
+      "stderr"
+    ],
+    "mac-unknown-name": [
       "stderr"
     ],
     "pkey-cipher-id-name": [
@@ -6760,6 +7474,743 @@
     "req-text-3510-rsa",
     "req-text-3510-rsa-key-pss-signature",
     "req-text-3510-rsa-pss",
-    "req-provparam"
+    "req-provparam",
+    "mac-hmac-sha1",
+    "mac-hmac-sha224",
+    "mac-hmac-sha256",
+    "mac-hmac-sha384",
+    "mac-hmac-sha512",
+    "mac-hmac-sha512-224",
+    "mac-hmac-sha512-256",
+    "mac-hmac-sha3-224",
+    "mac-hmac-sha3-256",
+    "mac-hmac-sha3-384",
+    "mac-hmac-sha3-512",
+    "mac-hmac-md5",
+    "mac-hmac-md5-sha1",
+    "mac-hmac-ripemd160",
+    "mac-hmac-blake2b512",
+    "mac-hmac-blake2s256",
+    "mac-hmac-keccak-256",
+    "mac-hmac-shake128",
+    "mac-hmac-sha256-lower",
+    "mac-hmac-2-16-840-1-101-3-4-2-1",
+    "mac-hmac-nope",
+    "mac-hmac-hexkey",
+    "mac-hmac-hexkey-upper",
+    "mac-hmac-empty-key",
+    "mac-hmac-long-key",
+    "mac-hmac-lower-name",
+    "mac-hmac-macopt-digest",
+    "mac-hmac-in",
+    "mac-hmac-in-dash",
+    "mac-hmac-empty-input",
+    "mac-hmac-binary",
+    "mac-hmac-out",
+    "mac-hmac-no-digest",
+    "mac-hmac-no-key",
+    "mac-hmac-nothing",
+    "mac-hmac-repeated-key",
+    "mac-hmac-key-and-hexkey",
+    "mac-hmac-repeated-digest",
+    "mac-hmac-properties",
+    "mac-hmac-properties-alone",
+    "mac-hmac-cipher",
+    "mac-hmac-size",
+    "mac-hmac-tls-data-size",
+    "mac-hmac-upper-param",
+    "mac-hmac-no-colon",
+    "mac-hmac-empty-name",
+    "mac-hmac-hexdigest",
+    "mac-hmac-hexkey-zz",
+    "mac-hmac-hexkey-123",
+    "mac-hmac-hexkey-01colon02",
+    "mac-hmac-hexkey-01space02",
+    "mac-hmac-hexkey-0x01",
+    "mac-hmac-unknown-then-bad",
+    "mac-hmac-bad-then-unknown",
+    "mac-hmac-digest-and-unknown",
+    "mac-keyfile",
+    "mac-keyfile-missing",
+    "mac-keyfile-empty-name",
+    "mac-keyfile-empty",
+    "mac-keyfile-before-name",
+    "mac-keyfile-before-unknown",
+    "mac-keyenv",
+    "mac-keyenv-missing",
+    "mac-keyenv-empty-name",
+    "mac-keyenvhex",
+    "mac-keyenvhex-bad",
+    "mac-keystdin",
+    "mac-keystdin-nul",
+    "mac-keystdin-empty",
+    "mac-keystdin-blank",
+    "mac-keystdin-in",
+    "mac-cmac-aes-128-cbc",
+    "mac-cmac-aes-192-cbc",
+    "mac-cmac-aes-256-cbc",
+    "mac-cmac-aes128",
+    "mac-cmac-aes-128-cbc-lower",
+    "mac-cmac-2-16-840-1-101-3-4-1-2",
+    "mac-cmac-aria-128-cbc",
+    "mac-cmac-aria-256-cbc",
+    "mac-cmac-camellia-128-cbc",
+    "mac-cmac-camellia-256-cbc",
+    "mac-cmac-aes-128-ecb",
+    "mac-cmac-aes-128-ctr",
+    "mac-cmac-aes-128-gcm",
+    "mac-cmac-chacha20",
+    "mac-cmac-nope",
+    "mac-cmac-short-key",
+    "mac-cmac-no-cipher",
+    "mac-cmac-no-key",
+    "mac-cmac-macopt-cipher",
+    "mac-cmac-digest",
+    "mac-cmac-in",
+    "mac-cmac-empty",
+    "mac-cmac-block",
+    "mac-gmac-aes-128-gcm",
+    "mac-gmac-aes-192-gcm",
+    "mac-gmac-aes-256-gcm",
+    "mac-gmac-id-aes128-gcm",
+    "mac-gmac-aria-128-gcm",
+    "mac-gmac-aes-128-cbc",
+    "mac-gmac-short-iv",
+    "mac-gmac-long-iv",
+    "mac-gmac-text-iv",
+    "mac-gmac-empty-iv",
+    "mac-gmac-wrong-key",
+    "mac-gmac-iv-no-cipher",
+    "mac-gmac-oid",
+    "mac-gmac-no-key",
+    "mac-kmac-kmac128",
+    "mac-kmac-kmac256",
+    "mac-kmac-kmac-128",
+    "mac-kmac-kmac-256",
+    "mac-kmac-2-16-840-1-101-3-4-2-19",
+    "mac-kmac-2-16-840-1-101-3-4-2-20",
+    "mac-kmac-size-0",
+    "mac-kmac-size-1",
+    "mac-kmac-size-16",
+    "mac-kmac-size-0x10",
+    "mac-kmac-size-010",
+    "mac-kmac-size-16x",
+    "mac-kmac-size-64",
+    "mac-kmac-size-100",
+    "mac-kmac-size-8192",
+    "mac-kmac-size-8193",
+    "mac-kmac-size-abc",
+    "mac-kmac-size-1-4213",
+    "mac-kmac-size-space16",
+    "mac-kmac-size-0x",
+    "mac-kmac-hexsize",
+    "mac-kmac-custom",
+    "mac-kmac-hexcustom",
+    "mac-kmac-long-custom",
+    "mac-kmac-max-custom",
+    "mac-kmac-xof",
+    "mac-kmac-xof-2",
+    "mac-kmac-xof-0",
+    "mac-kmac-xof-size",
+    "mac-kmac-key-3",
+    "mac-kmac-key-4",
+    "mac-kmac-key-512",
+    "mac-kmac-key-513",
+    "mac-kmac-no-key",
+    "mac-kmac-digest",
+    "mac-kmac-binary",
+    "mac-siphash",
+    "mac-siphash-lower",
+    "mac-siphash-size-0",
+    "mac-siphash-size-8",
+    "mac-siphash-size-16",
+    "mac-siphash-size-9",
+    "mac-siphash-size-32",
+    "mac-siphash-rounds",
+    "mac-siphash-rounds-0",
+    "mac-siphash-rounds-big",
+    "mac-siphash-short-key",
+    "mac-siphash-no-key",
+    "mac-siphash-custom",
+    "mac-poly1305",
+    "mac-poly1305-lower",
+    "mac-poly1305-short-key",
+    "mac-poly1305-size",
+    "mac-poly1305-no-key",
+    "mac-poly1305-empty",
+    "mac-poly1305-in",
+    "mac-blake2-blake2bmac",
+    "mac-blake2-blake2smac",
+    "mac-blake2-blake2bmac-lower",
+    "mac-blake2-1-3-6-1-4-1-1722-12-2-1",
+    "mac-blake2-1-3-6-1-4-1-1722-12-2-2",
+    "mac-blake2b-size-0",
+    "mac-blake2s-size-0",
+    "mac-blake2b-size-1",
+    "mac-blake2s-size-1",
+    "mac-blake2b-size-32",
+    "mac-blake2s-size-32",
+    "mac-blake2b-size-33",
+    "mac-blake2s-size-33",
+    "mac-blake2b-size-64",
+    "mac-blake2s-size-64",
+    "mac-blake2b-size-65",
+    "mac-blake2s-size-65",
+    "mac-blake2s-params",
+    "mac-blake2b-salt-16",
+    "mac-blake2b-salt-17",
+    "mac-blake2s-salt-9",
+    "mac-blake2s-custom-9",
+    "mac-blake2b-key-64",
+    "mac-blake2b-key-65",
+    "mac-blake2s-key-33",
+    "mac-blake2b-empty-key",
+    "mac-blake2b-no-key",
+    "mac-help",
+    "mac-no-name",
+    "mac-extra",
+    "mac-unknown-name",
+    "mac-unknown-option",
+    "mac-macopt-no-value",
+    "mac-in-missing",
+    "mac-in-missing-unknown",
+    "mac-in-missing-bad-digest",
+    "mac-in-missing-no-key",
+    "mac-in-missing-name",
+    "mac-out-dir",
+    "mac-out-no-key",
+    "mac-out-bad-digest",
+    "mac-provider-default",
+    "mac-provider-base",
+    "mac-provider-path",
+    "mac-provider-unknown",
+    "mac-provparam",
+    "mac-provparam-bad",
+    "mac-propquery",
+    "mac-propquery-default",
+    "kdf-hkdf",
+    "kdf-hkdf-sha1",
+    "kdf-hkdf-sha384",
+    "kdf-hkdf-sha512",
+    "kdf-hkdf-sha3-256",
+    "kdf-hkdf-md5",
+    "kdf-hkdf-blake2b512",
+    "kdf-hkdf-shake128",
+    "kdf-hkdf-nope",
+    "kdf-hkdf-sha256",
+    "kdf-hkdf-digest-option",
+    "kdf-hkdf-digest-repeat",
+    "kdf-hkdf-key-repeat",
+    "kdf-hkdf-salt-repeat",
+    "kdf-hkdf-info-twice",
+    "kdf-hkdf-info-1024",
+    "kdf-hkdf-info-1025",
+    "kdf-hkdf-info-split-1025",
+    "kdf-hkdf-empty-key",
+    "kdf-hkdf-no-key",
+    "kdf-hkdf-no-digest",
+    "kdf-hkdf-nothing",
+    "kdf-hkdf-hexkey",
+    "kdf-hkdf-rfc5869",
+    "kdf-hkdf-mode-extract-and-expand",
+    "kdf-hkdf-mode-extract-only",
+    "kdf-hkdf-mode-expand-only",
+    "kdf-hkdf-mode-expand-only-lower",
+    "kdf-hkdf-mode-1",
+    "kdf-hkdf-mode-bogus",
+    "kdf-hkdf-extract-short",
+    "kdf-hkdf-expand-long",
+    "kdf-hkdf-long",
+    "kdf-hkdf-too-long",
+    "kdf-hkdf-properties",
+    "kdf-hkdf-properties-only",
+    "kdf-hkdf-cipher",
+    "kdf-hkdf-mac",
+    "kdf-hkdf-binary",
+    "kdf-hkdf-out",
+    "kdf-fixed-hkdf-sha256",
+    "kdf-fixed-hkdf-sha384",
+    "kdf-fixed-hkdf-sha512",
+    "kdf-hkdf-sha256-oid",
+    "kdf-hkdf-sha256-digest",
+    "kdf-tls1-prf",
+    "kdf-tls1-prf-secret",
+    "kdf-tls1-prf-sha1",
+    "kdf-tls1-prf-sha384",
+    "kdf-tls1-prf-md5-sha1",
+    "kdf-tls1-prf-md5",
+    "kdf-tls1-prf-shake256",
+    "kdf-tls1-prf-no-digest",
+    "kdf-tls1-prf-no-seed",
+    "kdf-tls1-prf-no-secret",
+    "kdf-tls1-prf-empty-secret",
+    "kdf-tls1-prf-seed-twice",
+    "kdf-tls1-prf-secret-twice",
+    "kdf-tls1-prf-empty-seed",
+    "kdf-pbkdf2",
+    "kdf-pbkdf2-default-iter",
+    "kdf-pbkdf2-default-digest",
+    "kdf-pbkdf2-oid",
+    "kdf-pbkdf2-iter-0",
+    "kdf-pbkdf2-iter-1",
+    "kdf-pbkdf2-iter-2x",
+    "kdf-pbkdf2-iter-0x2",
+    "kdf-pbkdf2-iter-0x",
+    "kdf-pbkdf2-iter-1-4369",
+    "kdf-pbkdf2-iter-plus2",
+    "kdf-pbkdf2-iter-space2",
+    "kdf-pbkdf2-iter-empty",
+    "kdf-pbkdf2-hexiter",
+    "kdf-pbkdf2-pkcs5-0",
+    "kdf-pbkdf2-pkcs5-1",
+    "kdf-pbkdf2-pkcs5-2",
+    "kdf-pbkdf2-pkcs5-1-4377",
+    "kdf-pbkdf2-pkcs5-0x1",
+    "kdf-pbkdf2-pkcs5-0-ok",
+    "kdf-pbkdf2-pkcs5-0-short-key",
+    "kdf-pbkdf2-pkcs5-0-short-salt",
+    "kdf-pbkdf2-pkcs5-0-few-iter",
+    "kdf-pbkdf2-no-pass",
+    "kdf-pbkdf2-no-salt",
+    "kdf-pbkdf2-empty-pass",
+    "kdf-pbkdf2-empty-salt",
+    "kdf-pbkdf2-shake",
+    "kdf-pbkdf2-sha512",
+    "kdf-pbkdf2-key",
+    "kdf-scrypt",
+    "kdf-scrypt-id",
+    "kdf-scrypt-oid",
+    "kdf-scrypt-n-1000",
+    "kdf-scrypt-n-1",
+    "kdf-scrypt-n-0",
+    "kdf-scrypt-n-2",
+    "kdf-scrypt-n-16",
+    "kdf-scrypt-r-0",
+    "kdf-scrypt-p-0",
+    "kdf-scrypt-r-big",
+    "kdf-scrypt-maxmem-small",
+    "kdf-scrypt-maxmem-0",
+    "kdf-scrypt-no-pass",
+    "kdf-scrypt-no-salt",
+    "kdf-scrypt-empty",
+    "kdf-scrypt-n-too-big-for-r",
+    "kdf-scrypt-digest",
+    "kdf-sskdf-hash",
+    "kdf-sskdf-hmac",
+    "kdf-sskdf-hmac-no-salt",
+    "kdf-sskdf-kmac",
+    "kdf-sskdf-kmac128",
+    "kdf-sskdf-kmac256",
+    "kdf-sskdf-kmac256-short-salt",
+    "kdf-sskdf-kmac-maclen-0",
+    "kdf-sskdf-kmac-maclen-big",
+    "kdf-sskdf-cmac",
+    "kdf-sskdf-gmac",
+    "kdf-sskdf-bogus-mac",
+    "kdf-sskdf-hmac-no-digest",
+    "kdf-sskdf-no-digest",
+    "kdf-sskdf-no-key",
+    "kdf-sskdf-secret",
+    "kdf-sskdf-key-and-secret",
+    "kdf-sskdf-salt-no-mac",
+    "kdf-sskdf-maclen-hash",
+    "kdf-sskdf-options",
+    "kdf-sskdf-empty-key",
+    "kdf-x963kdf",
+    "kdf-x963kdf-secret",
+    "kdf-x963kdf-concat",
+    "kdf-x963kdf-no-digest",
+    "kdf-x963kdf-no-key",
+    "kdf-x963kdf-empty-key",
+    "kdf-x963kdf-sha1",
+    "kdf-sshkdf-type-a",
+    "kdf-sshkdf-type-b",
+    "kdf-sshkdf-type-c",
+    "kdf-sshkdf-type-d",
+    "kdf-sshkdf-type-e",
+    "kdf-sshkdf-type-f",
+    "kdf-sshkdf-type-g",
+    "kdf-sshkdf-type-ab",
+    "kdf-sshkdf-type-a-4444",
+    "kdf-sshkdf-type-empty",
+    "kdf-sshkdf-no-type",
+    "kdf-sshkdf-no-xcghash",
+    "kdf-sshkdf-no-session",
+    "kdf-sshkdf-no-key",
+    "kdf-sshkdf-no-digest",
+    "kdf-sshkdf-example",
+    "kdf-sshkdf-long",
+    "kdf-kbkdf",
+    "kdf-kbkdf-no-mac",
+    "kdf-kbkdf-no-digest",
+    "kdf-kbkdf-no-key",
+    "kdf-kbkdf-empty-key",
+    "kdf-kbkdf-feedback",
+    "kdf-kbkdf-feedback-seed",
+    "kdf-kbkdf-feedback-short-seed",
+    "kdf-kbkdf-counter-seed",
+    "kdf-kbkdf-mode-lower",
+    "kdf-kbkdf-mode-bogus",
+    "kdf-kbkdf-r-8",
+    "kdf-kbkdf-r-16",
+    "kdf-kbkdf-r-24",
+    "kdf-kbkdf-r-32",
+    "kdf-kbkdf-r-7",
+    "kdf-kbkdf-r-0",
+    "kdf-kbkdf-r-64",
+    "kdf-kbkdf-use-l-0",
+    "kdf-kbkdf-use-separator-0",
+    "kdf-kbkdf-use-l-2",
+    "kdf-kbkdf-kmac128",
+    "kdf-kbkdf-kmac256",
+    "kdf-kbkdf-kmac-short-key",
+    "kdf-kbkdf-siphash",
+    "kdf-kbkdf-bogus-mac",
+    "kdf-kbkdf-hmac-sha512",
+    "kdf-x942-aes-128-wrap",
+    "kdf-x942-aes-192-wrap",
+    "kdf-x942-aes-256-wrap",
+    "kdf-x942-des3-wrap",
+    "kdf-x942-id-aes128-wrap",
+    "kdf-x942-2-16-840-1-101-3-4-1-5",
+    "kdf-x942-bogus",
+    "kdf-x942-alias",
+    "kdf-x942-no-cekalg",
+    "kdf-x942-no-key",
+    "kdf-x942-no-digest",
+    "kdf-x942-secret",
+    "kdf-x942-infos",
+    "kdf-x942-ukm",
+    "kdf-x942-ukm-and-partyu",
+    "kdf-x942-no-keybits",
+    "kdf-x942-acvp",
+    "kdf-x942-acvp-and-info",
+    "kdf-x942-empty-supp-pub",
+    "kdf-argon2-argon2i",
+    "kdf-argon2-argon2d",
+    "kdf-argon2-argon2id",
+    "kdf-argon2-argon2id-lower",
+    "kdf-argon2id-rfc",
+    "kdf-argon2-lanes-threads",
+    "kdf-argon2-threads-2",
+    "kdf-argon2-version-10",
+    "kdf-argon2-version-hex",
+    "kdf-argon2-version-bad",
+    "kdf-argon2-iter-0",
+    "kdf-argon2-lanes-0",
+    "kdf-argon2-memcost-small",
+    "kdf-argon2-memcost-7",
+    "kdf-argon2-short-salt",
+    "kdf-argon2-no-salt",
+    "kdf-argon2-no-pass",
+    "kdf-argon2-keylen-3",
+    "kdf-argon2-keylen-4",
+    "kdf-argon2-size",
+    "kdf-argon2-early-clean",
+    "kdf-argon2-digest",
+    "kdf-help",
+    "kdf-no-keylen",
+    "kdf-no-keylen-bogus",
+    "kdf-keylen-0",
+    "kdf-keylen-neg",
+    "kdf-keylen-abc",
+    "kdf-keylen-hex",
+    "kdf-keylen-big",
+    "kdf-no-name",
+    "kdf-extra",
+    "kdf-unknown-name",
+    "kdf-unknown-name-param",
+    "kdf-unknown-param",
+    "kdf-bad-param",
+    "kdf-no-colon",
+    "kdf-unknown-option",
+    "kdf-out-dir",
+    "kdf-out-dir-unknown",
+    "kdf-out-dir-no-key",
+    "kdf-out-dir-bad-digest",
+    "kdf-lower-name",
+    "kdf-provider-default",
+    "kdf-provider-base",
+    "kdf-provider-unknown",
+    "kdf-propquery-fips",
+    "kdf-propquery-default",
+    "kdf-provparam-bad",
+    "dhparam-dh",
+    "dhparam-dh-text",
+    "dhparam-dh-text-pem",
+    "dhparam-dh-check",
+    "dhparam-dh-der",
+    "dhparam-dhx",
+    "dhparam-dhx-text",
+    "dhparam-dhx-text-pem",
+    "dhparam-dhx-check",
+    "dhparam-dhx-der",
+    "dhparam-dh-explicit",
+    "dhparam-dh-explicit-text",
+    "dhparam-dh-explicit-text-pem",
+    "dhparam-dh-explicit-check",
+    "dhparam-dh-explicit-der",
+    "dhparam-dhx-explicit",
+    "dhparam-dhx-explicit-text",
+    "dhparam-dhx-explicit-text-pem",
+    "dhparam-dhx-explicit-check",
+    "dhparam-dhx-explicit-der",
+    "dhparam-dhx-seed",
+    "dhparam-dhx-seed-text",
+    "dhparam-dhx-seed-text-pem",
+    "dhparam-dhx-seed-check",
+    "dhparam-dhx-seed-der",
+    "dhparam-stdin",
+    "dhparam-stdin-dash",
+    "dhparam-check-text",
+    "dhparam-check-out",
+    "dhparam-out",
+    "dhparam-outform-pem",
+    "dhparam-outform-der-noout",
+    "dhparam-outform-der-text",
+    "dhparam-outform-bad",
+    "dhparam-inform-der-pem",
+    "dhparam-inform-pem",
+    "dhparam-in-missing",
+    "dhparam-in-missing-out",
+    "dhparam-out-dir",
+    "dhparam-not-params",
+    "dhparam-private-key",
+    "dhparam-ec-key",
+    "dhparam-garbage",
+    "dhparam-truncated",
+    "dhparam-empty-stdin",
+    "dhparam-two-blocks",
+    "dhparam-bad-composite",
+    "dhparam-bad-composite-check",
+    "dhparam-bad-notsafe",
+    "dhparam-bad-notsafe-check",
+    "dhparam-bad-g3",
+    "dhparam-bad-g3-check",
+    "dhparam-bad-g5",
+    "dhparam-bad-g5-check",
+    "dhparam-bad-g4",
+    "dhparam-bad-g4-check",
+    "dhparam-bad-check-out-dir",
+    "dhparam-dsaparam",
+    "dhparam-dsaparam-missing",
+    "dhparam-dsaparam-generate-511",
+    "dhparam-bits-511",
+    "dhparam-bits-10001",
+    "dhparam-bits-0",
+    "dhparam-bits-neg5",
+    "dhparam-bits-512x",
+    "dhparam-bits-abc",
+    "dhparam-bits-2147483648",
+    "dhparam-bits-3",
+    "dhparam-bits-10000x",
+    "dhparam-bits-511-quiet",
+    "dhparam-bits-511-verbose",
+    "dhparam-bits-511-in",
+    "dhparam-bits-511-out-dir",
+    "dhparam-bits-extra",
+    "dhparam-bits-text-extra",
+    "dhparam-gen-3-no-group",
+    "dhparam-rand-missing",
+    "dhparam-rand",
+    "dhparam-help",
+    "dhparam-unknown-option",
+    "dhparam-inform-bad",
+    "dhparam-provider-default",
+    "dhparam-provider-unknown",
+    "dhparam-verbose",
+    "dhparam-quiet",
+    "crl-text-crl-number",
+    "crl-text-reasons",
+    "crl-text-hold",
+    "crl-text-compromise",
+    "crl-text-invalidity-date",
+    "crl-text-certificate-issuer",
+    "crl-text-idp-fullname",
+    "crl-text-idp-relativename",
+    "crl-text-idp-reasons",
+    "crl-text-idp-onlyca",
+    "crl-text-idp-onlyuser",
+    "crl-text-idp-onlyaa",
+    "crl-text-akid-issuer",
+    "crl-text-akid-keyid",
+    "crl-text-freshest",
+    "crl-text-issuer-alt-name",
+    "crl-text-generalized-times",
+    "crl-text-no-next-update",
+    "crl-text-v2-empty-section",
+    "crl-text-badsig",
+    "crl-text-v1",
+    "crl-text-rsa-pss",
+    "crl-text-pem",
+    "crl-pem",
+    "crl-stdin",
+    "crl-stdin-noout-issuer",
+    "crl-stdin-garbage",
+    "crl-in-dash",
+    "crl-der-out",
+    "crl-der-roundtrip-noout",
+    "crl-der-inform",
+    "crl-der-inform-pem",
+    "crl-pem-inform-der",
+    "crl-der-text",
+    "crl-der-to-pem",
+    "crl-cert-then-crl",
+    "crl-out",
+    "crl-out-text",
+    "crl-out-issuer",
+    "crl-out-dir",
+    "crl-out-dir-issuer",
+    "crl-in-missing",
+    "crl-in-not-crl",
+    "crl-in-key",
+    "crl-in-cert",
+    "crl-print-issuer",
+    "crl-print-hash",
+    "crl-print-hash-old",
+    "crl-print-lastupdate",
+    "crl-print-nextupdate",
+    "crl-print-fingerprint",
+    "crl-print-crlnumber",
+    "crl-prints-order",
+    "crl-prints-repeat",
+    "crl-prints-text-first",
+    "crl-prints-and-pem",
+    "crl-crlnumber-small",
+    "crl-crlnumber-none",
+    "crl-crlnumber-v1",
+    "crl-fingerprint-sha256",
+    "crl-fingerprint-sha512",
+    "crl-fingerprint-md5",
+    "crl-fingerprint-sha3-256",
+    "crl-fingerprint-sha256-upper",
+    "crl-fingerprint-blake2b512",
+    "crl-fingerprint-sha512-224",
+    "crl-fingerprint-two-digests",
+    "crl-unknown-option",
+    "crl-unknown-then-digest",
+    "crl-extra",
+    "crl-nameopt-rfc2253",
+    "crl-nameopt-oneline",
+    "crl-nameopt-multiline",
+    "crl-nameopt-compat",
+    "crl-nameopt-utf8-sep-multiline",
+    "crl-nameopt-bogus",
+    "crl-nameopt-esc-msb",
+    "crl-nameopt-text-multiline",
+    "crl-nameopt-text-rfc2253",
+    "crl-dateopt-rfc-822",
+    "crl-dateopt-iso-8601",
+    "crl-dateopt-iso-8601-upper",
+    "crl-dateopt-bogus",
+    "crl-dateopt-empty",
+    "crl-dateopt-text",
+    "crl-verify-cafile",
+    "crl-verify-cafile-implies",
+    "crl-verify-badsig",
+    "crl-verify-no-issuer",
+    "crl-verify-wrong-ca",
+    "crl-verify-cafile-missing",
+    "crl-verify-cafile-not-cert",
+    "crl-verify-capath-missing",
+    "crl-verify-capath",
+    "crl-verify-castore",
+    "crl-verify-castore-missing",
+    "crl-verify-then-out-dir",
+    "crl-verify-family",
+    "crl-verify-family-slh",
+    "crl-badsig",
+    "crl-badsig-fingerprint",
+    "crl-badsig-verify",
+    "crl-badsig-der",
+    "crl-gendelta",
+    "crl-gendelta-text",
+    "crl-gendelta-sha256",
+    "crl-gendelta-der",
+    "crl-gendelta-verify",
+    "crl-gendelta-badsig",
+    "crl-gendelta-same",
+    "crl-gendelta-older",
+    "crl-gendelta-wrong-key",
+    "crl-gendelta-ed25519",
+    "crl-gendelta-other-issuer",
+    "crl-gendelta-no-key",
+    "crl-gendelta-key-missing",
+    "crl-gendelta-missing",
+    "crl-gendelta-not-crl",
+    "crl-key-unused",
+    "crl-help",
+    "crl-provider-default",
+    "crl-provider-unknown",
+    "crl-outform-bad",
+    "crl-inform-bad",
+    "ciphers-list-ecdhe-aesgcm",
+    "ciphers-list-aesgcm-arsa-kecdhe",
+    "ciphers-list-krsa-aesgcm",
+    "ciphers-list-krsa-aes-sha256",
+    "ciphers-list-aes128-sha",
+    "ciphers-list-aes128-sha-aes256-sha-aes128-sha-aes128-sha",
+    "ciphers-list-aes128-sha-aes256-sha-not-aes128-sha-aes128-sha",
+    "ciphers-list-aes128-sha-aes256-sha-aes128-sha",
+    "ciphers-list-bogus-aes128-sha",
+    "ciphers-list-aes128-sha-lower",
+    "ciphers-list-tls-rsa-with-aes-128-cbc-sha",
+    "ciphers-list-tls-rsa-with-aes-128-cbc-sha-lower",
+    "ciphers-list-aes128-sha-aes",
+    "ciphers-list-aes-aes128-sha",
+    "ciphers-list-krsa-bogus-aes128-sha",
+    "ciphers-list-aes256-sha-default",
+    "ciphers-list-ecdhe-aesgcm-at-strength",
+    "ciphers-list-krsa-aesgcm-at-seclevel0",
+    "ciphers-list-krsa-aesgcm-at-seclevel5",
+    "ciphers-list-krsa-aesgcm-aes128-sha",
+    "ciphers-list-comma-separated",
+    "ciphers-list-space-separated",
+    "ciphers-list-ecdhe-aesgcm-lower",
+    "ciphers-list-tlsv1-2-krsa-aesgcm",
+    "ciphers-list-sha384-krsa",
+    "ciphers-list-aes256-krsa-aesgcm",
+    "ciphers-v",
+    "ciphers-stdname",
+    "ciphers-v-v",
+    "ciphers-v-v-4786",
+    "ciphers-v-tls13",
+    "ciphers-v-tls13-4788",
+    "ciphers-tls13-list",
+    "ciphers-tls13-lower",
+    "ciphers-tls13-dup",
+    "ciphers-tls13-empty-word",
+    "ciphers-tls13-one-unknown",
+    "ciphers-tls13-unknown",
+    "ciphers-tls13-unknown-and-list",
+    "ciphers-tls13-ccm",
+    "ciphers-tls13-chacha",
+    "ciphers-error-bogus",
+    "ciphers-error-not-all",
+    "ciphers-error-nothing",
+    "ciphers-error-at-bogus",
+    "ciphers-error-seclevel-x",
+    "ciphers-s-tls1",
+    "ciphers-s-tls1-1",
+    "ciphers-s-tls1-3",
+    "ciphers-s-tls1-2",
+    "ciphers-s-psk",
+    "ciphers-s-psk-on",
+    "ciphers-s-srp",
+    "ciphers-tls1-2-no-s",
+    "ciphers-psk-no-s",
+    "ciphers-convert-tls-ecdhe-rsa-with-aes-128-cbc-sha",
+    "ciphers-convert-tls-rsa-with-aes-128-cbc-sha",
+    "ciphers-convert-aes128-sha",
+    "ciphers-convert-tls-aes-128-gcm-sha256",
+    "ciphers-convert-bogus",
+    "ciphers-convert-tls-psk-dhe-with-aes-256-ccm-8",
+    "ciphers-convert-with-list",
+    "ciphers-help",
+    "ciphers-extra",
+    "ciphers-unknown-option",
+    "ciphers-convert-no-value",
+    "ciphers-provider-default",
+    "ciphers-provider-unknown"
   ]
 }

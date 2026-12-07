@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "base.crl.pem", "-gendelta", "keys/msg.txt", "-key", "keys/RSA.pem", "-noout"]
+status.code = 1
+fs.sandbox = true
+fs.base = "crl-gendelta-not-crl.in"

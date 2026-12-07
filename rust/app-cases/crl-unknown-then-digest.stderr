@@ -1,0 +1,3 @@
+crl: Multiple digest or unknown options: -bogus and -sha256
+crl: Use -help for summary.
+[..]

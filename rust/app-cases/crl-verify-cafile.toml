@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-noout", "-verify", "-CAfile", "ca.pem"]
+status.code = 0
+fs.sandbox = true
+fs.base = "crl-verify-cafile.in"

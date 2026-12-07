@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-noout", "-key", "missing.pem", "-keyform", "DER"]
+status.code = 0
+fs.sandbox = true
+fs.base = "crl-key-unused.in"

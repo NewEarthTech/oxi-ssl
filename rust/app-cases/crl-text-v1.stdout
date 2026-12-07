@@ -1,0 +1,25 @@
+Certificate Revocation List (CRL):
+    Version 1 (0x0)
+    Signature Algorithm: sha256WithRSAEncryption
+    Issuer: CN=fam-RSA
+    Last Update: Jan  1 00:00:00 2026 GMT
+    Next Update: Jan  1 00:00:00 2036 GMT
+Revoked Certificates:
+    Serial Number: 10
+        Revocation Date: Mar  1 00:00:00 2026 GMT
+    Serial Number: 2A
+        Revocation Date: Mar  1 00:00:00 2026 GMT
+    Signature Algorithm: sha256WithRSAEncryption
+    Signature Value:
+        3c:c9:01:32:99:fd:50:55:92:fd:92:f5:8f:00:24:e3:e8:12:0e:98:3e:38:23:11:
+        ff:d1:c1:42:c3:4f:57:66:16:a4:6c:8b:a8:d6:6c:f4:83:25:9a:6d:91:0f:70:12:
+        92:34:7a:79:0a:88:4c:b0:0d:d2:77:3c:e7:00:41:0c:5d:1a:38:77:a0:a2:96:8b:
+        c6:a8:fe:2e:9f:9f:71:38:98:7b:ab:59:48:01:46:f6:3d:d7:03:a2:27:1a:78:90:
+        45:92:ab:0e:77:fc:41:2d:e7:92:07:0e:b8:c1:e6:a1:4e:ab:e3:62:71:64:7f:ee:
+        df:93:f6:2e:77:38:d2:5e:6b:18:63:e3:9b:17:50:a5:77:0a:03:22:66:a7:a3:29:
+        3b:2b:c4:3b:b1:27:a1:13:cc:f2:89:8c:47:da:b4:aa:5a:4b:4d:0c:82:39:8c:29:
+        1c:38:e5:26:08:76:40:bb:b1:d9:e3:2c:29:f6:3a:58:8c:c3:97:1a:08:a1:e7:3f:
+        88:01:f2:09:05:48:3a:ea:e6:8c:03:69:c2:19:23:d9:19:26:9d:02:12:02:71:87:
+        61:10:39:ab:e3:e9:3e:5d:01:e7:5e:ca:1a:83:61:ac:ed:85:67:14:e0:1f:90:60:
+        21:1d:b8:df:94:2e:c5:2a:3c:5d:df:95:a0:2d:ae:42
+[..]

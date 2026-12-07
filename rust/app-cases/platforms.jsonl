@@ -60,3 +60,17 @@
 {"name": "req-ca-newkey-msg", "only": "unix", "why": "it writes to /dev/null"}
 {"name": "req-keyout-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "req-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "mac-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "mac-out-no-key", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "mac-out-bad-digest", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "kdf-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "kdf-out-dir-unknown", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "kdf-out-dir-no-key", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "kdf-out-dir-bad-digest", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "dhparam-in-missing-out", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "dhparam-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "dhparam-bad-check-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "dhparam-bits-511-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "crl-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "crl-out-dir-issuer", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "crl-verify-then-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}

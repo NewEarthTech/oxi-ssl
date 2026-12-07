@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ciphers", "-ciphersuites", "", "tls_rsa_with_aes_128_cbc_sha"]
+status.code = 0
+fs.sandbox = true

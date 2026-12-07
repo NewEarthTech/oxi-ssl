@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["mac", "POLY1305"]
+status.code = 1
+fs.sandbox = true

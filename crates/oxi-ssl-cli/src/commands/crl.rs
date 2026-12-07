@@ -309,7 +309,13 @@ fn load_crl(
         CertificateRevocationList::from_der(&bytes).ok()
     };
     crl.ok_or_else(|| {
-        say!(io.stderr, "Could not find or decode CRL from ", label);
+        say!(
+            io.stderr,
+            "Could not find or decode ",
+            what,
+            " from ",
+            label
+        );
         1
     })
 }
@@ -340,14 +346,18 @@ fn crl(request: &CrlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         })?;
     }
     // The oracle corrupts the signature it holds, not the encoding it
-    // read, so the fingerprint is of the CRL as read.
-    let fingerprinted = crl.to_der().to_vec();
+    // read, so the fingerprint is of the CRL as read; a delta it made has
+    // no encoding kept, and is fingerprinted corrupted.
+    let mut fingerprinted = crl.to_der().to_vec();
     if request.badsig {
         let mut der = fingerprinted.clone();
         if let Some(last) = der.last_mut() {
             *last ^= 1;
         }
         crl = CertificateRevocationList::from_der(&der).map_err(|_| 1u8)?;
+        if request.gendelta.is_some() {
+            fingerprinted = der;
+        }
     }
     let names = request
         .names
@@ -551,9 +561,6 @@ fn delta(
             builder = builder.revoke(copy);
         }
     }
-    if matches!(key, PrivateKey::Ec { .. }) {
-        builder.sign(key, algorithm, &mut SystemRng).ok()
-    } else {
-        builder.sign_deterministic(key, algorithm).ok()
-    }
+    // RSA draws its blinding from the generator, ECDSA its nonce.
+    builder.sign(key, algorithm, &mut SystemRng).ok()
 }

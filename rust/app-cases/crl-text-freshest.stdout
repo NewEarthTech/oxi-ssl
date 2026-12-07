@@ -1,0 +1,18 @@
+Certificate Revocation List (CRL):
+    Version 2 (0x1)
+    Signature Algorithm: ED25519
+    Issuer: CN=x-ca
+    Last Update: Jan  1 00:00:00 2026 GMT
+    Next Update: Jan  1 00:00:00 2036 GMT
+    CRL extensions:
+        X509v3 Freshest CRL: 
+            Full Name:
+              URI:http://crl.example/delta.crl
+
+No Revoked Certificates.
+    Signature Algorithm: ED25519
+    Signature Value:
+        e9:c3:35:2a:df:9f:53:d9:96:18:b9:2d:6e:a8:64:a8:98:0e:63:91:7b:1a:86:57:
+        99:91:27:96:aa:af:0e:f4:11:62:4c:60:31:19:5c:cc:2e:60:2c:cf:fe:5a:78:66:
+        41:54:cc:58:82:64:84:76:1c:63:09:3c:c2:47:b9:02
+[..]

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["kdf", "-keylen", "32", "-kdfopt", "pass:password", "-kdfopt", "salt:saltsalt", "-kdfopt", "version:16", "ARGON2D"]
+status.code = 0
+fs.sandbox = true
