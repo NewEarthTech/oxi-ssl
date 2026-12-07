@@ -156,6 +156,16 @@ fn number(text: &str) -> Option<u64> {
     Some(u64::from_str_radix(digits, radix).unwrap_or(u64::MAX))
 }
 
+/// A count as `rand` reads one: a number and an optional K, M, G, or T
+/// for 2^10, 2^20, 2^30, or 2^40.
+fn count(text: &str) -> Option<u64> {
+    let (digits, shift) = match text.strip_suffix(['K', 'M', 'G', 'T']) {
+        Some(digits) => (digits, 10 * (1 + "KMGT".find(text.chars().last()?)?)),
+        None => (text, 0),
+    };
+    number(digits).map(|n| n.saturating_mul(1 << shift))
+}
+
 /// Whether the command line sets a cost beyond the deadline: key or
 /// parameter generation, a cost option above [`MAX_NUMBER`], or a cost
 /// parameter above its bound.
@@ -166,7 +176,7 @@ fn costly(command: &str, args: &[String]) -> bool {
         "req" => has("-newkey") || ((has("-new") || has("-x509")) && !has("-key")),
         "rand" => args
             .iter()
-            .any(|arg| number(arg).is_some_and(|n| n > MAX_NUMBER)),
+            .any(|arg| arg == "max" || count(arg).is_some_and(|n| n > MAX_NUMBER)),
         _ => false,
     };
     let argon2 = args
@@ -419,6 +429,10 @@ mod tests {
             none
         ));
         assert!(!runs(&line("rand -hex 1000000"), none));
+        assert!(!runs(&line("rand -hex 2T"), none));
+        assert!(!runs(&line("rand -base64 max"), none));
+        assert!(runs(&line("rand -hex 64K"), none));
+        assert!(!runs(&line("rand -hex 65K"), none));
         assert!(!runs(&line("enc -d -pbkdf2 -iter 0x7fffffff -k x"), none));
         assert!(!runs(&line("dhparam 2048"), none));
         assert!(!runs(&line("req -newkey rsa:2048 -subj /CN=a"), none));
