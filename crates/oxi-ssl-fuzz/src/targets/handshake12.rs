@@ -111,10 +111,11 @@ pub(crate) struct Suite {
 }
 
 /// One suite of each key exchange with each kind of record protection:
-/// ECDHE with ECDSA and RSA keys, RSA, PSK, ECDHE_PSK, and RSA_PSK; and
-/// AES-GCM, AES-CCM and its 8-byte tag, ChaCha20-Poly1305, and AES-CBC
-/// with SHA-1, SHA-256, and SHA-384, with and without encrypt-then-MAC.
-pub(crate) const SUITES: [Suite; 10] = [
+/// ECDHE with ECDSA and RSA keys, RSA, PSK, ECDHE_PSK, RSA_PSK, DHE_RSA,
+/// and DHE_PSK; and AES-GCM, AES-CCM and its 8-byte tag,
+/// ChaCha20-Poly1305, and AES-CBC with SHA-1, SHA-256, and SHA-384, with
+/// and without encrypt-then-MAC.
+pub(crate) const SUITES: [Suite; 12] = [
     Suite {
         suite: Tls12CipherSuite::EcdheEcdsaAes128GcmSha256,
         prf: Hash::Sha256,
@@ -174,6 +175,18 @@ pub(crate) const SUITES: [Suite; 10] = [
         prf: Hash::Sha256,
         cipher: Cipher::Ccm256(8),
         encrypt_then_mac: true,
+    },
+    Suite {
+        suite: Tls12CipherSuite::DheRsaAes128GcmSha256,
+        prf: Hash::Sha256,
+        cipher: Cipher::Gcm128,
+        encrypt_then_mac: true,
+    },
+    Suite {
+        suite: Tls12CipherSuite::DhePskAes256CbcSha384,
+        prf: Hash::Sha384,
+        cipher: Cipher::Cbc(32, Hash::Sha384),
+        encrypt_then_mac: false,
     },
 ];
 

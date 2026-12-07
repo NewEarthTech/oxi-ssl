@@ -47,14 +47,14 @@ const SLOW_SETS: [&str; 6] = [
 /// Whether an argument could name a file outside the working directory,
 /// which the child keeps read-only and stocked with the target's key
 /// files.
-fn escapes(arg: &str) -> bool {
+pub(crate) fn escapes(arg: &str) -> bool {
     arg.starts_with('/')
         || ["=/", ":/", "..", "\\", "~"]
             .iter()
             .any(|part| arg.contains(part))
 }
 
-fn slow(arg: &str) -> bool {
+pub(crate) fn slow(arg: &str) -> bool {
     let lower = arg.to_ascii_lowercase();
     (lower.contains("slh")
         && ["128s", "192s", "256s"]

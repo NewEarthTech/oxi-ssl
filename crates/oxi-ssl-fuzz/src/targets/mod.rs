@@ -2,6 +2,7 @@
 
 mod ber;
 mod cli;
+mod cli_commands;
 mod cms;
 mod config;
 mod crl;
@@ -17,10 +18,12 @@ mod pem;
 mod pkcs12;
 mod request;
 mod revocation;
+mod saved_session;
 mod selftest;
 mod session;
 mod symm;
 mod tls;
+mod values;
 mod x509;
 
 use crate::mutate::Format;
@@ -201,7 +204,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "tls-client",
-        about: "a TLS 1.3 client fed server flights: ServerHellos, sealed server flights, resumed flights, and sealed post-handshake records",
+        about: "a TLS 1.3 client fed server flights: ServerHellos, HelloRetryRequests, sealed server flights, resumed flights, and sealed post-handshake records",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls-client/*"],
         generate: handshake::client_seeds,
@@ -214,7 +217,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "tls12-server",
-        about: "a TLS 1.2 server fed client flights in 10 suites: ClientHellos, second flights, sealed post-handshake records, and resumptions by ticket and session ID",
+        about: "a TLS 1.2 server fed client flights in 12 suites: ClientHellos, second flights, sealed post-handshake records, and resumptions by ticket and session ID",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls12-server/*"],
         generate: handshake12::server_seeds,
@@ -227,7 +230,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "tls12-client",
-        about: "a TLS 1.2 client fed server flights in 10 suites: first and last flights, sealed post-handshake records, and resumed flights by ticket and session ID",
+        about: "a TLS 1.2 client fed server flights in 12 suites: first and last flights, sealed post-handshake records, and resumed flights by ticket and session ID",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls12-client/*"],
         generate: handshake12::client_seeds,
@@ -496,6 +499,48 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: pkcs12::run,
+    },
+    Target {
+        name: "values",
+        about: "the text options take, read straight by its parsers: -subj names, password sources, host:port, s_client's list options, -nameopt, addresses, identifiers, numbers, -pkeyopt values, and every registry of names, read back",
+        format: Format::Args,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/values/*"],
+        generate: values::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 4096,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 2_000,
+        run: values::run,
+    },
+    Target {
+        name: "cli-commands",
+        about: "the commands no other target runs, standard input from the input: ciphers, kdf, mac, enc, rand, req, x509, crl, crl2pkcs7, pkcs7, cms, smime, dhparam, pkeyparam, sess_id, pkey, pkeyutl",
+        format: Format::Args,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/cli-commands/*"],
+        generate: cli_commands::seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &cli_commands::FILES,
+        memory_mb: 512,
+        timeout_ms: 30_000,
+        run: cli_commands::run,
+    },
+    Target {
+        name: "saved-session",
+        about: "the library's session files, SavedSession, Ticket, and Tls12Session from DER and PEM, written back, the three readers agreeing",
+        format: Format::Der,
+        seeds: &[
+            "rust/app-cases/files/sessions/*",
+            "crates/oxi-ssl-fuzz/corpus/saved-session/*",
+        ],
+        generate: saved_session::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 14,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 2_000,
+        run: saved_session::run,
     },
 ];
 

@@ -177,6 +177,7 @@ name = "oxi-ssl-fuzz"
 version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-asn1",
+ "oxi-ssl-bignum",
  "oxi-ssl-cli",
  "oxi-ssl-cms",
  "oxi-ssl-hash",
