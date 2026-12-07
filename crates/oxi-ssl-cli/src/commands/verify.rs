@@ -135,7 +135,7 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         }
     };
     let options = request.validation.options_at(verification::now());
-    let mut store = sources.lazy(options.max_depth);
+    let mut store = sources.lazy(options.max_depth, options.extended_crl);
     let mut lookups = Lookups::new();
     let mut failed = false;
     if request.targets.is_empty() {

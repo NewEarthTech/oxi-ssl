@@ -4997,6 +4997,12 @@ x509-crl/revocation/capath-hash/cert-carried/capath/b2dd2428.0	the certificate m
 x509-crl/revocation/capath-hash/cert-carried/capath/bbe8c8aa.r0	openssl ca -gencrl -cert <mt-int-a> -keyfile <mt-int-a's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-130.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 130
 x509-crl/revocation/capath-hash/cert-carried/capath/b2dd2428.r0	openssl ca -gencrl -cert <mt-int-b> -keyfile <mt-int-b's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-131.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 131
 x509-crl/revocation/capath-hash/cert-carried/capath/dcaaf7f0.r0	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: D; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
+x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/untrusted.pem	cat of the certificates int
+x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/leaf.pem	cat of the certificates leaf-x
+x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/a.crl.pem	DER or BER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d1c',True,'30038401ff')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-141.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 141; PEM written by the script, the bytes as built
+x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/capath/dcaaf7f0.0	the certificate root
+x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/capath/82965258.0	the certificate x-xr
+x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/capath/136a939d.0	the certificate xr
 x509-crl/revocation/capath-hash/castore-int-capath-root/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/capath-hash/castore-int-capath-root/capath/dcaaf7f0.0	the certificate root
 x509-crl/revocation/capath-hash/castore-int-capath-root/store.pem	the certificate int

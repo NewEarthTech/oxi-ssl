@@ -628,7 +628,7 @@ impl Sources {
     pub fn store_for(&self, looked_up: Option<&[&Name]>) -> TrustStore {
         match looked_up {
             Some(names) => {
-                let mut lazy = self.lazy(DEFAULT_MAX_DEPTH);
+                let mut lazy = self.lazy(DEFAULT_MAX_DEPTH, true);
                 lazy.include(names);
                 lazy.store
             }
@@ -646,8 +646,10 @@ impl Sources {
 
     /// A trust store that reads the folders' files as verifications whose
     /// chains are at most `max_depth` intermediates long need them
-    /// ([`Lazy::include`]).
-    pub fn lazy(&self, max_depth: usize) -> Lazy<'_> {
+    /// ([`Lazy::include`]); with `crl_issuers`, as `-extended_crl` needs
+    /// them, where a CRL may come from an issuer off the path, also the
+    /// files a lookup can reach from a CRL's issuer.
+    pub fn lazy(&self, max_depth: usize, crl_issuers: bool) -> Lazy<'_> {
         let mut held: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for certificate in self.held.certificates() {
             held.entry(subject_hash(certificate.subject()))
@@ -658,6 +660,7 @@ impl Sources {
             folders: &self.folders,
             store: self.held.clone(),
             levels: max_depth.saturating_add(1),
+            crl_issuers,
             reached: BTreeMap::new(),
             next: BTreeMap::new(),
             held,
@@ -665,6 +668,7 @@ impl Sources {
         let issuers: Vec<u32> = self
             .held
             .crls()
+            .filter(|_| crl_issuers)
             .map(|crl| subject_hash(crl.issuer()))
             .collect();
         lazy.reach(issuers);
@@ -687,6 +691,9 @@ pub struct Lazy<'s> {
     /// chain's `-verify_depth` intermediates, and one more, as a CRL
     /// issuer's own chain starts above the name its CRL gives.
     levels: usize,
+    /// Whether a CRL's issuer starts a chain of its own: only an
+    /// `-extended_crl` verification uses a CRL signed off the path.
+    crl_issuers: bool,
     /// Each hash reached, with the fewest issuers followed to it.
     reached: BTreeMap<u32, usize>,
     /// Each hash whose files were read, with the hashes a lookup can go on
@@ -758,6 +765,7 @@ impl Lazy<'_> {
         let crls = self
             .store
             .filed_crls(hash)
+            .filter(|_| self.crl_issuers)
             .map(|crl| (subject_hash(crl.issuer()), true));
         let next: Vec<(u32, bool)> = certificates.chain(crls).collect();
         self.next.insert(hash, next.clone());
@@ -905,8 +913,9 @@ mod tests {
 
     /// A lazy store reads what lookups from the names given can reach: a
     /// chain's issuers `-verify_depth` + 1 levels up, and from the issuer
-    /// of a certificate filed under another hash, or of a CRL, as many
-    /// again, since a later lookup may reach either at any depth.
+    /// of a certificate filed under another hash, or of a CRL under
+    /// `-extended_crl`, as many again, since a later lookup may reach either
+    /// at any depth.
     #[test]
     fn a_lazy_store_reads_what_lookups_can_reach() {
         let chain: Vec<Certificate> = (1..=5u8)
@@ -949,7 +958,7 @@ mod tests {
             ..Trust::default()
         };
         let sources = trust.open().expect("opens");
-        let mut lazy = sources.lazy(1);
+        let mut lazy = sources.lazy(1, true);
         lazy.include(&[leaf.subject(), leaf.issuer()]);
         let store = lazy.store();
         let held = |certificate: &Certificate| store.contains(certificate);
@@ -976,7 +985,7 @@ mod tests {
             above_crl.iter().map(held).collect::<Vec<_>>(),
             [true, true, true, false]
         );
-        let mut shallow = sources.lazy(0);
+        let mut shallow = sources.lazy(0, false);
         shallow.include(&[leaf.subject(), leaf.issuer()]);
         assert_eq!(
             chain
@@ -985,6 +994,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             [true, true, false, false, false]
         );
+        // Without -extended_crl no CRL's issuer is followed.
+        assert!(!above_crl.iter().any(|c| shallow.store().contains(c)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

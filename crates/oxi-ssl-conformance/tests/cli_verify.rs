@@ -141,6 +141,11 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
         "with -partial_chain a target the trust store holds is the trust anchor and the chain built on above it is marked (untrusted) nowhere, as both oracles print it and ChainCertificate::untrusted says; the command marks its issuer from -untrusted by origin instead, the command's own difference",
     ),
     (
+        "revocation/capath-hash/crl-issuer-only-in-capath",
+        "",
+        CRL_ISSUER_IN_CAPATH,
+    ),
+    (
         "revocation/capath/revoking-then-undecodable-block-in-one-file",
         "",
         UNREADABLE_CAPATH_CRL,
@@ -167,6 +172,7 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+const CRL_ISSUER_IN_CAPATH: &str = "RFC 5280 section 6.3.3 (f): X, the indirect CRL's issuer off the path, is in the trust store under its own name hash, so its own path is validated, and it ends at XR, another trust anchor (54); both oracles do not look X up in the hashed directory and find no CRL to use (3). Both refuse; the verify command reads X's file, as the lookup of an -extended_crl CRL's issuer can reach it";
 const CRL_PATH_LINES: &str = "OpenSSL validates a CRL issuer's own path through the verify callback, so verify prints that path's errors, each error line prefixed [CRL path], before the 54; the X.509 library's report gives the same errors (VerifyReport::crl_paths), but the command prints only the 54, the one difference that is the command's";
 const UNDECODABLE_CERTIFICATE_ISSUER: &str = "RFC 5280 5.3: a certificateIssuer entry extension that does not decode leaves the entry's issuer unknown, so the indirect CRL is unusable and the X.509 library refuses it (36), ranked where both oracles rank it so an older CRL never stands in for it; both oracles let that entry belong to no issuer and use the CRL";
 const UNREADABLE_CAPATH_CRL: &str = "a -CApath CRL file that does not read might hold the CRL that revokes, so the X.509 library uses no CRL for its issuer (3); both oracles use the blocks before the one that does not decode and go on to the next file";

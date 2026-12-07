@@ -151,8 +151,15 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
         "-crl_check_all",
         "4.1.1 checks no trust anchor under -crl_check_all, the target anchored by -partial_chain included; 3.5.10 checks the anchored target, whose only CRL the namesake signed, and the real issuer's key does not verify it (8), the answer both oracles give under -crl_check",
     ),
+    (
+        "*",
+        "revocation/capath-hash/crl-issuer-only-in-capath",
+        "-extended_crl",
+        CRL_ISSUER_IN_CAPATH,
+    ),
 ];
 
+const CRL_ISSUER_IN_CAPATH: &str = "RFC 5280 section 6.3.3 (f): X, the indirect CRL's issuer off the path, is in the trust store under its own name hash, so its own path is validated, and it ends at XR, another trust anchor (54); both oracles do not look X up in the hashed directory and find no CRL to use (3). Both refuse";
 const UNDECODABLE_CERTIFICATE_ISSUER: &str = "RFC 5280 section 5.3: a CRL with a critical entry extension that cannot be processed must not be used, so a certificateIssuer that does not decode makes the CRL unusable (36), ranked where both oracles rank it so an older CRL never stands in for it; both oracles let that entry belong to no issuer and use the CRL";
 const UNREADABLE_CAPATH_CRL: &str = "a -CApath CRL file that does not read is never skipped, since the CRL it holds might revoke: its issuer gets no CRL (3); both oracles use the blocks of the file before the one that does not decode, and go on to the next file";
 const TRUST_SETTINGS_ANCHOR_3510: &str = "a trust anchor that only its trust settings make one is checked under -crl_check_all, and its issuer is not on the path, so no CRL can be used (3), as 4.1.1 says, which with -partial_chain checks no anchor; 3.5.10 checks the root's CRL with the anchor's own key (8), under -partial_chain too";

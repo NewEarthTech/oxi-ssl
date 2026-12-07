@@ -1500,6 +1500,14 @@ for c in "crl-carried mt-leaf-a $tmp/certs/mt-int-a.pem $tmp/mt-int-a.pem+$tmp/r
   TARGETS="leafA.pem leafB.pem" run1 "capath-hash/$name" -crl_check_all
   TARGETS="leafB.pem leafA.pem" run1 "capath-hash/$name" -crl_check_all
 done
+# An indirect CRL whose issuer X, under another root XR, is only in
+# -CApath, under -extended_crl: both oracles find no CRL to use (3).
+cert xr ED25519:140 - root serial=1 subj=/CN=XR
+cert x-xr ED25519:141 xr ca serial=33 subj=/CN=X
+rc r-xxr-clean x-xr $T1 "" "('$N',False,'020101'),('$P',True,'30038401ff')"
+mkcase capath-hash/crl-issuer-only-in-capath "" int leaf-x a="$tmp/r-xxr-clean.pem"
+capfiles capath-hash/crl-issuer-only-in-capath R.0="$RC" @x-xr.0="$tmp/certs/x-xr.pem" @xr.0="$tmp/certs/xr.pem"
+run1 capath-hash/crl-issuer-only-in-capath -crl_check -extended_crl $(crls a)
 # -CAstore naming a file: int there, root in -CApath, which a lookup of
 # int's issuer opens.
 mkcase capath-hash/castore-int-capath-root "" "" leaf
