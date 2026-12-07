@@ -18,7 +18,11 @@
 //! a suite the TLS library has no name for and the tags OpenSSL's clients
 //! never write (11, 12, 17, 18, and 20 on), where 4.1.1 reads some of them,
 //! and, as 4.1.1 does, passes over bytes after the session.
+//!
+//! A session file is read to [`MOST`] bytes at most, where the oracles read
+//! a PEM session to its end line and a DER one to its length.
 
+use std::io::Read;
 use std::sync::Mutex;
 
 use oxi_ssl::asn1::{Class, OctetString, Reader, Writer};
@@ -31,6 +35,21 @@ use crate::net::hello;
 
 /// The PEM label of a session.
 pub const LABEL: &str = "SSL SESSION PARAMETERS";
+
+/// The most bytes a session file is read to. A session holds one peer
+/// certificate, which as PEM is under 128 KiB even with SLH-DSA's largest
+/// signature, so a longer file holds no session `sess_id` takes; reading
+/// stops there rather than take what an endless file or stdin gives.
+pub const MOST: u64 = 1 << 20;
+
+/// A session file read whole into a buffer wiped on drop; `None` when it
+/// does not read or holds more than [`MOST`] bytes.
+pub fn read(reader: impl Read) -> Option<Zeroizing<Vec<u8>>> {
+    let bytes = crate::keys::file::read_secret(&mut reader.take(MOST + 1), 0).ok()?;
+    u64::try_from(bytes.len())
+        .is_ok_and(|len| len <= MOST)
+        .then_some(bytes)
+}
 
 /// The format version, the sequence's first field.
 const FORMAT: u64 = 1;
@@ -487,12 +506,12 @@ fn verify_text(code: u64) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::Session;
 
     /// A TLS 1.2 PSK session by ticket that 4.1.1's `s_client -sess_out`
     /// wrote (rust/app-cases/files/sessions/4.1.1-psk12-ticket.pem).
-    const PSK12_TICKET: &str = "-----BEGIN SSL SESSION PARAMETERS-----\nMIIBYgIBAQICAwMEAgCrBCBC/rtTNav0KUD922YIse6L8WK4jJZV6lng6BRAmbYG\nFAQwFqTnv/W3M2BOzK5sC6iKtzg468TV93o8UKrcNXlJ0Dn9MV0Q0SX2xzKOp5ty\nBxBMoQYCBGsVaAaiBAICHCCkAgQApwYEBGhpbnSoEQQPQ2xpZW50X2lkZW50aXR5\nqQQCAhwgqoHDBIHAWPVu4ghDn6TtUNYHMNRW9e+2bCNYA/r41/c7RHkUHq6KsbmC\naqR+4PjrT9einGOxEJXbvuj8UVgNppi9ImUeg/d0piGNIn5zajjzjR1uovvoZ5Ju\nxZ6lmZKzFOa5FVEGUIy7PHsymz2OBpUreDGjarPZcKHO5irso/quogp7eYW3s82h\nifI7o0dAwPrSzL2c/9JcJOGB8QVAx3cw6l7GsnrXQdTMI+iUMgP5Ghbjfy8HJPpS\nwA1oF288GBouK4wyrQMCAQGzAwIBAA==\n-----END SSL SESSION PARAMETERS-----\n";
+    pub(crate) const PSK12_TICKET: &str = "-----BEGIN SSL SESSION PARAMETERS-----\nMIIBYgIBAQICAwMEAgCrBCBC/rtTNav0KUD922YIse6L8WK4jJZV6lng6BRAmbYG\nFAQwFqTnv/W3M2BOzK5sC6iKtzg468TV93o8UKrcNXlJ0Dn9MV0Q0SX2xzKOp5ty\nBxBMoQYCBGsVaAaiBAICHCCkAgQApwYEBGhpbnSoEQQPQ2xpZW50X2lkZW50aXR5\nqQQCAhwgqoHDBIHAWPVu4ghDn6TtUNYHMNRW9e+2bCNYA/r41/c7RHkUHq6KsbmC\naqR+4PjrT9einGOxEJXbvuj8UVgNppi9ImUeg/d0piGNIn5zajjzjR1uovvoZ5Ju\nxZ6lmZKzFOa5FVEGUIy7PHsymz2OBpUreDGjarPZcKHO5irso/quogp7eYW3s82h\nifI7o0dAwPrSzL2c/9JcJOGB8QVAx3cw6l7GsnrXQdTMI+iUMgP5Ghbjfy8HJPpS\nwA1oF288GBouK4wyrQMCAQGzAwIBAA==\n-----END SSL SESSION PARAMETERS-----\n";
 
     /// What 4.1.1's `sess_id -text -noout` prints for it.
     const PSK12_TICKET_TEXT: &str = "SSL-Session:\n    Protocol  : TLSv1.2\n    Cipher    : DHE-PSK-AES256-GCM-SHA384\n    Session-ID: 42FEBB5335ABF42940FDDB6608B1EE8BF162B88C9655EA59E0E8144099B60614\n    Session-ID-ctx: \n    Master-Key: 16A4E7BFF5B733604ECCAE6C0BA88AB73838EBC4D5F77A3C50AADC357949D039FD315D10D125F6C7328EA79B7207104C\n    PSK identity: Client_identity\n    PSK identity hint: hint\n    SRP username: None\n    TLS session ticket lifetime hint: 7200 (seconds)\n    TLS session ticket:\n    0000 - 58 f5 6e e2 08 43 9f a4-ed 50 d6 07 30 d4 56 f5   X.n..C...P..0.V.\n    0010 - ef b6 6c 23 58 03 fa f8-d7 f7 3b 44 79 14 1e ae   ..l#X.....;Dy...\n    0020 - 8a b1 b9 82 6a a4 7e e0-f8 eb 4f d7 a2 9c 63 b1   ....j.~...O...c.\n    0030 - 10 95 db be e8 fc 51 58-0d a6 98 bd 22 65 1e 83   ......QX....\"e..\n    0040 - f7 74 a6 21 8d 22 7e 73-6a 38 f3 8d 1d 6e a2 fb   .t.!.\"~sj8...n..\n    0050 - e8 67 92 6e c5 9e a5 99-92 b3 14 e6 b9 15 51 06   .g.n..........Q.\n    0060 - 50 8c bb 3c 7b 32 9b 3d-8e 06 95 2b 78 31 a3 6a   P..<{2.=...+x1.j\n    0070 - b3 d9 70 a1 ce e6 2a ec-a3 fa ae a2 0a 7b 79 85   ..p...*......{y.\n    0080 - b7 b3 cd a1 89 f2 3b a3-47 40 c0 fa d2 cc bd 9c   ......;.G@......\n    0090 - ff d2 5c 24 e1 81 f1 05-40 c7 77 30 ea 5e c6 b2   ..\\$....@.w0.^..\n    00a0 - 7a d7 41 d4 cc 23 e8 94-32 03 f9 1a 16 e3 7f 2f   z.A..#..2....../\n    00b0 - 07 24 fa 52 c0 0d 68 17-6f 3c 18 1a 2e 2b 8c 32   .$.R..h.o<...+.2\n\n    Start Time: 1796564998\n    Timeout   : 7200 (sec)\n    Verify return code: 0 (ok)\n    Extended master secret: yes\n";
@@ -546,6 +565,34 @@ mod tests {
         let at = tag.len() - 5;
         tag[at] = 0xb1;
         assert!(Session::from_der(&tag, 0).is_none());
+    }
+
+    #[test]
+    fn a_field_given_twice_is_refused() {
+        // SEQUENCE { 1, 0x0303, C02C, '', '', [1] { 5 } }, then [1] twice.
+        let head = [
+            0x02, 0x01, 0x01, 0x02, 0x02, 0x03, 0x03, 0x04, 0x02, 0xc0, 0x2c, 0x04, 0x00, 0x04,
+            0x00,
+        ];
+        let time = [0xa1, 0x03, 0x02, 0x01, 0x05];
+        let sequence = |fields: &[&[u8]]| {
+            let body: Vec<u8> = fields.concat();
+            let mut der = vec![0x30, u8::try_from(body.len()).expect("short")];
+            der.extend(body);
+            der
+        };
+        assert!(Session::from_der(&sequence(&[&head, &time]), 0).is_some());
+        assert!(Session::from_der(&sequence(&[&head, &time, &time]), 0).is_none());
+    }
+
+    #[test]
+    fn files_past_the_most_are_not_read() {
+        let mut file = PSK12_TICKET.as_bytes().to_vec();
+        assert!(super::read(file.as_slice()).is_some());
+        file.resize(usize::try_from(super::MOST).expect("fits") + 1, b'\n');
+        assert!(super::read(file.as_slice()).is_none());
+        file.pop();
+        assert!(super::read(file.as_slice()).is_some());
     }
 
     #[test]

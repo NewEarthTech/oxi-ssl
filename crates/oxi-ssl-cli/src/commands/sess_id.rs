@@ -11,8 +11,8 @@
 use super::usage_error;
 use crate::Io;
 use crate::certtext::{self, CertOpt, DateFormat, TextOptions};
-use crate::keys::file::{Access, Input, create_output, open_input, read_secret};
-use crate::net::session::Session;
+use crate::keys::file::{Access, Input, create_output, open_input};
+use crate::net::session::{self, Session};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 use crate::verification::now;
 
@@ -131,11 +131,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, u8> {
 
 fn convert(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     let read = match open_input(request.input, io).map_err(|_| 1u8)? {
-        Input::File(mut file) => read_secret(&mut file, 0),
-        Input::Stdin { .. } => read_secret(&mut io.stdin, 0),
+        Input::File(file) => session::read(file),
+        Input::Stdin { .. } => session::read(&mut io.stdin),
     };
     let now = u64::try_from(now()).unwrap_or(0);
-    let session = read.ok().and_then(|bytes| {
+    let session = read.and_then(|bytes| {
         if request.der {
             Session::from_der(&bytes, now)
         } else {
@@ -220,5 +220,38 @@ mod tests {
         );
         let (code, _, err) = run(&["sess_id"], b"not a session");
         assert_eq!((code, err.as_str()), (1, "unable to load SSL_SESSION\n"));
+    }
+
+    #[test]
+    fn a_session_past_a_mebibyte_is_not_loaded() {
+        let saved = crate::net::session::tests::PSK12_TICKET.as_bytes();
+        let (code, out, _) = run(&["sess_id", "-noout", "-text"], saved);
+        assert_eq!(code, 0);
+        assert!(out.starts_with("SSL-Session:\n"), "{out}");
+        let mut long = saved.to_vec();
+        long.resize((1 << 20) + 1, b'\n');
+        let (code, _, err) = run(&["sess_id", "-noout", "-text"], &long);
+        assert_eq!((code, err.as_str()), (1, "unable to load SSL_SESSION\n"));
+    }
+
+    /// `-out` makes a file readable by its owner alone: it holds the
+    /// master secret.
+    #[cfg(unix)]
+    #[test]
+    fn the_output_file_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-sess-id-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let out = dir.join("session.pem");
+        let _ = std::fs::remove_file(&out);
+        let saved = crate::net::session::tests::PSK12_TICKET.as_bytes();
+        let (code, _, err) = run(
+            &["sess_id", "-out", out.to_str().unwrap_or_default()],
+            saved,
+        );
+        assert_eq!(code, 0, "{err}");
+        let mode = std::fs::metadata(&out).map(|meta| meta.permissions().mode() & 0o777);
+        assert_eq!(mode.ok(), Some(0o600));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

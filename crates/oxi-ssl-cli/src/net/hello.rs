@@ -235,6 +235,22 @@ mod tests {
     }
 
     #[test]
+    fn records_of_other_types_are_passed_over() {
+        let body = hello();
+        let mut message = vec![1, 0, 0, u8::try_from(body.len()).unwrap_or(0)];
+        message.extend(&body);
+        let mut capture = Capture::default();
+        // A change_cipher_spec record and an alert before the hello.
+        capture.record(&[20, 3, 3, 0, 1, 1]);
+        capture.record(&[21, 3, 3, 0, 2, 1, 0]);
+        capture.record(&[[22, 3, 1, 0, 0].as_slice(), &message].concat());
+        assert_eq!(
+            capture.offer().map(|o| o.suites),
+            Some(vec![0x1301, 0xc02b])
+        );
+    }
+
+    #[test]
     fn truncated_hellos_give_nothing() {
         let body = hello();
         for len in 0..36 {
