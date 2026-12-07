@@ -138,21 +138,34 @@ pub fn write_plaintext(
 /// allocations of its own, so moving one moves pointers and copies no key.
 /// AES-CCM's tag length is the length of the tag it is given: 16 bytes,
 /// or 8 for AES-128-CCM-8.
+///
+/// Each variant is one box, behind a tag as wide as the pointer, so every
+/// variant is the same two words and its constructor writes both: with the
+/// ciphers held by value, the one-pointer ciphers left a word of the value
+/// unwritten, which the compiler filled from whatever its stack slot held,
+/// as the shorter variants of TLS 1.2's protection once took a salt from a
+/// register.
+#[repr(usize)]
 enum RecordAead {
-    Aes128Gcm(Aes128Gcm),
-    Aes256Gcm(Aes256Gcm),
-    ChaCha20Poly1305(ChaCha20Poly1305),
-    Aes128Ccm(Aes128Ccm),
+    Aes128Gcm(Box<Aes128Gcm>),
+    Aes256Gcm(Box<Aes256Gcm>),
+    ChaCha20Poly1305(Box<ChaCha20Poly1305>),
+    Aes128Ccm(Box<Aes128Ccm>),
 }
+
+// Two words, each written by every constructor.
+const _: () = assert!(size_of::<RecordAead>() == 2 * size_of::<usize>());
 
 impl RecordAead {
     fn new(key: &RecordKey) -> Self {
         match key {
-            RecordKey::Aes128Gcm(key) => Self::Aes128Gcm(Aes128Gcm::new(key)),
-            RecordKey::Aes256Gcm(key) => Self::Aes256Gcm(Aes256Gcm::new(key)),
-            RecordKey::ChaCha20Poly1305(key) => Self::ChaCha20Poly1305(ChaCha20Poly1305::new(key)),
+            RecordKey::Aes128Gcm(key) => Self::Aes128Gcm(Box::new(Aes128Gcm::new(key))),
+            RecordKey::Aes256Gcm(key) => Self::Aes256Gcm(Box::new(Aes256Gcm::new(key))),
+            RecordKey::ChaCha20Poly1305(key) => {
+                Self::ChaCha20Poly1305(Box::new(ChaCha20Poly1305::new(key)))
+            }
             RecordKey::Aes128Ccm(key) | RecordKey::Aes128Ccm8(key) => {
-                Self::Aes128Ccm(Aes128Ccm::new(key))
+                Self::Aes128Ccm(Box::new(Aes128Ccm::new(key)))
             }
         }
     }

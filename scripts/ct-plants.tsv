@@ -124,6 +124,10 @@ PK14	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/pfx.rs	after	1	let (plaintext, valid) =
 T1	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	let ikm = ikm.unwrap_or(&zeros[..self.suite.hash_len()]);	ikm.first().copied().unwrap_or(0)
 T2	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	self.expand_label(label, context, next.as_mut_bytes())?;	next.as_bytes()[0]
 T4	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {	inner.first().copied().unwrap_or(0)
+T10	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	let nonzero = !any.ct_eq(&0);	any as u8
+T11	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	let tail_at = rest_at + 8 * rest_words.len() as u64;	last_word_at as u8
+T12	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	let tail_at = rest_at + 8 * rest_words.len() as u64;	last_word as u8
+T13	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	last_block_at.conditional_assign(&rest_at, nonzero);	last_block_at as u8
 T5	tls-ticket	tls	oxi-ssl-tls/src/resumption.rs	after	1	let suite = CipherSuite::from_code(code)?;	body.first().copied().unwrap_or(0)
 T6	tls-key-schedule	tls	oxi-ssl-tls/src/resumption.rs	after	1	secret.copy_from_slice(psk);	psk[0]
 T7	tls-key-schedule	tls	oxi-ssl-tls/src/group.rs	after	1	.copy_from_slice(kem_secret.as_bytes());	secret.as_bytes()[0]	in: complete
@@ -141,6 +145,11 @@ V9	tls-ticket	tls	oxi-ssl-tls/src/resumption.rs	after	1	let master = MasterSecre
 V10	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	if block.len() >= RSA_PREMASTER_LEN {	random[0]
 V11	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	if block.len() >= RSA_PREMASTER_LEN {	*length
 V12	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	if block.len() >= RSA_PREMASTER_LEN {	block[0]
+L1	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	self.running.update((*digest).as_ref());	(*digest).as_ref()[0]
+L2	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	fn keyed_mac(&mut self, parts: &[&[u8]], out: &mut [u8]) {	parts.first().and_then(|part| part.first()).copied().unwrap_or(0)
+L3	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	let padding = u64::from(plain[len - 1]);	plain[0]	in: check_padding
+L4	tls-cbc	tls	oxi-ssl-tls/src/tls12/record.rs	after	1	fn macs_match(computed: &[u8], received: &[u8]) -> Choice {	computed.first().copied().unwrap_or(0)
+L5	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	let longest = len - mac_len - 1;	plain[len - 1]
 C1	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	core::hint::black_box(computed == received);
 C2	clean	pkcs	oxi-ssl-pkcs/src/encrypted.rs	rawafter	1	let pad = last[BLOCK_SIZE - 1];	core::hint::black_box(*last == [0x5au8; BLOCK_SIZE]);
 C3	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	if computed == received { core::hint::black_box(()); }

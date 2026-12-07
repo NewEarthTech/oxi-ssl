@@ -1,6 +1,6 @@
-//! What a hostile ClientHello costs a server next to a normal one. A
-//! ClientHello at the size limit, its lists as long as they can be, must
-//! cost about what a normal handshake does.
+//! What a hostile ClientHello costs a server. A ClientHello at the size
+//! limit, its lists as long as they can be, must cost a server time linear
+//! in its length: four times the entries, at most four times the time.
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use std::time::{Duration, Instant};
 
 use super::refusals::rewrite_client_hello;
-use super::{NOW, connect, ml_dsa_key, pair_with};
+use super::{NOW, connect, p256_key, pair_with};
 use crate::codec::Writer;
 use crate::extension::{KEY_SHARE, PRE_SHARED_KEY, SUPPORTED_GROUPS};
 use crate::test_support::TestRng;
@@ -30,41 +30,37 @@ fn set_list(data: &mut Vec<u8>, items: &[u8]) {
     data.extend_from_slice(items);
 }
 
-/// The ClientHello in `hello` with its extension block filled to the limit
-/// with empty extensions of unknown types, ahead of its own.
-fn many_extensions(hello: &[u8]) -> Vec<u8> {
+/// The ClientHello in `hello` with `count` empty extensions of unknown
+/// types ahead of its own; 16,000 come close to filling its extension
+/// block.
+fn many_extensions(hello: &[u8], count: u16) -> Vec<u8> {
     rewrite_client_hello(hello, |extensions| {
         let own = core::mem::take(extensions);
-        let mut used: usize = own.iter().map(|(_, data)| data.len() + 4).sum();
-        let mut code = 0x1000u16;
-        while used + 4 < 0xffff {
-            extensions.push((code, Vec::new()));
-            code += 1;
-            used += 4;
-        }
+        extensions.extend((0..count).map(|index| (0x1000 + index, Vec::new())));
         extensions.extend(own);
     })
 }
 
-/// The ClientHello in `hello` offering 16,000 unknown groups and 6,000
-/// one-byte shares for them, ahead of its own group and share.
-fn many_shares(hello: &[u8]) -> Vec<u8> {
+/// The ClientHello in `hello` offering `groups` unknown groups and
+/// `shares` one-byte shares for them, ahead of its own group and share;
+/// 16,000 and 6,000 come close to filling it.
+fn many_shares(hello: &[u8], groups: u16, shares: u16) -> Vec<u8> {
     rewrite_client_hello(hello, |extensions| {
-        let groups = data(extensions, SUPPORTED_GROUPS);
-        let mut list: Vec<u8> = (0..16_000u16)
+        let list_of_groups = data(extensions, SUPPORTED_GROUPS);
+        let mut list: Vec<u8> = (0..groups)
             .flat_map(|i| (0x2000 + i).to_be_bytes())
             .collect();
-        list.extend_from_slice(&groups[2..]);
-        set_list(groups, &list);
-        let shares = data(extensions, KEY_SHARE);
-        let mut list: Vec<u8> = (0..6_000u16)
+        list.extend_from_slice(&list_of_groups[2..]);
+        set_list(list_of_groups, &list);
+        let list_of_shares = data(extensions, KEY_SHARE);
+        let mut list: Vec<u8> = (0..shares)
             .flat_map(|i| {
-                let [high, low] = (0x2000 + 15_999 - i).to_be_bytes();
+                let [high, low] = (0x2000 + groups - 1 - i).to_be_bytes();
                 [high, low, 0, 1, 7]
             })
             .collect();
-        list.extend_from_slice(&shares[2..]);
-        set_list(shares, &list);
+        list.extend_from_slice(&list_of_shares[2..]);
+        set_list(list_of_shares, &list);
     })
 }
 
@@ -72,14 +68,20 @@ fn many_shares(hello: &[u8]) -> Vec<u8> {
 /// of its extension block: identities of `ticket_len` bytes, each starting
 /// with the server's ticket key name `name` and carrying the header of a
 /// TLS 1.3 ticket of TLS_AES_128_GCM_SHA256, so the server tries to open
-/// every one, and a 32-byte binder for each. It returns the ClientHello and
-/// how many identities it offers.
-fn many_identities(hello: &[u8], name: [u8; 16], ticket_len: usize) -> (Vec<u8>, usize) {
+/// every one, and a 32-byte binder for each: as many as fit, divided by
+/// `divisor`. It returns the ClientHello and how many identities it
+/// offers.
+fn many_identities(
+    hello: &[u8],
+    name: [u8; 16],
+    ticket_len: usize,
+    divisor: usize,
+) -> (Vec<u8>, usize) {
     let mut count = 0;
     let hello = rewrite_client_hello(hello, |extensions| {
         let used: usize = extensions.iter().map(|(_, data)| data.len() + 4).sum();
         let room = 0xffff - used - 4 - 2 - 2;
-        count = room / (2 + ticket_len + 4 + 1 + 32);
+        count = room / (2 + ticket_len + 4 + 1 + 32) / divisor;
         let mut ticket = alloc::vec![0x5a; ticket_len];
         ticket[..16].copy_from_slice(&name);
         ticket[28..31].copy_from_slice(&[1, 0x13, 0x01]);
@@ -123,19 +125,32 @@ fn answer_time(config: &Arc<ServerConfig>, hello: &[u8]) -> Duration {
     elapsed
 }
 
-/// How many times a normal ClientHello a hostile one may cost.
+/// How many times its time a hostile list may cost at four times its
+/// entries.
 ///
-/// The bound is there to catch work that grows faster than the length of
-/// the ClientHello. Before the handshake fix round, duplicate checks that
-/// scanned every earlier entry made a 64 KB ClientHello cost 150 times a
-/// normal one (66 ms against 0.44 ms). Linear work costs 1.5 to 4.3 times
-/// a normal one here, the fastest of interleaved runs: the transcript hash
-/// of 64 KB and one pass over the entries, against a normal handshake's
-/// signature. A shared macOS runner, in a debug build, measured 3.1 times
-/// for 16,383 extensions (921 us against 294 us). Ten times leaves room for
-/// such a runner's noise and for a build that weighs hashing and signing
-/// differently, and still fails long before anything quadratic.
-const BOUND: u32 = 10;
+/// Work linear in the entries costs at most four times as much at four
+/// times the entries, and less, as both carry the handshake's fixed cost
+/// (1.3 to 3.0 times here); work quadratic in them costs sixteen times as
+/// much once it outweighs that cost. Before the handshake fix round,
+/// duplicate checks that scanned every earlier entry made a 64 KB
+/// ClientHello cost 150 times a normal one, and a quadratic scan planted in
+/// the set of codes (a vectorized search of the codes seen, about the
+/// cheapest quadratic parser there is) costs 7.7 times for extensions and
+/// 12.8 for TLS 1.2's groups, and fails. Twice the
+/// entries left too little room: linear work measured up to 2.1 times
+/// there on a loaded machine, and the planted parser 3.1. Bounding the
+/// growth, not a multiple of a normal ClientHello, leaves out how fast the
+/// machine's handshake signature is: a fixed multiple failed on a macOS
+/// runner with fast signatures and a linear parser (10.6 times a normal
+/// ClientHello against a bound of 10).
+///
+/// The servers sign with P-256, whose signature takes the same time for
+/// every ClientHello. An ML-DSA signature, which the first version of these
+/// tests used, repeats its rejection loop a number of times that depends
+/// on the message, so two ClientHellos' handshakes could differ by twice
+/// the time of the parsing they measured: 2,000 extensions cost more than
+/// 8,000.
+const GROWTH: u32 = 6;
 
 /// How many interleaved runs make one round. Each input keeps its fastest
 /// time over every round, so that load on the machine counts against none
@@ -143,15 +158,13 @@ const BOUND: u32 = 10;
 const RUNS: usize = 15;
 
 /// How long a test may go on looking for a quiet machine. A test stops
-/// after the first round in which every hostile ClientHello is within its
-/// bound, and fails only when [`MIN_ROUNDS`] rounds have run, and this
-/// long, with none in bound: a busy machine slows some runs, or a stretch
-/// of seconds, but not every run of every round for this long, while work
+/// after the first round in which every hostile list is within its bound,
+/// and fails only when [`MIN_ROUNDS`] rounds have run, and this long, with
+/// one out of bound: a busy machine slows some runs, or a stretch of
+/// seconds, but not every run of every round for this long, while work
 /// that grows faster than the ClientHello stays over the bound in each. A
-/// round of a normal and a hostile ClientHello takes milliseconds, so a
-/// loaded machine gets hundreds of rounds; a round of the quadratic parser
-/// the bound guards against takes three to seven seconds here, so it fails
-/// after its eight rounds, in half a minute to a minute.
+/// round of a quadratic parser takes seconds, so it fails after its eight
+/// rounds.
 const PATIENCE: Duration = Duration::from_secs(20);
 
 /// The fewest rounds a test runs before it may fail.
@@ -161,62 +174,68 @@ const MIN_ROUNDS: usize = 8;
 /// parallel threads of one process, do not slow one another.
 static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Times a fresh server answering `normal` and each of `hostile`, in
-/// interleaved runs after one untimed answer of each, round after round
-/// until every hostile ClientHello's fastest time is under its bound times
-/// the normal one's, or [`MIN_ROUNDS`] rounds and [`PATIENCE`] have gone
-/// by. It prints what each
-/// cost and checks the bounds.
-fn check_bounds(config: &Arc<ServerConfig>, normal: &[u8], hostile: &[(String, Vec<u8>, u32)]) {
+/// One hostile list: its name, and the ClientHello carrying it at a
+/// quarter of its entries and at all of them.
+type Hostile = (String, Vec<u8>, Vec<u8>);
+
+/// Times a fresh server answering `normal` and each ClientHello of
+/// `hostile`, in interleaved runs after one untimed answer of each, round
+/// after round until every hostile list's fastest time at all its entries
+/// is under [`GROWTH`] times its fastest at a quarter of them, or
+/// [`MIN_ROUNDS`] rounds and [`PATIENCE`] have gone by. It prints what each
+/// cost, beside a normal ClientHello, and checks the bounds.
+fn check_growth(config: &Arc<ServerConfig>, normal: &[u8], hostile: &[Hostile]) {
     let _alone = TIMING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     answer_time(config, normal);
-    for (_, hello, _) in hostile {
-        answer_time(config, hello);
+    for (_, quarter, full) in hostile {
+        answer_time(config, quarter);
+        answer_time(config, full);
     }
     let mut fastest_normal = Duration::MAX;
-    let mut fastest = alloc::vec![Duration::MAX; hostile.len()];
+    let mut fastest = alloc::vec![(Duration::MAX, Duration::MAX); hostile.len()];
     let mut rounds = 0;
-    let within = |fastest_normal: Duration, fastest: &[Duration]| {
-        hostile
+    let within = |fastest: &[(Duration, Duration)]| {
+        fastest
             .iter()
-            .zip(fastest)
-            .all(|((_, _, bound), &time)| time < fastest_normal * *bound)
+            .all(|&(quarter, full)| full < quarter * GROWTH)
     };
     let started = Instant::now();
     while rounds == 0
-        || (!within(fastest_normal, &fastest)
-            && (rounds < MIN_ROUNDS || started.elapsed() < PATIENCE))
+        || (!within(&fastest) && (rounds < MIN_ROUNDS || started.elapsed() < PATIENCE))
     {
         for _ in 0..RUNS {
             fastest_normal = fastest_normal.min(answer_time(config, normal));
-            for ((_, hello, _), best) in hostile.iter().zip(&mut fastest) {
-                *best = (*best).min(answer_time(config, hello));
+            for ((_, quarter, full), (best_quarter, best_full)) in hostile.iter().zip(&mut fastest)
+            {
+                *best_quarter = (*best_quarter).min(answer_time(config, quarter));
+                *best_full = (*best_full).min(answer_time(config, full));
             }
         }
         rounds += 1;
     }
-    for ((name, hello, bound), &time) in hostile.iter().zip(&fastest) {
+    for ((name, quarter, full), &(quarter_time, full_time)) in hostile.iter().zip(&fastest) {
         std::eprintln!(
-            "{name}, {} bytes: {time:?}, {:.1} times a normal ClientHello, {} bytes: {fastest_normal:?} ({rounds} rounds)",
-            hello.len(),
-            time.as_secs_f64() / fastest_normal.as_secs_f64(),
+            "{name}: {} bytes {full_time:?}, a quarter of it, {} bytes, {quarter_time:?}: {:.2} times; a normal ClientHello, {} bytes, {fastest_normal:?} ({rounds} rounds)",
+            full.len(),
+            quarter.len(),
+            full_time.as_secs_f64() / quarter_time.as_secs_f64(),
             normal.len()
         );
-        assert!(hello.len() > 60_000, "{name}");
+        assert!(full.len() > 60_000, "{name}");
         assert!(
-            time < fastest_normal * *bound,
-            "{name}: {time:?} against {fastest_normal:?} for a normal ClientHello, the fastest of {} runs each",
+            full_time < quarter_time * GROWTH,
+            "{name}: {full_time:?} against {quarter_time:?} at a quarter of its entries, the fastest of {} runs each",
             rounds * RUNS
         );
     }
 }
 
 #[test]
-fn a_client_hello_at_the_size_limit_costs_about_a_normal_handshake() {
+fn a_client_hello_at_the_size_limit_costs_time_linear_in_its_length() {
     let pair = pair_with(
-        ml_dsa_key(30),
+        p256_key(30),
         |c| {
             c.groups(&[NamedGroup::X25519])
                 .key_shares(&[NamedGroup::X25519])
@@ -227,25 +246,25 @@ fn a_client_hello_at_the_size_limit_costs_about_a_normal_handshake() {
     let normal = client.take_output();
     let hostile = [
         (
-            String::from("16,383 extensions"),
-            reframe(&many_extensions(&normal)),
-            BOUND,
+            String::from("16,000 extensions"),
+            reframe(&many_extensions(&normal, 4_000)),
+            reframe(&many_extensions(&normal, 16_000)),
         ),
         (
-            String::from("6,000 shares"),
-            reframe(&many_shares(&normal)),
-            BOUND,
+            String::from("16,000 groups and 6,000 shares"),
+            reframe(&many_shares(&normal, 4_000, 1_500)),
+            reframe(&many_shares(&normal, 16_000, 6_000)),
         ),
     ];
-    check_bounds(&pair.server, &normal, &hostile);
+    check_growth(&pair.server, &normal, &hostile);
 }
 
 #[test]
-fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
+fn a_client_hello_full_of_psk_identities_costs_time_linear_in_its_length() {
     // The server tries the first 8 identities
     // (`a_server_tries_the_first_eight_identities_only` pins that). Many
-    // small identities, of the shortest length a ticket has, cost about what a normal ClientHello does, and take
-    // [`BOUND`] on time. A few long ones cost the AES-GCM check of up to
+    // small identities, of the shortest length a ticket has, cost time
+    // linear in their count, within [`GROWTH`]. A few long ones cost the AES-GCM check of up to
     // 64 KB: linear in the ClientHello's length, but a large share of the
     // time, which load on the machine stretches more than a normal
     // ClientHello's (24 times a normal one at a load of 29, against 4 to 6
@@ -255,7 +274,7 @@ fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
     let name = [7u8; 16];
     let store = alloc::sync::Arc::new(MemorySessionStore::new(1));
     let pair = pair_with(
-        ml_dsa_key(31),
+        p256_key(31),
         |c| {
             c.groups(&[NamedGroup::X25519])
                 .key_shares(&[NamedGroup::X25519])
@@ -269,18 +288,19 @@ fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
     let (mut client, _, pair) = connect(pair, 2);
     let normal = client.take_output();
     let hostile = |ticket_len: usize| {
-        let (hello, count) = many_identities(&normal, name, ticket_len);
+        let (hello, count) = many_identities(&normal, name, ticket_len, 1);
         let label = alloc::format!("{count} identities of {ticket_len} bytes");
         (label, reframe(&hello), count)
     };
-    let timed: Vec<(String, Vec<u8>, u32)> = [47usize, 200]
+    let timed: Vec<Hostile> = [47usize, 200]
         .into_iter()
         .map(|ticket_len| {
-            let (label, hello, _) = hostile(ticket_len);
-            (label, hello, BOUND)
+            let (label, full, _) = hostile(ticket_len);
+            let (quarter, _) = many_identities(&normal, name, ticket_len, 4);
+            (label, reframe(&quarter), full)
         })
         .collect();
-    check_bounds(&pair.server, &normal, &timed);
+    check_growth(&pair.server, &normal, &timed);
     for ticket_len in [47usize, 200, 4000, 65_000] {
         let (label, hello, count) = hostile(ticket_len);
         assert!(hello.len() > 60_000, "{label}");
@@ -302,55 +322,123 @@ fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
 /// schemes, and 30,000 groups, each with the client's own last. The
 /// server reads each list once, with constant work per entry.
 #[test]
-fn a_tls_1_2_client_hello_with_its_lists_at_their_longest_costs_about_a_normal_one() {
+fn a_tls_1_2_client_hello_with_its_lists_at_their_longest_costs_time_linear_in_its_length() {
     use super::refusals::rewrite_client_hello_parts;
     use crate::extension::SIGNATURE_ALGORITHMS;
     use crate::{ProtocolVersion, Tls12CipherSuite};
     let pair = pair_with(
-        super::p256_key(32),
+        p256_key(32),
         |c| c.protocol_versions(&[ProtocolVersion::Tls12]),
         |s| s.protocol_versions(&[ProtocolVersion::Tls12]),
     );
     let (mut client, _, pair) = connect(pair, 3);
     let normal = client.take_output();
-    let suites = |filler: u16| {
-        rewrite_client_hello_parts(&normal, |parts| {
+    let suites = |filler: u16, count: usize| {
+        reframe(&rewrite_client_hello_parts(&normal, |parts| {
             let own = core::mem::take(&mut parts.suites);
-            parts.suites = alloc::vec![filler; 30_000];
+            parts.suites = alloc::vec![filler; count];
             parts.suites.extend(own);
-        })
+        }))
     };
-    let long_list = |code: u16| {
-        rewrite_client_hello(&normal, |extensions| {
+    let long_list = |code: u16, count: u16| {
+        reframe(&rewrite_client_hello(&normal, |extensions| {
             let list = data(extensions, code);
-            let mut items: Vec<u8> = (0..30_000u16)
+            let mut items: Vec<u8> = (0..count)
                 .flat_map(|i| (0x7000 + i).to_be_bytes())
                 .collect();
             items.extend_from_slice(&list[2..]);
             set_list(list, &items);
-        })
+        }))
     };
+    let certified = Tls12CipherSuite::EcdheRsaAes128GcmSha256.code();
     let hostile = [
         (
             String::from("30,000 unknown suites"),
-            reframe(&suites(0x7777)),
-            BOUND,
+            suites(0x7777, 7_500),
+            suites(0x7777, 30_000),
         ),
         (
             String::from("30,000 suites without a certificate"),
-            reframe(&suites(Tls12CipherSuite::EcdheRsaAes128GcmSha256.code())),
-            BOUND,
+            suites(certified, 7_500),
+            suites(certified, 30_000),
         ),
         (
             String::from("30,000 signature schemes"),
-            reframe(&long_list(SIGNATURE_ALGORITHMS)),
-            BOUND,
+            long_list(SIGNATURE_ALGORITHMS, 7_500),
+            long_list(SIGNATURE_ALGORITHMS, 30_000),
         ),
         (
             String::from("30,000 groups"),
-            reframe(&long_list(SUPPORTED_GROUPS)),
-            BOUND,
+            long_list(SUPPORTED_GROUPS, 7_500),
+            long_list(SUPPORTED_GROUPS, 30_000),
         ),
     ];
-    check_bounds(&pair.server, &normal, &hostile);
+    check_growth(&pair.server, &normal, &hostile);
+}
+
+/// How long a client takes to read `tickets` NewSessionTickets from a
+/// server whose Certificate holds its certificate and `copies` more copies
+/// of it, which the verifier passes over and the connection keeps.
+fn tickets_time(copies: usize, tickets: usize) -> Duration {
+    use super::{TrustExactly, p256_key, self_signed};
+    use crate::{CertifiedKey, ClientConfig};
+    let key = p256_key(3);
+    let leaf = self_signed(&key, 1);
+    let chain = alloc::vec![leaf.clone(); copies + 1];
+    let server = ServerConfig::builder(alloc::vec![CertifiedKey::new(chain, key).expect("pair")])
+        .ticket_key(super::resumption::ticket_key(7))
+        .num_tickets(tickets)
+        .build()
+        .expect("server");
+    let client = ClientConfig::builder(Arc::new(TrustExactly(leaf)))
+        .server_name("a.test")
+        .session_store(Arc::new(MemorySessionStore::new(16)))
+        .build()
+        .expect("client");
+    let mut client =
+        Connection::client(Arc::new(client), Box::new(TestRng::new(1)), NOW).expect("client");
+    let mut server = Connection::server(Arc::new(server), Box::new(TestRng::new(2)));
+    server.receive(&client.take_output(), NOW).expect("hello");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("server flight");
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("finished");
+    let flight = server.take_output();
+    let start = Instant::now();
+    client.receive(&flight, NOW).expect("tickets");
+    start.elapsed()
+}
+
+/// A NewSessionTicket costs a client the same whatever the length of the
+/// server's chain, as every ticket shares the connection's. Until the TLS
+/// review's fix round each one copied the chain, so a server that padded
+/// its Certificate with 400 copies of its certificate made each ticket
+/// cost about 50 times as much (measured in release: 258 us a ticket with
+/// 500 copies, 2.9 us with none). The fastest of interleaved runs is
+/// taken, round after round, as in [`check_growth`].
+#[test]
+fn a_ticket_costs_a_client_the_same_whatever_the_server_s_chain() {
+    const TICKETS: usize = 200;
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (mut short, mut long) = (Duration::MAX, Duration::MAX);
+    let mut rounds = 0;
+    let started = Instant::now();
+    while rounds == 0
+        || (long >= short * 3 && (rounds < MIN_ROUNDS || started.elapsed() < PATIENCE))
+    {
+        short = short.min(tickets_time(0, TICKETS));
+        long = long.min(tickets_time(400, TICKETS));
+        rounds += 1;
+    }
+    std::eprintln!(
+        "{TICKETS} tickets: {long:?} under a chain of 401 certificates, {short:?} under one ({rounds} rounds)"
+    );
+    assert!(
+        long < short * 3,
+        "{long:?} against {short:?}, the fastest of {rounds} runs each"
+    );
 }

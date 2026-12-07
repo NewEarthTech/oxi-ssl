@@ -1,12 +1,23 @@
-# The MAC-then-encrypt check of a TLS 1.2 CBC record (Lucky Thirteen): the
-# decrypted plaintext is secret, and so is where its content ends, which
-# its last byte gives. The check must not branch on, index by, or stop at
-# the padding length, a padding byte, the content length, or a MAC byte;
-# the plaintext's own length is public. MacKey::check_record_mac picks
-# the hash and calls the generic check, and both are kept out of line so
-# that this root matches one function (the closure that wipes the stack
+# TLS 1.2's CBC records. The MAC-then-encrypt check of a record (Lucky
+# Thirteen): the decrypted plaintext is secret, and so is where its content
+# ends, which its last byte gives. The check must not branch on, index by,
+# or stop at the padding length, a padding byte, the content length, or a
+# MAC byte; the plaintext's own length is public. MacKey::check_record_mac
+# picks the hash and calls the generic check, and both are kept out of line
+# so that this root matches one function (the closure that wipes the stack
 # around it is named after MacKey::check_mac_then_encrypt, so a root on
 # that name matches two).
+#
+# The HMAC of every record, sealed or checked: MacKey::keyed_mac picks the
+# hash and calls the generic MacStates::mac, with the keyed states and
+# every part secret (a MAC-then-encrypt record's content is). The
+# encrypt-then-MAC record's padding check, after its MAC has verified, with
+# the plaintext secret; and the comparison of its MAC, with the MAC the
+# receiver computed secret. Each is kept out of line, so its root matches
+# one function.
 package oxi-ssl-tls
 scope oxi-ssl-tls/src/
 root 6MacKey16check_record_mac:self.8.val,plain.0
+root 6MacKey9keyed_mac:self.8.val,&parts.0
+root 13check_padding:plain.0
+root 10macs_match:computed.0

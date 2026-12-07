@@ -469,53 +469,61 @@ fn a_run_of_warning_alerts_is_refused_and_a_few_are_passed_over() {
     sealer
         .seal(ContentType::Handshake, &[9; 16], &mut Vec::new())
         .expect("skips sequence number 0");
+    // Both oracles pass over four warnings in a row, user_canceled among
+    // them, and refuse the fifth.
     let mut warnings = Vec::new();
-    for _ in 0..5 {
+    for description in [112, 90, 112, 90] {
         sealer
-            .seal(ContentType::Alert, &[1, 112], &mut warnings)
+            .seal(ContentType::Alert, &[1, description], &mut warnings)
             .expect("seals");
     }
-    client.receive(&warnings, NOW).expect("five passed over");
+    client.receive(&warnings, NOW).expect("four passed over");
     // Another record starts the count again.
     let mut again = Vec::new();
     sealer
         .seal(ContentType::ApplicationData, b"data", &mut again)
         .expect("seals");
-    for _ in 0..5 {
+    for _ in 0..4 {
         sealer
             .seal(ContentType::Alert, &[1, 112], &mut again)
             .expect("seals");
     }
-    client.receive(&again, NOW).expect("five more passed over");
+    client.receive(&again, NOW).expect("four more passed over");
     let mut more = Vec::new();
     sealer
         .seal(ContentType::ApplicationData, b"data", &mut more)
         .expect("seals");
-    for _ in 0..6 {
+    for _ in 0..5 {
         sealer
-            .seal(ContentType::Alert, &[1, 112], &mut more)
+            .seal(ContentType::Alert, &[1, 90], &mut more)
             .expect("seals");
     }
     assert_eq!(
-        client.receive(&more, NOW).expect_err("the sixth refused"),
+        client.receive(&more, NOW).expect_err("the fifth refused"),
         Error::UnexpectedMessage
     );
-    // A fatal alert ends the connection at once.
-    let (mut client, mut server, pair) = connect(pair_of(GCM), 98);
-    let flights = run(&mut client, &mut server);
-    let keys = Keys::of(&pair, &flights.server_first, GCM, false);
-    let mut sealer = keys.sealer(false);
-    sealer
-        .seal(ContentType::Handshake, &[9; 16], &mut Vec::new())
-        .expect("skips sequence number 0");
-    let mut fatal = Vec::new();
-    sealer
-        .seal(ContentType::Alert, &[2, 112], &mut fatal)
-        .expect("seals");
-    assert_eq!(
-        client.receive(&fatal, NOW).expect_err("fatal"),
-        Error::PeerAlert(AlertDescription::UnrecognizedName)
-    );
+    // A fatal alert ends the connection at once, user_canceled too (RFC
+    // 5246 §7.2), as both oracles end it.
+    for (seed, description) in [
+        (98, AlertDescription::UnrecognizedName),
+        (99, AlertDescription::UserCanceled),
+    ] {
+        let (mut client, mut server, pair) = connect(pair_of(GCM), seed);
+        let flights = run(&mut client, &mut server);
+        let keys = Keys::of(&pair, &flights.server_first, GCM, false);
+        let mut sealer = keys.sealer(false);
+        sealer
+            .seal(ContentType::Handshake, &[9; 16], &mut Vec::new())
+            .expect("skips sequence number 0");
+        let mut fatal = Vec::new();
+        sealer
+            .seal(ContentType::Alert, &[2, description.code()], &mut fatal)
+            .expect("seals");
+        assert_eq!(
+            client.receive(&fatal, NOW).expect_err("fatal"),
+            Error::PeerAlert(description)
+        );
+    }
 }
 
 #[test]
@@ -1111,16 +1119,16 @@ fn a_warning_before_the_server_hello_is_passed_over_by_a_client_that_offered_tls
         assert_eq!(client.protocol_version(), Some(version));
     }
 
-    // Five in a row pass, the sixth does not.
+    // Four in a row pass, the fifth does not.
     let pair = pair_with(p256_key(127), |c| c.protocol_versions(BOTH), |s| s);
     let (mut client, _, _) = connect(pair, 127);
     let _ = client.take_output();
-    let five: Vec<u8> = (0..5).flat_map(|_| warning.clone()).collect();
-    client.receive(&five, NOW).expect("five passed over");
+    let four: Vec<u8> = (0..4).flat_map(|_| warning.clone()).collect();
+    client.receive(&four, NOW).expect("four passed over");
     assert_eq!(
         client
             .receive(&warning, NOW)
-            .expect_err("the sixth refused"),
+            .expect_err("the fifth refused"),
         Error::UnexpectedMessage
     );
 

@@ -486,7 +486,7 @@ impl<'a> Fields<'a> {
             group,
             alpn: self.alpn.map(<[u8]>::to_vec),
             record_size_limit: None,
-            server_certificates: self.peer_chain()?,
+            server_certificates: self.peer_chain()?.into(),
         })
     }
 
@@ -520,7 +520,7 @@ impl<'a> Fields<'a> {
                 lifetime: self.lifetime().ok_or(Error::InvalidSession)?,
                 server_name,
                 psk_identity: self.psk_identity.map(<[u8]>::to_vec),
-                peer_chain: self.peer_chain()?,
+                peer_chain: self.peer_chain()?.into(),
             },
         })
     }

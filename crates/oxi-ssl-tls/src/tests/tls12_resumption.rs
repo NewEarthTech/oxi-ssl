@@ -465,7 +465,7 @@ fn the_session_cache_keeps_a_bounded_number_and_drops_the_expired() {
         lifetime: 100,
         server_name: None,
         psk_identity: None,
-        peer_chain: Vec::new(),
+        peer_chain: Vec::new().into(),
     };
     let cache = MemorySessionCache::new(2);
     cache.put([1; 32], session(1));

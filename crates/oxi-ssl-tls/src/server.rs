@@ -83,6 +83,12 @@ pub(crate) fn start(config: Arc<ServerConfig>) -> State {
 }
 
 impl State {
+    /// Whether the server waits for its first ClientHello, before any
+    /// HelloRetryRequest.
+    pub(crate) fn awaits_first_hello(&self) -> bool {
+        matches!(self, Self::ClientHello(state) if state.retry.is_none())
+    }
+
     /// Hands one handshake message to the state that takes it.
     pub(crate) fn handle(
         self,
@@ -1093,7 +1099,7 @@ impl WaitClientCertificateVerify {
             check_client_signature(body, &self.schemes, &self.key, &self.finish.transcript)?;
         self.finish.transcript.add(encoded);
         cx.session.peer_scheme = Some(scheme);
-        cx.session.peer_certificates = self.chain;
+        cx.session.peer_certificates = self.chain.into();
         Ok(server_phase(WaitClientFinished {
             finish: self.finish,
         }))

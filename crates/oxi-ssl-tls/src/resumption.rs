@@ -285,7 +285,7 @@ pub(crate) struct SessionState {
     pub(crate) group: Option<NamedGroup>,
     pub(crate) alpn: Option<Vec<u8>>,
     /// The client's certificate chain, if it authenticated.
-    pub(crate) client_chain: Vec<Certificate>,
+    pub(crate) client_chain: Arc<[Certificate]>,
 }
 
 /// The fixed fields after the PSK: when the ticket was issued, its
@@ -320,7 +320,7 @@ impl SessionState {
         w.u16(self.group.map_or(0, NamedGroup::code));
         w.vec8(|w| w.bytes(self.alpn.as_deref().unwrap_or_default()));
         w.vec24(|w| {
-            for certificate in &self.client_chain {
+            for certificate in self.client_chain.iter() {
                 w.vec24(|w| w.bytes(certificate.to_der()));
             }
         });
@@ -424,7 +424,7 @@ impl SessionState {
             max_early_data: fixed.max_early_data,
             group,
             alpn,
-            client_chain,
+            client_chain: client_chain.into(),
         })
     }
 }
@@ -456,7 +456,7 @@ pub(crate) struct Session12 {
     pub(crate) psk_identity: Option<Vec<u8>>,
     /// The peer's certificate chain: the client's on a server, if it sent
     /// one; the server's on a client.
-    pub(crate) peer_chain: Vec<Certificate>,
+    pub(crate) peer_chain: Arc<[Certificate]>,
 }
 
 /// The fixed fields after a TLS 1.2 ticket's master secret: when it was
@@ -516,7 +516,7 @@ impl Session12 {
             None => w.u8(0),
         }
         w.vec24(|w| {
-            for certificate in &self.peer_chain {
+            for certificate in self.peer_chain.iter() {
                 w.vec24(|w| w.bytes(certificate.to_der()));
             }
         });
@@ -611,7 +611,7 @@ impl Session12 {
             lifetime,
             server_name,
             psk_identity,
-            peer_chain,
+            peer_chain: peer_chain.into(),
         })
     }
 }
@@ -725,7 +725,9 @@ pub struct Ticket {
     /// The server's `record_size_limit` in the session, which caps the
     /// client's 0-RTT records.
     pub(crate) record_size_limit: Option<u16>,
-    pub(crate) server_certificates: Vec<Certificate>,
+    /// The server's chain, shared with the connection and its other
+    /// tickets, so a ticket costs no copy of it.
+    pub(crate) server_certificates: Arc<[Certificate]>,
 }
 
 impl Ticket {
