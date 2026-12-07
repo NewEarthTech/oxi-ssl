@@ -15,21 +15,34 @@
 //! a constant width and index, so its loops have fixed trip counts and no
 //! bounds checks, and the words it sums stay in registers.
 //!
-//! Other widths follow the separated operand scanning (SOS) method of the
-//! same paper: the double-width product first, then a word-by-word
-//! Montgomery reduction, with the same dedicated square. Each row is a run
-//! of multiply-accumulates in fixed blocks of [`BLOCK`] words, which the
-//! compiler unrolls without bounds checks, and the widths of 3072- and
-//! 4096-bit moduli (48 and 64 words) get their own copies of the loops, in
-//! which every length is a constant. Product scanning took 4 to 8% fewer
-//! instructions there too, for twice the code of the three widths above.
+//! Every other width from 16 words up, those of 3072-bit and larger moduli
+//! among them, follows the same method with each column's bounds found at
+//! run time: a column sums its products `a_i b_j`, or its cross products,
+//! and then its products `m_i n_j`, each run in blocks of [`BLOCK`] that
+//! the compiler unrolls into straight code, while the column's three
+//! words stay in registers from one product to the next. From 20 words
+//! up it took 1.05 to 1.5 times less time than the operand scanning loops
+//! below, more the wider the operands, though it runs more instructions;
+//! at 16 to 32 words the unrolled columns take 1.1 to 1.6 times less time
+//! than it.
+//!
+//! Below 16 words, products follow the separated operand scanning (SOS)
+//! method of the same paper, which is faster there: the double-width
+//! product first, then a word-by-word Montgomery reduction, with the same
+//! dedicated square. Each row is a run of multiply-accumulates in fixed
+//! blocks of [`BLOCK`] words, which the compiler unrolls without bounds
+//! checks.
 //!
 //! Every loop runs a number of times set by the width alone.
 
 use crate::limb;
 
-/// Words per unrolled block of a multiply-accumulate row.
+/// Words per unrolled block of a multiply-accumulate row, and products per
+/// unrolled block of a column.
 const BLOCK: usize = 8;
+
+/// The narrowest width that takes the column loops rather than the rows.
+const COLUMNS_FROM: usize = 16;
 
 /// `out = a b / R mod n` for `a < R` and `b < n`, all `L` words, with
 /// `n0inv = -n^-1 mod 2^64` and `t` scratch of at least `2 L` words.
@@ -53,11 +66,12 @@ pub(crate) fn mont_mul(
     };
     let fixed = scanned::<16, false, Words16>(n, n0inv, out, a, b, t)
         || scanned::<24, false, Words24>(n, n0inv, out, a, b, t)
-        || scanned::<32, false, Words32>(n, n0inv, out, a, b, t)
-        || mul_fixed::<48>(n, n0inv, out, a, b, t)
-        || mul_fixed::<64>(n, n0inv, out, a, b, t);
-    if !fixed {
-        mul_any(n, n0inv, out, a, b, t);
+        || scanned::<32, false, Words32>(n, n0inv, out, a, b, t);
+    if fixed {
+    } else if len >= COLUMNS_FROM {
+        columns::<false>(n, n0inv, out, a, b, t);
+    } else {
+        mul_rows(n, n0inv, out, a, b, t);
     }
 }
 
@@ -70,11 +84,12 @@ pub(crate) fn mont_sqr(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], t: &mu
     };
     let fixed = scanned::<16, true, Words16>(n, n0inv, out, a, a, t)
         || scanned::<24, true, Words24>(n, n0inv, out, a, a, t)
-        || scanned::<32, true, Words32>(n, n0inv, out, a, a, t)
-        || sqr_fixed::<48>(n, n0inv, out, a, t)
-        || sqr_fixed::<64>(n, n0inv, out, a, t);
-    if !fixed {
-        sqr_any(n, n0inv, out, a, t);
+        || scanned::<32, true, Words32>(n, n0inv, out, a, a, t);
+    if fixed {
+    } else if len >= COLUMNS_FROM {
+        columns::<true>(n, n0inv, out, a, a, t);
+    } else {
+        sqr_rows(n, n0inv, out, a, t);
     }
 }
 
@@ -99,25 +114,77 @@ fn scanned<const N: usize, const SQUARE: bool, W: Columns<N>>(
         return false;
     };
     #[cfg(test)]
-    tally::record(SQUARE, Some(N));
+    tally::record(SQUARE, tally::Kernel::Unrolled(N));
     let mut scan = Scan {
         sum: Column::ZERO,
         m,
         out,
     };
     W::columns::<SQUARE>(&mut scan, &Operands { n, n0inv, a, b });
-    let Scan { mut sum, out, .. } = scan;
-    // Column 2 N - 1 is the top word of the result, and what is left above
-    // it the carry: the result is below 2 n.
+    let Scan { sum, out, .. } = scan;
+    finish(sum, n, out, spare);
+    true
+}
+
+/// [`mont_mul`], or [`mont_sqr`] when `SQUARE` (with `b` = `a`), by product
+/// scanning at any width, with each column's bounds found at run time; all
+/// operands of `n`'s width and `t` of twice it, which holds the multipliers
+/// `m_k` and the result less `n`.
+///
+/// Columns 0 to `L - 1` each find their multiplier `m_k`; columns `L` to
+/// `2 L - 2` each give word `k - L` of the result. A column's products pair
+/// a run of one operand read up with a run of the other read down, over
+/// indexes set by `k` and `L` alone.
+fn columns<const SQUARE: bool>(
+    n: &[u64],
+    n0inv: u64,
+    out: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    t: &mut [u64],
+) {
+    #[cfg(test)]
+    tally::record(SQUARE, tally::Kernel::Columns);
+    let len = n.len();
+    let (m, spare) = t.split_at_mut(len);
+    let mut sum = Column::ZERO;
+    for k in 0..len {
+        if SQUARE {
+            sum.square_terms(a, 0, k);
+        } else {
+            sum.dot(&a[..=k], &b[..=k]);
+        }
+        sum.dot(&m[..k], &n[1..=k]);
+        let multiplier = sum.w0.wrapping_mul(n0inv);
+        m[k] = multiplier;
+        sum.mac(multiplier, n[0]);
+        sum.shift();
+    }
+    for k in len..2 * len - 1 {
+        let low = k + 1 - len;
+        if SQUARE {
+            sum.square_terms(a, low, k);
+        } else {
+            sum.dot(&a[low..], &b[low..]);
+        }
+        sum.dot(&m[low..], &n[low..]);
+        out[k - len] = sum.shift();
+    }
+    finish(sum, n, out, spare);
+}
+
+/// The end of a product scanning product: the last column's word into the
+/// top word of `out`, and `n` subtracted unless that borrows past the carry
+/// left above it. The result is below `2 n` before the subtraction.
+#[inline(always)]
+fn finish(mut sum: Column, n: &[u64], out: &mut [u64], spare: &mut [u64]) {
     if let Some(word) = out.last_mut() {
         *word = sum.shift();
     }
     let top = sum.shift();
     spare.copy_from_slice(out);
     let borrow = limb::sub_assign(spare, n);
-    // Subtract n unless that borrowed past the carry.
     limb::cond_assign(out, spare, !limb::choice((1 ^ top) & borrow));
-    true
 }
 
 /// The inputs of a product scanning product or square of `N` words: `a b /
@@ -164,6 +231,39 @@ impl Column {
         let high = u128::from(self.w1) + (product >> 64) + (low >> 64);
         self.w1 = high as u64;
         self.w2 = self.w2.wrapping_add((high >> 64) as u64);
+    }
+
+    /// Adds `x_t y_(l - 1 - t)` for each `t`, over `x` and `y` of one length
+    /// `l`: a run of a column's products, `x` read up and `y` down, in
+    /// unrolled blocks of [`BLOCK`] products.
+    #[inline(always)]
+    fn dot(&mut self, x: &[u64], y: &[u64]) {
+        let (x_blocks, x_rest) = x.as_chunks::<BLOCK>();
+        let (y_rest, y_blocks) = y.as_rchunks::<BLOCK>();
+        for (xs, ys) in x_blocks.iter().zip(y_blocks.iter().rev()) {
+            for (&xv, &yv) in xs.iter().zip(ys.iter().rev()) {
+                self.mac(xv, yv);
+            }
+        }
+        for (&xv, &yv) in x_rest.iter().zip(y_rest.iter().rev()) {
+            self.mac(xv, yv);
+        }
+    }
+
+    /// Adds the square's terms of column `k`, whose first index is `low`:
+    /// twice each cross product `a_i a_(k-i)` with `i < k - i`, and
+    /// `a_(k/2)^2` when `k` is even.
+    #[inline(always)]
+    fn square_terms(&mut self, a: &[u64], low: usize, k: usize) {
+        let middle = k.div_ceil(2);
+        let mut cross = Self::ZERO;
+        if low < middle {
+            cross.dot(&a[low..middle], &a[k + 1 - middle..=k - low]);
+        }
+        self.add_twice(cross);
+        if k.is_multiple_of(2) {
+            self.mac(a[k / 2], a[k / 2]);
+        }
     }
 
     /// Adds twice `other`.
@@ -301,69 +401,21 @@ impl Columns<32> for Words32 {
     }
 }
 
-/// [`mont_mul`] at a width of `N` words; false when the width is another.
-fn mul_fixed<const N: usize>(
-    n: &[u64],
-    n0inv: u64,
-    out: &mut [u64],
-    a: &[u64],
-    b: &[u64],
-    t: &mut [u64],
-) -> bool {
-    match (
-        <&[u64; N]>::try_from(n),
-        <&mut [u64; N]>::try_from(out),
-        <&[u64; N]>::try_from(a),
-        <&[u64; N]>::try_from(b),
-    ) {
-        (Ok(n), Ok(out), Ok(a), Ok(b)) => {
-            #[cfg(test)]
-            tally::record(false, Some(N));
-            mul_words(n, n0inv, out, a, b, t);
-            true
-        }
-        _ => false,
-    }
-}
-
-/// [`mont_sqr`] at a width of `N` words; false when the width is another.
-fn sqr_fixed<const N: usize>(
-    n: &[u64],
-    n0inv: u64,
-    out: &mut [u64],
-    a: &[u64],
-    t: &mut [u64],
-) -> bool {
-    match (
-        <&[u64; N]>::try_from(n),
-        <&mut [u64; N]>::try_from(out),
-        <&[u64; N]>::try_from(a),
-    ) {
-        (Ok(n), Ok(out), Ok(a)) => {
-            #[cfg(test)]
-            tally::record(true, Some(N));
-            sqr_words(n, n0inv, out, a, t);
-            true
-        }
-        _ => false,
-    }
-}
-
-/// [`mont_mul`] at any other width.
-fn mul_any(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) {
+/// [`mont_mul`] below [`COLUMNS_FROM`] words, by operand scanning.
+fn mul_rows(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) {
     #[cfg(test)]
-    tally::record(false, None);
+    tally::record(false, tally::Kernel::Rows);
     mul_words(n, n0inv, out, a, b, t);
 }
 
-/// [`mont_sqr`] at any other width.
-fn sqr_any(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], t: &mut [u64]) {
+/// [`mont_sqr`] below [`COLUMNS_FROM`] words, by operand scanning.
+fn sqr_rows(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], t: &mut [u64]) {
     #[cfg(test)]
-    tally::record(true, None);
+    tally::record(true, tally::Kernel::Rows);
     sqr_words(n, n0inv, out, a, t);
 }
 
-/// The body of [`mont_mul`], inlined into each width's copy.
+/// The body of [`mul_rows`].
 #[inline(always)]
 fn mul_words(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) {
     let len = n.len();
@@ -385,7 +437,7 @@ fn mul_words(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], b: &[u64], t: &m
     reduce(n, n0inv, out, t);
 }
 
-/// The body of [`mont_sqr`], inlined into each width's copy.
+/// The body of [`sqr_rows`].
 #[inline(always)]
 fn sqr_words(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], t: &mut [u64]) {
     let len = n.len();
@@ -468,12 +520,26 @@ fn mac_row(acc: &mut [u64], a: &[u64], b: u64) -> u64 {
 }
 
 /// The kernel calls each thread makes, counted in this crate's unit tests
-/// only, so that they hold the speed choices no output shows: which copy of
-/// the loops a width reaches, and how many products and squares an
-/// exponentiation takes.
+/// only, so that they hold the speed choices no output shows: which kernel
+/// a width reaches, and how many products and squares an exponentiation
+/// takes.
 #[cfg(test)]
 pub(crate) mod tally {
     use core::cell::Cell;
+
+    /// A kernel of products and squares.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub(crate) enum Kernel {
+        /// No call yet.
+        #[default]
+        None,
+        /// The unrolled columns of one width.
+        Unrolled(usize),
+        /// The column loops of any width.
+        Columns,
+        /// The operand scanning rows below [`super::COLUMNS_FROM`] words.
+        Rows,
+    }
 
     /// The calls one piece of work made.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -482,18 +548,17 @@ pub(crate) mod tally {
         pub(crate) products: usize,
         /// Montgomery squares.
         pub(crate) squares: usize,
-        /// The width of the unrolled copy the last call ran in; `None` for
-        /// the loops that take any width.
-        pub(crate) copy: Option<usize>,
+        /// The kernel the last call ran in.
+        pub(crate) kernel: Kernel,
     }
 
     std::thread_local! {
         static CALLS: Cell<Tally> = const {
-            Cell::new(Tally { products: 0, squares: 0, copy: None })
+            Cell::new(Tally { products: 0, squares: 0, kernel: Kernel::None })
         };
     }
 
-    pub(super) fn record(square: bool, copy: Option<usize>) {
+    pub(super) fn record(square: bool, kernel: Kernel) {
         CALLS.with(|calls| {
             let mut tally = calls.get();
             if square {
@@ -501,7 +566,7 @@ pub(crate) mod tally {
             } else {
                 tally.products += 1;
             }
-            tally.copy = copy;
+            tally.kernel = kernel;
             calls.set(tally);
         });
     }
@@ -516,7 +581,7 @@ pub(crate) mod tally {
 
 #[cfg(test)]
 mod tests {
-    use super::tally::{Tally, of};
+    use super::tally::{Kernel, Tally, of};
     use super::*;
     use alloc::vec;
     use alloc::vec::Vec;
@@ -594,9 +659,9 @@ mod tests {
     }
 
     #[test]
-    fn products_and_squares_match_the_reference_at_every_width_to_64() {
+    fn products_and_squares_match_the_reference_at_every_width_to_64_and_past() {
         let mut rng = Xorshift(0x0123_4567_89ab_cdef);
-        for len in 1..=64 {
+        for len in (1..=64).chain([65, 80, 96, 127, 128]) {
             for trial in 0..60 {
                 let n = modulus(&mut rng, len, trial % 10 == 9);
                 let (a, b) = (below(&mut rng, &n, trial), below(&mut rng, &n, trial + 1));
@@ -632,20 +697,23 @@ mod tests {
         }
     }
 
-    /// Each width with its own copy of the loops reaches it, for products
-    /// and squares alike, and other widths take the loops for any width.
+    /// Each width with unrolled columns reaches them, for products and
+    /// squares alike; every other width from 16 words takes the column
+    /// loops, and narrower ones the rows.
     #[test]
-    fn each_rsa_width_reaches_its_own_copy_of_the_loops() {
+    fn each_width_reaches_its_kernel() {
         let mut rng = Xorshift(0x0d15_ba7c);
-        for (len, copy) in [
-            (16, Some(16)),
-            (24, Some(24)),
-            (32, Some(32)),
-            (48, Some(48)),
-            (64, Some(64)),
-            (1, None),
-            (17, None),
-            (65, None),
+        for (len, kernel) in [
+            (16, Kernel::Unrolled(16)),
+            (24, Kernel::Unrolled(24)),
+            (32, Kernel::Unrolled(32)),
+            (17, Kernel::Columns),
+            (48, Kernel::Columns),
+            (64, Kernel::Columns),
+            (96, Kernel::Columns),
+            (128, Kernel::Columns),
+            (1, Kernel::Rows),
+            (15, Kernel::Rows),
         ] {
             let n = modulus(&mut rng, len, false);
             let (a, b) = (below(&mut rng, &n, 0), below(&mut rng, &n, 0));
@@ -655,14 +723,14 @@ mod tests {
             let product_tally = Tally {
                 products: 1,
                 squares: 0,
-                copy,
+                kernel,
             };
             assert_eq!(product, product_tally, "product, {len} words");
             let square = of(|| mont_sqr(&n, n0inv(&n), &mut out, &a, &mut t));
             let square_tally = Tally {
                 products: 0,
                 squares: 1,
-                copy,
+                kernel,
             };
             assert_eq!(square, square_tally, "square, {len} words");
         }

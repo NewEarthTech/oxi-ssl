@@ -701,7 +701,7 @@ mod tables {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::tally::{self, Tally};
+    use crate::kernel::tally::{self, Kernel, Tally};
 
     fn modulus(n: u64) -> Modulus {
         Modulus::new(&Uint::from_u64(n, 1)).unwrap_or_else(|err| panic!("{err}"))
@@ -1107,7 +1107,7 @@ mod tests {
         let expected = Tally {
             products: 2,
             squares: 16,
-            copy: Some(32),
+            kernel: Kernel::Unrolled(32),
         };
         assert_eq!(calls, expected);
         assert_eq!(power, m.to_uint(&m.pow_vartime(&m.to_residue(&x), &e)));
