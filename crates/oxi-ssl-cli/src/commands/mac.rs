@@ -2,7 +2,7 @@
 //! (openssl-mac(1)).
 //!
 //! As the oracle orders it: the key sources among the `-macopt`s are read
-//! (see [`params::key_sources`]); the MAC is looked up by name; every
+//! (see `params::key_sources`); the MAC is looked up by name; every
 //! `-macopt`, then `-cipher`, then `-digest`, is read as one of the MAC's
 //! parameters; the parameters are set, where a repeated name, an unknown
 //! digest or cipher, or a key of the wrong length fails as `MAC parameter

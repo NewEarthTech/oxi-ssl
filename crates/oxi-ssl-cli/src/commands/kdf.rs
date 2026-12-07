@@ -1,7 +1,7 @@
 //! `kdf`: derive a key with a key derivation function (openssl-kdf(1)).
 //!
 //! As the oracle orders it: the KDF is looked up by name; every `-kdfopt`, then `-cipher`, `-digest` and `-mac`, is read as
-//! one of the KDF's parameters ([`params`]); the parameters are set,
+//! one of the KDF's parameters (`params`); the parameters are set,
 //! where a repeated name, an unknown digest, MAC or mode, or a value out of
 //! the KDF's range fails as `KDF parameter error`; the output opens;
 //! `-keylen` is required; and the key is derived, which fails as `EVP_KDF_derive failed` when an

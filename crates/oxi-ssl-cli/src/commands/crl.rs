@@ -348,7 +348,7 @@ fn crl(request: &CrlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     // The oracle corrupts the signature it holds, not the encoding it
     // read, so the fingerprint is of the CRL as read; a delta it made has
     // no encoding kept, and is fingerprinted corrupted.
-    let mut fingerprinted = crl.to_der().to_vec();
+    let mut fingerprinted = encoded(&crl);
     if request.badsig {
         let mut der = fingerprinted.clone();
         if let Some(last) = der.last_mut() {
@@ -378,16 +378,31 @@ fn crl(request: &CrlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         bytes.extend(certtext::crl(&crl, &options));
     }
     if !request.noout {
+        let der = encoded(&crl);
         if request.der_out {
-            bytes.extend_from_slice(crl.to_der());
+            bytes.extend_from_slice(&der);
         } else {
-            bytes.extend_from_slice(crl.to_pem().as_bytes());
+            bytes.extend_from_slice(oxi_ssl::pem::encode(CRL_PEM_LABEL, &der).as_bytes());
         }
     }
     match out.write_all(&bytes, io.stdout) {
         Ok(()) => Ok(0),
         Err(error) => Ok(out.failed("crl", &error, io.stderr)),
     }
+}
+
+/// The CRL as the oracle writes it: the TBSCertList as read, which the
+/// signature covers, then the signature algorithm and value in DER, so a
+/// CRL read in BER (which RFC 5280 does not allow) keeps verifying.
+fn encoded(crl: &CertificateRevocationList) -> Vec<u8> {
+    let mut rest = oxi_ssl::asn1::Writer::new();
+    crl.signature_algorithm().encode(&mut rest);
+    let signature = [&[0u8][..], crl.signature_value()].concat();
+    rest.element(oxi_ssl::asn1::Tag::BIT_STRING, &signature);
+    let body = [crl.tbs_der(), &rest.into_vec()].concat();
+    let mut outer = oxi_ssl::asn1::Writer::new();
+    outer.element(oxi_ssl::asn1::Tag::SEQUENCE, &body);
+    outer.into_vec()
 }
 
 /// Checks the CRL's signature with the key of its issuer's certificate
@@ -493,14 +508,15 @@ fn prints(
 }
 
 /// The CRL number extension's value as `-crlnumber` prints it: `0x` and
-/// the INTEGER's octets in upper-case hex.
+/// the INTEGER's octets in upper-case hex, a negative one's magnitude
+/// after `0x-`.
 fn crl_number_text(extension: &Extension) -> Vec<u8> {
     let mut reader = oxi_ssl::asn1::Reader::new(extension.value());
     match reader.read_element() {
         Ok(element) => {
             let hex = certtext::integer_hex(element.contents());
             match hex.strip_prefix(b"-") {
-                Some(magnitude) => [b"-0x", magnitude].concat(),
+                Some(magnitude) => [b"0x-", magnitude].concat(),
                 None => [b"0x", hex.as_slice()].concat(),
             }
         }

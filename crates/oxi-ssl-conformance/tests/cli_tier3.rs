@@ -62,23 +62,45 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-ciphers-s-all", SECURITY_LEVELS),
     ("pending-ciphers-suiteb128", SUITE_B),
     (
-        "crl-text-4.1.1/x509-crl/revocation/delta/freshest-ber/*",
+        "crl-text-4.1.1/x509-crl/revocation/delta/freshest-ber/a.crl.pem",
         BER,
     ),
     (
-        "crl-text-4.1.1/x509-crl/revocation/indirect/newer-ci-longlen/*",
-        BER,
-    ),
-    ("crl-text-4.1.1/x509-crl/revocation/sources/akid-*", BER),
-    (
-        "crl-text-3.5.10/x509-crl/revocation/delta/freshest-ber/*",
+        "crl-text-4.1.1/x509-crl/revocation/indirect/newer-ci-longlen/b.crl.pem",
         BER,
     ),
     (
-        "crl-text-3.5.10/x509-crl/revocation/indirect/newer-ci-longlen/*",
+        "crl-text-4.1.1/x509-crl/revocation/sources/akid-indefinite/a.crl.pem",
         BER,
     ),
-    ("crl-text-3.5.10/x509-crl/revocation/sources/akid-*", BER),
+    (
+        "crl-text-4.1.1/x509-crl/revocation/sources/akid-longlen/a.crl.pem",
+        BER,
+    ),
+    (
+        "crl-text-4.1.1/x509-crl/revocation/sources/akid-segmented-key-id/a.crl.pem",
+        BER,
+    ),
+    (
+        "crl-text-3.5.10/x509-crl/revocation/delta/freshest-ber/a.crl.pem",
+        BER,
+    ),
+    (
+        "crl-text-3.5.10/x509-crl/revocation/indirect/newer-ci-longlen/b.crl.pem",
+        BER,
+    ),
+    (
+        "crl-text-3.5.10/x509-crl/revocation/sources/akid-indefinite/a.crl.pem",
+        BER,
+    ),
+    (
+        "crl-text-3.5.10/x509-crl/revocation/sources/akid-longlen/a.crl.pem",
+        BER,
+    ),
+    (
+        "crl-text-3.5.10/x509-crl/revocation/sources/akid-segmented-key-id/a.crl.pem",
+        BER,
+    ),
 ];
 
 const SM3: &str = "oxi-ssl has no SM3";
@@ -894,8 +916,11 @@ const CIPHER_STRINGS: &[&str] = &[
 /// them. The oracle's list then loses the suites oxi-ssl does not run and,
 /// under `-s`, oxi-ssl's loses the CCM suites with an 8-byte tag, which the
 /// oracle's security level 2 drops and oxi-ssl, with no security levels,
-/// keeps. The TLS 1.3 suites the oracle lists by default are compared
-/// with ChaCha20-Poly1305 first, as oxi-ssl lists them.
+/// keeps, and under `-s -tls1` and `-tls1_1` oxi-ssl, which has no TLS
+/// 1.0 or 1.1, lists nothing where the oracle at security level 0 lists
+/// the suites those protocols run. The TLS 1.3 suites the oracle lists by
+/// default are compared with ChaCha20-Poly1305 first, as oxi-ssl lists
+/// them.
 #[test]
 fn cipher_lists_agree_under_the_rules() {
     let oracles = oracles();
@@ -910,6 +935,7 @@ fn cipher_lists_agree_under_the_rules() {
         &["-s", "-tls1_2"],
         &["-s", "-tls1_3"],
         &["-s", "-tls1"],
+        &["-s", "-tls1_1"],
     ]
     .iter()
     .flat_map(|flags| CIPHER_STRINGS.iter().map(|text| (flags.to_vec(), *text)))
@@ -962,9 +988,12 @@ fn cipher_lists_agree_under_the_rules() {
         });
         let mut agree = 0;
         for (((flags, text), ours), theirs) in runs.iter().zip(&ours).zip(&theirs) {
+            // oxi-ssl has no TLS 1.0 or 1.1, which the oracle allows at
+            // security level 0.
+            let old_protocol = flags.contains(&"-tls1") || flags.contains(&"-tls1_1");
             let mut expected: Vec<String> = list(theirs)
                 .into_iter()
-                .filter(|name| known.contains(name))
+                .filter(|name| known.contains(name) && !old_protocol)
                 .collect();
             let tls13 = expected
                 .iter()
@@ -1113,11 +1142,14 @@ fn crls_round_trip() {
         for (label, path) in &pems {
             let pem = fs::read(path).unwrap_or_default();
             let files = vec![("c.pem".to_string(), pem)];
-            let reference = output_of(
-                &oracle.path,
-                &["crl", "-in", "c.pem", "-text", "-noout"],
-                &files,
-            );
+            // Each reader prints what it wrote back as it prints the
+            // original, so the round trip loses nothing whatever a release
+            // changed in the text form.
+            let text = ["crl", "-in", "c.pem", "-text", "-noout"];
+            let references = [
+                output_of(&oracle.path, &text, &files),
+                output_of(oxi_ssl(), &text, &files),
+            ];
             for (writer, reader) in [
                 (oxi_ssl(), oracle.path.as_path()),
                 (oracle.path.as_path(), oxi_ssl()),
@@ -1138,6 +1170,7 @@ fn crls_round_trip() {
                         &[(out.to_string(), bytes.clone())],
                     );
                     checked += 1;
+                    let reference = &references[usize::from(reader == oxi_ssl())];
                     if read.stdout != reference.stdout || read.status != Some(0) {
                         failures.push(format!(
                             "{label}: {form} from {} read by {}",
@@ -1249,11 +1282,12 @@ fn dh_parameters_round_trip() {
         let mut checked = 0;
         for (label, pem) in &sources {
             let files = vec![("p.pem".to_string(), pem.clone())];
-            let reference = output_of(
-                &oracle.path,
-                &["dhparam", "-in", "p.pem", "-check", "-text", "-noout"],
-                &files,
-            );
+            let check = ["dhparam", "-in", "p.pem", "-check", "-text", "-noout"];
+            let references = [
+                output_of(&oracle.path, &check, &files),
+                output_of(oxi_ssl(), &check, &files),
+            ];
+            let reference = &references[0];
             if reference.status != Some(0) {
                 failures.push(format!(
                     "{label}: {} refuses it: {}",
@@ -1288,7 +1322,7 @@ fn dh_parameters_round_trip() {
                         &[(out.to_string(), bytes.clone())],
                     );
                     checked += 1;
-                    if read != reference {
+                    if read != references[usize::from(reader == oxi_ssl())] {
                         failures.push(format!(
                             "{label}: {form} from {} read by {}: {}",
                             writer.display(),

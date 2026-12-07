@@ -3,8 +3,8 @@
 //!
 //! The list is the TLS 1.3 suites of `-ciphersuites`, then the TLS 1.2
 //! suites the cipher string leaves, worked out as openssl-ciphers(1)
-//! describes it (see [`CipherList`]), over the TLS 1.2 suites oxi-ssl-tls
-//! runs ([`table`]). Two rules set oxi-ssl apart:
+//! describes it (see `CipherList`), over the TLS 1.2 suites oxi-ssl-tls
+//! runs (`table`). Three rules set oxi-ssl apart:
 //! - the suites are oxi-ssl's: no ARIA, Camellia, DSS, anonymous, SRP or
 //!   NULL suite, so an alias for those selects nothing;
 //! - ChaCha20-Poly1305 comes first: before the other suites in the order
