@@ -83,8 +83,8 @@ fn main() {
         .iter()
         .map(|&suite| (suite, sealed_batch(keys(suite), &content)))
         .collect();
-    let mut work = vec![0u8; suites[0].1[0].len()];
-    let mut out = Vec::with_capacity(work.len());
+    let mut out = Vec::with_capacity(suites[0].1[0].len());
+    let copy = paths.len() - 1;
 
     for _ in 0..RUNS {
         for (index, (suite, batch)) in suites.iter().enumerate() {
@@ -102,6 +102,8 @@ fn main() {
                 checksum ^= out[out.len() - 1];
             }));
 
+            // Records under an 8-byte tag (AES-128-CCM-8) are shorter.
+            let mut work = vec![0u8; batch[0].len()];
             let mut opener = Opener::new(keys(*suite));
             let mut next = 0;
             paths[2 * index + 1].1.push(run(|| {
@@ -122,7 +124,8 @@ fn main() {
             }));
         }
         let source = &suites[0].1[0];
-        paths[6].1.push(run(|| {
+        let mut work = vec![0u8; source.len()];
+        paths[copy].1.push(run(|| {
             work.copy_from_slice(black_box(source));
             checksum ^= work[7];
         }));
