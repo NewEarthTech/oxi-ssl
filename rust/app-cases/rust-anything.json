@@ -1567,6 +1567,9 @@
     "kdf-ikev2kdf-gen-short-secret": [
       "stderr"
     ],
+    "kdf-ikev2kdf-long-nonce": [
+      "stderr"
+    ],
     "kdf-ikev2kdf-mode-3": [
       "stderr"
     ],
@@ -1609,6 +1612,12 @@
     "kdf-kbkdf-feedback-short-seed": [
       "stderr"
     ],
+    "kdf-kbkdf-hmac-empty-key": [
+      "stderr"
+    ],
+    "kdf-kbkdf-kmac-empty-key": [
+      "stderr"
+    ],
     "kdf-kbkdf-kmac-short-key": [
       "stderr"
     ],
@@ -1625,6 +1634,9 @@
       "stderr"
     ],
     "kdf-krb5kdf-bogus-cipher": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-ctr-long-constant": [
       "stderr"
     ],
     "kdf-krb5kdf-des3-22": [
@@ -1751,6 +1763,9 @@
       "stderr"
     ],
     "kdf-srtpkdf-kdr-3": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-kdr-past-max": [
       "stderr"
     ],
     "kdf-srtpkdf-key-length": [
@@ -10443,6 +10458,14 @@
     "s-server-status-file-needs-value",
     "s-server-status-timeout-negative",
     "s-server-status-timeout-not-a-number",
-    "s-server-status-verbose-takes-no-value"
+    "s-server-status-verbose-takes-no-value",
+    "kdf-ikev2kdf-long-nonce",
+    "kdf-ikev2kdf-nonce-256",
+    "kdf-srtpkdf-kdr-past-max",
+    "kdf-krb5kdf-ctr-long-constant",
+    "kdf-kbkdf-cmac-empty-key",
+    "kdf-kbkdf-cmac-des3-empty-key",
+    "kdf-kbkdf-hmac-empty-key",
+    "kdf-kbkdf-kmac-empty-key"
   ]
 }

@@ -5,11 +5,13 @@
 //! so that it spans the subgroup of order `q`.
 //!
 //! Each start is drawn at random, with its top bit set, and moved into the
-//! generator's class; the search then steps through the class, keeping a
-//! remainder of the candidate for each odd prime below [`SIEVE_BOUND`] so
-//! that a candidate whose `p` or `q` such a prime divides costs no
-//! exponentiation. A survivor must pass a Fermat test to base 2 for `q` and
-//! for `p`, then [`ADVERSARIAL_ROUNDS`] rounds of Miller-Rabin for `q`.
+//! generator's class; the search then strikes out, from the next
+//! [`WINDOW`] candidates of the class, every one whose `p` or `q` an odd
+//! prime below [`SIEVE_BOUND`] divides, at the cost of one remainder of the
+//! start for each prime, so that such a candidate costs no exponentiation.
+//! A survivor must pass a Fermat test to base 2 for `q` and for `p`, which
+//! squares and doubles but multiplies nothing, then [`ADVERSARIAL_ROUNDS`]
+//! rounds of Miller-Rabin for `q`.
 //! Given a prime `q`, the Fermat test for `p = 2 q + 1` proves `p` prime by
 //! Pocklington's criterion (`q > sqrt(p)`, and `gcd(2^2 - 1, p) = 1` since
 //! `p` is 2 modulo 3), so `p` takes no further rounds.
@@ -29,12 +31,16 @@ use subtle::ConstantTimeEq;
 use super::params::{halve, minus_one};
 use super::{Error, MAX_MODULUS_BITS, MIN_MODULUS_BITS, Params};
 
-/// The sieve uses the odd primes below this bound.
-const SIEVE_BOUND: u32 = 1 << 15;
+/// The sieve uses the odd primes below this bound. Each doubling of it
+/// leaves about a tenth fewer candidates to test, for a remainder of the
+/// start by each new prime in every window; of 2^16 to 2^22, 2^22 took the
+/// least time at 2048 bits, and it adds about 0.05 s of setup to a
+/// generation of any size.
+const SIEVE_BOUND: u32 = 1 << 22;
 
 /// How many candidates of the class one start covers before a new one is
 /// drawn.
-const WINDOW: u32 = 1 << 16;
+const WINDOW: usize = 1 << 16;
 
 /// The residue class `p` is taken from for each generator: `p = rem mod
 /// add`. For 2, `p = 7 mod 8` makes 2 a quadratic residue; for 3, `p = 11
@@ -54,10 +60,11 @@ fn class(generator: u32) -> Option<(u32, u32)> {
 /// strength of the modulus rounded up to a multiple of 25 bits, as RFC
 /// 7919's groups recommend (225 bits for 2048, 400 for 8192), with the
 /// strength NIST's estimate for a modulus of that length rounded to a
-/// multiple of 8 bits. The rows to 2671 bits are where OpenSSL 4.1.1's
-/// generated parameters change length; the later ones are where the
-/// estimate crosses, which OpenSSL's own arithmetic has put up to a bit
-/// later at each row it was checked.
+/// multiple of 8 bits, as OpenSSL 4.1.1 computes it. Each row is where
+/// 4.1.1's own figure steps: found to 2671 bits by generating parameters on
+/// each side of each step, and at every length by the strength 4.1.1
+/// reports for a key of that length, which agrees with every length
+/// generated (docs/research/kdf-mac-gaps.md).
 const PRIVATE_BITS: [(usize, u32); 14] = [
     (MIN_MODULUS_BITS, 125),
     (566, 150),
@@ -66,13 +73,13 @@ const PRIVATE_BITS: [(usize, u32); 14] = [
     (1657, 225),
     (2301, 250),
     (2671, 275),
-    (3513, 300),
-    (3989, 325),
-    (5052, 350),
+    (3514, 300),
+    (3991, 325),
+    (5054, 350),
     (5642, 375),
-    (6944, 400),
-    (8414, 425),
-    (9215, 450),
+    (6947, 400),
+    (8418, 425),
+    (9216, 450),
 ];
 
 /// The private-key length, in bits, that OpenSSL records with the
@@ -144,75 +151,103 @@ fn draw_start(bits: usize, add: u32, rem: u32, rng: &mut impl Rng) -> Result<Uin
     }
 }
 
-/// `x mod m` for a small `m`.
+/// `x mod m` for an `m` below 2^32, a 32-bit half of a limb at a time.
 fn small_rem(x: &Uint, m: u32) -> u32 {
-    let m = u128::from(m);
-    let rem = x
-        .as_limbs()
-        .iter()
-        .rev()
-        .fold(0u128, |rem, &limb| ((rem << 64) | u128::from(limb)) % m);
+    let m = u64::from(m);
+    let rem = x.as_limbs().iter().rev().fold(0u64, |rem, &limb| {
+        let high = ((rem << 32) | (limb >> 32)) % m;
+        ((high << 32) | (limb & 0xffff_ffff)) % m
+    });
     rem as u32
 }
 
+/// `a^-1 mod m` for a prime `m` that does not divide `a`: `a^(m - 2)`, by
+/// Fermat's little theorem.
+fn inverse(a: u32, m: u32) -> u32 {
+    let modulus = u64::from(m);
+    let (mut base, mut exp, mut acc) = (u64::from(a) % modulus, m - 2, 1u64);
+    while exp > 0 {
+        if exp & 1 == 1 {
+            acc = acc * base % modulus;
+        }
+        base = base * base % modulus;
+        exp >>= 1;
+    }
+    acc as u32
+}
+
 /// The odd primes the search sieves with, other than those dividing the
-/// class's modulus, with the step `add` reduced by each.
+/// class's modulus `add`, each with the inverse of `add` modulo it.
 struct Sieve {
-    primes: Vec<u32>,
-    steps: Vec<u32>,
+    primes: Vec<(u32, u32)>,
     add: u32,
 }
 
 impl Sieve {
     fn new(add: u32) -> Self {
-        let mut composite = vec![false; SIEVE_BOUND as usize];
+        let bound = SIEVE_BOUND as usize;
+        let mut composite = vec![false; bound];
         let mut primes = Vec::new();
-        for n in (3..SIEVE_BOUND).step_by(2) {
-            if composite[n as usize] {
+        for n in (3..bound).step_by(2) {
+            if composite[n] {
                 continue;
             }
-            for multiple in (n * n..SIEVE_BOUND).step_by(2 * n as usize) {
-                composite[multiple as usize] = true;
+            for multiple in (n.saturating_mul(n)..bound).step_by(2 * n) {
+                composite[multiple] = true;
             }
-            if !add.is_multiple_of(n) {
-                primes.push(n);
+            let prime = n as u32;
+            if !add.is_multiple_of(prime) {
+                primes.push((prime, inverse(add, prime)));
             }
         }
-        let steps = primes.iter().map(|&prime| add % prime).collect();
-        Self { primes, steps, add }
+        Self { primes, add }
+    }
+
+    /// Which candidates `start + i add` of the window, `i` below
+    /// [`WINDOW`], a sieving prime `s` rules out: those `s` divides, and
+    /// those whose `q` it divides, which are 1 modulo `s`. The candidate is
+    /// `r` modulo `s` at `i = (r - start) / add mod s`, and again every `s`
+    /// steps after, so each prime costs one remainder and the steps it
+    /// strikes.
+    fn strike(&self, start: &Uint) -> Vec<bool> {
+        let mut struck = vec![false; WINDOW];
+        for &(prime, inverse) in &self.primes {
+            let rem = small_rem(start, prime);
+            for r in [0, 1] {
+                let to = u64::from((prime + r - rem) % prime);
+                let first = to * u64::from(inverse) % u64::from(prime);
+                for slot in struck
+                    .iter_mut()
+                    .skip(first as usize)
+                    .step_by(prime as usize)
+                {
+                    *slot = true;
+                }
+            }
+        }
+        struck
     }
 
     /// The first candidate of the window from `start` whose `p` and `q`
     /// are prime, or `None` when the window holds none or runs past
     /// `bits` bits.
     fn search(&self, start: &Uint, bits: usize, rng: &mut impl Rng) -> Result<Option<Uint>, Error> {
-        // p mod s for each sieving prime s; p is composite when it is 0, and
-        // q = (p - 1) / 2 is when it is 1.
-        let mut residues: Vec<u32> = self
-            .primes
-            .iter()
-            .map(|&prime| small_rem(start, prime))
-            .collect();
-        let step = Uint::from_u64(u64::from(self.add), 1);
         // A limb more than `bits` needs, so a step past them cannot wrap.
         let mut p = start
             .resize(bits / 64 + 1)
             .unwrap_or_else(|_| start.clone());
-        for _ in 0..WINDOW {
-            let sieved = residues.iter().all(|&residue| residue > 1);
-            if sieved && safe_prime(&p, rng)? {
-                return Ok(Some(p));
+        let mut at = 0;
+        for (index, &struck) in (0u64..).zip(&self.strike(start)) {
+            if struck {
+                continue;
             }
-            p.add_assign(&step);
+            p.add_assign(&Uint::from_u64(u64::from(self.add) * (index - at), 1));
+            at = index;
             if p.bits_vartime() > bits {
                 return Ok(None);
             }
-            for ((residue, &prime), &step) in residues.iter_mut().zip(&self.primes).zip(&self.steps)
-            {
-                *residue += step;
-                if *residue >= prime {
-                    *residue -= prime;
-                }
+            if safe_prime(&p, rng)? {
+                return Ok(Some(p));
             }
         }
         Ok(None)
@@ -237,8 +272,7 @@ fn safe_prime(p: &Uint, rng: &mut impl Rng) -> Result<bool, Error> {
 /// Whether `2^(n - 1) = 1 mod n`, for an odd `n`.
 fn fermat(n: &Uint) -> Result<bool, Error> {
     let modulus = Modulus::new(n).map_err(|_| Error::InvalidModulus)?;
-    let two = modulus.to_residue(&Uint::from_u64(2, n.nlimbs()));
-    let power = modulus.pow_vartime(&two, &minus_one(n));
+    let power = modulus.pow2_vartime(&minus_one(n));
     Ok(bool::from(power.ct_eq(&modulus.one())))
 }
 
@@ -248,7 +282,7 @@ mod tests {
     use oxi_ssl_bignum::{Modulus, Uint};
     use subtle::ConstantTimeEq;
 
-    use super::{generated_private_bits, small_rem};
+    use super::{Sieve, generated_private_bits, small_rem};
     use crate::dh::params::{halve, minus_one};
     use crate::dh::{Error, MAX_MODULUS_BITS, MIN_MODULUS_BITS, Params};
 
@@ -320,16 +354,54 @@ mod tests {
     #[test]
     fn small_remainders_match_the_bignum_remainder() {
         let x = Uint::from_be_bytes(&[0xfe; 70]);
-        for m in [3u32, 24, 60, 32749] {
+        for m in [3u32, 24, 60, 32749, 1_048_573, 4_294_967_291] {
             let expected = x.rem(&Uint::from_u64(u64::from(m), 1));
             assert_eq!(u64::from(small_rem(&x, m)), expected.as_limbs()[0], "{m}");
         }
     }
 
-    /// The lengths OpenSSL 4.1.1 recorded with the parameters it generated
-    /// on each side of each change found by generating them to 2671 bits,
-    /// RFC 7919's recommended lengths at its groups' sizes, and the last
-    /// row at the longest modulus.
+    /// The window's sieve strikes out exactly the candidates `p` that a
+    /// sieving prime divides, or whose `q` it divides, checked one
+    /// candidate at a time over the start of a window, for each class.
+    #[test]
+    fn the_sieve_strikes_out_what_a_small_prime_divides() {
+        for (add, rem) in [(24u32, 23u32), (12, 11), (60, 59)] {
+            let sieve = Sieve::new(add);
+            assert!(
+                sieve
+                    .primes
+                    .iter()
+                    .all(|&(prime, _)| prime % 2 == 1 && add % prime != 0)
+            );
+            assert!(
+                sieve
+                    .primes
+                    .iter()
+                    .all(|&(prime, inverse)| u64::from(add) * u64::from(inverse)
+                        % u64::from(prime)
+                        == 1)
+            );
+            let start = 0x8f3c_51a7_2d40_e9b6u64 / u64::from(add) * u64::from(add) + u64::from(rem);
+            let struck = sieve.strike(&Uint::from_u64(start, 1));
+            for (index, &struck) in (0u64..1024).zip(&struck) {
+                let p = u128::from(start) + u128::from(index) * u128::from(add);
+                let divided = sieve.primes.iter().any(|&(prime, _)| {
+                    let rem = p % u128::from(prime);
+                    rem == 0 || rem == 1
+                });
+                assert_eq!(
+                    struck, divided,
+                    "candidate {index} of the class {rem} mod {add}"
+                );
+            }
+        }
+    }
+
+    /// The lengths OpenSSL 4.1.1 records on each side of each step: those
+    /// to 2671 bits and at 3513, 3514, 3990 and 4096 bits from parameters
+    /// it generated, the rest from the strength it reports for a key of
+    /// each length; and RFC 7919's recommended lengths at its groups'
+    /// sizes.
     #[test]
     fn private_lengths_step_where_openssl_steps() {
         for (bits, expected) in [
@@ -348,9 +420,23 @@ mod tests {
             (2670, 250),
             (2671, 275),
             (3072, 275),
+            (3513, 275),
+            (3514, 300),
+            (3990, 300),
+            (3991, 325),
             (4096, 325),
+            (5053, 325),
+            (5054, 350),
+            (5641, 350),
+            (5642, 375),
             (6144, 375),
+            (6946, 375),
+            (6947, 400),
             (8192, 400),
+            (8417, 400),
+            (8418, 425),
+            (9215, 425),
+            (9216, 450),
             (10_000, 450),
         ] {
             assert_eq!(generated_private_bits(bits), expected, "{bits} bits");

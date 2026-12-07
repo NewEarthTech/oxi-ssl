@@ -6120,3 +6120,11 @@
 {"name": "s_server-status-timeout-negative", "args": ["s_server", "-status_timeout", "-1"]}
 {"name": "s_server-status-timeout-not-a-number", "args": ["s_server", "-status_timeout", "x"]}
 {"name": "s_server-status-verbose-takes-no-value", "args": ["s_server", "-status_verbose=1"]}
+{"name": "kdf-ikev2kdf-long-nonce", "args": ["kdf", "-keylen", "32", "-kdfopt", "digest:SHA256", "-kdfopt", "secret:ssssssssssssssssssssssssssssssss", "-kdfopt", "ni:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn", "-kdfopt", "nr:89abcdef", "IKEV2KDF"]}
+{"name": "kdf-ikev2kdf-nonce-256", "args": ["kdf", "-keylen", "32", "-kdfopt", "digest:SHA256", "-kdfopt", "secret:ssssssssssssssssssssssssssssssss", "-kdfopt", "ni:01234567", "-kdfopt", "nr:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn", "IKEV2KDF"]}
+{"name": "kdf-srtpkdf-kdr-past-max", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-128-CTR", "-kdfopt", "hexkey:E1F97A0D3E018BE0D64FA32C06DE4139", "-kdfopt", "hexsalt:0EC675AD498AFEEBB6960B3AABE6", "-kdfopt", "kdr:33554432", "-kdfopt", "hexindex:ffffffffffff", "SRTPKDF"]}
+{"name": "kdf-krb5kdf-ctr-long-constant", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-128-CTR", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-kdfopt", "constant:ab", "KRB5KDF"]}
+{"name": "kdf-kbkdf-cmac-empty-key", "args": ["kdf", "-keylen", "20", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-128-CBC", "-kdfopt", "hexkey:", "KBKDF"]}
+{"name": "kdf-kbkdf-cmac-des3-empty-key", "args": ["kdf", "-keylen", "20", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:DES-EDE3-CBC", "-kdfopt", "hexkey:", "KBKDF"]}
+{"name": "kdf-kbkdf-hmac-empty-key", "args": ["kdf", "-keylen", "20", "-kdfopt", "mac:HMAC", "-kdfopt", "hexkey:", "KBKDF"]}
+{"name": "kdf-kbkdf-kmac-empty-key", "args": ["kdf", "-keylen", "20", "-kdfopt", "mac:KMAC128", "-kdfopt", "hexkey:", "KBKDF"]}

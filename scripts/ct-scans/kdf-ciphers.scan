@@ -1,7 +1,8 @@
 # The KDFs that run over a block cipher: KBKDF over CMAC (AES, ARIA,
-# Camellia, and Triple DES), SRTP's AES-CM derivation, and Kerberos 5's DR,
-# over the key-derivation key behind the cipher and into the derived keys,
-# rooted at the out-of-line bodies their stack wipes run. KBKDF and
+# Camellia, and Triple DES), SRTP's AES-CM derivation, and Kerberos 5's DR
+# and Triple DES random-to-key, over the key-derivation key behind the
+# cipher and into the derived keys, rooted at the out-of-line bodies their
+# stack wipes run, and at random-to-key and its parity bit. KBKDF and
 # Kerberos 5 take the cipher as `&dyn BlockCipher`, its key schedule behind
 # `cipher.0`, and SRTP takes AES by value (#0), its master salt named too.
 #
@@ -19,3 +20,5 @@ root 5kbkdf14cmac_blocks_64:cipher.0,out.0
 root 7srtpkdf9keystream:#0,master_salt,out.0
 root 7krb5kdf6blocks:cipher.0,out.0
 root 7krb5kdf9blocks_64:cipher.0,out.0
+root 7krb5kdf18des3_random_to_key:random,key
+root 7krb5kdf11with_parity:byte

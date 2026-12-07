@@ -49,7 +49,7 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-mac-provider-legacy", PROVIDERS),
     ("pending-kdf-kbkdf-r-8-long", KBKDF_BLOCKS),
     ("pending-kdf-kbkdf-cmac-r-8-long", KBKDF_BLOCKS),
-    ("pending-kdf-krb5kdf-ctr", KRB5_MODES),
+    ("pending-kdf-krb5kdf-*", KRB5_MODES),
     ("pending-kdf-propquery", PROPERTIES),
     ("pending-dhparam-bad-*", DH_LOAD),
     ("pending-dhparam-dsaparam-generate", DSA),
@@ -186,7 +186,7 @@ const DOUBLE_FREE: &str = "the oracle aborts on a repeated -digest (free(): doub
 const PROVIDERS: &str = "provider options other than default and base are not implemented";
 const KBKDF_BLOCKS: &str =
     "NIST SP 800-108 Rev. 1 section 4 allows at most 2^r - 1 blocks; the oracle derives more";
-const KRB5_MODES: &str = "oxi-ssl's KRB5KDF runs over CBC and ECB, as RFC 3961 defines it; the oracle also runs other modes";
+const KRB5_MODES: &str = "oxi-ssl's KRB5KDF runs over CBC and ECB, as RFC 3961 defines it; the oracle also runs other modes and ChaCha20";
 const PROPERTIES: &str = "the properties parameter is not matched against providers";
 const DH_LOAD: &str = "the DH library refuses at load parameters the oracle loads and only -check calls invalid (docs/research/dh-oracle.md)";
 const DSA: &str = "oxi-ssl has no DSA";

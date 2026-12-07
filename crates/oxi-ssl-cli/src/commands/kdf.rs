@@ -568,7 +568,9 @@ impl Setup {
                 // The oracle keys its MAC as soon as it has both, so an
                 // HMAC with no digest, a KMAC key out of range, or a CMAC
                 // with no cipher or a key of the wrong length fails here.
-                if let (Some(mac), Some(key)) = (mac, given.octets("key")) {
+                // An empty key counts as none, and fails as it derives.
+                let key = given.octets("key").filter(|key| !key.is_empty());
+                if let (Some(mac), Some(key)) = (mac, key) {
                     let keyed = match mac {
                         MacChoice::Hmac => digest.is_some(),
                         MacChoice::Kmac128 | MacChoice::Kmac256 => {
@@ -619,7 +621,10 @@ impl Setup {
                 }
             }
             KdfKind::Lib(Kdf::SnmpKdf) => {
-                if given.octets("pass").is_some_and(|pass| pass.len() < 8) {
+                if given
+                    .octets("pass")
+                    .is_some_and(|pass| pass.len() < snmpkdf::MIN_PASSWORD_LEN)
+                {
                     return None;
                 }
             }

@@ -15,6 +15,8 @@
 //! [`Modulus::pow_uint_vartime`] are left-to-right binary exponentiation
 //! (Algorithm 14.79) from the top bit of a public exponent, which for
 //! `e = 65537` is the shortest addition chain: 16 squarings and one product.
+//! [`Modulus::pow2_vartime`] is the same over the base 2, doubling where
+//! the others multiply.
 
 use alloc::vec::Vec;
 
@@ -266,6 +268,31 @@ impl Modulus {
             if bit_vartime(exp, index) {
                 previous.copy_from_slice(acc.as_limbs());
                 self.mont_mul(acc.as_limbs_mut(), &previous, base.value.as_limbs(), &mut t);
+            }
+        }
+        Residue { value: acc }
+    }
+
+    /// `2^exp mod n` for a public exponent, by square-and-multiply from its
+    /// top bit, where multiplying by 2 is a modular doubling, an addition,
+    /// so that a Fermat test to base 2 costs its squarings and no products.
+    /// The time depends on `exp`'s value.
+    pub fn pow2_vartime(&self, exp: &Uint) -> Residue {
+        let len = self.nlimbs();
+        let exp = exp.as_limbs();
+        let mut acc = Uint::from_limbs(self.one_limbs());
+        let Some(top) = bits_vartime(exp).checked_sub(1) else {
+            return Residue { value: acc };
+        };
+        let mut previous = limb::widened(self.one_limbs(), len);
+        self.add_into(acc.as_limbs_mut(), &previous);
+        let mut t = limb::scratch(2 * len);
+        for index in (0..top).rev() {
+            previous.copy_from_slice(acc.as_limbs());
+            self.mont_sqr(acc.as_limbs_mut(), &previous, &mut t);
+            if bit_vartime(exp, index) {
+                previous.copy_from_slice(acc.as_limbs());
+                self.add_into(acc.as_limbs_mut(), &previous);
             }
         }
         Residue { value: acc }
@@ -735,6 +762,36 @@ mod tests {
                 .unwrap_u8(),
             1
         );
+    }
+
+    /// Powers of 2 by doubling agree with square-and-multiply, for small
+    /// and wide moduli and for exponents 0, 1, and with every bit set.
+    #[test]
+    fn pow2_matches_pow_vartime() {
+        let wide = Uint::from_limbs(&[
+            0x1234_5678_9abc_def1,
+            0xffff_ffff_ffff_ffff,
+            0,
+            0x8000_0000_0000_0001,
+        ]);
+        for n in [Uint::from_u64(3, 1), Uint::from_u64(97, 1), wide] {
+            let m = Modulus::new(&n).expect("odd");
+            let two = m.to_residue(&Uint::from_u64(2, 1));
+            for exp in [
+                Uint::zero(1),
+                Uint::one(1),
+                Uint::from_u64(96, 1),
+                Uint::from_limbs(&[u64::MAX, u64::MAX, 0x55]),
+                n.clone(),
+            ] {
+                assert_eq!(
+                    m.pow2_vartime(&exp)
+                        .ct_eq(&m.pow_vartime(&two, &exp))
+                        .unwrap_u8(),
+                    1
+                );
+            }
+        }
     }
 
     #[test]

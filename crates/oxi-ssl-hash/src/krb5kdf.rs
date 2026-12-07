@@ -87,8 +87,10 @@ fn chain<const N: usize>(cipher: &dyn BlockCipher<N>, folded: &[u8; N], out: &mu
 /// n-fold (RFC 3961 §5.1): `input` repeated to the least common multiple
 /// of its length and `out`'s, each copy rotated 13 bits further right than
 /// the one before, then cut into `out.len()`-byte pieces added together in
-/// ones' complement. The input is a public constant.
-pub fn n_fold(input: &[u8], out: &mut [u8]) {
+/// ones' complement. The input is a public constant. Its work and memory
+/// grow with that least common multiple, so it stays private to
+/// [`folded`], which bounds both lengths by a block.
+fn n_fold(input: &[u8], out: &mut [u8]) {
     let (k, n) = (input.len(), out.len());
     if k == 0 || n == 0 {
         out.fill(0);
@@ -142,7 +144,9 @@ fn gcd(mut a: usize, mut b: usize) -> usize {
 /// become 8 bytes of `key`, the first seven with their low bit replaced by
 /// an odd-parity bit, and the eighth holding those seven low bits (the
 /// first byte's in bit 1 up to the seventh's in bit 7) and its own parity
-/// bit. Constant time.
+/// bit. Constant time. Out of line, so the constant-time scan
+/// (scripts/ct-scans/kdf-ciphers.scan) roots it.
+#[inline(never)]
 pub fn des3_random_to_key(random: &[u8; 21], key: &mut [u8; 24]) {
     for (bits, des) in random
         .as_chunks::<7>()
@@ -159,7 +163,9 @@ pub fn des3_random_to_key(random: &[u8; 21], key: &mut [u8; 24]) {
     }
 }
 
-/// `byte` with its low bit set to make the number of ones odd.
+/// `byte` with its low bit set to make the number of ones odd. Out of
+/// line, so the constant-time scan roots it.
+#[inline(never)]
 fn with_parity(byte: u8) -> u8 {
     let mut folded = byte >> 1;
     folded ^= folded >> 4;
