@@ -986,18 +986,18 @@ impl Settings<'_> {
                 | KeyAlgorithm::MlDsa(_)
                 | KeyAlgorithm::SlhDsa(_)
         );
-        let found = if self.rmd.is_some() && hashless {
-            None
-        } else if self.rmd.is_none() && self.rsigopts.is_empty() {
-            default_signature_algorithm(key, None)
-                .ok()
-                .map(|algorithm| (algorithm, false))
-        } else {
-            super::x509::signature_algorithm(key, self.rmd, &self.rsigopts)
-        };
-        match found {
-            Some((algorithm, deterministic)) => Signing::Ready(algorithm, deterministic),
-            None => Signing::Unusable,
+        if self.rmd.is_some() && hashless {
+            return Signing::Unusable;
+        }
+        if self.rmd.is_none() && self.rsigopts.is_empty() {
+            return default_signature_algorithm(key, None).map_or(Signing::Unusable, |algorithm| {
+                Signing::Ready(algorithm, false)
+            });
+        }
+        match super::x509::signature_algorithm(key, self.rmd, &self.rsigopts) {
+            Ok((algorithm, deterministic)) => Signing::Ready(algorithm, deterministic),
+            Err(super::x509::Unsigned::Parameter(sigopt)) => Signing::BadOption(sigopt.to_vec()),
+            Err(super::x509::Unsigned::Silent) => Signing::Unusable,
         }
     }
 }
