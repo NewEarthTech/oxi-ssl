@@ -123,11 +123,21 @@ impl MacKey {
     /// HMAC over the concatenation of `parts`: `out` must be the MAC's
     /// length.
     pub(crate) fn mac(&mut self, parts: &[&[u8]], out: &mut [u8]) {
-        wiping_stack(|| match self {
+        wiping_stack(|| self.keyed_mac(parts, out));
+    }
+
+    /// [`MacKey::mac`] with this key's hash. It is not inlined, so
+    /// `scripts/ct-check.sh` scans it and the instance of
+    /// [`MacStates::mac`] it calls as functions of their own, with the
+    /// keyed states and every part secret (`scripts/ct-scans/tls-cbc.scan`):
+    /// a MAC-then-encrypt record's content and the MAC of every record are.
+    #[inline(never)]
+    fn keyed_mac(&mut self, parts: &[&[u8]], out: &mut [u8]) {
+        match self {
             Self::Sha1(states) => states.mac(parts, out),
             Self::Sha256(states) => states.mac(parts, out),
             Self::Sha384(states) => states.mac(parts, out),
-        });
+        }
     }
 
     /// See [`check_mac_then_encrypt`].
@@ -230,6 +240,10 @@ pub(crate) fn check_mac_then_encrypt<D: Digest>(
 
 /// Checks the padding of an encrypt-then-MAC record's plaintext, whose MAC
 /// has verified: returns whether it is right and the content's length.
+/// The plaintext is secret and its length public; nothing here branches
+/// on or indexes by a byte of it. It is not inlined, so
+/// `scripts/ct-check.sh` scans it (`scripts/ct-scans/tls-cbc.scan`).
+#[inline(never)]
 pub(crate) fn check_padding(plain: &[u8]) -> (Choice, usize) {
     let len = plain.len();
     let longest = len - 1;

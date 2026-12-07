@@ -141,6 +141,11 @@ V9	tls-ticket	tls	oxi-ssl-tls/src/resumption.rs	after	1	let master = MasterSecre
 V10	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	if block.len() >= RSA_PREMASTER_LEN {	random[0]
 V11	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	if block.len() >= RSA_PREMASTER_LEN {	*length
 V12	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	if block.len() >= RSA_PREMASTER_LEN {	block[0]
+L1	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	self.running.update((*digest).as_ref());	(*digest).as_ref()[0]
+L2	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	fn keyed_mac(&mut self, parts: &[&[u8]], out: &mut [u8]) {	parts.first().and_then(|part| part.first()).copied().unwrap_or(0)
+L3	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	let padding = u64::from(plain[len - 1]);	plain[0]	in: check_padding
+L4	tls-cbc	tls	oxi-ssl-tls/src/tls12/record.rs	after	1	fn macs_match(computed: &[u8], received: &[u8]) -> Choice {	computed.first().copied().unwrap_or(0)
+L5	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	let longest = len - mac_len - 1;	plain[len - 1]
 C1	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	core::hint::black_box(computed == received);
 C2	clean	pkcs	oxi-ssl-pkcs/src/encrypted.rs	rawafter	1	let pad = last[BLOCK_SIZE - 1];	core::hint::black_box(*last == [0x5au8; BLOCK_SIZE]);
 C3	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	if computed == received { core::hint::black_box(()); }

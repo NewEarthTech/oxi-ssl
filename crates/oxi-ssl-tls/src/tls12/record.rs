@@ -16,7 +16,7 @@ use oxi_ssl_symm::{
     Aead, Aes, Aes128, Aes128Ccm, Aes128Gcm, Aes256Ccm, Aes256Gcm, BLOCK_SIZE, ChaCha20Poly1305,
     Tag,
 };
-use subtle::ConstantTimeEq;
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroize;
 
 use crate::record::{HEADER_LEN, LEGACY_VERSION, MAX_PLAINTEXT_LEN};
@@ -259,6 +259,16 @@ fn sized<const N: usize>(bytes: &[u8]) -> Result<&[u8; N], Error> {
     bytes.try_into().map_err(|_| Error::WrongSecretLength)
 }
 
+/// Whether `computed`, the MAC of an encrypt-then-MAC record under the
+/// peer's key, is `received`, compared in constant time (RFC 7366 §3): a
+/// difference that showed where it lay would help forge a MAC byte by
+/// byte. It is not inlined, so `scripts/ct-check.sh` scans it with
+/// `computed` secret (`scripts/ct-scans/tls-cbc.scan`).
+#[inline(never)]
+fn macs_match(computed: &[u8], received: &[u8]) -> Choice {
+    computed.ct_eq(received)
+}
+
 /// A public block of `N` bytes, such as an IV or a tag on the wire.
 fn public<const N: usize>(bytes: &[u8]) -> Result<[u8; N], Error> {
     bytes.try_into().map_err(|_| Error::BadRecordMac)
@@ -332,7 +342,7 @@ impl Cbc {
             let header = mac_header(sequence, content_type.code(), encrypted_len);
             self.mac
                 .mac(&[&header, encrypted], &mut computed[..mac_len]);
-            let matched = computed[..mac_len].ct_eq(received);
+            let matched = macs_match(&computed[..mac_len], received);
             computed.zeroize();
             if !bool::from(matched) {
                 return Err(Error::BadRecordMac);
