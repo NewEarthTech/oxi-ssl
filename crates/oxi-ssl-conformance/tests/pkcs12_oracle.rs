@@ -803,6 +803,7 @@ fn ciphertexts(der: &[u8], password: &[u8]) -> (Vec<u8>, Vec<u8>) {
 
 #[test]
 fn refusals_match_the_oracles() {
+    const DES_EDE3_BLOCK: usize = 8;
     let oracles = oracles_or_skip("refusals_match_the_oracles");
     let dir = scratch("refused");
     let (key, certificate) = fixture_key("P-256");
@@ -832,6 +833,16 @@ fn refusals_match_the_oracles() {
     let salt_at = find(&with_mac, &mac.parameters.salt);
     let (safe_ct, key_ct) = ciphertexts(&with_mac, PASSWORD);
     let (plain_safe_ct, plain_key_ct) = ciphertexts(&without_mac, PASSWORD);
+    // A flip in CBC's next-to-last block flips the same bit of the padding,
+    // which then never pads validly. A flip in the last block garbles the
+    // whole block, which now and then still pads validly, and an oracle
+    // then reads the file.
+    let in_the_padding = |ciphertext: &[u8]| {
+        flipped(
+            &without_mac,
+            find(&without_mac, ciphertext) + ciphertext.len() - 1 - DES_EDE3_BLOCK,
+        )
+    };
     let last = with_mac.len() - 1;
     let cases: Vec<(&str, Vec<u8>, &[u8], Error)> = vec![
         (
@@ -890,19 +901,13 @@ fn refusals_match_the_oracles() {
         ),
         (
             "certificate ciphertext changed, no MAC",
-            flipped(
-                &without_mac,
-                find(&without_mac, &plain_safe_ct) + plain_safe_ct.len() - 1,
-            ),
+            in_the_padding(&plain_safe_ct),
             PASSWORD,
             Error::DecryptionFailed,
         ),
         (
             "key ciphertext changed, no MAC",
-            flipped(
-                &without_mac,
-                find(&without_mac, &plain_key_ct) + plain_key_ct.len() - 1,
-            ),
+            in_the_padding(&plain_key_ct),
             PASSWORD,
             Error::DecryptionFailed,
         ),
