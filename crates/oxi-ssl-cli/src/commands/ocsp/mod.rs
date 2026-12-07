@@ -20,7 +20,7 @@
 //! options; `-x509_strict`, the Suite B modes and `-allow_proxy_certs`,
 //! which `verify` lacks too; and the provider options.
 
-mod index;
+pub mod index;
 mod serve;
 #[cfg(test)]
 mod tests;
