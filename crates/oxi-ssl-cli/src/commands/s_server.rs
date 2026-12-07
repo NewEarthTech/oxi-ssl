@@ -3477,22 +3477,13 @@ mod tests {
                     Some(&[leaf_line.as_str(), failed, "verify return:1"][..]),
                     "{ran}"
                 );
-                assert!(
-                    ran.client_out
-                        .lines()
-                        .any(|line| line == "Verify return code: 74 (OCSP verification failed)"),
-                    "{ran}"
-                );
-                // A TLS 1.2 session carries the result too.
-                if version == "-tls1_2" {
-                    assert!(
-                        ran.client_out
-                            .lines()
-                            .any(|line| line
-                                == "    Verify return code: 74 (OCSP verification failed)"),
-                        "{ran}"
-                    );
-                }
+                // TLS 1.3 prints the code in the summary, TLS 1.2 in the
+                // session it made.
+                let code = match version {
+                    "-tls1_2" => "    Verify return code: 74 (OCSP verification failed)",
+                    _ => "Verify return code: 74 (OCSP verification failed)",
+                };
+                assert!(ran.client_out.lines().any(|line| line == code), "{ran}");
             }
             assert_eq!(ran.client_code, 0, "{ran}");
         }
