@@ -17,7 +17,6 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
@@ -132,11 +131,7 @@ fn run(binary: &Path, args: &[String], stdin: &[u8]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
-    if let Some(mut input) = child.stdin.take() {
-        input
-            .write_all(stdin)
-            .unwrap_or_else(|err| panic!("{}: stdin: {err}", binary.display()));
-    }
+    oxi_ssl_conformance::send_input(&mut child, stdin);
     child
         .wait_with_output()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()))

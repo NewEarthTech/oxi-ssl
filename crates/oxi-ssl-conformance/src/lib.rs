@@ -8,8 +8,9 @@
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;
+use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Child, Command};
 
 /// The OpenSSL release line conformance is measured against.
 pub const PARITY_TARGET: &str = "4.1";
@@ -55,6 +56,28 @@ pub fn oracles() -> Vec<Oracle> {
 /// The first usable oracle, if any.
 pub fn oracle() -> Option<Oracle> {
     oracles().into_iter().next()
+}
+
+/// Writes `input` to `child`'s piped stdin, then closes it.
+///
+/// A child may exit before it reads all its input, as `openssl enc` does
+/// when it refuses a cipher, and then the write fails with a broken pipe.
+/// That is not an error here: the child's exit status and output say what
+/// it did.
+///
+/// # Panics
+///
+/// When the write fails any other way.
+pub fn send_input(child: &mut Child, input: &[u8]) {
+    if let Some(mut stdin) = child.stdin.take()
+        && let Err(error) = stdin.write_all(input)
+    {
+        assert_eq!(
+            error.kind(),
+            ErrorKind::BrokenPipe,
+            "writing the child's input: {error}"
+        );
+    }
 }
 
 fn probe(path: PathBuf) -> Option<Oracle> {
