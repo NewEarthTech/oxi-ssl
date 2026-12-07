@@ -107,8 +107,9 @@ const ANY: &str = "::";
 #[cfg(windows)]
 const ANY: &str = "0.0.0.0";
 
-/// A listener on `target`: [`ANY`] when the host is empty, else IPv4's
-/// every address when that does not bind.
+/// A listener on `target`: on every address when the host is empty, IPv6's
+/// or IPv4's as the system takes clients of both, else IPv4's when that
+/// does not bind.
 ///
 /// # Errors
 ///
