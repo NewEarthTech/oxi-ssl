@@ -66,7 +66,10 @@ pub enum Error {
     /// The signed attributes break RFC 5652 section 11's rules: a
     /// content-type or message-digest attribute missing, repeated, or
     /// with other than one value, a signing time repeated or with other
-    /// than one value, or a countersignature among them.
+    /// than one value, or a countersignature among them; or a content type
+    /// other than the eContentType, or a CMS algorithm protection attribute
+    /// that does not name the SignerInfo's algorithms (RFC 6211), which
+    /// OpenSSL does not check.
     AttributeError {
         /// The signer.
         signer: usize,
@@ -97,6 +100,48 @@ pub enum Error {
     },
     /// A DigestedData's digest does not match its content.
     DigestMismatch,
+    /// An algorithm's parameters are missing or not what it takes: an IV
+    /// of the wrong length, a tag length RFC 5084 does not allow, a key
+    /// length a KDF's output cannot give.
+    InvalidParameters,
+    /// A key is not the length its algorithm takes.
+    InvalidKeyLength,
+    /// A symmetric cipher refused its input while encrypting.
+    Symm(oxi_ssl_symm::Error),
+    /// The random generator failed.
+    Random,
+    /// The content did not decrypt: its padding or its tag did not check,
+    /// whatever key was used ("bad decrypt").
+    BadDecrypt,
+    /// No recipient matches the certificate, key identifier, or key given.
+    NoMatchingRecipient,
+    /// A key agreement or KEM recipient's AES key wrap did not unwrap
+    /// ("cipher operation failed").
+    KeyUnwrap,
+    /// A KEK recipient's key did not unwrap the content-encryption key
+    /// ("decrypt error").
+    KekUnwrap,
+    /// A password recipient's key did not unwrap ("unwrap failure").
+    PasswordUnwrap,
+    /// With `-debug_decrypt`: a key transport recipient's RSA decryption
+    /// gave a key of the wrong length ("invalid key length").
+    KeyTransportLength,
+    /// With `-debug_decrypt`: a key transport recipient's RSA decryption
+    /// failed: an OAEP decoding error, or a ciphertext the key's modulus
+    /// cannot hold ("EVP lib").
+    KeyTransportDecrypt,
+    /// The content cipher is not one oxi-ssl decrypts ("unknown cipher").
+    UnknownCipher,
+    /// An AuthEnvelopedData's mac is not as long as its aes-ICVlen says, or
+    /// the length is one RFC 5084 does not allow ("cipher aead set tag
+    /// error").
+    TagLength,
+    /// The recipient's key failed: a key agreement whose public key does
+    /// not decode or is on another curve, a KEM ciphertext of the wrong
+    /// length.
+    KeyAgreement,
+    /// The message is not EnvelopedData or AuthEnvelopedData.
+    NotEnveloped,
 }
 
 /// How a content check failed.
@@ -137,6 +182,20 @@ impl Error {
             Self::EssCertIdNotFound { .. } => "ess cert id not found",
             Self::ContentVerify { .. } => "content verify error",
             Self::DigestMismatch => "verification failure",
+            Self::InvalidParameters => "cipher parameter initialisation error",
+            Self::InvalidKeyLength | Self::KeyTransportLength => "invalid key length",
+            Self::Symm(_) => "cipher operation failed",
+            Self::Random => "random generator failure",
+            Self::BadDecrypt => "bad decrypt",
+            Self::NoMatchingRecipient => "no matching recipient",
+            Self::KeyUnwrap => "cipher operation failed",
+            Self::KekUnwrap => "decrypt error",
+            Self::PasswordUnwrap => "unwrap failure",
+            Self::KeyTransportDecrypt => "EVP lib",
+            Self::UnknownCipher => "unknown cipher",
+            Self::TagLength => "cipher aead set tag error",
+            Self::KeyAgreement => "peer key error",
+            Self::NotEnveloped => "content type not enveloped data",
         }
     }
 }
@@ -165,6 +224,8 @@ impl fmt::Display for Error {
                 };
                 write!(f, "signer {signer}: {detail}: content verify error")
             }
+            Self::Symm(error) => write!(f, "cipher operation failed: {error}"),
+            Self::KeyTransportDecrypt => f.write_str("key transport decryption failed: EVP lib"),
             Self::SignerCertificateNotFound { signer }
             | Self::AttributeError { signer }
             | Self::MissingSigningCertificate { signer }

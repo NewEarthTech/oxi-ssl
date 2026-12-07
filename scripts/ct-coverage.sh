@@ -19,8 +19,9 @@
 # With --mutants first, it then rescans the planted copy with each mutant of
 # the scanner that `ct-selftest.py --list-mutants --gate` names, each with
 # one check deleted, and fails if a mutant leaves no plant failing that
-# passed with the scanner as it is; these rescans name every scan, so that
-# only the plants, not the self-test, can catch a mutant.
+# passed with the scanner as it is; these rescans name every scan and the
+# draw check, so that only the plants, not the self-test, can catch a
+# mutant, and the draw plant passes as it did.
 #
 # It rebuilds every scanned crate for both targets, so it is not part of
 # scripts/check.sh. With scan names as arguments (ct-coverage.sh rand
@@ -56,7 +57,7 @@ named=("$@")
 [ "$#" -gt 0 ] || mapfile -t named < <(basename -s .scan scripts/ct-scans/*.scan)
 for name in $(python3 scripts/ct-selftest.py --list-mutants --gate); do
   python3 scripts/ct-selftest.py --mutant "$name" "$copy/scripts/ct-taint.py"
-  (cd "$copy" && ./scripts/ct-check.sh "${named[@]}") >"$work/scan-$name.log" 2>&1 || true
+  (cd "$copy" && ./scripts/ct-check.sh "${named[@]}" draws) >"$work/scan-$name.log" 2>&1 || true
   python3 scripts/ct-plants.py match "$work/lines.tsv" "$work/scan-$name.log" "$@" \
     >"$work/match-$name.txt" || true
   caught=$(failures "$work/match-$name.txt" | LC_ALL=C comm -13 "$work/failures.txt" - |

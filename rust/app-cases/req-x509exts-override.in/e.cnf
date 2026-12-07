@@ -1,0 +1,7 @@
+[req]
+x509_extensions = v3
+[ext]
+basicConstraints = CA:FALSE
+subjectAltName = DNS:x
+[v3]
+basicConstraints = critical, CA:TRUE

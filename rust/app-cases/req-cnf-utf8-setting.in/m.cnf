@@ -1,0 +1,6 @@
+[req]
+prompt = no
+utf8 = yes
+distinguished_name = dn
+[dn]
+CN = é

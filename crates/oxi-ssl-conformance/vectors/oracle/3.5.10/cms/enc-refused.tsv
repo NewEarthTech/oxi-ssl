@@ -1,0 +1,28 @@
+enc/aes-128-cbc/kem.der	cms -encrypt -outform DER -aes-128-cbc -recip certs/kem.pem	operation not supported for this keytype
+enc/aes-128-cbc/multi.der	cms -encrypt -outform DER -aes-128-cbc -recip certs/RSA.pem -recip certs/ecdh.pem -recip certs/kem.pem -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102 -pwri_password fixture	operation not supported for this keytype
+enc/aes-192-cbc/kem.der	cms -encrypt -outform DER -aes-192-cbc -recip certs/kem.pem	operation not supported for this keytype
+enc/aes-192-cbc/multi.der	cms -encrypt -outform DER -aes-192-cbc -recip certs/RSA.pem -recip certs/ecdh.pem -recip certs/kem.pem -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102 -pwri_password fixture	operation not supported for this keytype
+enc/aes-256-cbc/kem.der	cms -encrypt -outform DER -aes-256-cbc -recip certs/kem.pem	operation not supported for this keytype
+enc/aes-256-cbc/multi.der	cms -encrypt -outform DER -aes-256-cbc -recip certs/RSA.pem -recip certs/ecdh.pem -recip certs/kem.pem -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102 -pwri_password fixture	operation not supported for this keytype
+enc/des-ede3-cbc/kem.der	cms -encrypt -outform DER -des-ede3-cbc -recip certs/kem.pem	operation not supported for this keytype
+enc/des-ede3-cbc/multi.der	cms -encrypt -outform DER -des-ede3-cbc -recip certs/RSA.pem -recip certs/ecdh.pem -recip certs/kem.pem -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102 -pwri_password fixture	operation not supported for this keytype
+enc/aes-128-gcm/pwri.der	cms -encrypt -outform DER -aes-128-gcm -pwri_password fixture -kekcipher aes-128-cbc	
+enc/aes-128-gcm/kem.der	cms -encrypt -outform DER -aes-128-gcm -recip certs/kem.pem	operation not supported for this keytype
+enc/aes-128-gcm/multi.der	cms -encrypt -outform DER -aes-128-gcm -recip certs/RSA.pem -recip certs/ecdh.pem -recip certs/kem.pem -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102 -pwri_password fixture -kekcipher aes-128-cbc	
+enc/aes-192-gcm/pwri.der	cms -encrypt -outform DER -aes-192-gcm -pwri_password fixture -kekcipher aes-128-cbc	
+enc/aes-192-gcm/kem.der	cms -encrypt -outform DER -aes-192-gcm -recip certs/kem.pem	operation not supported for this keytype
+enc/aes-192-gcm/multi.der	cms -encrypt -outform DER -aes-192-gcm -recip certs/RSA.pem -recip certs/ecdh.pem -recip certs/kem.pem -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102 -pwri_password fixture -kekcipher aes-128-cbc	
+enc/aes-256-gcm/pwri.der	cms -encrypt -outform DER -aes-256-gcm -pwri_password fixture -kekcipher aes-128-cbc	
+enc/aes-256-gcm/kem.der	cms -encrypt -outform DER -aes-256-gcm -recip certs/kem.pem	operation not supported for this keytype
+enc/aes-256-gcm/multi.der	cms -encrypt -outform DER -aes-256-gcm -recip certs/RSA.pem -recip certs/ecdh.pem -recip certs/kem.pem -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102 -pwri_password fixture -kekcipher aes-128-cbc	
+enc/forms/kari-x25519.der	cms -encrypt -outform DER -recip certs/x25519.pem	operation not supported for this keytype
+enc/forms/kari-x448.der	cms -encrypt -outform DER -recip certs/x448.pem	operation not supported for this keytype
+enc/forms/kem-512.der	cms -encrypt -outform DER -recip certs/kem512.pem	operation not supported for this keytype
+enc/forms/kem-1024.der	cms -encrypt -outform DER -recip certs/kem1024.pem	operation not supported for this keytype
+enc/forms/kem-keyid.der	cms -encrypt -outform DER -keyid -recip certs/kem.pem	operation not supported for this keytype
+enc/forms/kem-sha384.der	cms -encrypt -outform DER -recip certs/kem.pem -recip_kdf HKDF-SHA384	cms: Unknown option or cipher: recip_kdf
+enc/forms/kem-sha512-ukm.der	cms -encrypt -outform DER -recip certs/kem.pem -recip_kdf HKDF-SHA512 -recip_ukm 0102030405	cms: Unknown option or cipher: recip_kdf
+enc/forms/kem-aes128-wrap.der	cms -encrypt -outform DER -recip certs/kem.pem -aes128-wrap	operation not supported for this keytype
+enc/forms/kem-two.der	cms -encrypt -outform DER -recip certs/kem2.pem -recip certs/kem.pem	operation not supported for this keytype
+enc/forms/multi-pem.pem	cms -encrypt -outform PEM -recip certs/RSA.pem -recip certs/ecdh.pem -recip certs/kem.pem	operation not supported for this keytype
+enc/forms/kem-stream.der	cms -encrypt -outform DER -stream -recip certs/kem.pem	operation not supported for this keytype

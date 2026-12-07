@@ -49,9 +49,11 @@ const UNSUPPORTED: [(&str, &str); 1] = [("-x509_strict", "no strict mode in the 
 /// arguments hold (empty for any); and the rule. A run is labelled
 /// `CASE` for its first variant, so `CASE*` takes all three.
 ///
-/// None is the command's: in each, `verify_report` gives another verdict,
-/// another sequence of errors, or other policy sets than OpenSSL, and the
-/// command prints what the report says, as it does wherever the two agree.
+/// All but [`CRL_PATH_LINES`] and `leaf-anchor-issuer-clean`'s
+/// `(untrusted)` mark are the library's: in each, `verify_report`
+/// gives another verdict, another sequence of errors, or other policy sets
+/// than OpenSSL, and the command prints what the report says, as it does
+/// wherever the two agree.
 const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("pqku/*", "", PQ_KEY_USAGE),
     ("level/p224-*", "", P224),
@@ -120,17 +122,23 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     (
         "revocation/issuer/alternate-key-unvalidated",
         "",
-        "OpenSSL validates a CRL issuer's own path through the verify callback, so verify prints that path's errors, each error line prefixed [CRL path], before the 54; the X.509 library's report gives the CRL path's failure as the 54 alone, with no events for the CRL path",
+        CRL_PATH_LINES,
     ),
+    ("revocation/path/first-54-crl-path", "", CRL_PATH_LINES),
     (
         "revocation/indirect/malformed",
         "",
-        "RFC 5280 5.3: a certificateIssuer entry extension that does not decode leaves the entry's issuer unknown, so the indirect CRL is unusable and the X.509 library refuses it (36); both oracles skip the extension and accept",
+        UNDECODABLE_CERTIFICATE_ISSUER,
+    ),
+    (
+        "revocation/indirect/newer-ci-undecodable",
+        "",
+        UNDECODABLE_CERTIFICATE_ISSUER,
     ),
     (
         "revocation/issuer/leaf-anchor-issuer-clean",
         "-partial_chain",
-        "with -partial_chain a target the trust store holds is a trust anchor and ends the path, so -show_chain prints it alone; both oracles build on to its issuer in the store and print both, with the same verdict",
+        "with -partial_chain a target the trust store holds is the trust anchor and the chain built on above it is marked (untrusted) nowhere, as both oracles print it and ChainCertificate::untrusted says; the command marks its issuer from -untrusted by origin instead, the command's own difference",
     ),
     (
         "revocation/capath/revoking-then-undecodable-block-in-one-file",
@@ -159,6 +167,8 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+const CRL_PATH_LINES: &str = "OpenSSL validates a CRL issuer's own path through the verify callback, so verify prints that path's errors, each error line prefixed [CRL path], before the 54; the X.509 library's report gives the same errors (VerifyReport::crl_paths), but the command prints only the 54, the one difference that is the command's";
+const UNDECODABLE_CERTIFICATE_ISSUER: &str = "RFC 5280 5.3: a certificateIssuer entry extension that does not decode leaves the entry's issuer unknown, so the indirect CRL is unusable and the X.509 library refuses it (36), ranked where both oracles rank it so an older CRL never stands in for it; both oracles let that entry belong to no issuer and use the CRL";
 const UNREADABLE_CAPATH_CRL: &str = "a -CApath CRL file that does not read might hold the CRL that revokes, so the X.509 library uses no CRL for its issuer (3); both oracles use the blocks before the one that does not decode and go on to the next file";
 const PQ_KEY_USAGE: &str = "RFC 9881 section 5, RFC 9909 section 6 and RFC 9935 section 5: an ML-DSA or SLH-DSA key only signs and an ML-KEM key only enciphers keys, so this keyUsage is inconsistent (41); both oracles accept it";
 const P224: &str = "P-224 and P-192: oxi-ssl-pkey has P-256, P-384 and P-521 only, so a CA key on another curve does not decode (6)";

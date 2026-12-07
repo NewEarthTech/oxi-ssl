@@ -12,9 +12,10 @@
 //! 2. when there is more than one, those whose key verifies the
 //!    certificate's signature first, as far as the budget's share for
 //!    ranking goes;
-//! 3. those valid at the validation time first;
-//! 4. the later notAfter first;
-//! 5. the order given: the store's order, then the intermediates'.
+//! 3. those valid at the validation time first, in the order given: the
+//!    store's order, then the intermediates', as both oracles take the
+//!    first valid one;
+//! 4. of those not valid, the later notAfter first, then the order given.
 //!
 //! A path never holds two certificates with the same subject and key, so a
 //! loop in the pool ends the branch, through the same certificate or
@@ -312,8 +313,7 @@ fn key_fits(child: &Facts<'_>, issuer: &Facts<'_>) -> bool {
 
 /// A candidate issuer's rank, lowest first: not trusted, its key not
 /// verifying the child's signature, not valid at the validation time, the
-/// later notAfter (left out for a valid one when the search builds on from
-/// the target), and the order found.
+/// later notAfter for one that is not valid, and the order found.
 type Rank = (
     bool,
     bool,
@@ -507,7 +507,7 @@ impl<'a> Builder<'a> {
                 !facts.trusted,
                 !verifies,
                 !valid,
-                (!(extends && valid)).then_some(not_after),
+                (!valid).then_some(not_after),
                 candidate,
             ));
         }
@@ -542,11 +542,9 @@ impl<'a> Builder<'a> {
     /// the store holds, under `partial_chain`, that is not apparently
     /// self-signed. A branch above it that runs out of issuers is then a
     /// complete path with the target as its trust anchor. The search then
-    /// builds as both oracles do: store certificates first, then the first
-    /// valid at the validation time in the order given, or the latest to
-    /// expire, without trying signatures, and the first complete path is
-    /// the only one, so a namesake listed before the real issuer fails the
-    /// target's signature (7) as in both oracles.
+    /// builds as both oracles do, without trying signatures, and the first
+    /// complete path is the only one, so a namesake listed before the real
+    /// issuer fails the target's signature (7) as in both oracles.
     fn extends(&self) -> bool {
         self.options.partial_chain
             && self

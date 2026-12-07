@@ -60,8 +60,8 @@ impl CertificateIdentifier {
                 issuer,
                 serial_number,
             } => {
-                certificate.issuer() == issuer
-                    && certificate.serial_number().as_bytes() == serial_number.as_slice()
+                certificate.serial_number().as_bytes() == serial_number.as_slice()
+                    && certificate.issuer().canonical() == issuer.canonical()
             }
             Self::SubjectKeyIdentifier(key_id) => certificate
                 .extensions()

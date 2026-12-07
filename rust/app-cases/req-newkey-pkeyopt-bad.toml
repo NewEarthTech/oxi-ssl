@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-newkey", "ed25519", "-pkeyopt", "foo:bar", "-subj", "/CN=a"]
+status.code = 1
+fs.sandbox = true

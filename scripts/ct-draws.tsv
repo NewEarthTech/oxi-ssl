@@ -15,6 +15,12 @@ oxi-ssl-pkcs/src/key.rs	from_pem_with	pkcs	the salts and IVs of PKCS #8 encrypti
 oxi-ssl-pkcs/src/key.rs	from_pkcs8_with	pkcs	the salts and IVs of PKCS #8 encryption and the keys of generic key loading are drawn in generic bodies
 oxi-ssl-pkcs/src/key.rs	to_encrypted_der	pkcs	the salts and IVs of PKCS #8 encryption and the keys of generic key loading are drawn in generic bodies
 oxi-ssl-pkcs/src/key.rs	to_encrypted_pem	pkcs	the salts and IVs of PKCS #8 encryption and the keys of generic key loading are drawn in generic bodies
+oxi-ssl-pkcs/src/pkcs12/bag.rs	private_key_with	pkcs	passes the generator to PrivateKey::from_der_with, listed above
+oxi-ssl-pkcs/src/pkcs12/export.rs	to_der	pkcs	the salts and IVs of PKCS #12 encryption and of its MAC, public values, are drawn in generic bodies
+oxi-ssl-pkcs/src/pkcs12/export.rs	to_der_twopass	pkcs	the salts and IVs of PKCS #12 encryption and of its MAC, public values, are drawn in generic bodies
+oxi-ssl-pkcs/src/pkcs12/export.rs	to_safes	pkcs	the salts and IVs of PKCS #12 encryption and of its MAC, public values, are drawn in generic bodies
+oxi-ssl-pkcs/src/pkcs12/mac.rs	generate	pkcs	the salts and IVs of PKCS #12 encryption and of its MAC, public values, are drawn in generic bodies
+oxi-ssl-pkcs/src/pkcs12/scheme.rs	generate	pkcs	the salts and IVs of PKCS #12 encryption and of its MAC, public values, are drawn in generic bodies
 oxi-ssl-pkey/src/dh/params.rs	check	pkey/dh	the primality test of a parameter check draws in a generic body
 oxi-ssl-pkey/src/rsa/key.rs	check	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-pkey/src/rsa/key.rs	generate	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
@@ -32,3 +38,8 @@ oxi-ssl-pkey/src/rsa/sve.rs	decapsulate	pkey/rsa	RSA key generation, signing and
 oxi-ssl-pkey/src/rsa/sve.rs	encapsulate	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-pkey/src/rsa/x931.rs	sign_x931	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-tls/src/resumption.rs	generate	tls	the session ticket key is drawn in an unrooted body
+oxi-ssl-cms/src/content_info.rs	decrypt	cms	the random key and RSA blinding it draws reach select_key (cms.scan) and pkey's roots; rooting the whole decryption with the generator secret makes every heap read in it secret
+oxi-ssl-cms/src/enveloped.rs	decrypt	cms	the random key and RSA blinding it draws reach select_key (cms.scan) and pkey's roots; rooting the whole decryption with the generator secret makes every heap read in it secret
+oxi-ssl-cms/src/encrypt.rs	build	cms	the content-encryption key, IVs, salts, padding, and ephemeral keys it draws reach symm's, hash's, and pkey's roots; rooting the whole builder with the generator secret makes every heap read in it secret
+oxi-ssl-cms/src/encrypt.rs	build_detached	cms	as build
+oxi-ssl-cms/src/sign.rs	sign	cms	the signing randomness it draws reaches pkey's signers through x509; rooting the whole builder with the generator secret makes every heap read in it secret

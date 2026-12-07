@@ -82,8 +82,7 @@ impl RsaPublicKey {
         }
         let m = Uint::from_be_bytes(em);
         let c = self.modulus().pow_uint_vartime(&m, self.exponent());
-        c.to_be_bytes(self.size())
-            .map_err(|_| Error::MessageOutOfRange)
+        public_ciphertext(&c, self.size())
     }
 
     /// A ciphertext of the decryption schemes as an integer below `n`, with
@@ -189,6 +188,21 @@ impl RsaPrivateKey {
         }
         Ok(s)
     }
+}
+
+/// RSAEP's result `c` as `len` big-endian bytes: the ciphertext, which every
+/// caller sends, so public. The constant-time scan
+/// (`scripts/ct-scans/rsa.scan`) counts `c` as secret, since the encoded
+/// message decides it, and with it whether `c` fits in `len` bytes, which it
+/// always does below `n`. It names this function with `declassify` and takes
+/// what it returns as public. Out of line, so the scan sees the call.
+///
+/// # Errors
+///
+/// [`Error::MessageOutOfRange`] when `c` does not fit in `len` bytes.
+#[inline(never)]
+fn public_ciphertext(c: &Uint, len: usize) -> Result<Vec<u8>, Error> {
+    c.to_be_bytes(len).map_err(|_| Error::MessageOutOfRange)
 }
 
 /// A random `r` modulo `n` and its inverse, both in Montgomery form: the

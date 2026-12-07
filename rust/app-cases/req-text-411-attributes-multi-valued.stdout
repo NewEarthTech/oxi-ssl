@@ -1,0 +1,19 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: O=oxi-ssl, CN=a + UID=b
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    0b:bc:34:6a:57:66:7c:38:01:20:bd:9c:7f:d7:e5:1d:
+                    2c:5f:df:ea:37:cd:2f:5b:f4:05:b2:c6:bf:6f:2d:78
+        Attributes:
+            (none)
+            Requested Extensions:
+    Signature Algorithm: ED25519
+    Signature Value:
+        52:19:72:92:64:12:2a:c0:da:c6:3a:1a:1a:2a:d6:bc:4d:eb:ed:bb:b1:f0:01:21:
+        f8:15:05:34:c2:bf:20:9c:5f:84:10:49:7d:63:7d:b2:7e:0d:a1:b7:a3:05:e7:c3:
+        5e:9f:7d:33:1c:59:11:e3:13:2f:56:98:dd:2a:a7:03
+[..]

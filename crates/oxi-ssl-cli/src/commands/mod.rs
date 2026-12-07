@@ -10,6 +10,7 @@ mod pkeyparam;
 mod pkeyutl;
 mod rand;
 mod random;
+mod req;
 mod s_client;
 mod s_server;
 mod sess_id;
@@ -69,6 +70,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "rand",
         run: rand::run,
+    },
+    Command {
+        name: "req",
+        run: req::run,
     },
     Command {
         name: "s_client",

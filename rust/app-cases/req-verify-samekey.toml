@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-in", "x509/leaf.csr", "-key", "keys/ED448.pem", "-verify", "-noout", "-subject"]
+status.code = 0
+fs.sandbox = true

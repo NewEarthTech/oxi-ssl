@@ -1,0 +1,79 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-signedData (1.2.840.113549.1.7.2)
+  d.signedData: 
+    version: 1
+    digestAlgorithms:
+        algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+        parameter: <ABSENT>
+    encapContentInfo: 
+      eContentType: pkcs7-data (1.2.840.113549.1.7.1)
+      eContent: 
+        0000 - 43 6f 6e 74 65 6e 74 2d-54 79 70 65 3a 20 74   Content-Type: t
+        000f - 65 78 74 2f 70 6c 61 69-6e 0d 0a 0d 0a 41 20   ext/plain....A 
+        001e - 6d 65 73 73 61 67 65 20-73 69 67 6e 65 64 20   message signed 
+        002d - 66 6f 72 20 74 68 65 20-43 4d 53 20 66 69 78   for the CMS fix
+        003c - 74 75 72 65 73 2e 0d 0a-                       tures...
+    certificates:
+      <ABSENT>
+    crls:
+      <ABSENT>
+    signerInfos:
+        version: 1
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        digestAlgorithm: 
+          algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+          parameter: <ABSENT>
+        signedAttrs:
+            object: contentType (1.2.840.113549.1.9.3)
+            set:
+              OBJECT:pkcs7-data (1.2.840.113549.1.7.1)
+
+            object: signingTime (1.2.840.113549.1.9.5)
+            set:
+              UTCTIME:Dec  6 18:52:14 2026 GMT
+
+            object: messageDigest (1.2.840.113549.1.9.4)
+            set:
+              OCTET STRING:
+                0000 - 7a 6c 13 18 8e c6 91 61-49 4d 0b 1c 7e   zl.....aIM..~
+                000d - d4 53 7b 51 84 b4 e1 12-f3 d8 c2 9a d3   .S{Q.........
+                001a - e5 fe 55 59 ba c9                        ..UY..
+
+            object: S/MIME Capabilities (1.2.840.113549.1.9.15)
+            set:
+              SEQUENCE:
+    0:d=0  hl=2 l=  51 cons: SEQUENCE          
+    2:d=1  hl=2 l=  11 cons:  SEQUENCE          
+    4:d=2  hl=2 l=   9 prim:   OBJECT            :aes-256-cbc
+   15:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   17:d=2  hl=2 l=   9 prim:   OBJECT            :aes-192-cbc
+   28:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   30:d=2  hl=2 l=   9 prim:   OBJECT            :aes-128-cbc
+   41:d=1  hl=2 l=  10 cons:  SEQUENCE          
+   43:d=2  hl=2 l=   8 prim:   OBJECT            :des-ede3-cbc
+        signatureAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        signature: 
+          0000 - 64 0c cf 08 5b c5 cf 7e-d3 b6 53 82 a8 26 2b   d...[..~..S..&+
+          000f - 98 d1 07 12 c8 18 52 f7-aa c7 85 4f 60 e8 ff   ......R....O`..
+          001e - 6c 57 86 39 b2 13 45 66-d0 03 d0 ca d1 41 70   lW.9..Ef.....Ap
+          002d - 6c 97 da ee c3 5c 6e e6-05 96 01 49 cb d0 4d   l....\n....I..M
+          003c - 24 6f dd ea 9e 4a 71 5d-7b af 07 fd f5 7c 74   $o...Jq]{....|t
+          004b - 7c 54 98 f4 bd b0 5e 5f-2c 76 8c b7 e0 ce dc   |T....^_,v.....
+          005a - 10 e1 02 62 98 81 fd d5-89 ee dc 8d 23 b1 f6   ...b........#..
+          0069 - db 07 b7 ff 98 3a 1d 68-b1 4e 7e 44 ee 14 40   .....:.h.N~D..@
+          0078 - 90 7c bf 47 ed 85 d3 3a-eb 56 41 a0 32 42 1a   .|.G...:.VA.2B.
+          0087 - dd 88 f3 ad 8c 25 ca eb-75 22 ef fa 59 b4 2d   .....%..u"..Y.-
+          0096 - 90 ba 52 ba 2a 37 e2 d8-f9 36 c6 4c e3 d0 10   ..R.*7...6.L...
+          00a5 - be dc 97 e2 60 5e 35 46-c5 16 1f 60 e8 12 4e   ....`^5F...`..N
+          00b4 - 5d d1 e8 a4 29 93 4c 72-18 aa 3b 87 b1 f4 aa   ]...).Lr..;....
+          00c3 - d7 0c dd bc a8 37 af 22-eb 5f 37 b9 f6 83 79   .....7."._7...y
+          00d2 - f4 e8 57 c2 65 57 cb b3-02 7d 25 4a 9b ac 36   ..W.eW...}%J..6
+          00e1 - be 1e 43 5c 4c 9a 65 ea-5e c5 83 e1 a1 7e c5   ..C\L.e.^....~.
+          00f0 - 5e 8f 3c dc ac a6 d8 c9-be 3b d7 d0 5d 32 63   ^.<......;..]2c
+          00ff - 88                                             .
+        unsignedAttrs:
+          <ABSENT>

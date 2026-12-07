@@ -1,0 +1,41 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 3
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.pwri: 
+        version: 0
+        keyDerivationAlgorithm: 
+          algorithm: PBKDF2 (1.2.840.113549.1.5.12)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  22 cons: SEQUENCE          
+    2:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:CC3C2EB90F938AE479F4217258E18BBF
+   20:d=1  hl=2 l=   2 prim:  INTEGER           :0800
+        keyEncryptionAlgorithm: 
+          algorithm: id-alg-PWRI-KEK (1.2.840.113549.1.9.16.3.9)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  29 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :aes-256-cbc
+   13:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:25457A1B71C7DD4A7D77D27510A58040
+        encryptedKey: 
+          0000 - 1d fe c4 cd 02 9e c1 e2-c1 21 b9 f9 24 27 1f   .........!..$'.
+          000f - 63 47 fc cb da 67 ae de-62 b1 d0 50 6c 1a 80   cG...g..b..Pl..
+          001e - a4 cf 14 07 78 ed ac 2a-d9 ac a7 ac 5b 57 33   ....x..*....[W3
+          002d - 23 72 69                                       #ri
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - 8b cf 5b 39 1c 56 31 41-fb 8e 54 5a 3d 1c f1   ..[9.V1A..TZ=..
+          000f - d9                                             .
+      encryptedContent: 
+        0000 - a0 6c 1e 49 98 62 fe a0-bf 8e 71 70 30 cf b0   .l.I.b....qp0..
+        000f - 0b 32 56 a7 f6 db dc 4b-b4 d0 d1 ac a5 28 60   .2V....K.....(`
+        001e - 56 9b a6 d0 91 0f c9 ce-0f af b2 41 11 38 93   V..........A.8.
+        002d - c8 6e ac 65 f0 a1 ab 1d-eb 90 b4 b3 19 f3 20   .n.e.......... 
+        003c - 79 56 0a f9 e3 01 0a ed-7f ba 73 89 37 08 c3   yV........s.7..
+        004b - a5 e8 33 21 ed                                 ..3!.
+    unprotectedAttrs:
+      <ABSENT>

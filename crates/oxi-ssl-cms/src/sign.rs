@@ -11,13 +11,14 @@ use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::{Certificate, CertificateRevocationList};
 
-use crate::algorithm::{self, AlgorithmIdentifier, Randomness, RsaPadding};
+use crate::algorithm::{self, AlgorithmIdentifier, RsaPadding};
 use crate::attribute::{self, AlgorithmProtection, Attribute, Attributes, SigningCertificate};
 use crate::signed_data::{
     CertificateChoice, CertificateIdentifier, EncapsulatedContentInfo, RevocationInfoChoice,
     SignerInfo,
 };
 use crate::{ContentInfo, Error, SignedData, oid};
+use oxi_ssl_x509::Randomness;
 
 /// One signer: a certificate, its private key, and the options
 /// `openssl cms -sign` gives a signer.

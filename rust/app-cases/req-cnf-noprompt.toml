@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ED25519.pem", "-config", "a.cnf", "-text", "-noout"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-cnf-noprompt.in"

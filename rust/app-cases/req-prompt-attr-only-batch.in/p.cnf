@@ -1,0 +1,9 @@
+[req]
+distinguished_name = dn
+attributes = at
+[dn]
+CN = Name
+CN_default = d
+[at]
+challengePassword = P
+challengePassword_default = defpw

@@ -1,0 +1,53 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 2
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kari: 
+        version: 3
+        d.originatorKey: 
+          algorithm: 
+            algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+            parameter: <ABSENT>
+          publicKey:  (0 unused bits)
+            0000 - 04 01 be 13 6b d2 94 f1-d8 59 72 ac 2c b6   ....k....Yr.,.
+            000e - 80 19 d6 59 0a cb f9 91-92 58 67 ee 17 a6   ...Y.....Xg...
+            001c - 05 24 78 6c bb 5d f3 c5-a0 35 34 40 67 24   .$xl.]...54@g$
+            002a - 64 6e 8d d4 90 52 5b 0d-73 5b a1 73 03 97   dn...R[.s[.s..
+            0038 - 29 d0 a4 4e da 20 84 ec-61 7d 75 00 44 db   )..N. ..a}u.D.
+            0046 - 9e fb e9 93 14 91 8f 89-de 8e ab 16 ac a7   ..............
+            0054 - 44 7e d0 28 27 72 c0 8a-b1 a4 4e de 75 00   D~.('r....N.u.
+            0062 - 84 f2 67 de 8c a9 e9 43-b5 96 71 c8 98 f8   ..g....C..q...
+            0070 - d9 75 90 6a f7 f7 02 06-70 62 6e 5d 50 9d   .u.j....pbn]P.
+            007e - 4c 0d e8 bc 62 28 ae                        L...b(.
+        ukm: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: dhSinglePass-stdDH-sha1kdf-scheme (1.3.133.16.840.63.0.2)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  11 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :id-aes256-wrap
+        recipientEncryptedKeys:
+            d.issuerAndSerialNumber: 
+              issuer:               CN=int
+              serialNumber: 224
+            encryptedKey: 
+              0000 - e6 c5 89 d5 9a db 40 7a-62 37 7e b2 84 7e   ......@zb7~..~
+              000e - 12 d8 c5 f3 2f a6 29 f0-02 82 66 f9 48 3a   ..../.)...f.H:
+              001c - 23 4d d2 e6 d4 da dc 70-c3 26 a6 80         #M.....p.&..
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - a4 ee fa df e4 73 6e 76-7c 32 60 20 4d ab ca   .....snv|2` M..
+          000f - 5c                                             \
+      encryptedContent: 
+        0000 - 6a 81 4d 78 2c d7 ea 04-0e dd f9 76 ce a9 9e   j.Mx,......v...
+        000f - 28 ec 15 68 3d df cd ee-e0 87 58 fd ef 8d ee   (..h=.....X....
+        001e - 79 4b 33 12 8c 4f 5b f5-07 88 dd 40 2a a9 36   yK3..O[....@*.6
+        002d - c9 75 35 cd 96 b8 60 b0-ac c1 cb f0 8a 67 a8   .u5...`......g.
+        003c - 59 a8 9e dc 30 6e 8a a3-47 b1 b7 15 fd bb 5a   Y...0n..G.....Z
+        004b - e3 66 0a f5 41                                 .f..A
+    unprotectedAttrs:
+      <ABSENT>

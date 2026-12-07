@@ -11,7 +11,10 @@
 use oxi_ssl::asn1::{Class, DateTime, Element, ObjectIdentifier, Reader, Tag};
 use oxi_ssl::pkcs::PublicKey;
 use oxi_ssl::x509::name::{NameContext, NameFlags, object_name};
-use oxi_ssl::x509::{Certificate, Extension, Name, SignatureAlgorithm, Time, Version};
+use oxi_ssl::x509::{
+    AttributeValue, Certificate, CertificateRequest, Extension, Name, RequestAttribute,
+    SignatureAlgorithm, Time, Version,
+};
 
 use crate::commands::hex_pair;
 
@@ -41,6 +44,9 @@ pub struct CertOpt {
     pub no_aux: bool,
     /// `no_extensions`.
     pub no_extensions: bool,
+    /// `no_attributes`: a request's attributes but the extensions it asks
+    /// for.
+    pub no_attributes: bool,
     /// How an extension that does not print is shown.
     pub unknown: Unknown,
 }
@@ -59,40 +65,67 @@ pub enum Unknown {
 }
 
 impl CertOpt {
-    /// Applies one comma-separated `-certopt` value.
+    /// Applies one `-certopt` or `-reqopt` value: a comma-separated list
+    /// of words, case ignored, each maybe followed by `:` and a value the
+    /// option ignores. A list with an empty item or an empty value after
+    /// `:` changes nothing and is no error, as the oracle reads it.
     ///
     /// # Errors
     ///
     /// The first word that is not an option.
     pub fn apply<'v>(&mut self, value: &'v str) -> Result<(), &'v str> {
-        for word in value.split(',') {
-            let word = word.trim();
-            match word {
-                "compatible" | "ext_default" => self.unknown = Unknown::Text,
-                "no_header" => self.no_header = true,
-                "no_version" => self.no_version = true,
-                "no_serial" => self.no_serial = true,
-                "no_signame" => self.no_signame = true,
-                "no_validity" => self.no_validity = true,
-                "no_subject" => self.no_subject = true,
-                "no_issuer" => self.no_issuer = true,
-                "no_pubkey" => self.no_pubkey = true,
-                "no_sigdump" => self.no_sigdump = true,
-                "no_aux" => self.no_aux = true,
-                "no_extensions" => self.no_extensions = true,
-                "ext_error" => self.unknown = Unknown::Error,
-                "ext_dump" => self.unknown = Unknown::Dump,
+        let Some(words) = option_list(value) else {
+            return Ok(());
+        };
+        let mut set = *self;
+        for word in words {
+            match word.to_ascii_lowercase().as_str() {
+                "compatible" | "ext_default" => set.unknown = Unknown::Text,
+                "no_header" => set.no_header = true,
+                "no_version" => set.no_version = true,
+                "no_serial" => set.no_serial = true,
+                "no_signame" => set.no_signame = true,
+                "no_validity" => set.no_validity = true,
+                "no_subject" => set.no_subject = true,
+                "no_issuer" => set.no_issuer = true,
+                "no_pubkey" => set.no_pubkey = true,
+                "no_sigdump" => set.no_sigdump = true,
+                "no_aux" => set.no_aux = true,
+                "no_extensions" => set.no_extensions = true,
+                "no_attributes" => set.no_attributes = true,
+                "ext_error" => set.unknown = Unknown::Error,
+                "ext_dump" => set.unknown = Unknown::Dump,
                 "ca_default" => {
-                    self.no_issuer = true;
-                    self.no_pubkey = true;
-                    self.no_header = true;
-                    self.no_version = true;
+                    set.no_issuer = true;
+                    set.no_pubkey = true;
+                    set.no_header = true;
+                    set.no_version = true;
                 }
                 _ => return Err(word),
             }
         }
+        *self = set;
         Ok(())
     }
+}
+
+/// The words of a `name[:value],...` list, white space around each name
+/// and value trimmed, or `None` when an item has no name or a `:` no
+/// value.
+fn option_list(value: &str) -> Option<Vec<&str>> {
+    if value.trim().is_empty() {
+        return None;
+    }
+    value
+        .split(',')
+        .map(|item| {
+            let (name, rest) = match item.split_once(':') {
+                Some((name, rest)) => (name.trim(), Some(rest.trim())),
+                None => (item.trim(), None),
+            };
+            (!name.is_empty() && rest != Some("")).then_some(name)
+        })
+        .collect()
 }
 
 /// How dates print: `-dateopt rfc_822` (the default) or `iso_8601`.
@@ -414,7 +447,7 @@ pub fn certificate(certificate: &Certificate, options: &TextOptions<'_>) -> Vec<
         out.push(b'\n');
     }
     if !opt.no_pubkey {
-        public_key(&mut out, certificate);
+        public_key(&mut out, certificate.subject_public_key_info());
     }
     if !opt.no_extensions && !certificate.extensions().is_empty() {
         push_str(&mut out, "        X509v3 extensions:\n");
@@ -446,6 +479,147 @@ pub fn certificate(certificate: &Certificate, options: &TextOptions<'_>) -> Vec<
     out
 }
 
+/// The request's `-text` form, as `openssl req -text` prints it: the
+/// subject and key as a certificate's, then the attributes, each value of
+/// a string type the oracle prints as its octets, and the extensions it
+/// asks for.
+pub fn request(request: &CertificateRequest, options: &TextOptions<'_>) -> Vec<u8> {
+    request_listing(request, request.attributes(), options)
+}
+
+/// [`request`] for a request just made, whose attributes print in the
+/// order they were made in, as the oracle prints them before it writes the
+/// request, which sorts them.
+pub fn request_listing(
+    request: &CertificateRequest,
+    attributes: &[RequestAttribute],
+    options: &TextOptions<'_>,
+) -> Vec<u8> {
+    let opt = options.certopt;
+    let mut out = Vec::new();
+    if !opt.no_header {
+        push_str(&mut out, "Certificate Request:\n    Data:\n");
+    }
+    if !opt.no_version {
+        push_str(&mut out, "        Version: 1 (0x0)\n");
+    }
+    if !opt.no_subject {
+        push_str(&mut out, "        Subject:");
+        if !options.names.is_multiline() {
+            out.push(b' ');
+        }
+        out.extend(name_line(request.subject(), options.names));
+        out.push(b'\n');
+    }
+    if !opt.no_pubkey {
+        public_key(&mut out, request.subject_public_key_info());
+    }
+    if !opt.no_attributes {
+        attribute_lines(&mut out, request, attributes);
+    }
+    if !opt.no_extensions {
+        push_str(&mut out, "            Requested Extensions:\n");
+        for extension in request.requested_extensions().into_iter().flatten() {
+            self::extension(&mut out, extension, 16, opt.unknown);
+        }
+    }
+    if !opt.no_sigdump {
+        let algorithm = request.signature_algorithm();
+        push_str(
+            &mut out,
+            &format!(
+                "    Signature Algorithm: {}\n    Signature Value:",
+                signature_name(algorithm)
+            ),
+        );
+        if matches!(algorithm, SignatureAlgorithm::RsaPss(_)) {
+            push_str(&mut out, "        ");
+        }
+        out.push(b'\n');
+        pss_lines(&mut out, algorithm, 8);
+        dump(&mut out, request.signature_value(), 8, 24);
+    }
+    out
+}
+
+/// The `Attributes:` block: `(none)` for an attributes field that is there
+/// and empty, nothing for one left out, and each attribute but the
+/// extension request by its long name, a value to a line.
+fn attribute_lines(
+    out: &mut Vec<u8>,
+    request: &CertificateRequest,
+    attributes: &[RequestAttribute],
+) {
+    push_str(out, "        Attributes:\n");
+    if attributes.is_empty() {
+        if has_attributes_field(request.info_der()) {
+            push_str(out, "            (none)\n");
+        }
+        return;
+    }
+    for attribute in attributes {
+        let values: Vec<Option<Vec<u8>>> = match attribute {
+            RequestAttribute::ExtensionRequest(_) => continue,
+            RequestAttribute::ChallengePassword(value) => vec![value_octets(value)],
+            RequestAttribute::UnstructuredName(values) => values.iter().map(value_octets).collect(),
+            RequestAttribute::Other { values, .. } => values
+                .iter()
+                .map(|value| string_octets(value.tag(), value.contents()))
+                .collect(),
+        };
+        push_str(
+            out,
+            &format!("            {:<25}", long_name(attribute.oid())),
+        );
+        for (index, value) in values.iter().enumerate() {
+            if index > 0 {
+                indent(out, 25);
+            }
+            out.push(b':');
+            match value {
+                Some(octets) => out.extend_from_slice(octets),
+                None => push_str(out, "unable to print attribute"),
+            }
+            out.push(b'\n');
+        }
+    }
+}
+
+/// Whether a CertificationRequestInfo carries its `[0]` attributes field.
+fn has_attributes_field(info: &[u8]) -> bool {
+    let Ok(mut fields) = Reader::new(info).read_sequence() else {
+        return false;
+    };
+    (0..3).all(|_| fields.read_element().is_ok()) && !fields.is_empty()
+}
+
+/// The octets the oracle prints for an attribute value: those of a
+/// PrintableString, NumericString, TeletexString, IA5String or
+/// UTF8String; no other type prints.
+fn value_octets(value: &AttributeValue) -> Option<Vec<u8>> {
+    match value {
+        AttributeValue::Utf8(text)
+        | AttributeValue::Printable(text)
+        | AttributeValue::Ia5(text)
+        | AttributeValue::Numeric(text) => Some(text.as_bytes().to_vec()),
+        AttributeValue::Teletex(octets) => Some(octets.clone()),
+        AttributeValue::Other(any) => string_octets(any.tag(), any.contents()),
+        _ => None,
+    }
+}
+
+fn string_octets(tag: Tag, contents: &[u8]) -> Option<Vec<u8>> {
+    [
+        Tag::UTF8_STRING,
+        Tag::new(Class::Universal, false, 18),
+        Tag::PRINTABLE_STRING,
+        Tag::new(Class::Universal, false, 20),
+        Tag::IA5_STRING,
+    ]
+    .contains(&tag)
+    .then(|| contents.to_vec())
+}
+
 /// A name after `Issuer: ` or `Subject: `.
 fn name_line(name: &Name, flags: NameFlags) -> Vec<u8> {
     let mut text = name.print(flags, NameContext::Indented(12));
@@ -456,19 +630,17 @@ fn name_line(name: &Name, flags: NameFlags) -> Vec<u8> {
 }
 
 /// The `Subject Public Key Info:` block.
-fn public_key(out: &mut Vec<u8>, certificate: &Certificate) {
+fn public_key(out: &mut Vec<u8>, spki: &[u8]) {
     push_str(out, "        Subject Public Key Info:\n");
-    let spki = certificate.subject_public_key_info();
     let algorithm = Reader::new(spki)
         .read_sequence()
         .and_then(|mut fields| fields.read_sequence())
         .and_then(|mut identifier| identifier.read::<ObjectIdentifier>());
     let name = algorithm.map_or_else(|_| "UNDEF".to_string(), |oid| long_name(&oid));
     push_str(out, &format!("            Public Key Algorithm: {name}\n"));
-    let text = certificate
-        .public_key()
+    let text = PublicKey::from_der(spki)
         .ok()
-        .and_then(|key: PublicKey| crate::keys::text::public_text(&key));
+        .and_then(|key| crate::keys::text::public_text(&key));
     let text = text.or_else(|| ec_text(spki));
     match text {
         Some(text) => {
@@ -838,6 +1010,10 @@ fn value(extension: &Extension, width: usize) -> Option<Shape> {
             Some(Shape::Nothing)
         }
         (_, "1.3.6.1.5.5.7.1.24") => tls_feature(bytes),
+        (_, "1.3.6.1.4.1.11129.2.4.3") => {
+            single(bytes, Tag::NULL)?;
+            Some(Shape::Line(b"NULL".to_vec()))
+        }
         _ => None,
     }
 }
@@ -1595,10 +1771,44 @@ pub fn time_text(time: &Time, format: DateFormat) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Form, GeneralName, Shape, distribution_points, edi_party_name, general_name_text,
+        CertOpt, Form, GeneralName, Shape, distribution_points, edi_party_name, general_name_text,
         integer_decimal, ip_text, name_constraints,
     };
     use oxi_ssl::asn1::Tag;
+
+    // As the oracle's -certopt and -reqopt read a list: words in any case,
+    // values after `:` ignored, and a list with an empty item or value
+    // taken as nothing at all.
+    #[test]
+    fn option_lists_read_as_the_oracles() {
+        fn applied(text: &str) -> Result<CertOpt, &str> {
+            let mut opt = CertOpt::default();
+            opt.apply(text).map(|()| opt)
+        }
+        let version = CertOpt {
+            no_version: true,
+            ..CertOpt::default()
+        };
+        for text in ["NO_Version", " no_version ", "no_version:x"] {
+            assert_eq!(applied(text), Ok(version), "{text}");
+        }
+        for text in [
+            "",
+            "  ",
+            ",",
+            "no_version,",
+            "no_version,,no_serial",
+            "no_version:",
+            ":x",
+        ] {
+            assert_eq!(applied(text), Ok(CertOpt::default()), "{text}");
+        }
+        assert_eq!(applied("no_version,bogus"), Err("bogus"));
+        assert_eq!(
+            applied("no_attributes").map(|opt| opt.no_attributes),
+            Ok(true)
+        );
+    }
 
     #[test]
     fn integers_print_in_decimal_at_any_size() {

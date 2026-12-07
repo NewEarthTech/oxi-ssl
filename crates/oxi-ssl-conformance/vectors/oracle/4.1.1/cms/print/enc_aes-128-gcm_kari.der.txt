@@ -1,0 +1,51 @@
+CMS_ContentInfo: 
+  contentType: id-smime-ct-authEnvelopedData (1.2.840.113549.1.9.16.1.23)
+  d.authEnvelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kari: 
+        version: 3
+        d.originatorKey: 
+          algorithm: 
+            algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+            parameter: <ABSENT>
+          publicKey:  (0 unused bits)
+            0000 - 04 c6 a7 a0 5d 72 d8 45-78 af 79 ff 53 0a   ....]r.Ex.y.S.
+            000e - a5 c7 27 85 12 aa af 45-fe 4f 0b d6 69 b6   ..'....E.O..i.
+            001c - cb 09 8f 63 25 1d a4 6f-3c 06 20 53 12 d5   ...c%..o<. S..
+            002a - 3f b4 86 60 aa 66 34 07-08 54 ed 4e eb c2   ?..`.f4..T.N..
+            0038 - 11 33 92 9a ca d0 ba 51-b4                  .3.....Q.
+        ukm: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: dhSinglePass-stdDH-sha1kdf-scheme (1.3.133.16.840.63.0.2)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  11 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :id-aes128-wrap
+        recipientEncryptedKeys:
+            d.issuerAndSerialNumber: 
+              issuer:               CN=int
+              serialNumber: 220
+            encryptedKey: 
+              0000 - a4 51 4f c8 48 e3 1b 7e-d9 cb b4 f9 c8 23   .QO.H..~.....#
+              000e - c9 55 78 65 72 bd d9 e6-11 1f               .Uxer.....
+    authEncryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-128-gcm (2.16.840.1.101.3.4.1.6)
+        parameter: SEQUENCE:
+    0:d=0  hl=2 l=  17 cons: SEQUENCE          
+    2:d=1  hl=2 l=  12 prim:  OCTET STRING      [HEX DUMP]:4109286A78DBAB82695C5E62
+   16:d=1  hl=2 l=   1 prim:  INTEGER           :10
+      encryptedContent: 
+        0000 - ac b8 ce 58 57 ad 21 83-a2 39 c9 d6 0b 5b 40   ...XW.!..9...[@
+        000f - 38 70 9c 52 ba e0 90 b2-d2 5c 64 77 df 6a 47   8p.R.....\dw.jG
+        001e - fc e9 15 ce 89 5f 1a 48-3c fc 43 56 fb af 60   ....._.H<.CV..`
+        002d - 32 d8 94 db 10 e3 36 a0-4c 18 98 9f 57 5d 2c   2.....6.L...W],
+        003c - a9 e6 6c a0 fd 51 28 57-                       ..l..Q(W
+    authAttrs:
+      <ABSENT>
+    mac: 
+      0000 - ac 63 9b ac 1b dc b9 34-ee a6 28 41 8c 55 81 fe   .c.....4..(A.U..
+    unauthAttrs:
+      <ABSENT>

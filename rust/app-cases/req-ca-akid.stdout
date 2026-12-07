@@ -1,0 +1,33 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 7 (0x7)
+        Signature Algorithm: ED25519
+        Issuer: C=US, O=oxi-ssl, CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2027 GMT
+        Subject: CN=leaf
+        Subject Public Key Info:
+            Public Key Algorithm: ED448
+                ED448 Public-Key:
+                pub:
+                    fa:45:48:dc:a0:07:ca:5d:1a:a3:a7:07:fa:6f:f2:5d:
+                    2b:89:f1:12:d0:9e:f9:b9:24:7f:80:00:0a:6a:a4:4b:
+                    b3:8e:3e:18:b6:c1:17:df:43:4a:00:3d:d9:aa:09:02:
+                    b9:13:a4:6e:c2:f4:62:5e:80
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                70:AF:E9:37:30:24:12:1B:88:76:77:E1:4D:3C:D5:5F:B1:70:63:15
+            X509v3 Authority Key Identifier: 
+                keyid:9B:85:7E:77:55:F6:6D:BA:78:72:A3:0F:69:3A:04:4E:37:3B:02:87
+                DirName:/C=US/O=oxi-ssl/CN=ca
+                serial:1
+            X509v3 Issuer Alternative Name: 
+                DNS:ca.example
+    Signature Algorithm: ED25519
+    Signature Value:
+        2f:94:a9:73:3a:43:36:2f:0d:78:b9:20:0d:6e:ea:4e:fc:ac:3b:fa:0a:2e:45:38:
+        e9:88:41:98:37:c3:73:ff:00:6d:af:00:74:74:65:63:17:98:4b:9e:cc:81:bf:1c:
+        55:d4:91:29:bd:6e:09:7d:3f:22:f2:e1:ae:26:f6:02
+[..]

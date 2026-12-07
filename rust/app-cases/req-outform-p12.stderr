@@ -1,0 +1,4 @@
+req: Bad format "P12"; must be one of:  pem der
+req: Invalid format "P12" for option -outform
+req: Use -help for summary.
+[..]

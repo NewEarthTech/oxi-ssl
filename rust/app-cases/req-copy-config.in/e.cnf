@@ -1,0 +1,5 @@
+[req]
+x509_extensions = v3
+[v3]
+keyUsage = keyCertSign
+basicConstraints = CA:FALSE

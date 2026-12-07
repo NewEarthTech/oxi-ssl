@@ -1,0 +1,45 @@
+CMS_ContentInfo: 
+  contentType: id-smime-ct-authEnvelopedData (1.2.840.113549.1.9.16.1.23)
+  d.authEnvelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.pwri: 
+        version: 0
+        keyDerivationAlgorithm: 
+          algorithm: PBKDF2 (1.2.840.113549.1.5.12)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  22 cons: SEQUENCE          
+    2:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:B4F7DF4222E248E67861FE0D655356DD
+   20:d=1  hl=2 l=   2 prim:  INTEGER           :0800
+        keyEncryptionAlgorithm: 
+          algorithm: id-alg-PWRI-KEK (1.2.840.113549.1.9.16.3.9)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  29 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :aes-128-cbc
+   13:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:AE2559B6F509C0EFC2D4EE6748F68E1E
+        encryptedKey: 
+          0000 - 69 48 64 67 d3 e2 de f4-17 bd b4 1e f8 28 1a   iHdg.........(.
+          000f - 1b 41 53 8a 42 e2 2e a4-1c 9b a5 fd 8c 6a 1e   .AS.B........j.
+          001e - e4 a6 2f 9d 03 3c 4f e2-a3 a9 e3 d9 f3 21 83   ../..<O......!.
+          002d - 2c ed 1a                                       ,..
+    authEncryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-gcm (2.16.840.1.101.3.4.1.46)
+        parameter: SEQUENCE:
+    0:d=0  hl=2 l=  17 cons: SEQUENCE          
+    2:d=1  hl=2 l=  12 prim:  OCTET STRING      [HEX DUMP]:4C26031FB1B491C918196A39
+   16:d=1  hl=2 l=   1 prim:  INTEGER           :10
+      encryptedContent: 
+        0000 - 3f 56 07 ed 1b 23 2f 2d-2d 85 82 ba 0d 23 c1   ?V...#/--....#.
+        000f - 54 ff db 91 2d 58 74 b5-a8 ad e9 db f5 c0 44   T...-Xt.......D
+        001e - 1f 48 ab 09 83 c0 8f 76-f7 71 0d df de e8 0f   .H.....v.q.....
+        002d - d5 c2 e5 cd fc 03 de 7b-19 4e 97 ff 01 d1 92   .......{.N.....
+        003c - 82 a6 01 cf f2 bf 87 63-                       .......c
+    authAttrs:
+      <ABSENT>
+    mac: 
+      0000 - db 28 ef 3d da 86 83 8a-18 89 58 8e 44 78 2c c5   .(.=......X.Dx,.
+    unauthAttrs:
+      <ABSENT>

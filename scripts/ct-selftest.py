@@ -33,6 +33,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CRATE = 'oxi-ssl-ct-probes'
 OUTSIDE = 'oxi-ssl-ct-outside'
+FARTHER = 'oxi-ssl-ct-farther'
 SCOPE = CRATE + '/src/lib.rs'
 SOURCE = os.path.join(ROOT, 'crates', CRATE, 'src', 'lib.rs')
 FIXTURES = os.path.join(ROOT, 'scripts', 'ct-selftest')
@@ -98,8 +99,8 @@ MUTANTS = (
                 mark_refs(address)""", """            if False:
                 mark_refs(address)"""),
     ('loaded-pointer', False, """                if target.writes_deref[i]:
-                    ops.mark(near)""", """                if False:
-                    ops.mark(near)"""),
+                    ops.mark(near, inst)""", """                if False:
+                    ops.mark(near, inst)"""),
     ('returned-pointer', False, """                    pointed |= regions(args[r[1]][1])
                 elif r[1] < len(args):
                     pointed |= ops.targets(regions(args[r[1]][1]))
@@ -108,11 +109,13 @@ MUTANTS = (
                     pointed |= ops.targets(regions(args[r[1]][1]))
             ops.define(res, target.ret_secret"""),
     ('escaped', False, 'return bool(fn.slots.get(key)) or key in fn.escaped', 'return bool(fn.slots.get(key))'),
-    ('drop-glue', False, "if name in DROP_GLUE and f[1].startswith('/rustc/'):", 'if False:'),
+    ('drop-glue', False, "if standard_only and name in DROP_GLUE and f[1].startswith('/rustc/'):",
+     'if False:'),
     ('declassify', False, 'released = self.m.source_name(target) in self.declassify', 'released = False'),
     ('declassify-outside', False, 'released = bool(path) and path[-1] in self.declassify', 'released = False'),
-    ('rooted-params', False, 'scans = sorted({scan for scan, taint in roots if carriers <= taint})',
-     'scans = sorted({scan for scan, taint in roots})'),
+    ('rooted-params', False,
+     'scans = sorted({scan for scan, public, as_pointers in holes if not public | as_pointers})',
+     'scans = sorted({scan for scan, _, _ in holes})'),
     ('alias', False, 'self.funcs.setdefault(alias, self.funcs[target])', 'pass'),
     ('outside-summary', False, 'summary = self.outside_summary(name, given)', 'summary = None'),
     ('summary-writes', False, """            elif writes[i]:
@@ -124,16 +127,130 @@ MUTANTS = (
     ('shared-escape', False, '(fn.escapes[key] and not fn.param_fixed[key])', 'fn.escapes[key]'),
     ('canonical-names', False, 'own = self.canonical.get(canonical(name))', 'own = None'),
     ('field-offsets', False, "out.add(('field', (place[1], place[2])))", "out.add(('deref', place[1]))"),
-    ('given-nothing', False, 'if carriers and name and not (allowed(path) or variable_time(path)):',
-     'if name and not (allowed(path) or variable_time(path)):'),
+    ('given-nothing', False, '        if not carried:\n', '        if False:\n'),
     ('far-writes', False, """                if target.writes_deref2[i]:
-                    ops.mark(far)""", """                if False:
-                    ops.mark(far)"""),
+                    ops.mark(far, inst)""", """                if False:
+                    ops.mark(far, inst)"""),
     ('far-escape', False, """                    ops.escape(far)
                 ops.escape(ops.targets(far, False))
         if target.name""", """                    ops.escape(far)
                 ops.escape(far)
         if target.name"""),
+    # The second review's (2026-12-06), each one more way the scanner
+    # follows a secret, adapted to the fixes it asked for.
+    ('in-place-always', False, "            if writes[i] and released and 'sret' in attrs[i]:",
+     "            if writes[i] and 'sret' in attrs[i]:"),
+    ('unread-near-escape', False, """                near = ops.targets(regions(rs), False)
+                ops.escape(ops.targets(near, False))
+                if not writes:""", """                near = ops.targets(regions(rs), False)
+                if not writes:"""),
+    ('unread-near-mark', False, """                ops.mark(near, inst)
+                if 'readonly' in attr""", """                if 'readonly' in attr"""),
+    ('select-cond-taint', False, 'define(res, secret(condition) or secret(inst[4]), regions(inst[4]))',
+     'define(res, secret(inst[4]), regions(inst[4]))'),
+    ('writes-refs', False, """            if target.writes_refs[i]:
+                ops.mark_refs(regions(rs))
+            if target.escapes[i]:""", """            if target.escapes[i]:"""),
+    ('escapes', False, """            if target.escapes[i]:
+                ops.escape(regions(rs))
+            if is_ptr:""", """            if is_ptr:"""),
+    ('writes-field', False, """                elif target.writes_field[i]:
+                    ops.mark(ops.fields(rs, target.writes_field[i]), inst)
+                if target.escapes_deref[i]:""", """                if target.escapes_deref[i]:"""),
+    ('escapes-deref', False, """                if target.escapes_deref[i]:
+                    ops.escape(near)""", """                if False:
+                    ops.escape(near)"""),
+    ('escapes-field', False, """                elif target.escapes_field[i]:
+                    ops.escape(ops.fields(rs, target.escapes_field[i]))
+                # What""", """                # What"""),
+    ('loose-loaded', False, """                    out |= fn.pts_at.get(place[1], {}).get(place[2], set())
+                    out |= fn.pts_loose.get(place[1], set())""",
+     """                    out |= fn.pts_at.get(place[1], {}).get(place[2], set())"""),
+    ('loose-fields', False, """                        out |= at.get(place[2] + offset, set())
+                    out |= fn.pts_loose.get(place[1], set())""",
+     """                        out |= at.get(place[2] + offset, set())"""),
+    ('inttoptr-heap', False, 'define(res, secret(inst[3]), frozenset([HEAP]))', 'define(res, secret(inst[3]), EMPTY)'),
+    ('memset-value', False, 'ops.store(inst, secret(src), EMPTY, regions(dst))',
+     'ops.store(inst, False, EMPTY, regions(dst))'),
+    ('memcpy-value', False, 'ops.store(inst, ops.pointee(regions(src)),', 'ops.store(inst, False,'),
+    ('exchange-store', False, '                store(inst, secret(value), regions(value), regions(address))\n',
+     '                pass\n'),
+    ('exchange-load', False,
+     'define(res, secret(value) or secret(address) or pointee(regions(address)), EMPTY)',
+     'define(res, False, EMPTY)'),
+    ('extern-ret-value-only', False, 'ops.define(res, bool(carriers) and not returns_ptr and not released,',
+     'ops.define(res, any(secret(rs) for _, rs in args) and not returns_ptr and not released,'),
+    ('readonly-all', False, "if 'readonly' in attr or (i < len(declared) and declared[i]):", 'if True:'),
+    ('summary-ret', False, 'ops.define(res, ret_secret and not released, frozenset(pointed))',
+     'ops.define(res, False, frozenset(pointed))'),
+    ('summary-deref', False, """                if writes_deref[i]:
+                    ops.mark(near, inst)
+                elif writes_field[i]:""", """                if False:
+                    pass
+                elif writes_field[i]:"""),
+    ('summary-escapes', False, """            if escapes[i]:
+                ops.escape(regions(rs))
+            if is_ptr:
+                near = ops.targets(regions(rs), False)
+                if writes_deref[i]:""", """            if is_ptr:
+                near = ops.targets(regions(rs), False)
+                if writes_deref[i]:"""),
+    ('summary-far', False, """                far = ops.targets(near, False)
+                if writes_deref2[i]:
+                    ops.mark(far, inst)
+                if escapes_deref2[i]:
+                    ops.escape(far)
+                ops.escape(ops.targets(far, False))
+        res = inst[1]""", """                far = ops.targets(near, False)
+        res = inst[1]"""),
+    ('depth-1', False, 'if self.depth >= 2:', 'if self.depth >= 1:'),
+    ('ret-slot-heap', False,
+     "returned = {HEAP if r not in (HEAP, GLOBAL) and r[0] in ('slot', 'deref2') else",
+     "returned = {GLOBAL if r not in (HEAP, GLOBAL) and r[0] in ('slot', 'deref2') else"),
+    ('holds-deref', False, """            if kind == 'param':
+                return (fn.param_pointee[key] or fn.writes[key] or
+                        (fn.escapes[key] and not fn.param_fixed[key]))
+            return True""", """            if kind == 'param':
+                return (fn.param_pointee[key] or fn.writes[key] or
+                        (fn.escapes[key] and not fn.param_fixed[key]))
+            return False"""),
+    ('param-refs', False, 'if is_ptr and ops.reaches(regions(rs)) and not target.param_refs[i]:', 'if False:'),
+    ('core-memchr', False,
+     'return tuple(path[:3]) == CORE_VARIABLE_TIME[0] and path[-1] in CORE_VARIABLE_TIME[1]', 'return False'),
+    ('switch-define', False, 'if secret(inst[3]) and not fn.ret_secret:', 'if False:'),
+    ('phi', False, "elif kind in ('value', 'phi'):", "elif kind in ('value',):"),
+    ('store-escape', False, """                else:
+                    escape(pointed)""", """                else:
+                    pass"""),
+    ('drop-any-frame', False, "if standard_only and name in DROP_GLUE and f[1].startswith('/rustc/'):",
+     "if name in DROP_GLUE or f[1].startswith('/rustc/'):"),
+    # One per fix of the same round.
+    ('standard-only', False,
+     "standard_only = all(f[1].startswith('/rustc/') or WIPING.search(f[1]) for f in frames[:-1])",
+     'standard_only = True'),
+    ('wiping', False, "standard_only = all(f[1].startswith('/rustc/') or WIPING.search(f[1]) for f in",
+     "standard_only = all(f[1].startswith('/rustc/') for f in"),
+    ('static-module', False, 'ops.mark(ops.fields(rs, target.writes_field[i]), inst)',
+     'ops.mark(ops.fields(rs, target.writes_field[i]))'),
+    ('static-outside', False, 'ops.mark(ops.fields(rs, writes_field[i]), inst)',
+     'ops.mark(ops.fields(rs, writes_field[i]))'),
+    ('static-unread', False, """                elif from_values or (from_refs and 'sret' not in attr):
+                    ops.mark(regions(rs), inst)""", """                elif from_values or (from_refs and 'sret' not in attr):
+                    ops.mark(regions(rs))"""),
+    ('exchange-align', False, "        parts = [part for part in parts if not part.startswith('align ')]\n", ''),
+    ('escape-given-nothing', False, '            if name and not (allowed(path) or variable_time(path)):',
+     '            if carriers and name and not (allowed(path) or variable_time(path)):'),
+    ('rooted-compiled', False, 'if name and crate in (path[0], instantiator(name)) and names(symbol, name)]',
+     'if name and crate == path[0] and names(symbol, name)]'),
+    ('rooted-pointers', False, 'holes = [(scan, carriers - held - pointers, (strong - held) & pointers)',
+     'holes = [(scan, carriers - held, (strong - held) & pointers)'),
+    ('rooted-pointers-strong', False, '(strong - held) & pointers)', 'EMPTY)'),
+    ('root-pointers', False, """                if pointers:
+                    fn.param_refs[i] = True
+                    continue""", """                if False:
+                    fn.param_refs[i] = True
+                    continue"""),
+    ('path-end', False, '    end = path_end(symbol)\n', '    end = None\n'),
 )
 
 
@@ -183,7 +300,7 @@ def build():
     env = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get('CARGO_BUILD_JOBS', '4'))
     irs = {}
     for target in TARGETS:
-        for crate in (OUTSIDE, CRATE):
+        for crate in (FARTHER, OUTSIDE, CRATE):
             ir = os.path.join(out, '%s-%s.ll' % (target, crate))
             subprocess.run(['cargo', 'rustc', '-q', '-p', crate, '--release', '--lib',
                             '--target', target, '--target-dir', out, '--',

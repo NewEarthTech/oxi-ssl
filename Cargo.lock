@@ -130,7 +130,10 @@ dependencies = [
  "oxi-ssl-pkcs",
  "oxi-ssl-pkey",
  "oxi-ssl-rand",
+ "oxi-ssl-symm",
  "oxi-ssl-x509",
+ "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -141,15 +144,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxi-ssl-ct-farther"
+version = "0.1.0-alpha.1"
+
+[[package]]
 name = "oxi-ssl-ct-outside"
 version = "0.1.0-alpha.1"
+dependencies = [
+ "oxi-ssl-ct-farther",
+]
 
 [[package]]
 name = "oxi-ssl-ct-probes"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "oxi-ssl-ct-farther",
  "oxi-ssl-ct-outside",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]

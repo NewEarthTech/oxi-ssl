@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-copy_extensions", "bogus"]
+status.code = 1
+fs.sandbox = true

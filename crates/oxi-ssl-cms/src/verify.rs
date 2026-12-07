@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 
-use oxi_ssl_asn1::DateTime;
+use oxi_ssl_asn1::{DateTime, ObjectIdentifier};
 use oxi_ssl_x509::{Certificate, Purpose, TrustStore};
 
 use crate::algorithm;
@@ -142,8 +142,12 @@ impl SignedData {
                 for (index, (signer, certificate)) in
                     self.signer_infos().iter().zip(&signers).enumerate()
                 {
-                    check_attributes(signer, certificate)
-                        .map_err(|error| with_signer(error, index))?;
+                    check_attributes(
+                        signer,
+                        certificate,
+                        self.encapsulated_content().content_type(),
+                    )
+                    .map_err(|error| with_signer(error, index))?;
                 }
             }
             if !options.no_content_verify {
@@ -215,16 +219,39 @@ fn check_signing_certificate(
     }
 }
 
-/// The attribute step for one signer: RFC 5652 section 11's rules and the
-/// signature over the attributes. A signer without attributes passes it.
-fn check_attributes(signer: &SignerInfo, certificate: &Certificate) -> Result<(), Error> {
+/// The attribute step for one signer: RFC 5652 section 11's rules, the
+/// content type against `content_type`, the eContentType (section 11.1),
+/// an algorithm protection attribute against the SignerInfo's algorithms
+/// (RFC 6211 section 3.1), and the signature over the attributes. A
+/// signer without attributes passes it.
+///
+/// OpenSSL checks neither the content type's value nor algorithm
+/// protection; both RFCs make a mismatch fail, an honest signer never
+/// writes one, and oxi-ssl refuses it with OpenSSL's reason for the
+/// attribute rules it does check.
+fn check_attributes(
+    signer: &SignerInfo,
+    certificate: &Certificate,
+    content_type: &ObjectIdentifier,
+) -> Result<(), Error> {
     let Some(attributes) = signer.signed_attributes() else {
         return Ok(());
     };
     let unsigned_ok = signer
         .unsigned_attributes()
         .is_none_or(|unsigned| unsigned.follows_rules(false));
-    if !attributes.follows_rules(true) || !unsigned_ok {
+    let protected = match attributes.algorithm_protection() {
+        Ok(None) => true,
+        Ok(Some(protection)) => {
+            protection.protects(signer.digest_algorithm(), signer.signature_algorithm())
+        }
+        Err(_) => false,
+    };
+    if !attributes.follows_rules(true)
+        || !unsigned_ok
+        || attributes.content_type().as_ref() != Some(content_type)
+        || !protected
+    {
         return Err(Error::AttributeError { signer: 0 });
     }
     let key = certificate.public_key()?;
