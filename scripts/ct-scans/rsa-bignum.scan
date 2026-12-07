@@ -34,6 +34,7 @@ public bit_vartime
 public resize
 root 7Modulus3new
 root 7Modulus3pow
+root 7Modulus11pow_bounded
 root 7Modulus3mul
 root 7Modulus3sub
 root 7Modulus6invert

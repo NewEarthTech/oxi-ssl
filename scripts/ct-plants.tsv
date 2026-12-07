@@ -74,7 +74,7 @@ RSA4	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/ct.rs	after	1	) -> Result<Zeroizing<Vec<u
 RSA5	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let mut em = self.rsadp(c, r, r_inv)?;	em[0]	in: decrypt_pkcs1v15_explicit_rejection_blinded
 B1	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	let mut inverse = Uint::zero(m.nlimbs());	self.as_limbs()[0] as u8
 B2	rsa-bignum	bignum	oxi-ssl-bignum/src/uint.rs	after	1	pub fn write_be_bytes(&self, out: &mut [u8]) -> Result<(), Error> {	self.as_limbs()[0] as u8
-B3	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let window = window_for(64 * exp.nlimbs());	exp.as_limbs()[0] as u8
+B3	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let window = window_for(bits);	exp.as_limbs()[0] as u8
 B4	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	pub fn gcd(&self, rhs: &Uint) -> Uint {	self.as_limbs()[0] as u8
 B5	rsa-bignum	bignum	oxi-ssl-bignum/src/prime.rs	after	1	let mut base = Uint::from_be_bytes(random).rem(&self.w_minus_3);	base.as_limbs()[0] as u8
 B6	rsa-bignum	bignum	oxi-ssl-bignum/src/kernel.rs	after	1	let first = (K + 1).saturating_sub(N);	x.a[0] as u8

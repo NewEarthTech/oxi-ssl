@@ -109,6 +109,11 @@ impl fmt::Debug for PublicKey {
 /// that width and on `p`'s, and wipes the stack it used.
 pub struct PrivateKey {
     x: Uint,
+    /// A public bound on `x`: it is below `2^bits`. The length it was drawn
+    /// with, or for a key read from bytes the shorter of their length in
+    /// bits and the length of the bound it was checked below. Exponentiation
+    /// reads these bits of `x` only.
+    bits: usize,
     public: PublicKey,
 }
 
@@ -176,7 +181,7 @@ impl PrivateKey {
             }
             Err(Error::RandomnessRejected)
         })?;
-        Self::with_x(params, x)
+        Self::with_x(params, x, bits)
     }
 
     /// The key `x`, big-endian with any number of leading zero bytes, on
@@ -202,17 +207,19 @@ impl PrivateKey {
         if !wiping_stack(|| parse_private(&mut key, x, &below)) {
             return Err(Error::InvalidPrivateKey);
         }
-        Self::with_x(params, key)
+        let bits = (8 * x.len()).min(below.bits_vartime());
+        Self::with_x(params, key, bits)
     }
 
-    /// The key with private value `x`, already in range, and `y = g^x`.
-    fn with_x(params: &Params, x: Uint) -> Result<Self, Error> {
-        let y = wiping_stack(|| public_value(params.modulus(), params.generator(), &x));
+    /// The key with private value `x`, already in range and below
+    /// `2^bits`, and `y = g^x`.
+    fn with_x(params: &Params, x: Uint, bits: usize) -> Result<Self, Error> {
+        let y = wiping_stack(|| public_value(params.modulus(), params.generator(), &x, bits));
         // y is in the subgroup g generates. It is out of range only for
         // parameters without q whose g has a small order dividing x.
         let public =
             PublicKey::validated(params, &y, false).map_err(|_| Error::InvalidPrivateKey)?;
-        Ok(Self { x, public })
+        Ok(Self { x, bits, public })
     }
 
     /// The parameters the key belongs to.
@@ -269,7 +276,7 @@ impl PrivateKey {
         let y = p.to_residue(&peer.y);
         let mut out = Zeroizing::new(vec![0u8; self.params().size()]);
         let ok = wiping_stack(|| {
-            let ok = shared_secret(p, &self.x, &y, &mut out);
+            let ok = shared_secret(p, &self.x, self.bits, &y, &mut out);
             if !padded {
                 let len = strip_leading_zeros(&mut out);
                 out.truncate(len);
@@ -366,17 +373,17 @@ fn parse_private(key: &mut Uint, bytes: &[u8], below: &Uint) -> bool {
     bool::from(!key.is_zero() & key.ct_lt(below))
 }
 
-/// `g^x mod p`.
+/// `g^x mod p`, for `x` below `2^bits`.
 #[inline(never)]
-fn public_value(p: &Modulus, g: &Uint, x: &Uint) -> Uint {
-    p.to_uint(&p.pow(&p.to_residue(g), x))
+fn public_value(p: &Modulus, g: &Uint, x: &Uint, bits: usize) -> Uint {
+    p.to_uint(&p.pow_bounded(&p.to_residue(g), x, bits))
 }
 
 /// Writes `Z = y^x mod p` into `out`, big-endian at the length of `p`, and
-/// says whether `1 < Z < p - 1`.
+/// says whether `1 < Z < p - 1`, for `x` below `2^bits`.
 #[inline(never)]
-fn shared_secret(p: &Modulus, x: &Uint, y: &Residue, out: &mut [u8]) -> bool {
-    let z = p.to_uint(&p.pow(y, x));
+fn shared_secret(p: &Modulus, x: &Uint, bits: usize, y: &Residue, out: &mut [u8]) -> bool {
+    let z = p.to_uint(&p.pow_bounded(y, x, bits));
     write_be(&z, out);
     let mut p_minus_1 = p.modulus().clone();
     p_minus_1.sub_assign(&Uint::one(1));
