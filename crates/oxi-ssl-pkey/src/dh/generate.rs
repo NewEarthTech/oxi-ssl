@@ -54,10 +54,11 @@ fn class(generator: u32) -> Option<(u32, u32)> {
 /// strength of the modulus rounded up to a multiple of 25 bits, as RFC
 /// 7919's groups recommend (225 bits for 2048, 400 for 8192), with the
 /// strength NIST's estimate for a modulus of that length rounded to a
-/// multiple of 8 bits. The rows to 2671 bits are where OpenSSL 4.1.1's
-/// generated parameters change length; the later ones are where the
-/// estimate crosses, which OpenSSL's own arithmetic has put up to a bit
-/// later at each row it was checked.
+/// multiple of 8 bits, as OpenSSL 4.1.1 computes it. Each row is where
+/// 4.1.1's own figure steps: found to 2671 bits by generating parameters on
+/// each side of each step, and at every length by the strength 4.1.1
+/// reports for a key of that length, which agrees with every length
+/// generated (docs/research/kdf-mac-gaps.md).
 const PRIVATE_BITS: [(usize, u32); 14] = [
     (MIN_MODULUS_BITS, 125),
     (566, 150),
@@ -66,13 +67,13 @@ const PRIVATE_BITS: [(usize, u32); 14] = [
     (1657, 225),
     (2301, 250),
     (2671, 275),
-    (3513, 300),
-    (3989, 325),
-    (5052, 350),
+    (3514, 300),
+    (3991, 325),
+    (5054, 350),
     (5642, 375),
-    (6944, 400),
-    (8414, 425),
-    (9215, 450),
+    (6947, 400),
+    (8418, 425),
+    (9216, 450),
 ];
 
 /// The private-key length, in bits, that OpenSSL records with the
@@ -326,10 +327,11 @@ mod tests {
         }
     }
 
-    /// The lengths OpenSSL 4.1.1 recorded with the parameters it generated
-    /// on each side of each change found by generating them to 2671 bits,
-    /// RFC 7919's recommended lengths at its groups' sizes, and the last
-    /// row at the longest modulus.
+    /// The lengths OpenSSL 4.1.1 records on each side of each step: those
+    /// to 2671 bits and at 3513, 3514, 3990 and 4096 bits from parameters
+    /// it generated, the rest from the strength it reports for a key of
+    /// each length; and RFC 7919's recommended lengths at its groups'
+    /// sizes.
     #[test]
     fn private_lengths_step_where_openssl_steps() {
         for (bits, expected) in [
@@ -348,9 +350,23 @@ mod tests {
             (2670, 250),
             (2671, 275),
             (3072, 275),
+            (3513, 275),
+            (3514, 300),
+            (3990, 300),
+            (3991, 325),
             (4096, 325),
+            (5053, 325),
+            (5054, 350),
+            (5641, 350),
+            (5642, 375),
             (6144, 375),
+            (6946, 375),
+            (6947, 400),
             (8192, 400),
+            (8417, 400),
+            (8418, 425),
+            (9215, 425),
+            (9216, 450),
             (10_000, 450),
         ] {
             assert_eq!(generated_private_bits(bits), expected, "{bits} bits");
