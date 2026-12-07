@@ -159,6 +159,13 @@ const DIFFERENCES: &[Difference] = &[
     differs(UNPINNED, Role::Client, Part::Suite, None, SUITE_ORDER),
     differs(UNPINNED, Role::Server, Part::Suite, None, SUITE_ORDER),
     differs("full-*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs(
+        "refused-full/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
     differs("staple*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
     differs(
         "staple*",
@@ -2238,10 +2245,23 @@ fn refusals_alerts_and_a_failed_connect() {
         }
         cases.push(Case::new(
             &format!("refused/{bad}"),
-            server,
+            server.clone(),
             client.clone(),
             PING,
         ));
+        if bad == "bad/unknown-ca" {
+            // The full summary of the handshake the refusal ends at the
+            // Certificate: the refused chain, no peer certificate.
+            let mut full = client.clone();
+            full.retain(|arg| arg != "-brief");
+            full.extend(strings(&["-ciphersuites", "TLS_AES_128_GCM_SHA256"]));
+            cases.push(Case::new(
+                "refused-full/unknown-ca",
+                server.clone(),
+                full,
+                PING,
+            ));
+        }
         client.retain(|arg| arg != "-verify_return_error");
         cases.push(Case::new(
             &format!("reported/{bad}"),
