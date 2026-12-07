@@ -45,6 +45,7 @@ use crate::net::link::{self, Link};
 use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
+use crate::net::status::{Source, Stapler};
 use crate::net::summary;
 use crate::net::verifier::{Checker, Detail, Verdict};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -59,7 +60,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 77] = [
+const HEAD: [Entry; 84] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -167,6 +168,30 @@ const HEAD: [Entry; 77] = [
     Entry::flag("verify_quiet", "No verify output except verify errors"),
     Entry::flag("ign_eof", "Ignore input EOF (default when -quiet)"),
     Entry::flag("no_ign_eof", "Do not ignore input EOF"),
+    Entry::Section("OCSP options"),
+    Entry::flag(
+        "status",
+        "Provide certificate status response if requested, for server cert only",
+    ),
+    Entry::flag(
+        "status_all",
+        "Provide certificate status response(s) if requested, for the whole chain",
+    ),
+    Entry::flag(
+        "status_verbose",
+        "Print more output in certificate status callback",
+    ),
+    Entry::opt(
+        "status_timeout",
+        Value::NonNegative,
+        "Status request responder timeout",
+    ),
+    Entry::opt("status_url", Value::Str, "Status request fallback URL"),
+    Entry::opt(
+        "status_file",
+        Value::InFile,
+        "File containing DER encoded OCSP Response (can be specified multiple times)",
+    ),
     Entry::Section("Debug options"),
     Entry::flag(
         "brief",
@@ -272,7 +297,7 @@ const HEAD: [Entry; 77] = [
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 102] = join(&[&HEAD, &VALIDATION]);
+const ENTRIES: [Entry; 109] = join(&[&HEAD, &VALIDATION]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -316,7 +341,20 @@ struct Request<'a> {
     num_tickets: Option<i64>,
     no_anti_replay: bool,
     stateless: bool,
+    /// `-status` and the options that turn it on.
+    status: StatusOptions<'a>,
     args: &'a [Vec<u8>],
+}
+
+/// The OCSP stapling options: any of them turns stapling on.
+#[derive(Default)]
+struct StatusOptions<'a> {
+    on: bool,
+    all: bool,
+    verbose: bool,
+    timeout: Option<i64>,
+    url: Option<crate::http::Url>,
+    files: Vec<&'a [u8]>,
 }
 
 impl Request<'_> {
@@ -407,6 +445,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         num_tickets: None,
         no_anti_replay: false,
         stateless: false,
+        status: StatusOptions::default(),
         args,
     };
     let usage =
@@ -507,6 +546,30 @@ fn option<'a>(
         "no_anti_replay" => request.no_anti_replay = true,
         "anti_replay" => request.no_anti_replay = false,
         "stateless" => request.stateless = true,
+        "status" => request.status.on = true,
+        "status_all" => {
+            request.status.on = true;
+            request.status.all = true;
+        }
+        "status_verbose" => {
+            request.status.on = true;
+            request.status.verbose = true;
+        }
+        "status_timeout" => {
+            request.status.on = true;
+            request.status.timeout = Some(number());
+        }
+        "status_url" => {
+            request.status.on = true;
+            request.status.url = Some(crate::http::Url::parse(value).ok_or_else(|| {
+                say!(io.stderr, "Error parsing -status_url argument");
+                Stop(1)
+            })?);
+        }
+        "status_file" => {
+            request.status.on = true;
+            request.status.files.push(value);
+        }
         // `-certform` and `-CRLform` change nothing: both read PEM or DER.
         _ => {}
     }
@@ -522,6 +585,8 @@ struct Setup {
     own_schemes: Vec<SignatureScheme>,
     /// `-msg`'s callback.
     msg: Option<Arc<MsgLog>>,
+    /// `-status`'s stapler.
+    stapler: Option<Arc<Stapler>>,
 }
 
 /// An anti-replay record that takes every ClientHello, for
@@ -669,6 +734,32 @@ fn prepare(
     if request.output() == Output::Full {
         say!(io.stdout, "Using default temp DH parameters");
     }
+    let stapler = request.status.on.then(|| {
+        let source = if request.status.files.is_empty() {
+            Source::Responder {
+                fallback: request.status.url.clone(),
+                timeout: request
+                    .status
+                    .timeout
+                    .map(|seconds| Duration::from_secs(u64::try_from(seconds).unwrap_or(0))),
+            }
+        } else {
+            Source::Files(
+                request
+                    .status
+                    .files
+                    .iter()
+                    .map(|name| name.to_vec())
+                    .collect(),
+            )
+        };
+        Arc::new(Stapler::new(
+            source,
+            request.status.all,
+            request.status.verbose,
+            &store,
+        ))
+    });
     let keylog = match request.tls.keylog {
         Some(name) => Some(Arc::new(
             KeyLogFile::open(&crate::opts::path(name)).map_err(|_| {
@@ -745,6 +836,9 @@ fn prepare(
     if request.stateless {
         builder = builder.hello_retry_cookie(true);
     }
+    if let Some(stapler) = &stapler {
+        builder = builder.ocsp_stapler(stapler.clone());
+    }
     // With no certificate, the library serves the TLS 1.2 PSK suites
     // alone; a server that has no pre-shared key either, or only TLS 1.3,
     // listens and fails each handshake, as the oracle's without a suite it
@@ -764,6 +858,7 @@ fn prepare(
         settings,
         own_schemes,
         msg,
+        stapler,
     })
 }
 
@@ -886,6 +981,13 @@ fn connection(
     let result = link.handshake(&mut connection);
     let log = setup.msg.as_deref();
     msg::drain(log, io.stdout);
+    for line in setup
+        .stapler
+        .iter()
+        .flat_map(|stapler| stapler.take_lines())
+    {
+        say!(io.stderr, line);
+    }
     let verdict = setup.checker.as_ref().map(|checker| checker.take());
     for line in verdict.iter().flat_map(|verdict| &verdict.lines) {
         say!(io.stderr, line);

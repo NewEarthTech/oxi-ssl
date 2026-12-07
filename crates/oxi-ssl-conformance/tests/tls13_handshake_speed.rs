@@ -145,6 +145,7 @@ fn handshake_speed() {
                     &verifier,
                     black_box(&certificate),
                     &[],
+                    &[],
                     Some("localhost"),
                     UnixTime(1_796_400_000),
                 )

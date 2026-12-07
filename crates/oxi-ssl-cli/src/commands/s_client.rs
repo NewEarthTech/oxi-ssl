@@ -44,6 +44,7 @@ use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
 use crate::net::session::{self, Arrivals, Session};
+use crate::net::status::{self, Required};
 use crate::net::summary;
 use crate::net::verifier::{Checker, Detail, Verdict};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -58,7 +59,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 69] = [
+const HEAD: [Entry; 73] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -139,6 +140,19 @@ const HEAD: [Entry; 69] = [
     Entry::flag(
         "brief",
         "Restrict output to brief summary of connection parameters",
+    ),
+    Entry::Section("OCSP stapling options"),
+    Entry::flag(
+        "status",
+        "Sends a certificate status request to the server (OCSP stapling) The server response (if any) will be printed out.",
+    ),
+    Entry::flag(
+        "ocsp_check_leaf",
+        "Require checking leaf certificate status, attempting to use OCSP stapling first",
+    ),
+    Entry::flag(
+        "ocsp_check_all",
+        "Require checking status of full chain, attempting to use OCSP stapling first",
     ),
     Entry::Section("Debug options"),
     Entry::flag("showcerts", "Show all certificates sent by the server"),
@@ -242,7 +256,7 @@ const TAIL: [Entry; 5] = [
     Entry::Param("host:port", "Where to connect; same as -connect option"),
 ];
 
-const ENTRIES: [Entry; 99] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 103] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,6 +299,10 @@ struct Request<'a> {
     showcerts: bool,
     nocommands: bool,
     enable_pha: bool,
+    /// `-status`, or one of the checks that imply it.
+    status: bool,
+    /// `-ocsp_check_leaf` or `-ocsp_check_all`.
+    ocsp_check: Option<Required>,
 }
 
 impl Request<'_> {
@@ -355,6 +373,8 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         showcerts: false,
         nocommands: false,
         enable_pha: false,
+        status: false,
+        ocsp_check: None,
     };
     let usage =
         |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("s_client", &SPEC, error, io));
@@ -440,6 +460,17 @@ fn option<'a>(
         "showcerts" => request.showcerts = true,
         "nocommands" => request.nocommands = true,
         "enable_pha" => request.enable_pha = true,
+        "status" => request.status = true,
+        "ocsp_check_leaf" => {
+            request.status = true;
+            if request.ocsp_check.is_none() {
+                request.ocsp_check = Some(Required::Leaf);
+            }
+        }
+        "ocsp_check_all" => {
+            request.status = true;
+            request.ocsp_check = Some(Required::All);
+        }
         // `-certform` and `-CRLform` change nothing: both read PEM or DER.
         _ => {}
     }
@@ -601,15 +632,19 @@ fn prepare(
         Output::Full if !request.verify_quiet => Detail::Full,
         _ => Detail::Errors,
     };
-    let checker = Arc::new(Checker::new(
-        store,
-        request.validation.clone(),
-        Purpose::SslServer,
-        request.return_error,
-        detail,
-        request.names.flags(),
-    ));
+    let checker = Arc::new(
+        Checker::new(
+            store,
+            request.validation.clone(),
+            Purpose::SslServer,
+            request.return_error,
+            detail,
+            request.names.flags(),
+        )
+        .ocsp_check(request.ocsp_check),
+    );
     let mut builder = ClientConfig::builder(checker.clone())
+        .status_request(request.status)
         .session_store(sessions.clone())
         .tls12_session_tickets(!request.tls.no_ticket)
         .post_handshake_auth(request.enable_pha)
@@ -830,6 +865,11 @@ fn connection(
             full_summary(request, &connection, link, &summary, io);
         }
         return Ended::Done(1);
+    }
+    if request.status && output == Output::Full {
+        let block =
+            status::client_block(connection.protocol_version(), connection.ocsp_responses());
+        let _ = std::io::Write::write_all(io.stdout, &block);
     }
     match output {
         Output::Full => full_summary(request, &connection, link, &summary, io),
