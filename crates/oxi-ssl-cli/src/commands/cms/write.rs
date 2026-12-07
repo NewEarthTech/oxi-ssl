@@ -166,30 +166,18 @@ pub fn write_der(
 }
 
 /// Writes the message `message`, made without its content or ciphertext,
-/// with `body` put where that goes: in DER, or in the form `-stream`
-/// writes when `stream`, with `body` cut into its segments.
+/// in DER with `body` put where that goes, as the oracle writes it without
+/// `-stream`.
 pub fn write_framed(
     request: &Request<'_>,
     message: &ContentInfo,
     body: &[u8],
-    stream: bool,
     io: &mut Io<'_>,
 ) -> Result<(), Stop> {
-    let frame = if stream {
-        super::stream::streamed(message.to_ber())
-    } else {
-        super::stream::attached(message.to_ber(), body.len())
-    }
-    .ok_or(Stop(3))?;
+    let frame = super::stream::attached(message.to_ber(), body.len()).ok_or(Stop(3))?;
     let mut out = MessageOut::open(request, smime_type(message), io.stdout, io.stderr)?;
     out.write(request, &frame.head, io.stdout, io.stderr)?;
-    if stream {
-        for piece in body.chunks(SEGMENT) {
-            segment(&mut out, request, piece, io.stdout, io.stderr)?;
-        }
-    } else {
-        out.write(request, body, io.stdout, io.stderr)?;
-    }
+    out.write(request, body, io.stdout, io.stderr)?;
     out.write(request, &frame.tail, io.stdout, io.stderr)?;
     out.close(request, io.stdout, io.stderr)
 }

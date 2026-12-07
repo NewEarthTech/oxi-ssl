@@ -1068,126 +1068,97 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
         deterministic &= fixed;
         builder = builder.signer(signer);
     }
-    let stream = builder
+    let mut stream = builder
         .stream()
         .map_err(|error| write::creation_failed(&error, io))?;
-    let signing = Signing {
-        stream,
-        deterministic,
-    };
-    let smime = request.outform == MailFormat::Smime && !attached;
-    let micalg_of = |message: &ContentInfo| micalg(message);
-    match input {
-        None => {
-            let content = write::content(request, &raw);
-            let mut signing = signing;
-            signing.stream.update(&content);
-            let message = signing.sign(io)?;
-            if smime {
-                let [head, middle, end] = mime::signed_parts(
-                    &envelope(request),
-                    flavor.types(),
-                    &micalg_of(&message),
-                    &boundary()?,
-                );
-                let mut out = write::MessageOut::text(request, io.stderr)?;
-                out.raw(request, &head, io.stdout, io.stderr)?;
+    let multipart = request.outform == MailFormat::Smime && !attached;
+    let Some(input) = input else {
+        let content = write::content(request, &raw);
+        stream.update(&content);
+        let message = signed(stream, deterministic, io)?;
+        return if multipart {
+            write_multipart(request, &micalg(&message), io, |out, io| {
                 out.raw(request, &content, io.stdout, io.stderr)?;
-                out.raw(request, &middle, io.stdout, io.stderr)?;
-                out.base64(request, message.to_ber(), io.stdout, io.stderr)?;
-                out.raw(request, &end, io.stdout, io.stderr)?;
-                out.close(request, io.stdout, io.stderr)
-            } else if attached {
-                write::write_framed(request, &message, &content, false, io)
-            } else {
-                write::write_der(request, message.to_ber(), smime_type(&message), false, io)
-            }
-        }
-        Some(input) => {
-            let unsigned = signing
-                .stream
-                .unsigned()
-                .map_err(|error| write::creation_failed(&error, io))?;
-            let Signing {
-                mut stream,
-                deterministic,
-            } = signing;
-            if smime {
-                let [head, middle, end] = mime::signed_parts(
-                    &envelope(request),
-                    flavor.types(),
-                    &micalg_of(&unsigned),
-                    &boundary()?,
-                );
-                let mut out = write::MessageOut::text(request, io.stderr)?;
-                out.raw(request, &head, io.stdout, io.stderr)?;
-                let stdout = &mut *io.stdout;
-                write::content_pieces(
-                    request,
-                    input,
-                    &mut io.stdin,
-                    io.stderr,
-                    |piece, stderr| {
-                        stream.update(piece);
-                        out.raw(request, piece, stdout, stderr)
-                    },
-                )?;
-                let message = Signing {
-                    stream,
-                    deterministic,
-                }
-                .sign(io)?;
-                out.raw(request, &middle, io.stdout, io.stderr)?;
-                out.base64(request, message.to_ber(), io.stdout, io.stderr)?;
-                out.raw(request, &end, io.stdout, io.stderr)?;
-                return out.close(request, io.stdout, io.stderr);
-            }
-            let before = stream::streamed(unsigned.to_ber()).ok_or(Stop(3))?;
-            let kind = if loaded.is_empty() {
-                "certs-only"
-            } else {
-                "signed-data"
-            };
-            let mut out = write::MessageOut::open(request, Some(kind), io.stdout, io.stderr)?;
-            out.write(request, &before.head, io.stdout, io.stderr)?;
+                Ok(message)
+            })
+        } else if attached {
+            write::write_framed(request, &message, &content, io)
+        } else {
+            write::write_der(request, message.to_ber(), smime_type(&message), false, io)
+        };
+    };
+    let unsigned = stream
+        .unsigned()
+        .map_err(|error| write::creation_failed(&error, io))?;
+    if multipart {
+        return write_multipart(request, &micalg(&unsigned), io, |out, io| {
             let stdout = &mut *io.stdout;
             write::content_pieces(request, input, &mut io.stdin, io.stderr, |piece, stderr| {
                 stream.update(piece);
-                write::segment(&mut out, request, piece, stdout, stderr)
+                out.raw(request, piece, stdout, stderr)
             })?;
-            let message = Signing {
-                stream,
-                deterministic,
-            }
-            .sign(io)?;
-            let after = stream::streamed(message.to_ber()).ok_or(Stop(3))?;
-            if after.head != before.head {
-                say!(io.stderr, "Error creating CMS structure");
-                return Err(Stop(3));
-            }
-            out.write(request, &after.tail, io.stdout, io.stderr)?;
-            out.close(request, io.stdout, io.stderr)
-        }
+            signed(stream, deterministic, io)
+        });
     }
+    let before = stream::streamed(unsigned.to_ber()).ok_or(Stop(3))?;
+    let kind = if loaded.is_empty() {
+        "certs-only"
+    } else {
+        "signed-data"
+    };
+    let mut out = write::MessageOut::open(request, Some(kind), io.stdout, io.stderr)?;
+    out.write(request, &before.head, io.stdout, io.stderr)?;
+    let stdout = &mut *io.stdout;
+    write::content_pieces(request, input, &mut io.stdin, io.stderr, |piece, stderr| {
+        stream.update(piece);
+        write::segment(&mut out, request, piece, stdout, stderr)
+    })?;
+    let message = signed(stream, deterministic, io)?;
+    let after = stream::streamed(message.to_ber()).ok_or(Stop(3))?;
+    if after.head != before.head {
+        say!(io.stderr, "Error creating CMS structure");
+        return Err(Stop(3));
+    }
+    out.write(request, &after.tail, io.stdout, io.stderr)?;
+    out.close(request, io.stdout, io.stderr)
 }
 
-/// The signers' signature over content that went past in pieces.
-struct Signing<'b, 'a> {
-    stream: oxi_ssl::cms::SignedDataStream<'b, 'a>,
+/// The signers' signature over the content that went past, deterministic
+/// when the keys allow, and the message without the content.
+fn signed(
+    stream: oxi_ssl::cms::SignedDataStream<'_, '_>,
     deterministic: bool,
+    io: &mut Io<'_>,
+) -> Result<ContentInfo, Stop> {
+    let signed = if deterministic {
+        stream.sign_deterministic()
+    } else {
+        stream.sign(&mut SystemRng)
+    };
+    signed.map_err(|error| write::creation_failed(&error, io))
 }
 
-impl Signing<'_, '_> {
-    /// Signs, as the keys allow, and gives the message without its
-    /// content.
-    fn sign(self, io: &mut Io<'_>) -> Result<ContentInfo, Stop> {
-        let signed = if self.deterministic {
-            self.stream.sign_deterministic()
-        } else {
-            self.stream.sign(&mut SystemRng)
-        };
-        signed.map_err(|error| write::creation_failed(&error, io))
-    }
+/// Writes a `multipart/signed` message: its headers, the content `sign`
+/// writes and the detached signature it makes, and the rest.
+fn write_multipart(
+    request: &Request<'_>,
+    micalg: &str,
+    io: &mut Io<'_>,
+    sign: impl FnOnce(&mut write::MessageOut<'_>, &mut Io<'_>) -> Result<ContentInfo, Stop>,
+) -> Result<(), Stop> {
+    let [head, middle, end] = mime::signed_parts(
+        &envelope(request),
+        request.flavor.types(),
+        micalg,
+        &boundary()?,
+    );
+    let mut out = write::MessageOut::text(request, io.stderr)?;
+    out.raw(request, &head, io.stdout, io.stderr)?;
+    let message = sign(&mut out, io)?;
+    out.raw(request, &middle, io.stdout, io.stderr)?;
+    out.base64(request, message.to_ber(), io.stdout, io.stderr)?;
+    out.raw(request, &end, io.stdout, io.stderr)?;
+    out.close(request, io.stdout, io.stderr)
 }
 
 /// The padding a recipient's `-keyopt`s ask for, and its KDF.
@@ -1385,7 +1356,7 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
         let message = stream
             .finish(&mut ciphertext)
             .map_err(|error| write::creation_failed(&error, io))?;
-        return write::write_framed(request, &message, &ciphertext, false, io);
+        return write::write_framed(request, &message, &ciphertext, io);
     };
     let before = stream
         .message()
