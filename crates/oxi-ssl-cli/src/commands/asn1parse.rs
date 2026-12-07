@@ -20,14 +20,18 @@
 //! identifier, or names an identifier, a short name, or a long name the
 //! table has already ends the file.
 //!
-//! Not here yet: `-item` for any type but those [`ITEMS`] lists.
+//! Not here yet: `-item` for any type but a certificate (`X509`), a CRL
+//! (`X509_CRL`), and a CMS message (`CMS_ContentInfo`), the types oxi-ssl
+//! reads whose fields it can print.
 
 mod ber;
 
 use std::collections::HashMap;
 
 use oxi_ssl::asn1::ObjectIdentifier;
+use oxi_ssl::cms::{ContentInfo, ITEMS, print_item};
 use oxi_ssl::x509::name::{object_by_name, object_name};
+use oxi_ssl::x509::{Certificate, CertificateRevocationList};
 use zeroize::Zeroizing;
 
 use self::ber::{Dig, Dump, Names};
@@ -88,9 +92,6 @@ const SPEC: Spec = Spec {
 
 /// The formats `-inform` takes, as the oracle's error lists them.
 const FORMATS: &str = "pem der b64";
-
-/// The items `-item` prints.
-pub const ITEMS: &[&str] = &[];
 
 /// How the input is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -272,7 +273,7 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         return Ok(0);
     }
     if let Some(item) = request.item {
-        return print_item(item, section, io);
+        return item_text(item, section, io);
     }
     let mut lines = Vec::new();
     let ok = ber::print(section, request.indent, request.dump, &names, &mut lines);
@@ -388,15 +389,35 @@ fn without_headers(text: &[u8]) -> Vec<u8> {
     out
 }
 
-/// What `-item NAME` prints for `der`.
-fn print_item(name: &[u8], der: &[u8], io: &mut Io<'_>) -> Result<u8, u8> {
-    let _ = der;
-    say!(io.stderr, "Unknown item name ", name);
-    say!(io.stderr, "Supported types:");
-    for item in ITEMS {
-        say!(io.stderr, "    ", item);
-    }
-    Err(1)
+/// What `-item NAME` prints for `der`: the fields of one value of the
+/// type, which must decode as one, as the CMS crate's walk prints them.
+fn item_text(name: &[u8], der: &[u8], io: &mut Io<'_>) -> Result<u8, u8> {
+    let Some(name) = std::str::from_utf8(name)
+        .ok()
+        .filter(|name| ITEMS.contains(name))
+    else {
+        say!(io.stderr, "Unknown item name ", name);
+        say!(io.stderr, "Supported types:");
+        for item in ITEMS {
+            say!(io.stderr, "    ", item);
+        }
+        return Err(1);
+    };
+    let element = ber::element(der);
+    let decodes = element.is_some_and(|element| match name {
+        "X509" => Certificate::from_der(element).is_ok(),
+        "X509_CRL" => CertificateRevocationList::from_der(element).is_ok(),
+        _ => ContentInfo::from_ber(element).is_ok(),
+    });
+    let text = element
+        .filter(|_| decodes)
+        .and_then(|element| print_item(name, element));
+    let Some(text) = text else {
+        say!(io.stderr, "Error parsing item ", name);
+        return Err(1);
+    };
+    let _ = io.stdout.write_all(&text);
+    Ok(0)
 }
 
 /// The short and long name `-oid` gives an object, either left out.

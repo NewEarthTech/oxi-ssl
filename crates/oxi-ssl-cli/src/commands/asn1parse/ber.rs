@@ -120,6 +120,18 @@ impl Header {
     }
 }
 
+/// The whole encoding of the element at the start of `data`, through the
+/// end-of-contents octets of an indefinite length.
+pub fn element(data: &[u8]) -> Option<&[u8]> {
+    let header = Header::read(data)?;
+    let len = if header.indefinite {
+        indefinite_len(data.get(header.header_len..)?, 0)?
+    } else {
+        header.len
+    };
+    data.get(..header.header_len + len)
+}
+
 /// The name `asn1parse` prints for a tag. A tag outside the universal
 /// class ends in a space, which shows when the name fills its column.
 pub fn tag_name(header: &Header) -> String {
