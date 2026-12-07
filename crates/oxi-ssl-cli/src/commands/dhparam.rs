@@ -9,13 +9,14 @@
 //! with `-inform DER` the DER of either; stdin without `-in`. The
 //! parameters are written back in the form they were read in.
 //!
-//! Asked for a size, or for a generator with `-2`, `-3` or `-5`, the
-//! oracle generates a new safe prime. oxi-ssl's DH library generates no
-//! parameters: it gives the named safe-prime group of that size with the
-//! generator 2, the RFC 7919 group for 2048 to 8192 bits and RFC 3526's
-//! for 1536, which RFC 7919 recommends over parameters made for one use,
-//! and refuses a size with no such group, or another generator, as the
-//! oracle refuses a size it does not generate.
+//! Asked for a size, 512 to 10,000 bits, or for a generator with `-2`, `-3`
+//! or `-5` (2048 bits), it generates a new safe prime with that generator,
+//! as the oracle does, and records with it the private-key length OpenSSL
+//! records (`oxi_ssl::pkey::dh::generated_private_bits`). It prints no
+//! progress characters, which the oracle draws at random. RFC 7919
+//! recommends its named groups over parameters made for one use: generating
+//! as the oracle does is the choice here, and keys in a named group come
+//! from `genpkey -algorithm DH -pkeyopt group:ffdhe2048`.
 //!
 //! Not here: DSA parameters (`-dsaparam`), which oxi-ssl does not have;
 //! the provider options other than `-provider default`, `-provider-path`
@@ -24,7 +25,7 @@
 use std::io::Read;
 
 use oxi_ssl::pkcs::{DecodeOptions, DhParameters, KeyAlgorithm, Pkcs3};
-use oxi_ssl::pkey::dh::Group;
+use oxi_ssl::pkey::dh::{Params, generated_private_bits};
 use oxi_ssl::rand::SystemRng;
 
 use super::params::Providers;
@@ -266,23 +267,6 @@ fn from_der(bytes: &[u8]) -> Option<DhParameters> {
     })
 }
 
-/// The named safe-prime group of `bits` bits with generator `generator`:
-/// RFC 7919's from 2048 bits, RFC 3526's for 1536.
-fn named_group(bits: u32, generator: u8) -> Option<Group> {
-    if generator != 2 {
-        return None;
-    }
-    Some(match bits {
-        1536 => Group::Modp1536,
-        2048 => Group::Ffdhe2048,
-        3072 => Group::Ffdhe3072,
-        4096 => Group::Ffdhe4096,
-        6144 => Group::Ffdhe6144,
-        8192 => Group::Ffdhe8192,
-        _ => return None,
-    })
-}
-
 fn generate(request: &DhparamRequest<'_>, io: &mut Io<'_>) -> Result<DhParameters, u8> {
     if let Some(input) = request.input {
         say!(io.stderr, "Warning, input file ", input, " ignored");
@@ -296,9 +280,16 @@ fn generate(request: &DhparamRequest<'_>, io: &mut Io<'_>) -> Result<DhParameter
             format!("Generating {kind} parameters, {bits} bit long {prime}")
         );
     }
-    let parameters = named_group(bits, request.generator.unwrap_or(2))
-        .filter(|_| !request.dsa)
-        .and_then(|group| Pkcs3::new(group.params()).ok())
+    let parameters = (!request.dsa)
+        .then(|| {
+            let bits = usize::try_from(bits).ok()?;
+            let generator = u32::from(request.generator.unwrap_or(2));
+            let params = Params::generate_safe_prime(bits, generator, &mut SystemRng).ok()?;
+            Pkcs3::new(params)
+                .and_then(|params| params.with_private_value_length(generated_private_bits(bits)))
+                .ok()
+        })
+        .flatten()
         .map(DhParameters::Pkcs3);
     parameters.ok_or_else(|| {
         say!(
@@ -311,54 +302,95 @@ fn generate(request: &DhparamRequest<'_>, io: &mut Io<'_>) -> Result<DhParameter
 
 #[cfg(test)]
 mod tests {
+    use oxi_ssl::pkcs::{DecodeOptions, DhParameters, KeyAlgorithm};
+    use oxi_ssl::rand::SystemRng;
+
     use crate::commands::testing::run;
 
-    #[test]
-    fn a_size_gives_its_named_group() {
-        let (code, out, err) = run(&["dhparam", "-text", "-noout", "3072"], b"");
-        assert_eq!(
-            (code, out.as_str(), err.as_str()),
-            (
-                0,
-                "    DH Parameters: (3072 bit)\n    GROUP: ffdhe3072\n",
-                "Generating DH parameters, 3072 bit long safe prime\n"
-            )
-        );
-        let (code, _, err) = run(&["dhparam", "-quiet", "-noout", "-text", "1536"], b"");
-        assert_eq!((code, err.as_str()), (0, ""));
+    /// The parameters a run wrote as PEM, read back.
+    fn written(out: &str) -> DhParameters {
+        let blocks = oxi_ssl::pem::decode_all(out.as_bytes()).expect("PEM");
+        let block = blocks.first().expect("a block");
+        assert_eq!(block.label(), "DH PARAMETERS");
+        DhParameters::from_der_with(
+            KeyAlgorithm::Dh,
+            block.contents(),
+            &DecodeOptions::default(),
+        )
+        .expect("parameters")
     }
 
     #[test]
-    fn a_size_with_no_named_group_is_refused() {
+    fn a_size_gives_a_new_safe_prime_with_the_private_length() {
+        let (code, out, err) = run(&["dhparam", "-5", "520"], b"");
+        assert_eq!(
+            (code, err.as_str()),
+            (0, "Generating DH parameters, 520 bit long safe prime\n")
+        );
+        let DhParameters::Pkcs3(params) = written(&out) else {
+            panic!("PKCS #3 parameters");
+        };
+        assert_eq!(params.private_value_length(), Some(125));
+        let params = params.get();
+        assert_eq!((params.bits(), params.g()), (520, vec![5]));
+        assert_eq!(params.check(&mut SystemRng), Ok(()));
+        let (_, again, _) = run(&["dhparam", "-quiet", "520"], b"");
+        assert_ne!(again, out, "a new prime each run");
+    }
+
+    /// Without a generator option the generator is 2, and the text form
+    /// shows it and the private length.
+    #[test]
+    fn the_default_generator_is_2() {
+        let (code, out, err) = run(&["dhparam", "-quiet", "-text", "-noout", "512"], b"");
+        assert_eq!((code, err.as_str()), (0, ""));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.first(), Some(&"    DH Parameters: (512 bit)"));
+        assert!(lines.contains(&"    G:    2 (0x2)"), "{out}");
+        assert!(
+            lines.contains(&"    recommended-private-length: 125 bits"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn sizes_outside_512_to_10000_bits_are_refused() {
         for args in [
-            &["dhparam", "-quiet", "1024"][..],
-            &["dhparam", "-quiet", "-5"],
-            &["dhparam", "-quiet", "-3", "2048"],
+            &["dhparam", "-quiet", "511"][..],
+            &["dhparam", "-quiet", "10001"],
+            &["dhparam", "-quiet", "-dsaparam", "512"],
         ] {
+            let kind = if args.contains(&"-dsaparam") {
+                "DSA"
+            } else {
+                "DH"
+            };
             assert_eq!(
                 run(args, b""),
                 (
                     1,
                     String::new(),
-                    "dhparam: Generating DH key parameters failed\n".to_string()
+                    format!("dhparam: Generating {kind} key parameters failed\n")
                 ),
                 "{args:?}"
             );
         }
     }
 
+    /// A generator alone asks for 2048 bits; DSA parameters fail before
+    /// any are made, so the line shows the size without the wait.
     #[test]
-    fn a_generator_alone_gives_2048_bits_and_ignores_the_input() {
+    fn a_generator_alone_asks_for_2048_bits_and_ignores_the_input() {
         let (code, out, err) = run(
-            &["dhparam", "-2", "-in", "missing.pem", "-noout", "-text"],
+            &["dhparam", "-3", "-dsaparam", "-in", "missing.pem", "-noout"],
             b"",
         );
         assert_eq!(
             (code, out.as_str(), err.as_str()),
             (
-                0,
-                "    DH Parameters: (2048 bit)\n    GROUP: ffdhe2048\n",
-                "Warning, input file missing.pem ignored\nGenerating DH parameters, 2048 bit long safe prime\n"
+                1,
+                "",
+                "Warning, input file missing.pem ignored\nGenerating DSA parameters, 2048 bit long prime\ndhparam: Generating DSA key parameters failed\n"
             )
         );
     }

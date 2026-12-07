@@ -1,6 +1,6 @@
 # Camellia (RFC 3713), ARIA (RFC 5794), and Triple DES (FIPS 46-3,
 # SP 800-67), and the modes over 8-byte blocks that Triple DES runs: CBC,
-# CFB64, CFB8, CFB1, and OFB.
+# CFB64, CFB8, CFB1, OFB, and CMAC (with R64, SP 800-38B).
 #
 # Each cipher is rooted at its key schedule, with the key named, and at its
 # block functions, with the blocks named; the subkeys and round keys live
@@ -55,6 +55,9 @@ root 3cfb15cfb8_decrypt_64:register,data.0
 root 3cfb15cfb1_encrypt_64:register,data.0
 root 3cfb15cfb1_decrypt_64:register,data.0
 root 3ofb12ofb_apply_64:keystream,data.0
+root 4cmac17derive_subkeys_64:keys
+root 4cmac13mac_update_64:running,data.0
+root 4cmac13mac_finish_64:keys,running
 root NtB5_7DesEde33new:key
 root NtB5_7DesEde314encrypt_blocks:#0,blocks.0
 root NtB5_7DesEde314decrypt_blocks:#0,blocks.0

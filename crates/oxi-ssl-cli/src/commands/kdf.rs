@@ -11,19 +11,25 @@
 //! with `-binary`.
 //!
 //! The derivations are oxi-ssl-hash's: HKDF and its fixed-digest forms,
-//! TLS1-PRF, PBKDF2, scrypt, SSKDF, X963KDF, X942KDF-ASN1, KBKDF, SSHKDF,
-//! and Argon2. Not here: TLS13-KDF, PKCS12KDF, IKEV2KDF, SNMPKDF, SRTPKDF,
-//! KRB5KDF, HMAC-DRBG-KDF, KBKDF over CMAC, which the library lacks, and
-//! the provider options other than `-provider default`, `-provider-path`
-//! and `-provparam`.
+//! TLS13-KDF, TLS1-PRF, PBKDF2, scrypt, SSKDF, X963KDF, X942KDF-ASN1, KBKDF
+//! over HMAC, CMAC and KMAC, SSHKDF, IKEV2KDF, SNMPKDF, SRTPKDF, KRB5KDF,
+//! HMAC-DRBG-KDF, and Argon2; and oxi-ssl-pkcs's PKCS12KDF, the derivation
+//! of PKCS #12 files. Not here: KRB5KDF over a cipher mode other than CBC
+//! and ECB, and the provider options other than `-provider default`,
+//! `-provider-path` and `-provparam`.
 
 use oxi_ssl::hash::argon2::{self, Variant, Version};
 use oxi_ssl::hash::kbkdf::{self, Mode as KbMode};
 use oxi_ssl::hash::sshkdf::{self, KeyType};
 use oxi_ssl::hash::x942kdf::{self, KeyWrap, OtherInfo};
-use oxi_ssl::hash::{Algorithm, Kdf, hkdf, pbkdf2, scrypt, sskdf, tls1_prf, x963kdf};
+use oxi_ssl::hash::{
+    Algorithm, Kdf, hkdf, hmac_drbg, ikev2kdf, krb5kdf, pbkdf2, scrypt, snmpkdf, srtpkdf, sskdf,
+    tls1_prf, tls13_kdf, x963kdf,
+};
+use oxi_ssl::symm::{Aes, Aria, BlockCipher, Camellia, DesEde, DesEde3};
 use zeroize::Zeroizing;
 
+use super::enc::cipher::{Cipher, Family, Lookup, Mode};
 use super::params::{self, Given, Kind, Providers, Settable};
 use super::usage_error;
 use crate::Io;
@@ -101,6 +107,8 @@ enum KdfKind {
     Hkdf,
     /// HKDF with its digest fixed: HKDF-SHA256, HKDF-SHA384, HKDF-SHA512.
     HkdfWith(Algorithm),
+    /// PKCS #12's derivation, which oxi-ssl-pkcs holds.
+    Pkcs12,
     Lib(Kdf),
 }
 
@@ -123,6 +131,9 @@ impl KdfKind {
             .find(|(known, _)| known.eq_ignore_ascii_case(name))
         {
             return Some(Self::HkdfWith(algorithm));
+        }
+        if name.eq_ignore_ascii_case("PKCS12KDF") {
+            return Some(Self::Pkcs12);
         }
         match Kdf::from_name(name)? {
             Kdf::Hkdf => Some(Self::Hkdf),
@@ -210,6 +221,58 @@ impl KdfKind {
                 ("use-keybits", INT),
                 ("supp-privinfo", O),
                 ("cekalg", T),
+            ],
+            Self::Pkcs12 => &[
+                ("properties", T),
+                ("digest", T),
+                ("salt", O),
+                ("pass", O),
+                ("iter", SIZE),
+                ("id", INT),
+            ],
+            Self::Lib(Kdf::Tls13Kdf) => &[
+                ("properties", T),
+                ("digest", T),
+                ("key", O),
+                ("salt", O),
+                ("prefix", O),
+                ("label", O),
+                ("data", O),
+                ("mode", T),
+            ],
+            Self::Lib(Kdf::Ikev2Kdf) => &[
+                ("properties", T),
+                ("digest", T),
+                ("key", O),
+                ("secret", O),
+                ("seed", O),
+                ("mode", INT),
+                ("ni", O),
+                ("nr", O),
+                ("spii", O),
+                ("spir", O),
+            ],
+            Self::Lib(Kdf::SnmpKdf) => &[("properties", T), ("digest", T), ("pass", O), ("eid", O)],
+            Self::Lib(Kdf::SrtpKdf) => &[
+                ("properties", T),
+                ("cipher", T),
+                ("key", O),
+                ("salt", O),
+                ("label", U32),
+                ("kdr", U32),
+                ("index", O),
+            ],
+            Self::Lib(Kdf::Krb5Kdf) => &[
+                ("properties", T),
+                ("cipher", T),
+                ("key", O),
+                ("constant", O),
+            ],
+            Self::Lib(Kdf::HmacDrbgKdf) => &[
+                ("properties", T),
+                ("digest", T),
+                ("entropy", O),
+                ("nonce", O),
             ],
             Self::Lib(Kdf::Scrypt) => &[
                 ("properties", T),
@@ -393,7 +456,7 @@ enum MacChoice {
     Hmac,
     Kmac128,
     Kmac256,
-    /// CMAC, which oxi-ssl-hash's KBKDF does not run.
+    /// CMAC, over the cipher `cipher` names.
     Cmac,
     /// A MAC the KDF does not take, which it refuses when deriving.
     Other,
@@ -423,10 +486,18 @@ impl Setup {
     /// the oracle's KDF refuses there.
     fn new(kind: KdfKind, given: Given) -> Option<Self> {
         let digest = match given.text("digest") {
+            // PKCS12KDF and SNMPKDF take an XOF and fail as they derive.
+            Some(name) if matches!(kind, KdfKind::Pkcs12 | KdfKind::Lib(Kdf::SnmpKdf)) => Some(
+                std::str::from_utf8(name)
+                    .ok()
+                    .and_then(Algorithm::from_name)?,
+            ),
             Some(name) => Some(digest_named(name)?),
             None => None,
         };
-        if given.has("properties") && (given.has("digest") || given.has("mac")) {
+        if given.has("properties")
+            && (given.has("digest") || given.has("mac") || given.has("cipher"))
+        {
             return None;
         }
         let digest = match kind {
@@ -489,8 +560,14 @@ impl Setup {
                     Some(name) => Some(mac_named(name).filter(|mac| *mac != MacChoice::Other)?),
                     None => None,
                 };
+                // CMAC takes its cipher as it is set: a CBC cipher.
+                let cmac_cipher = match (mac, given.text("cipher")) {
+                    (Some(MacChoice::Cmac), Some(name)) => Some(cmac_cipher(name)?),
+                    _ => None,
+                };
                 // The oracle keys its MAC as soon as it has both, so an
-                // HMAC with no digest or a KMAC key out of range fails here.
+                // HMAC with no digest, a KMAC key out of range, or a CMAC
+                // with no cipher or a key of the wrong length fails here.
                 if let (Some(mac), Some(key)) = (mac, given.octets("key")) {
                     let keyed = match mac {
                         MacChoice::Hmac => digest.is_some(),
@@ -498,7 +575,8 @@ impl Setup {
                             (oxi_ssl::hash::kmac::MIN_KEY_LEN..=oxi_ssl::hash::kmac::MAX_KEY_LEN)
                                 .contains(&key.len())
                         }
-                        _ => true,
+                        MacChoice::Cmac => cmac_cipher.is_some_and(|c| c.key_len == key.len()),
+                        MacChoice::Other => true,
                     };
                     if !keyed {
                         return None;
@@ -517,6 +595,59 @@ impl Setup {
                         .and_then(KeyWrap::from_name)?;
                 }
             }
+            KdfKind::Lib(Kdf::Tls13Kdf) if !given.is_empty() => {
+                // TLS13-KDF takes one step: HKDF's both-steps mode, the
+                // default, fails when any parameter is set, and when none
+                // is, as it derives.
+                let mode = given.text("mode").and_then(hkdf_mode)?;
+                if mode == HkdfMode::Both {
+                    return None;
+                }
+            }
+            KdfKind::Lib(Kdf::Ikev2Kdf) => {
+                if digest.is_some_and(|digest| !IKEV2_DIGESTS.contains(&digest))
+                    || given
+                        .number("mode")
+                        .is_some_and(|mode| !(0..=2).contains(&mode))
+                    || ["ni", "nr"].iter().any(|name| {
+                        given
+                            .octets(name)
+                            .is_some_and(|nonce| !(8..=256).contains(&nonce.len()))
+                    })
+                {
+                    return None;
+                }
+            }
+            KdfKind::Lib(Kdf::SnmpKdf) => {
+                if given.octets("pass").is_some_and(|pass| pass.len() < 8) {
+                    return None;
+                }
+            }
+            KdfKind::Lib(Kdf::SrtpKdf) => {
+                let cipher = match given.text("cipher") {
+                    Some(name) => Some(srtp_cipher(name)?),
+                    None => None,
+                };
+                if let (Some(cipher), Some(key)) = (cipher, given.octets("key"))
+                    && key.len() != cipher.key_len
+                {
+                    return None;
+                }
+                let kdr_ok = |kdr: i128| kdr == 0 || (kdr <= 1 << 24 && kdr.count_ones() == 1);
+                if given
+                    .octets("salt")
+                    .is_some_and(|salt| salt.len() < srtpkdf::SALT_LEN)
+                    || given.number("kdr").is_some_and(|kdr| !kdr_ok(kdr))
+                    || given.number("label").is_some_and(|label| label > 7)
+                {
+                    return None;
+                }
+            }
+            KdfKind::Lib(Kdf::Krb5Kdf) => {
+                if let Some(name) = given.text("cipher") {
+                    known_cipher(name)?;
+                }
+            }
             KdfKind::Lib(Kdf::Argon2i | Kdf::Argon2d | Kdf::Argon2id) => {
                 if let Some(version) = given.number("version") {
                     Version::from_number(u32::try_from(version).ok()?)?;
@@ -531,7 +662,7 @@ impl Setup {
                     return None;
                 }
             }
-            KdfKind::Lib(_) => {}
+            KdfKind::Pkcs12 | KdfKind::Lib(_) => {}
         }
         Some(Self {
             kind,
@@ -586,10 +717,11 @@ impl Setup {
                     r: u32::try_from(number("r", u64::from(defaults.r))?).ok()?,
                     p: u32::try_from(number("p", u64::from(defaults.p))?).ok()?,
                 };
-                let oracle_limits = scrypt::Limits::default();
+                // The oracle bounds the memory alone, 1025 MiB by default;
+                // the work N r p is the caller's to choose, as there.
                 let limits = scrypt::Limits {
-                    max_memory: number("maxmem_bytes", oracle_limits.max_memory)?,
-                    ..oracle_limits
+                    max_memory: number("maxmem_bytes", scrypt::Limits::default().max_memory)?,
+                    max_work: u64::MAX,
                 };
                 scrypt::derive(pass, salt, &params, &limits, out).ok()
             }
@@ -661,6 +793,23 @@ impl Setup {
                     Some(Some(MacChoice::Kmac256)) => {
                         kbkdf::derive_kmac256(key, label, context, out).ok()
                     }
+                    Some(Some(MacChoice::Cmac)) => {
+                        let params = kbkdf::Params {
+                            mode,
+                            label,
+                            context,
+                            iv,
+                            use_l: flag("use-l", true),
+                            use_separator: flag("use-separator", true),
+                            counter_bits: u32::try_from(given.number("r").unwrap_or(32)).ok()?,
+                        };
+                        let cipher = cmac_cipher(given.text("cipher")?)?;
+                        match keyed_cipher(cipher.family, key)? {
+                            Keyed::Wide(cipher) => kbkdf::derive_cmac(&*cipher, &params, out),
+                            Keyed::Narrow(cipher) => kbkdf::derive_cmac_64(&*cipher, &params, out),
+                        }
+                        .ok()
+                    }
                     _ => None,
                 }
             }
@@ -728,9 +877,227 @@ impl Setup {
                 )
                 .ok()
             }
+            KdfKind::Pkcs12 => {
+                let (pass, salt) = (octets("pass")?, octets("salt")?);
+                if pass.is_empty() && salt.is_empty() {
+                    return None;
+                }
+                // Zero iterations count as one; the purpose byte is the
+                // number's low byte.
+                let iterations = u32::try_from(given.number("iter").unwrap_or(1).max(1)).ok()?;
+                let id = (given.number("id").unwrap_or(0) & 0xff) as u8;
+                oxi_ssl::pkcs::pkcs12::derive_key(self.digest?, id, pass, salt, iterations, out)
+                    .ok()
+            }
+            KdfKind::Lib(Kdf::Tls13Kdf) => {
+                let digest = self.digest?;
+                let prefix = octets("prefix").unwrap_or_default();
+                let label = octets("label").unwrap_or_default();
+                match given.text("mode").and_then(hkdf_mode)? {
+                    HkdfMode::Extract => {
+                        let salt = octets("salt").unwrap_or_default();
+                        tls13_kdf::extract_dyn(digest, salt, prefix, label, octets("key"), out).ok()
+                    }
+                    HkdfMode::Expand => {
+                        let data = octets("data").unwrap_or_default();
+                        tls13_kdf::expand_dyn(digest, octets("key")?, prefix, label, data, out).ok()
+                    }
+                    HkdfMode::Both => None,
+                }
+            }
+            KdfKind::Lib(Kdf::Ikev2Kdf) => self.ikev2(out),
+            KdfKind::Lib(Kdf::SnmpKdf) => {
+                snmpkdf::derive_dyn(self.digest?, octets("pass")?, octets("eid")?, out).ok()
+            }
+            KdfKind::Lib(Kdf::SrtpKdf) => self.srtp(out),
+            KdfKind::Lib(Kdf::Krb5Kdf) => self.krb5(out),
+            KdfKind::Lib(Kdf::HmacDrbgKdf) => {
+                let (entropy, nonce) = (octets("entropy")?, octets("nonce")?);
+                hmac_drbg::derive_dyn(self.digest?, entropy, nonce, out).ok()
+            }
             KdfKind::Lib(_) => None,
         }
     }
+
+    /// IKEV2KDF: SKEYSEED (mode 0, the default) from the shared secret and
+    /// nonces; the keying material (mode 1) of the IKE SA from SKEYSEED
+    /// (`seed`) when an SPI is given, else of a child SA from `key`, SK_d,
+    /// with a new shared secret or none; or the rekeyed SKEYSEED (mode 2)
+    /// from SK_d and the new shared secret. As the oracle checks them, a
+    /// shared secret is 28 to 1,024 bytes, SKEYSEED and SK_d a hash length
+    /// when they key a single PRF, and keying material a hash length to
+    /// 2,048 bytes; an empty value counts as none, but an SPI given empty
+    /// still asks for the IKE SA.
+    fn ikev2(&self, out: &mut [u8]) -> Option<()> {
+        let given = &self.given;
+        let present = |name| given.octets(name).filter(|value| !value.is_empty());
+        let digest = self.digest?;
+        let (ni, nr) = (given.octets("ni")?, given.octets("nr")?);
+        let len = digest.output_len();
+        let secret = || ikev2_secret(present("secret")?);
+        match given.number("mode").unwrap_or(0) {
+            0 => ikev2kdf::skeyseed_dyn(digest, &secret()?, ni, nr, out).ok(),
+            1 => {
+                if !(len..=2048).contains(&out.len()) {
+                    return None;
+                }
+                if given.has("spii") || given.has("spir") {
+                    let (spii, spir) = (present("spii")?, present("spir")?);
+                    if present("secret").is_some() {
+                        return None;
+                    }
+                    let seed = present("seed").filter(|seed| seed.len() == len)?;
+                    ikev2kdf::prf_plus_dyn(digest, seed, &[ni, nr, spii, spir], out).ok()
+                } else {
+                    let key = present("key")?;
+                    match present("secret") {
+                        Some(_) => {
+                            let secret = secret()?;
+                            ikev2kdf::prf_plus_dyn(digest, key, &[&secret, ni, nr], out).ok()
+                        }
+                        None => ikev2kdf::prf_plus_dyn(digest, key, &[ni, nr], out).ok(),
+                    }
+                }
+            }
+            _ => {
+                let key = present("key").filter(|key| key.len() == len)?;
+                ikev2kdf::rekey_skeyseed_dyn(digest, key, &secret()?, ni, nr, out).ok()
+            }
+        }
+    }
+
+    /// SRTPKDF: the key the label names, its length by the label (the
+    /// cipher's key for 0, 3 and 6, 20 bytes for 1 and 4, 14 for the
+    /// salts), written at the start of the output with zeros after it. The
+    /// oracle leaves the rest of its buffer unwritten, so its tail is
+    /// whatever the allocation held: zeros when it is fresh. The index, cut to 6 bytes or to SRTCP's 4,
+    /// divided by the key derivation rate, gives `r` when both are set.
+    fn srtp(&self, out: &mut [u8]) -> Option<()> {
+        let given = &self.given;
+        let cipher = srtp_cipher(given.text("cipher")?)?;
+        let key = given.octets("key")?;
+        let salt: &[u8; srtpkdf::SALT_LEN] = given
+            .octets("salt")?
+            .get(..srtpkdf::SALT_LEN)?
+            .try_into()
+            .ok()?;
+        let label = u8::try_from(given.number("label").unwrap_or(0)).ok()?;
+        let len = match label {
+            0 | 3 | 6 => cipher.key_len,
+            1 | 4 => 20,
+            _ => 14,
+        };
+        let r_len = if matches!(label, 3..=5) { 4 } else { 6 };
+        let kdr = u64::try_from(given.number("kdr").unwrap_or(0)).ok()?;
+        let index = given.octets("index").unwrap_or_default();
+        let r = if kdr == 0 || index.is_empty() {
+            0
+        } else {
+            let index = index.get(..r_len)?;
+            index
+                .iter()
+                .fold(0u64, |acc, &byte| acc << 8 | u64::from(byte))
+                >> kdr.trailing_zeros()
+        };
+        let (key_out, rest) = out.split_at_mut_checked(len)?;
+        srtpkdf::derive(key, salt, label, &r.to_be_bytes()[8 - r_len..], key_out).ok()?;
+        rest.fill(0);
+        Some(())
+    }
+
+    /// KRB5KDF: DR over the cipher, CBC or ECB, as long as the cipher's
+    /// key; with DES-EDE3-CBC, 21 bytes give DR and 24 its random-to-key.
+    fn krb5(&self, out: &mut [u8]) -> Option<()> {
+        let given = &self.given;
+        let cipher = known_cipher(given.text("cipher")?)?;
+        let (key, constant) = (given.octets("key")?, given.octets("constant")?);
+        if key.len() != cipher.key_len || !matches!(cipher.mode, Mode::Cbc | Mode::Ecb) {
+            return None;
+        }
+        let des3_cbc = cipher.family == Family::DesEde3 && cipher.mode == Mode::Cbc;
+        match keyed_cipher(cipher.family, key)? {
+            Keyed::Wide(cipher) if out.len() == key.len() => {
+                krb5kdf::derive(&*cipher, constant, out).ok()
+            }
+            Keyed::Narrow(cipher) if des3_cbc && out.len() == 24 => {
+                let mut random = Zeroizing::new([0u8; 21]);
+                krb5kdf::derive_64(&*cipher, constant, &mut *random).ok()?;
+                let out: &mut [u8; 24] = out.try_into().ok()?;
+                krb5kdf::des3_random_to_key(&random, out);
+                Some(())
+            }
+            Keyed::Narrow(cipher) if out.len() == key.len() || (des3_cbc && out.len() == 21) => {
+                krb5kdf::derive_64(&*cipher, constant, out).ok()
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The lengths the oracle's IKEV2KDF pads a shared secret to, with zeros
+/// in front: those of the ECDH and MODP groups' secrets, from P-256's to
+/// the 8192-bit group's.
+const IKEV2_SECRET_LENGTHS: [usize; 9] = [32, 48, 66, 128, 256, 384, 512, 768, 1024];
+
+/// A shared secret of 28 to 1,024 bytes, padded to the next of
+/// [`IKEV2_SECRET_LENGTHS`] as the oracle pads it; `None` for any other.
+fn ikev2_secret(secret: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    if secret.len() < 28 {
+        return None;
+    }
+    let len = *IKEV2_SECRET_LENGTHS
+        .iter()
+        .find(|&&len| len >= secret.len())?;
+    let mut padded = Zeroizing::new(vec![0u8; len]);
+    padded[len - secret.len()..].copy_from_slice(secret);
+    Some(padded)
+}
+
+/// The hashes IKEV2KDF takes.
+const IKEV2_DIGESTS: [Algorithm; 5] = [
+    Algorithm::Sha1,
+    Algorithm::Sha224,
+    Algorithm::Sha256,
+    Algorithm::Sha384,
+    Algorithm::Sha512,
+];
+
+/// A cipher `enc` knows, by any of its names; `None` for any other, which
+/// the oracle fails to fetch as the parameter is set.
+fn known_cipher(name: &[u8]) -> Option<&'static Cipher> {
+    match Lookup::find(name) {
+        Lookup::Cipher(cipher) => Some(cipher),
+        _ => None,
+    }
+}
+
+/// The AES-CTR cipher SRTPKDF takes.
+fn srtp_cipher(name: &[u8]) -> Option<&'static Cipher> {
+    known_cipher(name).filter(|cipher| cipher.family == Family::Aes && cipher.mode == Mode::Ctr)
+}
+
+/// The CBC cipher KBKDF's CMAC takes.
+fn cmac_cipher(name: &[u8]) -> Option<&'static Cipher> {
+    known_cipher(name)
+        .filter(|cipher| cipher.mode == Mode::Cbc && cipher.family != Family::ChaCha20)
+}
+
+/// A block cipher keyed for a KDF, by its block size.
+enum Keyed {
+    Wide(Box<dyn BlockCipher>),
+    Narrow(Box<dyn BlockCipher<8>>),
+}
+
+/// `family` keyed with `key`, which must be one of its lengths.
+fn keyed_cipher(family: Family, key: &[u8]) -> Option<Keyed> {
+    Some(match family {
+        Family::Aes => Keyed::Wide(Box::new(Aes::new(key).ok()?)),
+        Family::Camellia => Keyed::Wide(Box::new(Camellia::new(key).ok()?)),
+        Family::Aria => Keyed::Wide(Box::new(Aria::new(key).ok()?)),
+        Family::DesEde3 => Keyed::Narrow(Box::new(DesEde3::new(key.try_into().ok()?))),
+        Family::DesEde => Keyed::Narrow(Box::new(DesEde::new(key.try_into().ok()?))),
+        Family::ChaCha20 => return None,
+    })
 }
 
 /// HKDF's modes (RFC 5869): both steps, or one.

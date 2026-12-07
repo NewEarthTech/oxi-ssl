@@ -1,12 +1,17 @@
-# SSKDF, the X9.63 and X9.42 KDFs, KBKDF with HMAC, SSHKDF, HKDF, PBKDF2,
-# and EVP_BytesToKey over their secrets and into the derived keys, rooted at
-# the bodies their stack wipes run, which take the lengths and parameters as
-# parameters (the bodies are kept out of line for that). HKDF is rooted for
-# SHA-256 and SHA-384, the hashes of TLS 1.3, with the salt named too: TLS
-# 1.3 extracts with a derived secret as the salt. PBKDF2 is rooted for
-# SHA-1 and SHA-256, the PRFs of PKCS #5 keys, and EVP_BytesToKey for MD5,
-# which legacy PEM encryption uses, and SHA-256, `openssl enc`'s default.
-# The scope is the eight files: which of them hold code that touches a
+# SSKDF, the X9.63 and X9.42 KDFs, KBKDF with HMAC, SSHKDF, HKDF, TLS 1.3's
+# derivations, PBKDF2, EVP_BytesToKey, and the IKEv2, SNMP, and HMAC_DRBG
+# KDFs over their secrets and into the derived keys, rooted at the bodies
+# their stack wipes run, which take the lengths and parameters as
+# parameters (the bodies are kept out of line for that). HKDF and TLS 1.3's
+# derived extract are rooted for SHA-256 and SHA-384, the hashes of TLS
+# 1.3, with the salt named too: TLS 1.3 extracts with a derived secret as
+# the salt. PBKDF2 is rooted for SHA-1 and SHA-256, the PRFs of PKCS #5
+# keys, and EVP_BytesToKey for MD5, which legacy PEM encryption uses, and
+# SHA-256, `openssl enc`'s default. IKEv2's PRF and prf+ take their message
+# and seed as lists of slices (`&message.0`, `&seed.0`), which hold the
+# shared secret, and so do HMAC_DRBG's update inputs. The KDFs over a block
+# cipher (KBKDF over CMAC, SRTP, Kerberos 5) are in kdf-ciphers.scan. The
+# scope is the files these live in: which of them hold code that touches a
 # secret after inlining depends on the hash and the target, and HMAC and
 # the compression functions have scans of their own.
 package oxi-ssl-hash
@@ -18,6 +23,10 @@ scope oxi-ssl-hash/src/sshkdf.rs
 scope oxi-ssl-hash/src/hkdf.rs
 scope oxi-ssl-hash/src/pbkdf2.rs
 scope oxi-ssl-hash/src/bytes_to_key.rs
+scope oxi-ssl-hash/src/tls13_kdf.rs
+scope oxi-ssl-hash/src/ikev2kdf.rs
+scope oxi-ssl-hash/src/snmpkdf.rs
+scope oxi-ssl-hash/src/hmac_drbg.rs
 strict-calls
 root 5sskdf11hash_blocksNtNtB4_4sha26Sha256E:secret.0,out.0
 root 5sskdf11hmac_blocksNtNtB4_4sha26Sha256E:secret.0,out.0
@@ -38,3 +47,15 @@ root 6pbkdf26blocksNtNtB4_4sha14Sha1E:password.0,key.0
 root 6pbkdf26blocksNtNtB4_4sha26Sha256E:password.0,key.0
 root 12bytes_to_key6blocksNtNtB4_3md53Md5E:password.0,out.0
 root 12bytes_to_key6blocksNtNtB4_4sha26Sha256E:password.0,out.0
+root 9tls13_kdf15derived_extractNtNtB4_4sha26Sha256E:salt.0,#4,prk
+root 9tls13_kdf15derived_extractNtNtB4_4sha26Sha384E:salt.0,#4,prk
+root 8ikev2kdf3prfNtNtB4_4sha26Sha256E:key.0,&message.0,out
+root 8ikev2kdf3prfNtNtB4_4sha26Sha512E:key.0,&message.0,out
+root 8ikev2kdf15prf_plus_blocksNtNtB4_4sha26Sha256E:key.0,&seed.0,out.0
+root 8ikev2kdf15prf_plus_blocksNtNtB4_4sha14Sha1E:key.0,&seed.0,out.0
+root 7snmpkdf13localized_keyNtNtB4_4sha14Sha1E:password.0,out
+root 7snmpkdf13localized_keyNtNtB4_4sha26Sha256E:password.0,out
+root 9hmac_drbg11instantiateNtNtB4_4sha26Sha256E:state,&seed.0
+root 9hmac_drbg6updateNtNtB4_4sha26Sha256E:state,&provided.0
+root 9hmac_drbg8generateNtNtB4_4sha26Sha256E:state,additional.0,out.0
+root 9hmac_drbg8generateNtNtB4_4sha26Sha512E:state,additional.0,out.0

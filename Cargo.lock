@@ -194,6 +194,7 @@ dependencies = [
 name = "oxi-ssl-hash"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "oxi-ssl-symm",
  "subtle",
  "zeroize",
 ]

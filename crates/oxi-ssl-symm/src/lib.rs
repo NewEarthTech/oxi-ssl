@@ -95,7 +95,8 @@
 //! [`cbc_cts_encrypt`] and [`cbc_cts_decrypt`] run CBC with ciphertext
 //! stealing (CS1, CS2, CS3) on one message in place; [`AesKw`] and
 //! [`AesKwp`] wrap keys (SP 800-38F, RFC 3394, RFC 5649); [`AesXts`] encrypts
-//! a disk sector's data unit (SP 800-38E); [`Cmac`] is the MAC of SP 800-38B.
+//! a disk sector's data unit (SP 800-38E); [`Cmac`] is the MAC of SP 800-38B,
+//! and [`Cmac64`] the same over Triple DES's 64-bit blocks.
 //! Every mode `openssl enc` runs matches it byte for byte.
 //!
 //! ```
@@ -171,7 +172,7 @@ pub use ccm::{Aes128Ccm, Aes192Ccm, Aes256Ccm, AesCcm, Aria128Ccm, Aria192Ccm, A
 pub use cfb::{Cfb, Cfb1, Cfb8, Cfb64, Cfb128};
 pub use chacha20::{ChaCha20, chacha20_block};
 pub use chacha20poly1305::ChaCha20Poly1305;
-pub use cmac::Cmac;
+pub use cmac::{Cmac, Cmac64};
 pub use ctr::Ctr;
 pub use cts::{CtsMode, cbc_cts_decrypt, cbc_cts_encrypt};
 pub use des::{DesEde, DesEde3};

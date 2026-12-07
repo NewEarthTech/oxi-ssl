@@ -1,6 +1,7 @@
 //! Finite-field Diffie-Hellman (NIST SP 800-56A Rev. 3, PKCS #3, ANSI
-//! X9.42): the named groups of RFC 7919, RFC 3526, and RFC 5114, key
-//! generation, and key agreement with full public-key validation.
+//! X9.42): the named groups of RFC 7919, RFC 3526, and RFC 5114, safe-prime
+//! parameter generation ([`Params::generate_safe_prime`]), key generation,
+//! and key agreement with full public-key validation.
 //!
 //! ```
 //! use oxi_ssl_pkey::dh::{Group, PrivateKey};
@@ -67,10 +68,12 @@
 //! [`STACK_WORDS`] 64-bit words below the method's frame.
 
 mod constants;
+mod generate;
 mod group;
 mod key;
 mod params;
 
+pub use generate::generated_private_bits;
 pub use group::Group;
 pub use key::{PrivateKey, PublicKey, SecretBytes, SharedSecret};
 pub use params::Params;

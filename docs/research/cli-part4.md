@@ -18,7 +18,7 @@ The steps, each error ending the run: the options (`mac: Missing argument: MAC n
 
 The MAC prints as upper-case hex and a newline on stdout, and without the newline into `-out`; `-binary` writes the bytes. GMAC with no IV draws a random 12-byte one, so its tag cannot be checked; oxi-ssl draws one too. `-provider base` alone loads no MAC (`Invalid MAC name HMAC`); `-propquery` is matched against the default provider's properties, `provider=default` and `fips=no`.
 
-Pending: CMAC over `DES-EDE3-CBC`, since oxi-ssl-symm's CMAC takes 16-byte blocks only; HMAC over SM3.
+Pending: HMAC over SM3. CMAC over Triple DES (`DES-EDE3-CBC`, `DES-EDE-CBC`) runs since `docs/research/kdf-mac-gaps.md`.
 
 ## `kdf`
 
@@ -26,7 +26,7 @@ The steps: the options (`-keylen` is a positive number; a missing or extra name 
 
 What fails as the parameters are set rather than when deriving: an unknown or XOF digest; HKDF and KBKDF mode names (EXTRACT_AND_EXPAND, EXTRACT_ONLY, EXPAND_ONLY; COUNTER, FEEDBACK, any case); PBKDF2 `iter:0`, and with `pkcs5` 0 or less (SP 800-132's lower bounds) a salt under 16 bytes or fewer than 1,000 iterations, the key under 14 bytes failing when deriving; scrypt `n` not a power of two from 2, `r:0`, `p:0`, `maxmem_bytes:0`; SSKDF `maclen:0` and an unknown MAC; SSHKDF a `type` other than one letter A to F; KBKDF `r` other than 8, 16, 24 and 32, a MAC it does not take, and, once both a MAC and a key are set, HMAC with no digest or a KMAC key outside 4 to 512 bytes; X9.42 an unknown `cekalg`; Argon2 `iter:0`, `lanes:0`, `threads:0`, `memcost` under 8, `size` under 4, a salt under 8 bytes, a `version` other than 16 and 19. Missing inputs fail when deriving, as do KBKDF's counter mode with a `seed` and Argon2 with more than one thread, since `kdf` sets no thread pool. HKDF-SHA256, -SHA384 and -SHA512 fix the digest and take no `digest`.
 
-Differences: KBKDF with `r:8` derives 256 blocks in the oracle, where NIST SP 800-108 Rev. 1 section 4 allows 2^r − 1, and oxi-ssl-hash refuses it. Pending, since oxi-ssl-hash lacks them: TLS13-KDF, PKCS12KDF, IKEV2KDF, SNMPKDF, SRTPKDF, KRB5KDF, HMAC-DRBG-KDF, and KBKDF over CMAC.
+Differences: KBKDF with `r:8` derives 256 blocks in the oracle, where NIST SP 800-108 Rev. 1 section 4 allows 2^r − 1, and oxi-ssl-hash refuses it. TLS13-KDF, PKCS12KDF, IKEV2KDF, SNMPKDF, SRTPKDF, KRB5KDF, HMAC-DRBG-KDF and KBKDF over CMAC run since, as `docs/research/kdf-mac-gaps.md` describes, and so does scrypt past 2^24 blocks of work, bounded by `maxmem_bytes` alone as in the oracle.
 
 ## `ciphers`
 
@@ -61,7 +61,7 @@ Difference: BER. Five revocation fixtures hold extension values in BER (indefini
 The steps: the options and `numbits`, read as an `int` option (`Value "X" outside integer range`; zero or less gives only the usage hint; more than one parameter is `Extra option` naming the first); the `-rand` files; then the parameters are made (`Warning, input file F ignored` with `-in`, `Generating DH parameters, N bit long safe prime` unless `-quiet`, the last of `-quiet` and `-verbose` winning, `dhparam: Generating DH key parameters failed`) or read (`Error, unable to load parameters`; with `-dsaparam`, `Error, unable to load DSA parameters`) from the first PEM block, or DER with `-inform DER`; the output opens; `-check` prints `DH parameters appear to be ok.` or `Error, invalid parameters generated` (exit 1) on stderr; `-text` (the `pkeyparam` dump indented by four), then the parameters unless `-noout`.
 
 Differences:
-- DH_GENERATE: the oracle generates a new random safe prime of `numbits` bits. oxi-ssl's DH library generates no parameters, so `dhparam` gives the named safe-prime group of that size with the generator 2 (RFC 7919's from 2048 to 8192 bits, RFC 3526's for 1536), which RFC 7919 section 1 recommends over parameters made for one use, and refuses any other size or generator as the oracle refuses a size it cannot generate.
+- Generation: `dhparam` generates a new random safe prime of `numbits` bits with the generator asked for, as the oracle does, since `docs/research/kdf-mac-gaps.md`; it prints none of the oracle's random progress characters.
 - DH_LOAD: the DH library refuses at load parameters the oracle loads and only `-check` calls invalid (`docs/research/dh-oracle.md`).
 - DSA: no DSA, so `-dsaparam` reads and generates nothing.
 

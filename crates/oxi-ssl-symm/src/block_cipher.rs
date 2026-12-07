@@ -94,9 +94,10 @@ pub(crate) mod sealed {
 /// Camellia, and ARIA, and 8 bytes for Triple DES; or a reference to one.
 /// The trait is sealed.
 ///
-/// CBC, CFB with full-block, 8-bit, and 1-bit segments, and OFB run over
-/// either block size. CTR, CBC with ciphertext stealing, the AEADs, key wrap,
-/// CMAC, and XTS take 16-byte blocks.
+/// CBC, CFB with full-block, 8-bit, and 1-bit segments, OFB, and CMAC
+/// ([`Cmac`](crate::Cmac), [`Cmac64`](crate::Cmac64)) run over either block
+/// size. CTR, CBC with ciphertext stealing, the AEADs, key wrap, and XTS
+/// take 16-byte blocks.
 pub trait BlockCipher<const N: usize = BLOCK_SIZE>: sealed::Sealed + sealed::Width<N> {
     /// Encrypt each block in place.
     fn encrypt_blocks(&self, blocks: &mut [[u8; N]]);
@@ -277,13 +278,15 @@ macro_rules! block_cipher {
 
 block_cipher!(Aes128, Aes192, Aes256, Aes);
 
-impl<C: sealed::Sealed> sealed::Sealed for &C {}
+impl<C: sealed::Sealed + ?Sized> sealed::Sealed for &C {}
 
-/// A reference to a block cipher is one, for each block size.
+/// A reference to a block cipher is one, for each block size, a
+/// `&dyn BlockCipher` included, so a mode can run over a cipher chosen at
+/// run time.
 macro_rules! by_reference {
     ($($n:expr),*) => {
         $(
-            impl<C: BlockCipher<{ $n }>> BlockCipher<{ $n }> for &C {
+            impl<C: BlockCipher<{ $n }> + ?Sized> BlockCipher<{ $n }> for &C {
                 fn encrypt_blocks(&self, blocks: &mut [[u8; $n]]) {
                     (**self).encrypt_blocks(blocks);
                 }

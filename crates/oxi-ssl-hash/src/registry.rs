@@ -89,6 +89,18 @@ pub enum Kdf {
     Argon2d,
     /// Argon2id ([`argon2`](crate::argon2)).
     Argon2id,
+    /// TLS 1.3's derivations ([`tls13_kdf`](crate::tls13_kdf)).
+    Tls13Kdf,
+    /// The IKEv2 KDF ([`ikev2kdf`](crate::ikev2kdf)).
+    Ikev2Kdf,
+    /// The SNMP password-to-key KDF ([`snmpkdf`](crate::snmpkdf)).
+    SnmpKdf,
+    /// The SRTP KDF ([`srtpkdf`](crate::srtpkdf)).
+    SrtpKdf,
+    /// The Kerberos 5 KDF ([`krb5kdf`](crate::krb5kdf)).
+    Krb5Kdf,
+    /// HMAC_DRBG as a KDF ([`hmac_drbg`](crate::hmac_drbg)).
+    HmacDrbgKdf,
 }
 
 impl Kdf {
@@ -106,6 +118,12 @@ impl Kdf {
         Self::Argon2i,
         Self::Argon2d,
         Self::Argon2id,
+        Self::Tls13Kdf,
+        Self::Ikev2Kdf,
+        Self::SnmpKdf,
+        Self::SrtpKdf,
+        Self::Krb5Kdf,
+        Self::HmacDrbgKdf,
     ];
 
     /// The names OpenSSL 4.1.1 lists for the KDF, its own name first, and
@@ -124,6 +142,12 @@ impl Kdf {
             Self::Argon2i => &["ARGON2I"],
             Self::Argon2d => &["ARGON2D"],
             Self::Argon2id => &["ARGON2ID"],
+            Self::Tls13Kdf => &["TLS13-KDF"],
+            Self::Ikev2Kdf => &["IKEV2KDF"],
+            Self::SnmpKdf => &["SNMPKDF"],
+            Self::SrtpKdf => &["SRTPKDF"],
+            Self::Krb5Kdf => &["KRB5KDF"],
+            Self::HmacDrbgKdf => &["HMAC-DRBG-KDF"],
         }
     }
 
@@ -167,7 +191,8 @@ mod tests {
             }
         }
         assert_eq!(Mac::from_name("CMAC"), None);
-        assert_eq!(Kdf::from_name("TLS13-KDF"), None);
+        assert_eq!(Kdf::from_name("tls13-kdf"), Some(Kdf::Tls13Kdf));
+        assert_eq!(Kdf::from_name("PKCS12KDF"), None);
         assert_eq!(
             Kdf::from_name("X942KDF").map(Kdf::name),
             Some("X942KDF-ASN1")
