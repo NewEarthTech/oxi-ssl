@@ -124,6 +124,10 @@ PK14	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/pfx.rs	after	1	let (plaintext, valid) =
 T1	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	let ikm = ikm.unwrap_or(&zeros[..self.suite.hash_len()]);	ikm.first().copied().unwrap_or(0)
 T2	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	self.expand_label(label, context, next.as_mut_bytes())?;	next.as_bytes()[0]
 T4	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {	inner.first().copied().unwrap_or(0)
+T10	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	let nonzero = !any.ct_eq(&0);	any as u8
+T11	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	let tail_at = rest_at + 8 * rest_words.len() as u64;	last_word_at as u8
+T12	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	let tail_at = rest_at + 8 * rest_words.len() as u64;	last_word as u8
+T13	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	last_block_at.conditional_assign(&rest_at, nonzero);	last_block_at as u8
 T5	tls-ticket	tls	oxi-ssl-tls/src/resumption.rs	after	1	let suite = CipherSuite::from_code(code)?;	body.first().copied().unwrap_or(0)
 T6	tls-key-schedule	tls	oxi-ssl-tls/src/resumption.rs	after	1	secret.copy_from_slice(psk);	psk[0]
 T7	tls-key-schedule	tls	oxi-ssl-tls/src/group.rs	after	1	.copy_from_slice(kem_secret.as_bytes());	secret.as_bytes()[0]	in: complete
