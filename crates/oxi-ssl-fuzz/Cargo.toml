@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 oxi-ssl-asn1 = { path = "../oxi-ssl-asn1" }
+oxi-ssl-bignum = { path = "../oxi-ssl-bignum" }
 oxi-ssl-cli = { path = "../oxi-ssl-cli" }
 oxi-ssl-cms = { path = "../oxi-ssl-cms" }
 oxi-ssl-ocsp = { path = "../oxi-ssl-ocsp" }
