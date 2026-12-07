@@ -230,6 +230,15 @@ fn sized<const N: usize>(bytes: &[u8]) -> Result<&[u8; N], Error> {
     bytes.try_into().map_err(|_| Error::WrongSecretLength)
 }
 
+/// A salt or IV of `N` bytes, copied into a box of its own.
+///
+/// Never inlined, so the bytes pass through registers only here: inlined
+/// into [`Protection::new`], the copy left the salt (or the first eight
+/// bytes of a ChaCha20-Poly1305 IV) in the register that the constructor's
+/// shared exit then stored into the unused last word of every variant
+/// shorter than `Cbc`, and from there into each state that held the
+/// protection, as freed blocks showed in release builds.
+#[inline(never)]
 fn boxed<const N: usize>(bytes: &[u8]) -> Result<Box<[u8; N]>, Error> {
     let mut out = Box::new([0u8; N]);
     out.copy_from_slice(sized::<N>(bytes)?);

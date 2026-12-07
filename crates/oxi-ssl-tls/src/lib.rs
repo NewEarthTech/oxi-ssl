@@ -109,6 +109,7 @@ mod group;
 mod handshake;
 mod key_schedule;
 mod message;
+mod message_log;
 mod record;
 mod resumption;
 mod server;
@@ -136,6 +137,7 @@ pub use key_schedule::{
     BinderKey, EarlySecret, ExporterSecret, FinishedKey, HandshakeSecret, MainSecret, PskKind,
     ResumptionPsk, ResumptionSecret, TrafficKeys, TrafficSecret, VerifyData, hkdf_expand_label,
 };
+pub use message_log::{Direction, Message, MessageCallback, MessageKind};
 pub use record::{
     ContentType, HEADER_LEN, LEGACY_VERSION, MAX_CIPHERTEXT_LEN, MAX_INNER_PLAINTEXT_LEN,
     MAX_PLAINTEXT_LEN, Opener, Plaintext, Record, SealStatus, Sealer, write_plaintext,

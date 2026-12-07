@@ -5,6 +5,7 @@ mod cbc_timing;
 mod cost;
 mod early_data;
 mod hello_retry;
+mod message_callback;
 mod post_handshake;
 mod psk13;
 mod record_limit;

@@ -842,9 +842,6 @@ impl WaitServerHello {
         // server flight logs the server's secret alone, as OpenSSL's does.
         cx.log("SERVER_HANDSHAKE_TRAFFIC_SECRET", server.as_bytes());
         cx.read_key = Some(server.traffic_keys()?);
-        if self.config.middlebox_compatibility() {
-            cx.out.change_cipher_spec()?;
-        }
         cx.session.suite = Some(suite);
         cx.session.group = group;
         cx.session.version = Some(ProtocolVersion::Tls13);
@@ -1134,6 +1131,13 @@ impl WaitFinished {
         cx.log("SERVER_TRAFFIC_SECRET_0", server.as_bytes());
         cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client_traffic.as_bytes());
         cx.read_key = Some(server.traffic_keys()?);
+
+        // The compatibility change_cipher_spec goes immediately before the
+        // encrypted flight (Appendix D.4), as OpenSSL's client sends it; a
+        // client that sent 0-RTT data or a second ClientHello sent it then.
+        if config.middlebox_compatibility() {
+            cx.out.change_cipher_spec()?;
+        }
 
         // The 0-RTT data the server took ends with EndOfEarlyData under the
         // 0-RTT key (§4.6); the client's records then go under its

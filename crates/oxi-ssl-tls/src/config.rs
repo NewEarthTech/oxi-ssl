@@ -18,8 +18,8 @@ use oxi_ssl_x509::{
 
 use crate::resumption::{MAX_TICKET_LIFETIME, SessionCache, TicketKeys};
 use crate::{
-    AntiReplay, CipherSuite, Error, NamedGroup, ProtocolVersion, SessionStore, SignatureScheme,
-    TicketKey, Tls12CipherSuite,
+    AntiReplay, CipherSuite, Error, MessageCallback, NamedGroup, ProtocolVersion, SessionStore,
+    SignatureScheme, TicketKey, Tls12CipherSuite,
 };
 
 /// A point in time: seconds since the Unix epoch, as the caller's clock
@@ -453,6 +453,7 @@ struct Common {
     signature_schemes: Vec<SignatureScheme>,
     alpn_protocols: Vec<Vec<u8>>,
     key_log: Option<Arc<dyn KeyLog>>,
+    message_callback: Option<Arc<dyn MessageCallback>>,
     psk_ke: bool,
     record_size_limit: Option<u16>,
 }
@@ -470,6 +471,7 @@ impl Default for Common {
             signature_schemes: DEFAULT_SCHEMES.to_vec(),
             alpn_protocols: Vec::new(),
             key_log: None,
+            message_callback: None,
             psk_ke: false,
             record_size_limit: None,
         }
@@ -519,6 +521,15 @@ impl Common {
     pub(crate) fn offers(&self, version: ProtocolVersion) -> bool {
         self.versions.contains(&version)
     }
+
+    /// The highest version offered.
+    pub(crate) fn highest_version(&self) -> ProtocolVersion {
+        self.versions
+            .iter()
+            .copied()
+            .max_by_key(|version| version.code())
+            .unwrap_or(ProtocolVersion::Tls13)
+    }
 }
 
 fn has_duplicates<T: PartialEq>(items: &[T]) -> bool {
@@ -540,6 +551,7 @@ impl fmt::Debug for Common {
             .field("signature_schemes", &self.signature_schemes)
             .field("alpn_protocols", &self.alpn_protocols.len())
             .field("key_log", &self.key_log.is_some())
+            .field("message_callback", &self.message_callback.is_some())
             .field("psk_ke", &self.psk_ke)
             .field("record_size_limit", &self.record_size_limit)
             .finish()
@@ -697,6 +709,14 @@ impl ClientConfig {
         self.common.key_log.as_deref()
     }
 
+    pub(crate) fn message_callback(&self) -> Option<&dyn MessageCallback> {
+        self.common.message_callback.as_deref()
+    }
+
+    pub(crate) fn highest_version(&self) -> ProtocolVersion {
+        self.common.highest_version()
+    }
+
     pub(crate) fn session_store(&self) -> Option<&dyn SessionStore> {
         self.session_store.as_deref()
     }
@@ -850,6 +870,14 @@ impl ClientConfigBuilder {
     /// Where to log each connection's secrets.
     pub fn key_log(mut self, key_log: Arc<dyn KeyLog>) -> Self {
         self.config.common.key_log = Some(key_log);
+        self
+    }
+
+    /// Where to report each record header, inner content type, and
+    /// message the connections send and receive, as OpenSSL's message
+    /// callback reports them (SSL_CTX_set_msg_callback(3)).
+    pub fn message_callback(mut self, callback: Arc<dyn MessageCallback>) -> Self {
+        self.config.common.message_callback = Some(callback);
         self
     }
 
@@ -1191,6 +1219,10 @@ impl ServerConfig {
         self.common.key_log.as_deref()
     }
 
+    pub(crate) fn message_callback(&self) -> Option<&dyn MessageCallback> {
+        self.common.message_callback.as_deref()
+    }
+
     pub(crate) fn psk_ke(&self) -> bool {
         self.common.psk_ke
     }
@@ -1417,6 +1449,14 @@ impl ServerConfigBuilder {
     /// Where to log each connection's secrets.
     pub fn key_log(mut self, key_log: Arc<dyn KeyLog>) -> Self {
         self.config.common.key_log = Some(key_log);
+        self
+    }
+
+    /// Where to report each record header, inner content type, and
+    /// message the connections send and receive, as OpenSSL's message
+    /// callback reports them (SSL_CTX_set_msg_callback(3)).
+    pub fn message_callback(mut self, callback: Arc<dyn MessageCallback>) -> Self {
+        self.config.common.message_callback = Some(callback);
         self
     }
 

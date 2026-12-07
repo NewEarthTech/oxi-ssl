@@ -133,8 +133,6 @@
 {"name": "pkeyparam-ec", "args": ["pkeyparam", "-in", "ec.pem", "-text"], "files": {"ec.pem": "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n"}, "why": "pkeyparam reads DH and DHX parameters only; EC and DSA parameters are not implemented"}
 {"name": "s_client-help", "args": ["s_client", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
 {"name": "s_server-help", "args": ["s_server", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
-{"name": "s_client-msg", "args": ["s_client", "-msg", "-connect", "127.0.0.1:1"], "why": "the TLS library exposes no handshake messages, so -msg, -trace, -debug and -state are pending"}
-{"name": "s_server-msg", "args": ["s_server", "-msg", "-nocert"], "why": "the TLS library exposes no handshake messages, so -msg, -trace, -debug and -state are pending"}
 {"name": "s_client-srp", "args": ["s_client", "-srpuser", "user", "-connect", "127.0.0.1:1"], "why": "SRP is not implemented"}
 {"name": "s_server-no-ticket", "args": ["s_server", "-no_ticket", "-nocert"], "why": "TLS 1.3 stateful tickets and turning TLS 1.2 tickets off are not in the TLS library's server API"}
 {"name": "s_server-servername-fatal", "args": ["s_server", "-servername_fatal", "-nocert"], "why": "the TLS library's server has no warning-level unrecognized_name to make fatal"}

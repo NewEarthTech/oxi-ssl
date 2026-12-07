@@ -42,6 +42,7 @@ use crate::net::hello::{self, Offer};
 use crate::net::input::{self, Event};
 use crate::net::keylog::KeyLogFile;
 use crate::net::link::{self, Link};
+use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
 use crate::net::summary;
@@ -58,7 +59,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 75] = [
+const HEAD: [Entry; 77] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -180,6 +181,12 @@ const HEAD: [Entry; 75] = [
         Value::Positive,
         "Terminate after #num connections",
     ),
+    Entry::flag("msg", "Show protocol messages"),
+    Entry::opt(
+        "msgfile",
+        Value::OutFile,
+        "File to send output of -msg or -trace, instead of stdout",
+    ),
     Entry::opt("keylogfile", Value::OutFile, "Write TLS secrets to file"),
     Entry::Section("Server identity options"),
     Entry::opt("psk_identity", Value::Str, "PSK identity to expect"),
@@ -265,7 +272,7 @@ const HEAD: [Entry; 75] = [
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 100] = join(&[&HEAD, &VALIDATION]);
+const ENTRIES: [Entry; 102] = join(&[&HEAD, &VALIDATION]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,6 +302,8 @@ struct Request<'a> {
     return_error: bool,
     verify_quiet: bool,
     tls: Tls<'a>,
+    /// `-msg` and `-msgfile`.
+    msg: MsgOptions,
     psk_hint: Option<&'a [u8]>,
     crlf: bool,
     quiet: bool,
@@ -335,11 +344,12 @@ fn serve_on(listener: TcpListener, args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
 }
 
 fn start(args: &[Vec<u8>], listener: Option<TcpListener>, io: &mut Io<'_>) -> u8 {
-    let request = match parse(args, io) {
+    let mut request = match parse(args, io) {
         Ok(request) => request,
         Err(Stop(code)) => return code,
     };
-    let setup = match prepare(&request, io) {
+    let msg = request.msg.log();
+    let setup = match prepare(&request, msg, io) {
         Ok(setup) => setup,
         Err(Stop(code)) => return code,
     };
@@ -384,6 +394,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         return_error: false,
         verify_quiet: false,
         tls: Tls::default(),
+        msg: MsgOptions::default(),
         psk_hint: None,
         crlf: false,
         quiet: false,
@@ -423,6 +434,14 @@ fn option<'a>(
     value: &'a [u8],
     io: &mut Io<'_>,
 ) -> Result<(), Stop> {
+    match request.msg.option(name, value) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(line) => {
+            say!(io.stderr, line);
+            return Err(Stop(1));
+        }
+    }
     if request.validation.option("s_server", name, value, io)?
         || request.trust.option(name, value)
         || request.tls.option(name, value)
@@ -501,6 +520,8 @@ struct Setup {
     settings: Settings,
     /// The schemes the default certificate's key signs with.
     own_schemes: Vec<SignatureScheme>,
+    /// `-msg`'s callback.
+    msg: Option<Arc<MsgLog>>,
 }
 
 /// An anti-replay record that takes every ClientHello, for
@@ -566,7 +587,11 @@ fn identity(
     })
 }
 
-fn prepare(request: &Request<'_>, io: &mut Io<'_>) -> Result<Setup, Stop> {
+fn prepare(
+    request: &Request<'_>,
+    msg: Option<Arc<MsgLog>>,
+    io: &mut Io<'_>,
+) -> Result<Setup, Stop> {
     if let Some(line) = request.tls.conflict() {
         say!(io.stderr, line);
         return Err(Stop(1));
@@ -687,6 +712,9 @@ fn prepare(request: &Request<'_>, io: &mut Io<'_>) -> Result<Setup, Stop> {
     if let Some(keylog) = keylog {
         builder = builder.key_log(keylog);
     }
+    if let Some(log) = &msg {
+        builder = builder.message_callback(log.clone());
+    }
     if let Some(psk) = psk {
         builder = builder.psk(psk);
     }
@@ -735,6 +763,7 @@ fn prepare(request: &Request<'_>, io: &mut Io<'_>) -> Result<Setup, Stop> {
         checker,
         settings,
         own_schemes,
+        msg,
     })
 }
 
@@ -855,6 +884,8 @@ fn connection(
     };
     let mut connection = Connection::server(config.clone(), Box::new(SystemRng));
     let result = link.handshake(&mut connection);
+    let log = setup.msg.as_deref();
+    msg::drain(log, io.stdout);
     let verdict = setup.checker.as_ref().map(|checker| checker.take());
     for line in verdict.iter().flat_map(|verdict| &verdict.lines) {
         say!(io.stderr, line);
@@ -892,10 +923,10 @@ fn connection(
     if request.www {
         // The 0-RTT data starts the request, which the page answers.
         let page = status_page(request, &connection, &offer, verdict.as_ref(), counters);
-        return www(request, &mut connection, link, &page, &early, io);
+        return www(request, &mut connection, link, &page, &early, log, io);
     }
     let _ = io.stdout.write_all(&early);
-    exchange(request, &mut connection, link, io)
+    exchange(request, &mut connection, link, log, io)
 }
 
 /// A handshake that failed: `ERROR` on stderr, then the closing lines.
@@ -1148,12 +1179,14 @@ fn exchange(
     request: &Request<'_>,
     connection: &mut Connection,
     link: &mut Link<'_>,
+    log: Option<&MsgLog>,
     io: &mut Io<'_>,
 ) -> Ended {
     let output = request.output();
     let mut lines = Lines::default();
     let mut stdin_open = !request.rev;
     loop {
+        msg::drain(log, io.stdout);
         let mut buffer = vec![0u8; input::CHUNK];
         loop {
             let read = connection.read(&mut buffer);
@@ -1166,9 +1199,15 @@ fn exchange(
                     if let Some(line) = lines.take(byte) {
                         let body = without_line_end(&line);
                         if body == b"CLOSE" {
-                            let _ = connection.close();
-                            let _ = link.flush(connection);
-                            return finish(output, request.rev, io, Ended::Next);
+                            return finish(
+                                output,
+                                request.rev,
+                                connection,
+                                link,
+                                log,
+                                io,
+                                Ended::Next,
+                            );
                         }
                         let mut reply: Vec<u8> = body.iter().rev().copied().collect();
                         reply.push(b'\n');
@@ -1182,25 +1221,31 @@ fn exchange(
         }
         let _ = io.stdout.flush();
         if connection.peer_closed() {
-            let _ = connection.close();
-            let _ = link.flush(connection);
-            return finish(output, request.rev, io, Ended::Next);
+            return finish(output, request.rev, connection, link, log, io, Ended::Next);
+        }
+        // A record that has come is read before the next event, as the
+        // oracle reads one record at a time.
+        if let Some(record) = link.next_record() {
+            let result = connection.receive(&record, link::now());
+            if link.flush(connection).is_err() || result.is_err() {
+                return finish(output, request.rev, connection, link, log, io, Ended::Next);
+            }
+            continue;
         }
         match link.next(stdin_open) {
-            Event::Net(_, bytes) => {
-                let result = connection.receive(&bytes, link::now());
-                if link.flush(connection).is_err() || result.is_err() {
-                    return finish(output, request.rev, io, Ended::Next);
-                }
+            Event::Net(_, bytes) => link.push(&bytes),
+            Event::NetEnd(_) => {
+                return finish(output, request.rev, connection, link, log, io, Ended::Next);
             }
-            Event::NetEnd(_) => return finish(output, request.rev, io, Ended::Next),
-            Event::Input(bytes) => match command(&bytes, connection, link, io) {
-                Command::End(ended) => return finish(output, request.rev, io, ended),
+            Event::Input(bytes) => match command(&bytes, connection, link, log, io) {
+                Command::End(ended) => {
+                    return finish(output, request.rev, connection, link, log, io, ended);
+                }
                 Command::Done => {}
                 Command::Data => {
                     let data = if request.crlf { crlf(&bytes) } else { bytes };
                     if connection.send(&data).is_err() || link.flush(connection).is_err() {
-                        return finish(output, request.rev, io, Ended::Next);
+                        return finish(output, request.rev, connection, link, log, io, Ended::Next);
                     }
                 }
             },
@@ -1238,6 +1283,7 @@ fn command(
     bytes: &[u8],
     connection: &mut Connection,
     link: &mut Link<'_>,
+    log: Option<&MsgLog>,
     io: &mut Io<'_>,
 ) -> Command {
     let ends_line = bytes
@@ -1247,18 +1293,15 @@ fn command(
         return Command::Data;
     };
     match letter {
-        b'q' | b'Q' => {
-            let _ = connection.close();
-            let _ = link.flush(connection);
-            Command::End(if letter == b'Q' {
-                Ended::Exit
-            } else {
-                Ended::Next
-            })
-        }
+        b'q' | b'Q' => Command::End(if letter == b'Q' {
+            Ended::Exit
+        } else {
+            Ended::Next
+        }),
         b'k' | b'K' => {
             if connection.update_keys(letter == b'K').is_ok() {
                 let _ = link.flush(connection);
+                msg::drain(log, io.stdout);
                 say!(io.stdout, "KEY UPDATE");
             }
             Command::Done
@@ -1266,6 +1309,7 @@ fn command(
         b'c' => {
             if connection.request_client_certificate().is_ok() {
                 let _ = link.flush(connection);
+                msg::drain(log, io.stdout);
                 say!(io.stdout, "SSL_verify_client_post_handshake succeeded");
             } else {
                 say!(io.stdout, "SSL_verify_client_post_handshake failed");
@@ -1280,20 +1324,31 @@ fn command(
     }
 }
 
-/// The lines a connection's end prints; `-brief` reports the end of a
-/// `-rev` or `-www` connection (`framed`) on stderr.
-fn finish(output: Output, framed: bool, io: &mut Io<'_>, ended: Ended) -> Ended {
+/// A connection's end: the full output's closing lines around the
+/// server's `close_notify`, which it sends here as the oracle does after
+/// `shutting down SSL`; `-brief` reports the end of a `-rev` or `-www`
+/// connection (`framed`) on stderr.
+fn finish(
+    output: Output,
+    framed: bool,
+    connection: &mut Connection,
+    link: &mut Link<'_>,
+    log: Option<&MsgLog>,
+    io: &mut Io<'_>,
+    ended: Ended,
+) -> Ended {
+    msg::drain(log, io.stdout);
     if framed && output == Output::Brief {
         say!(io.stderr, "CONNECTION CLOSED");
     }
-    finish_quietly(output, io, ended)
-}
-
-/// The full output's closing lines.
-fn finish_quietly(output: Output, io: &mut Io<'_>, ended: Ended) -> Ended {
     if output == Output::Full {
         say!(io.stdout, "DONE");
         say!(io.stdout, "shutting down SSL");
+    }
+    let _ = connection.close();
+    let _ = link.flush(connection);
+    msg::drain(log, io.stdout);
+    if output == Output::Full {
         say!(io.stdout, "CONNECTION CLOSED");
     }
     ended
@@ -1337,6 +1392,7 @@ fn www(
     link: &mut Link<'_>,
     page: &[u8],
     early: &[u8],
+    log: Option<&MsgLog>,
     io: &mut Io<'_>,
 ) -> Ended {
     let output = request.output();
@@ -1359,14 +1415,16 @@ fn www(
         if connection.peer_closed() {
             break;
         }
-        match link.next(false) {
-            Event::Net(_, bytes) => {
-                let result = connection.receive(&bytes, link::now());
-                if link.flush(connection).is_err() || result.is_err() {
-                    return www_end(output, io);
-                }
+        if let Some(record) = link.next_record() {
+            let result = connection.receive(&record, link::now());
+            if link.flush(connection).is_err() || result.is_err() {
+                return www_end(output, log, io);
             }
-            _ => return www_end(output, io),
+            continue;
+        }
+        match link.next(false) {
+            Event::Net(_, bytes) => link.push(&bytes),
+            _ => return www_end(output, log, io),
         }
     }
     if asked {
@@ -1374,11 +1432,12 @@ fn www(
     }
     let _ = connection.close();
     let _ = link.flush(connection);
-    www_end(output, io)
+    www_end(output, log, io)
 }
 
 /// The end of a `-www` connection, which only `-brief` reports.
-fn www_end(output: Output, io: &mut Io<'_>) -> Ended {
+fn www_end(output: Output, log: Option<&MsgLog>, io: &mut Io<'_>) -> Ended {
+    msg::drain(log, io.stdout);
     if output == Output::Brief {
         say!(io.stderr, "CONNECTION CLOSED");
     }
@@ -1944,6 +2003,155 @@ mod tests {
     }
 
     const EC: &str = "ecdsa_secp256r1_sha256";
+
+    /// The lines of `text` without `-msg`'s dumps.
+    fn without_dumps(text: &str) -> Vec<&str> {
+        text.lines()
+            .filter(|line| {
+                !(line.len() > 4
+                    && line.starts_with("    ")
+                    && line[4..]
+                        .split(' ')
+                        .all(|byte| byte.len() == 2 && byte.bytes().all(|b| b.is_ascii_hexdigit())))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn msg_lines_come_where_the_oracle_prints_them() {
+        // Full output on both sides, as 4.1.1 prints it: the client's
+        // handshake lines between CONNECTED and the summary, its data's
+        // after; the server's lines of each record before its data, and its
+        // close_notify between `shutting down SSL` and `CONNECTION CLOSED`.
+        let mut full_client = strings(&["-msg", "-verify_return_error", "-CAfile"]);
+        full_client.push(fixture(&format!("self/{EC}.pem")));
+        let ran = session(
+            &server(EC, &["-msg", "-tls1_3", "-num_tickets", "0"]),
+            &full_client,
+            b"ping\n",
+        );
+        assert_eq!(ran.client_code, 0, "{ran}");
+        let client = without_dumps(&ran.client_out);
+        assert!(client[0].starts_with("CONNECTED("), "{ran}");
+        assert_eq!(
+            client[1], ">>> TLS 1.0, RecordHeader [length 0005]",
+            "{ran}"
+        );
+        assert!(
+            client[2].starts_with(">>> TLS 1.3, Handshake [length ")
+                && client[2].ends_with("], ClientHello"),
+            "{ran}"
+        );
+        let summary = client
+            .iter()
+            .position(|line| *line == "---")
+            .expect("summary");
+        assert!(
+            client[summary - 1].starts_with(">>> TLS 1.3, Handshake [length 0024], Finished"),
+            "{ran}"
+        );
+        assert!(
+            client[..summary]
+                .iter()
+                .skip(1)
+                .all(|line| line.starts_with(">>> ") || line.starts_with("<<< ")),
+            "{ran}"
+        );
+        let data = client
+            .iter()
+            .rposition(|line| *line == "---")
+            .expect("the summary's end");
+        assert_eq!(
+            client[data + 1..data + 3],
+            [
+                ">>> TLS 1.2, RecordHeader [length 0005]",
+                ">>> TLS 1.2, InnerContent [length 0001]"
+            ],
+            "{ran}"
+        );
+        let server = without_dumps(&ran.server_out);
+        let hello = server
+            .iter()
+            .position(|line| line.ends_with("], ServerHello"))
+            .expect("the ServerHello's line");
+        let summary = server
+            .iter()
+            .position(|line| line.starts_with("CIPHER is "))
+            .expect("the summary");
+        assert!(hello < summary, "{ran}");
+        let ping = server
+            .iter()
+            .position(|line| *line == "ping")
+            .expect("ping");
+        let closed = server
+            .iter()
+            .position(|line| *line == "CONNECTION CLOSED")
+            .expect("closed");
+        assert_eq!(
+            server[ping - 2..=closed],
+            [
+                "<<< TLS 1.2, RecordHeader [length 0005]",
+                "<<< TLS 1.3, InnerContent [length 0001]",
+                "ping",
+                "<<< TLS 1.2, RecordHeader [length 0005]",
+                "<<< TLS 1.3, InnerContent [length 0001]",
+                "<<< TLS 1.3, Alert [length 0002], warning close_notify",
+                "DONE",
+                "shutting down SSL",
+                ">>> TLS 1.2, RecordHeader [length 0005]",
+                ">>> TLS 1.2, InnerContent [length 0001]",
+                ">>> TLS 1.3, Alert [length 0002], warning close_notify",
+                "CONNECTION CLOSED",
+            ],
+            "{ran}"
+        );
+    }
+
+    #[test]
+    fn a_record_s_lines_come_before_its_data() {
+        let running = Server::start(&server(EC, &["-brief"]), 1, &[b"abc\n", b"q\n"]);
+        let (code, out, _) = client_at(
+            "127.0.0.1",
+            running.port,
+            &client(EC, &["-ign_eof", "-msg"]),
+            b"",
+        );
+        let _ = running.finish();
+        assert_eq!(code, 0, "{out}");
+        let lines = without_dumps(&out);
+        let data = lines.iter().position(|line| *line == "abc").expect("abc");
+        assert_eq!(
+            lines[data - 2..data],
+            [
+                "<<< TLS 1.2, RecordHeader [length 0005]",
+                "<<< TLS 1.3, InnerContent [length 0001]"
+            ],
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn msgfile_takes_the_lines_off_stdout() {
+        let dir = scratch("msgfile");
+        let (client_file, server_file) = (dir.join("client.txt"), dir.join("server.txt"));
+        let path = |file: &std::path::Path| file.to_str().unwrap_or_default().to_string();
+        let mut server_args = server(EC, &["-brief", "-msg", "-msgfile"]);
+        server_args.push(path(&server_file));
+        let mut client_args = client(EC, &["-msg", "-msgfile"]);
+        client_args.push(path(&client_file));
+        let ran = session(&server_args, &client_args, b"ping\n");
+        assert_eq!(ran.client_code, 0, "{ran}");
+        assert_eq!(ran.server_out, "ping\n", "{ran}");
+        assert_eq!(ran.client_out, "", "{ran}");
+        let client = std::fs::read_to_string(&client_file).expect("client lines");
+        let server = std::fs::read_to_string(&server_file).expect("server lines");
+        assert!(client.starts_with(">>> TLS 1.0, RecordHeader [length 0005]\n    16 03 01 "));
+        assert!(server.starts_with("<<< TLS 1.0, RecordHeader [length 0005]\n    16 03 01 "));
+        assert!(
+            server.ends_with("warning close_notify\n    01 00\n"),
+            "{server}"
+        );
+    }
 
     #[test]
     fn a_brief_session_in_process() {

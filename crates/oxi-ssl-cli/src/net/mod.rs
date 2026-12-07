@@ -8,6 +8,7 @@ pub mod hello;
 pub mod input;
 pub mod keylog;
 pub mod link;
+pub mod msg;
 pub mod names;
 pub mod options;
 pub mod session;
