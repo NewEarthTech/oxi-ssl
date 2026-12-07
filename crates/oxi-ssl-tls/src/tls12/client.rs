@@ -411,7 +411,7 @@ impl WaitCertificate {
             .verifier()
             .verify(end_entity, intermediates, config.server_name(), cx.now)?;
         self.shared.messages.extend_from_slice(encoded);
-        cx.session.peer_certificates = chain;
+        cx.session.peer_certificates = chain.into();
         Ok(match (self.shared.suite.key_exchange(), key) {
             (Tls12KeyExchange::Rsa, PublicKey::Rsa(key)) => client_phase(WaitRequestOrDone {
                 exchange: Exchange {

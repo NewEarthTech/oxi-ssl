@@ -1093,7 +1093,7 @@ impl WaitCertificateVerify {
         scheme.verify(&self.key, &content, verify.signature)?;
         self.shared.transcript.add(encoded);
         cx.session.peer_scheme = Some(scheme);
-        cx.session.peer_certificates = self.chain;
+        cx.session.peer_certificates = self.chain.into();
         Ok(client_phase(WaitFinished {
             shared: self.shared,
             request: self.request,

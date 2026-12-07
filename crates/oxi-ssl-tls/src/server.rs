@@ -1099,7 +1099,7 @@ impl WaitClientCertificateVerify {
             check_client_signature(body, &self.schemes, &self.key, &self.finish.transcript)?;
         self.finish.transcript.add(encoded);
         cx.session.peer_scheme = Some(scheme);
-        cx.session.peer_certificates = self.chain;
+        cx.session.peer_certificates = self.chain.into();
         Ok(server_phase(WaitClientFinished {
             finish: self.finish,
         }))

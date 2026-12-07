@@ -354,3 +354,70 @@ fn a_tls_1_2_client_hello_with_its_lists_at_their_longest_costs_about_a_normal_o
     ];
     check_bounds(&pair.server, &normal, &hostile);
 }
+
+/// How long a client takes to read `tickets` NewSessionTickets from a
+/// server whose Certificate holds its certificate and `copies` more copies
+/// of it, which the verifier passes over and the connection keeps.
+fn tickets_time(copies: usize, tickets: usize) -> Duration {
+    use super::{TrustExactly, p256_key, self_signed};
+    use crate::{CertifiedKey, ClientConfig};
+    let key = p256_key(3);
+    let leaf = self_signed(&key, 1);
+    let chain = alloc::vec![leaf.clone(); copies + 1];
+    let server = ServerConfig::builder(alloc::vec![CertifiedKey::new(chain, key).expect("pair")])
+        .ticket_key(super::resumption::ticket_key(7))
+        .num_tickets(tickets)
+        .build()
+        .expect("server");
+    let client = ClientConfig::builder(Arc::new(TrustExactly(leaf)))
+        .server_name("a.test")
+        .session_store(Arc::new(MemorySessionStore::new(16)))
+        .build()
+        .expect("client");
+    let mut client =
+        Connection::client(Arc::new(client), Box::new(TestRng::new(1)), NOW).expect("client");
+    let mut server = Connection::server(Arc::new(server), Box::new(TestRng::new(2)));
+    server.receive(&client.take_output(), NOW).expect("hello");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("server flight");
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("finished");
+    let flight = server.take_output();
+    let start = Instant::now();
+    client.receive(&flight, NOW).expect("tickets");
+    start.elapsed()
+}
+
+/// A NewSessionTicket costs a client the same whatever the length of the
+/// server's chain, as every ticket shares the connection's. Until the TLS
+/// review's fix round each one copied the chain, so a server that padded
+/// its Certificate with 400 copies of its certificate made each ticket
+/// cost about 50 times as much (measured in release: 258 us a ticket with
+/// 500 copies, 2.9 us with none). The fastest of interleaved runs is
+/// taken, round after round, as in [`check_bounds`].
+#[test]
+fn a_ticket_costs_a_client_the_same_whatever_the_server_s_chain() {
+    const TICKETS: usize = 200;
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (mut short, mut long) = (Duration::MAX, Duration::MAX);
+    let mut rounds = 0;
+    let started = Instant::now();
+    while rounds == 0
+        || (long >= short * 3 && (rounds < MIN_ROUNDS || started.elapsed() < PATIENCE))
+    {
+        short = short.min(tickets_time(0, TICKETS));
+        long = long.min(tickets_time(400, TICKETS));
+        rounds += 1;
+    }
+    std::eprintln!(
+        "{TICKETS} tickets: {long:?} under a chain of 401 certificates, {short:?} under one ({rounds} rounds)"
+    );
+    assert!(
+        long < short * 3,
+        "{long:?} against {short:?}, the fastest of {rounds} runs each"
+    );
+}

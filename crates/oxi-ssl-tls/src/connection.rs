@@ -94,7 +94,9 @@ pub(crate) struct Session {
     pub(crate) group: Option<NamedGroup>,
     pub(crate) local_scheme: Option<SignatureScheme>,
     pub(crate) peer_scheme: Option<SignatureScheme>,
-    pub(crate) peer_certificates: Vec<Certificate>,
+    /// The peer's chain, end-entity first, shared with every ticket and
+    /// TLS 1.2 session made from this connection.
+    pub(crate) peer_certificates: Arc<[Certificate]>,
     pub(crate) alpn: Option<Vec<u8>>,
     pub(crate) server_name: Option<String>,
     pub(crate) hello_retried: bool,
@@ -1572,7 +1574,7 @@ impl Connection {
                     .read
                     .finished_key()?
                     .verify(&auth.transcript.hash()?, body)?;
-                self.session.peer_certificates = chain;
+                self.session.peer_certificates = chain.into();
                 self.session.peer_scheme = scheme;
                 let count = config.num_tickets();
                 return server::send_tickets(

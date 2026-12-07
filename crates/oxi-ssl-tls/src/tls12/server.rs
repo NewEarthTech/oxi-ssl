@@ -1053,7 +1053,7 @@ impl WaitClientCertificateVerify {
         scheme.verify_tls12(&self.client.key, &self.next.core.messages, verify.signature)?;
         self.next.core.messages.extend_from_slice(encoded);
         cx.session.peer_scheme = Some(scheme);
-        cx.session.peer_certificates = self.client.chain;
+        cx.session.peer_certificates = self.client.chain.into();
         Ok(server_phase(self.next))
     }
 }
