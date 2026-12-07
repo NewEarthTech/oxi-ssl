@@ -658,3 +658,37 @@ fn a_record_that_fails_to_open_is_reported_before_the_alert_it_draws() {
         "the alert is the one record written"
     );
 }
+
+#[test]
+fn a_server_reports_its_flight_before_the_0_rtt_data_behind_the_client_hello() {
+    // Both oracles' servers report their answer to a ClientHello before the
+    // records that came behind it, 0-RTT data among them.
+    let (seen, pair) = resumable_pair(|c| c.early_data(true), |s| s.max_early_data(1024));
+    let (mut client, mut server) = session(&pair, 730);
+    pump(&mut client, &mut server, &mut Wire::default()).expect("first");
+    clear(&seen);
+    let (mut client, mut server) = session(&pair, 740);
+    assert_eq!(client.send_early_data(b"early\n"), Ok(6));
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("the ClientHello and the 0-RTT data");
+    assert_eq!(
+        seen.server.lines(),
+        [
+            "< 0301 header 22",
+            "< 0304 handshake 1",
+            "> 0303 header 22",
+            "> 0304 handshake 2",
+            "> 0303 header 20",
+            "> 0304 change_cipher_spec",
+            "> 0303 header 23",
+            "> 0303 inner 22",
+            "> 0304 handshake 8",
+            "> 0304 handshake 20",
+            "< 0303 header 20",
+            "< 0304 change_cipher_spec",
+            "< 0303 header 23",
+            "< 0304 inner 23",
+        ]
+    );
+}
