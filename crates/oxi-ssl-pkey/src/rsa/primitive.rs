@@ -4,7 +4,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use oxi_ssl_bignum::{Modulus, Residue, Uint};
+use oxi_ssl_bignum::{Residue, Uint};
 use oxi_ssl_rand::Rng;
 use subtle::{ConstantTimeEq, ConstantTimeLess};
 use zeroize::Zeroizing;
@@ -156,7 +156,7 @@ impl RsaPrivateKey {
             return Err(Error::MessageOutOfRange);
         }
         let s = super::wiping_stack(|| {
-            let (r, r_inv) = blinding(n, rng)?;
+            let (r, r_inv) = blinding(self, rng)?;
             self.private_op(&m, &r, &r_inv)
         })?;
         s.to_be_bytes(self.public_key().size())
@@ -206,7 +206,7 @@ fn public_ciphertext(c: &Uint, len: usize) -> Result<Vec<u8>, Error> {
 }
 
 /// A random `r` modulo `n` and its inverse, both in Montgomery form: the
-/// blinding draw of every private operation.
+/// blinding draw of every private operation with `key`.
 ///
 /// Whether a draw has an inverse shows in the timing, as one more draw. A
 /// draw without one shares a factor with `n` and is discarded.
@@ -215,16 +215,49 @@ fn public_ciphertext(c: &Uint, len: usize) -> Result<Vec<u8>, Error> {
 ///
 /// [`Error::RandomnessRejected`] when no usable value came from `rng`, and
 /// [`Error::Rng`] when the generator fails.
-pub(super) fn blinding(n: &Modulus, rng: &mut impl Rng) -> Result<(Residue, Residue), Error> {
+pub(super) fn blinding(
+    key: &RsaPrivateKey,
+    rng: &mut impl Rng,
+) -> Result<(Residue, Residue), Error> {
+    let n = key.public_key().modulus();
     let mut bytes = Zeroizing::new(vec![0u8; 8 * n.nlimbs() + BLINDING_EXTRA_BYTES]);
     for _ in 0..BLINDING_ATTEMPTS {
         rng.fill_bytes(&mut bytes)?;
-        let r = n.to_residue(&Uint::from_be_bytes(&bytes));
-        if let Some(r_inv) = Option::<Residue>::from(n.invert(&r)) {
-            return Ok((r, r_inv));
+        if let Some(pair) = key.blinding_pair(&bytes) {
+            return Ok(pair);
         }
     }
     Err(Error::RandomnessRejected)
+}
+
+impl RsaPrivateKey {
+    /// The blinding value `r`, the big-endian `bytes` reduced modulo `n`,
+    /// and its inverse, both in Montgomery form; `None` when `r` shares a
+    /// factor with `n`.
+    ///
+    /// The inverse is found modulo `p` and modulo `q` and joined by
+    /// Garner's formula, `r^-1 = x_q + q ((x_p - x_q) qInv mod p)`: an
+    /// inversion's work grows with the square of the width, so the two
+    /// halves take about half of one inversion modulo `n`. The value is the
+    /// same. Not generic and kept out of line, so that the constant-time
+    /// scan (`scripts/ct-scans/rsa.scan`) roots it with `bytes` secret.
+    #[inline(never)]
+    fn blinding_pair(&self, bytes: &[u8]) -> Option<(Residue, Residue)> {
+        let n = self.public_key().modulus();
+        let crt = self.crt();
+        let (p, q) = (crt.p, crt.q);
+        let drawn = Uint::from_be_bytes(bytes);
+        let (x_p, has_p) = p.invert_parts(&p.to_residue(&drawn));
+        let (x_q, has_q) = q.invert_parts(&q.to_residue(&drawn));
+        if !crate::reveal::reveal(has_p & has_q) {
+            return None;
+        }
+        let x_q = q.to_uint(&x_q);
+        let h = p.to_uint(&p.mul(&p.sub(&x_p, &p.to_residue(&x_q)), crt.qinv_p));
+        let mut inverse = q.modulus().mul(&h);
+        inverse.add_assign(&x_q);
+        Some((n.to_residue(&drawn), n.to_residue(&inverse)))
+    }
 }
 
 #[cfg(test)]
@@ -285,7 +318,7 @@ mod tests {
         };
         let mut values = Vec::new();
         for call in 0..2 {
-            let (r, r_inv) = blinding(n, &mut rng).unwrap_or_else(|err| panic!("{err}"));
+            let (r, r_inv) = blinding(&key, &mut rng).unwrap_or_else(|err| panic!("{err}"));
             assert_eq!(rng.draws.len(), call + 2, "a zero draw is drawn again");
             let drawn = rng.draws.last().unwrap_or_else(|| panic!("no draw"));
             assert_eq!(drawn.len(), 8 * n.nlimbs() + BLINDING_EXTRA_BYTES);

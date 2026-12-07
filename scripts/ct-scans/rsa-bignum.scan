@@ -38,6 +38,7 @@ root 7Modulus11pow_bounded
 root 7Modulus3mul
 root 7Modulus3sub
 root 7Modulus6invert
+root 7Modulus12invert_parts
 root 7Modulus7to_uint
 root 7Modulus10to_residue
 root 7Modulus11pow_vartime

@@ -3,9 +3,10 @@
 # non-generic functions that hold their secrets. A function generic over the
 # random generator never appears in the library IR, so each generic
 # operation draws its randomness and hands the rest to a non-generic body
-# kept out of line, which is rooted here: private_op takes the blinding
-# value the generic sign_raw draws, and from_generated_primes the primes the
-# generic generate draws; PKCS#1 v1.5 and PSS signing reach private_op
+# kept out of line, which is rooted here: blinding_pair makes the blinding
+# value and its inverse from the bytes the generic blinding draws, with
+# the bytes secret, private_op takes that pair, and from_generated_primes
+# the primes the generic generate draws; PKCS#1 v1.5 and PSS signing reach private_op
 # through sign_raw, and check hands its primes to oxi-ssl-bignum's
 # primality test. Decryption roots everything after the blinding
 # draw: rsadp, the private operation and the encoded message's bytes, which
@@ -17,7 +18,8 @@
 # encrypt_oaep_checked and encrypt_pkcs1v15_checked. RSAEP itself, which
 # those bodies and encapsulation call, only hands the message to
 # oxi-ssl-bignum. Two generic draws keep an intended branch on a value they
-# then discard: blinding redraws a value with no inverse, and encapsulate
+# then discard: blinding redraws a value with no inverse, which
+# blinding_pair reveals, and encapsulate
 # redraws a secret out of range, each showing one more draw and nothing of
 # the value kept. The three decoders are rooted on their own as
 # well, with em, the decrypted encoded message, named secret: oaep::decode,
@@ -58,8 +60,8 @@
 # fits in the key's length, which it always does. The other values named
 # declassify are outcomes the specifications let show
 # (crates/oxi-ssl-pkey/src/reveal.rs): reveal, whether a key from new
-# primes has d above 2^(nlen / 2) and whether a private operation's result
-# checks against e; revealed, whether e or q has an inverse, without which
+# primes has d above 2^(nlen / 2), whether a private operation's result
+# checks against e, and whether a blinding value has an inverse; revealed, whether e or q has an inverse, without which
 # the key is refused; and public_flag, whether the HMAC of implicit
 # rejection has taken a key (scripts/ct-scans/hash.scan).
 package oxi-ssl-pkey
@@ -78,6 +80,7 @@ declassify check_exponent
 declassify uses_lambda
 declassify public_ciphertext
 root 13RsaPrivateKey10private_op
+root 13RsaPrivateKey13blinding_pair:bytes.0
 root 13RsaPrivateKey15from_components:d.0
 root 13RsaPrivateKey11from_primes:p.0,q.0
 root 13RsaPrivateKey21from_generated_primes

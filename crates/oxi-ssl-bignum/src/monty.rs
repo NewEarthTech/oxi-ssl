@@ -349,6 +349,15 @@ impl Modulus {
 
     /// `x^-1 mod n` in constant time, when `x` and `n` are coprime.
     pub fn invert(&self, x: &Residue) -> CtOption<Residue> {
+        let (inverse, is_some) = self.invert_parts(x);
+        CtOption::new(inverse, is_some)
+    }
+
+    /// [`Modulus::invert`]'s value and outcome apart: `x^-1 mod n`, and
+    /// whether it exists, for a caller that combines several outcomes
+    /// before it acts on one. The residue is meaningless when there is
+    /// none. The time depends on the width of `n` only.
+    pub fn invert_parts(&self, x: &Residue) -> (Residue, Choice) {
         // x holds x R. Its inverse modulo n is x^-1 R^-1; two Montgomery
         // products with R^2 turn that into x^-1 R. When there is none, the
         // same work runs on a meaningless value.
@@ -360,7 +369,7 @@ impl Modulus {
         let mut t = limb::scratch(2 * len);
         self.mont_mul(&mut once, inverse.as_limbs(), self.r2_limbs(), &mut t);
         self.mont_mul(out.as_limbs_mut(), &once, self.r2_limbs(), &mut t);
-        CtOption::new(Residue { value: out }, is_some)
+        (Residue { value: out }, is_some)
     }
 
     /// The residue `-1`, that is `n - 1` in Montgomery form.
@@ -838,6 +847,16 @@ mod tests {
         let x = m.to_residue(&Uint::from_u64(5, 1));
         let inverse = Option::from(m.invert(&x)).unwrap_or_else(|| m.zero());
         assert_eq!(value(&m, &m.mul(&x, &inverse)), 1);
+    }
+
+    #[test]
+    fn invert_parts_says_whether_there_is_an_inverse() {
+        let m = modulus(15);
+        let (inverse, ok) = m.invert_parts(&m.to_residue(&Uint::from_u64(7, 1)));
+        assert!(bool::from(ok));
+        assert_eq!(value(&m, &inverse), 13);
+        let (_, ok) = m.invert_parts(&m.to_residue(&Uint::from_u64(5, 1)));
+        assert!(!bool::from(ok));
     }
 
     /// A deterministic test generator (xorshift64).
