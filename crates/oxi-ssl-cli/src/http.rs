@@ -31,7 +31,7 @@ pub const MAX_REQUEST: usize = 1 << 20;
 pub const REQUEST_TIME: Duration = Duration::from_secs(30);
 /// How deep the indefinite lengths of a request may nest, as deep as
 /// `oxi_ssl::ocsp` reads them.
-const MAX_DEPTH: usize = 32;
+pub const MAX_DEPTH: usize = 32;
 /// The bytes of the response that tells a client its request was
 /// malformed: OCSPResponse { responseStatus malformedRequest }.
 pub const MALFORMED: [u8; 5] = [0x30, 0x03, 0x0a, 0x01, 0x01];

@@ -420,6 +420,50 @@ mod tests {
         assert_eq!(generalized(b"260201000000Z"), None);
     }
 
+    /// Both oracles' revocation times for dates in a zone, and the forms
+    /// they refuse (docs/research/cli-ocsp.md, "The index file").
+    #[test]
+    fn utc_times_in_a_zone_move_to_utc() {
+        let at = |text: &[u8]| {
+            super::utc_time(text).map(|time| {
+                (
+                    time.year(),
+                    time.month(),
+                    time.day(),
+                    time.hour(),
+                    time.minute(),
+                    time.second(),
+                )
+            })
+        };
+        for (text, utc) in [
+            (&b"250101000000+0100"[..], (2024, 12, 31, 23, 0, 0)),
+            (b"250101000000-0000", (2025, 1, 1, 0, 0, 0)),
+            (b"2501010000-0130", (2025, 1, 1, 1, 30, 0)),
+            (b"250101000000+1259", (2024, 12, 31, 11, 1, 0)),
+            (b"250101000000-1259", (2025, 1, 1, 12, 59, 0)),
+            (b"491231230000-0200", (2050, 1, 1, 1, 0, 0)),
+            (b"500101000000+0100", (1949, 12, 31, 23, 0, 0)),
+            (b"240229230000-0100", (2024, 3, 1, 0, 0, 0)),
+        ] {
+            assert_eq!(at(text), Some(utc), "{}", String::from_utf8_lossy(text));
+        }
+        for refused in [
+            &b"250101000000+1300"[..],
+            b"250101000000-1300",
+            b"250101000000+0060",
+            b"2501010000Z",
+            b"250101000000",
+            b"250101000000+01",
+            b"250101000000+0100Z",
+            b"250101000000Z+0100",
+            b"250101000060+0100",
+            b"250229000000+0100",
+        ] {
+            assert_eq!(at(refused), None, "{}", String::from_utf8_lossy(refused));
+        }
+    }
+
     #[test]
     fn a_file_loads_only_when_each_line_is_whole_and_unique() {
         let line =
