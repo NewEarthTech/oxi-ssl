@@ -331,4 +331,45 @@ mod tests {
         }
         assert!(values[0] != values[1]);
     }
+
+    /// Gives `first` as its first draw, then [`TestRng`]'s bytes, and
+    /// counts the draws.
+    struct Scripted {
+        first: Option<Vec<u8>>,
+        inner: TestRng,
+        draws: usize,
+    }
+
+    impl Rng for Scripted {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            self.draws += 1;
+            match self.first.take() {
+                Some(first) => dest.copy_from_slice(&first),
+                None => self.inner.fill_bytes(dest)?,
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_blinding_value_sharing_one_prime_with_n_is_drawn_again() {
+        // A draw of p, or of q, has an inverse modulo the other prime but
+        // none modulo n, so both halves' outcomes must count.
+        let key = RsaPrivateKey::generate(1024, &F4, &mut TestRng(0xb11d))
+            .unwrap_or_else(|err| panic!("{err}"));
+        let n = key.public_key().modulus();
+        for prime in [key.p(), key.q()] {
+            let mut first = vec![0u8; 8 * n.nlimbs() + BLINDING_EXTRA_BYTES];
+            let at = first.len() - prime.len();
+            first[at..].copy_from_slice(&prime);
+            let mut rng = Scripted {
+                first: Some(first),
+                inner: TestRng(0xb11d_0002),
+                draws: 0,
+            };
+            let (r, r_inv) = blinding(&key, &mut rng).unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(rng.draws, 2, "a draw sharing a prime is drawn again");
+            assert!(bool::from(n.mul(&r, &r_inv).ct_eq(&n.one())));
+        }
+    }
 }
