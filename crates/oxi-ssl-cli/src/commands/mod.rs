@@ -1,5 +1,6 @@
 //! The command table and the dispatcher.
 
+mod asn1parse;
 mod ciphers;
 mod cms;
 mod crl;
@@ -50,6 +51,10 @@ pub struct Command {
 
 /// Every standard command, in the order `help` lists them.
 pub const STANDARD: &[Command] = &[
+    Command {
+        name: "asn1parse",
+        run: asn1parse::run,
+    },
     Command {
         name: "ciphers",
         run: ciphers::run,

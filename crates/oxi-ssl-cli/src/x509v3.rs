@@ -1150,6 +1150,13 @@ fn generate(config: &Config, text: &[u8], budget: &Cell<usize>) -> Result<Vec<u8
     generate_at(config, text, 0, budget)
 }
 
+/// One value of the ASN.1 generator under the work bound of a section's
+/// `ASN1:` values, as `asn1parse -genstr` and `-genconf` give it. `None`
+/// for a string the generator refuses.
+pub(crate) fn generate_value(config: &Config, text: &[u8]) -> Option<Vec<u8>> {
+    generate(config, text, &Cell::new(MAX_GENERATED)).ok()
+}
+
 /// Nested SEQUENCE and SET sections go at most this deep.
 const MAX_GENERATE_DEPTH: usize = 32;
 
