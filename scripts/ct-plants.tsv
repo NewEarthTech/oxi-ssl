@@ -98,7 +98,7 @@ H15	argon2	hash	oxi-ssl-hash/src/argon2.rs	after	1	let mut hash = Blake2b::of_le
 S1	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	cipher.decrypt_blocks(batch);	batch[0][0]
 S2	-	symm	oxi-ssl-symm/src/cbc.rs	after	1	let (len, valid) = pkcs7_unpadded_len(&*self.held, N);	self.held[0]
 S3	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&size);	pad
-S4	symm-ciphers	symm	oxi-ssl-symm/src/cbc.rs	after	1	cipher.encrypt_blocks(core::slice::from_mut(block));	block[0]
+S4	symm-ciphers	symm	oxi-ssl-symm/src/cbc.rs	after	1	cipher.encrypt_blocks(core::slice::from_mut(chain));	chain[0]
 S7	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	held.copy_from_slice(last);	held[0]
 S5	symm-aes-modes	symm	oxi-ssl-symm/src/ctr.rs	after	1	cipher.encrypt_blocks(blocks);	blocks[0][0]
 S6	symm-cores	symm	oxi-ssl-symm/src/aes.rs	after	1	expand_key(key, &mut words[..4 * N]);	words[0][0]	hits: 2
