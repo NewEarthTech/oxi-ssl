@@ -183,6 +183,73 @@ fn a_replayed_client_hello_resumes_but_its_zero_rtt_data_is_refused() {
     assert_eq!(replay.read_early_data(&mut buf), 0);
 }
 
+/// 0-RTT taken at T by one server, then the same flight replayed to a
+/// second server that shares the anti-replay record, at every second up to
+/// T + 10 s, the last the freshness check passes (§8.3), and once past it:
+/// the record must hold the ClientHello that long (§8.2).
+#[test]
+fn a_replay_to_a_second_server_is_refused_up_to_the_freshness_edge() {
+    let register = Arc::new(crate::StrikeRegister::new(16));
+    let pair = early_pair(16_384, |c| c, |s| s);
+    let server = |s: ServerConfigBuilder| {
+        s.ticket_key(ticket_key(7))
+            .max_early_data(16_384)
+            .anti_replay(register.clone())
+    };
+    let one = pair_with(ml_dsa_key(40), |c| c, server);
+    let two = pair_with(ml_dsa_key(40), |c| c, server);
+    let at = UnixTime(NOW.0 + 100);
+    let mut client = crate::Connection::client(
+        Arc::clone(&pair.client),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(545)),
+        at,
+    )
+    .expect("client starts");
+    client.send_early_data(b"pay once").expect("sends");
+    let flight = client.take_output();
+    let mut first = crate::Connection::server(
+        Arc::clone(&one.server),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(546)),
+    );
+    first.receive(&flight, at).expect("takes it");
+    assert_eq!(first.early_data(), EarlyData::Accepted);
+    for late in 0..=11 {
+        let mut replay = crate::Connection::server(
+            Arc::clone(&two.server),
+            alloc::boxed::Box::new(crate::test_support::TestRng::new(547 + late)),
+        );
+        replay
+            .receive(&flight, UnixTime(at.0 + late))
+            .expect("answers");
+        assert_eq!(replay.early_data(), EarlyData::Rejected, "{late} s later");
+        assert!(replay.is_resumed(), "{late} s later");
+    }
+}
+
+/// A record of two refuses a third ClientHello's 0-RTT data, and takes it
+/// once the first two have expired.
+#[test]
+fn a_full_strike_register_refuses_until_its_records_expire() {
+    use crate::AntiReplay;
+    let register = crate::StrikeRegister::new(2);
+    let until = UnixTime(NOW.0 + 11);
+    assert!(register.first_use(&[1; 32], until, NOW));
+    assert!(register.first_use(&[2; 32], until, NOW));
+    assert!(!register.first_use(&[3; 32], until, NOW), "full");
+    assert!(
+        !register.first_use(&[3; 32], until, until),
+        "still full at the others' expiry"
+    );
+    assert_eq!(register.len(), 2);
+    let later = UnixTime(until.0 + 1);
+    assert!(
+        register.first_use(&[3; 32], UnixTime(later.0 + 11), later),
+        "taken once the others expire"
+    );
+    assert_eq!(register.len(), 1);
+    assert!(!register.first_use(&[3; 32], UnixTime(later.0 + 11), later));
+}
+
 #[test]
 fn more_zero_rtt_data_than_the_server_takes_is_unexpected_message() {
     // The ticket allows 16,384 bytes; this server takes 100.

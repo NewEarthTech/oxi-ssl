@@ -281,6 +281,53 @@ fn application_data_inside_the_answer_is_unexpected_message() {
     assert_eq!(server.receive(&forged, NOW), Err(Error::UnexpectedMessage));
 }
 
+/// A KeyUpdate that ends the record holding the client's Certificate, and
+/// the rest of the answer under the updated key, as a client that updated
+/// in the middle would send it: refused at the KeyUpdate, since nothing
+/// may come between the answer's messages (§4.7.2).
+#[test]
+fn a_key_update_inside_the_answer_is_unexpected_message() {
+    let pair = pha_pair(true, true, 60);
+    let (mut client, mut server) = connected(&pair, 815);
+    server.request_client_certificate().expect("asks");
+    client.receive(&server.take_output(), NOW).expect("answers");
+    let mut secret =
+        TrafficSecret::from_bytes(SUITE, &pair.client_log.secret("CLIENT_TRAFFIC_SECRET_0"))
+            .expect("secret");
+    let mut opener = Opener::new(secret.traffic_keys().expect("keys"));
+    let mut deframer = crate::Deframer::new();
+    deframer.push(&client.take_output());
+    let mut plaintext = Vec::new();
+    while let Some(record) = deframer.next_record().expect("records") {
+        plaintext.extend_from_slice(opener.open(record).expect("opens").content);
+    }
+    let answer = messages(&plaintext);
+    assert_eq!(answer[0][0], kind::CERTIFICATE);
+    let mut first = answer[0].clone();
+    first.extend_from_slice(&[kind::KEY_UPDATE, 0, 0, 1, 0]);
+    let mut forged = Vec::new();
+    let mut sealer = Sealer::new(secret.traffic_keys().expect("keys"));
+    let _ = sealer.seal(ContentType::Handshake, &first, 0, &mut forged);
+    secret.update().expect("next secret");
+    let mut sealer = Sealer::new(secret.traffic_keys().expect("keys"));
+    let _ = sealer.seal(
+        ContentType::Handshake,
+        &answer[1..].concat(),
+        0,
+        &mut forged,
+    );
+    assert_eq!(server.receive(&forged, NOW), Err(Error::UnexpectedMessage));
+    let alert = server_alert(
+        &server.take_output(),
+        &pair.server_log.secret("SERVER_TRAFFIC_SECRET_0"),
+    );
+    assert_eq!(alert, AlertDescription::UnexpectedMessage);
+    assert!(
+        server.peer_certificates().is_empty(),
+        "no client certificate"
+    );
+}
+
 #[test]
 fn a_certificate_request_to_a_client_that_did_not_offer_is_unexpected_message() {
     let pair = pair_with(ml_dsa_key(64), |c| c, |s| s.num_tickets(0));
