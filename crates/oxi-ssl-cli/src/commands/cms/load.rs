@@ -57,6 +57,38 @@ pub fn certificates(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Cert
     Ok(found)
 }
 
+/// Every certificate `-certfile` gives, as the oracle reads that file:
+/// each PEM block on its own, a block that does not decode skipped, and
+/// the file refused only when no certificate decodes.
+pub fn extra_certificates(file: &[u8], io: &mut Io<'_>) -> Result<Vec<Certificate>, Loaded> {
+    let what = "extra certificates";
+    let bytes = read_file(&opts::path(file), file, what, io).map_err(|_| Loaded)?;
+    let found = if is_pem(&bytes) {
+        let starts: Vec<usize> = bytes
+            .windows(BEGIN.len())
+            .enumerate()
+            .filter(|(_, window)| *window == BEGIN)
+            .map(|(at, _)| at)
+            .collect();
+        starts
+            .iter()
+            .zip(starts.iter().skip(1).chain([&bytes.len()]))
+            .filter_map(|(&start, &end)| Certificate::from_pem_all(&bytes[start..end]).ok())
+            .flatten()
+            .collect()
+    } else {
+        certificates_in(&bytes)
+    };
+    if found.is_empty() {
+        say!(io.stderr, "Could not find or decode ", what, " from ", file);
+        return Err(Loaded);
+    }
+    Ok(found)
+}
+
+/// Where a PEM block starts.
+const BEGIN: &[u8] = b"-----BEGIN ";
+
 /// The first certificate in `file`, named `what` in the messages.
 pub fn certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certificate, Loaded> {
     certificates(file, what, io).map(|mut found| found.swap_remove(0))

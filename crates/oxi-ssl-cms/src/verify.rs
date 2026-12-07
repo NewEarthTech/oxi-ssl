@@ -332,9 +332,71 @@ fn check_content(
 #[cfg(test)]
 mod tests {
     use oxi_ssl_asn1::DateTime;
-    use oxi_ssl_x509::TrustStore;
+    use oxi_ssl_pkcs::PrivateKey;
+    use oxi_ssl_pkey::ed25519::SigningKey;
+    use oxi_ssl_x509::{
+        Algorithm, AttributeValue, Certificate, CertificateBuilder, Name, SerialNumber, TrustStore,
+        Validity, name::attribute,
+    };
 
-    use crate::{Error, SignedDataBuilder, VerifyOptions};
+    use crate::{Error, SignedDataBuilder, Signer, VerifyOptions};
+
+    fn name(common_name: &str) -> Name {
+        Name::from_attributes([(
+            attribute::COMMON_NAME,
+            AttributeValue::Utf8(common_name.into()),
+        )])
+    }
+
+    /// A certificate for the key of `seed`, issued by `issuer` with serial
+    /// number 77.
+    fn issued(seed: u8, issuer: &PrivateKey, subject: &str) -> (Certificate, PrivateKey) {
+        let key = PrivateKey::from(SigningKey::from_seed(&[seed; 32]));
+        let validity = Validity::new(
+            DateTime::new(2026, 1, 1, 0, 0, 0).expect("time"),
+            DateTime::new(2036, 1, 1, 0, 0, 0).expect("time"),
+        );
+        let certificate = CertificateBuilder::new(
+            SerialNumber::from_unsigned(&[77]).expect("serial"),
+            name("ca"),
+            validity,
+            name(subject),
+            &key.public_key(),
+        )
+        .sign_deterministic(
+            issuer,
+            Algorithm::for_key(issuer.algorithm(), None).expect("Ed25519"),
+        )
+        .expect("certificate");
+        (certificate, key)
+    }
+
+    /// Two certificates from one issuer with one serial number: a signer
+    /// is looked for among `-certfile`'s certificates before the message's,
+    /// so `-certfile` with the other one makes the signature fail, as it
+    /// does for both oracles, and without it the message verifies.
+    #[test]
+    fn certfile_certificates_are_searched_before_the_message_s_own() {
+        let ca = PrivateKey::from(SigningKey::from_seed(&[1; 32]));
+        let (signer, key) = issued(2, &ca, "sa");
+        let (other, _) = issued(3, &ca, "sb");
+        let message = SignedDataBuilder::new(b"hello\n")
+            .attached()
+            .signer(Signer::new(&signer, &key).expect("signer"))
+            .sign_deterministic()
+            .expect("signs");
+        let signed = message.signed_data().expect("SignedData");
+        let store = TrustStore::new();
+        let mut options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("time"));
+        options.no_verify = true;
+        assert!(signed.verify(&store, &options).is_ok());
+        let certificates = [other];
+        options.certificates = &certificates;
+        assert_eq!(
+            signed.verify(&store, &options).err(),
+            Some(Error::SignatureFailure { signer: 0 })
+        );
+    }
 
     #[test]
     fn a_message_no_one_signed_never_verifies() {

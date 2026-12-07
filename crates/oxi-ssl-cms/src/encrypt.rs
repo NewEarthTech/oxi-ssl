@@ -15,6 +15,7 @@ use oxi_ssl_x509::Certificate;
 use zeroize::Zeroizing;
 
 use crate::cipher::{ContentCipher, KeyWrap, Parameters, pwri_wrap};
+use crate::decrypt::Redacted;
 use crate::enveloped::{AuthEnvelopedData, EncryptedContentInfo, EnvelopedData};
 use crate::kek::{AgreementKdf, KeyTransportPadding, Pbkdf2, hkdf_identifier, kem_kek};
 use crate::recipient::{
@@ -59,11 +60,27 @@ pub struct Recipient<'a> {
     kek_cipher: Option<ContentCipher>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 enum Kind<'a> {
     Certificate(&'a Certificate),
     Kek { key: &'a [u8], id: Vec<u8> },
     Password(&'a [u8]),
+}
+
+impl core::fmt::Debug for Kind<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Certificate(certificate) => {
+                f.debug_tuple("Certificate").field(certificate).finish()
+            }
+            Self::Kek { id, .. } => f
+                .debug_struct("Kek")
+                .field("key", &Redacted)
+                .field("id", id)
+                .finish(),
+            Self::Password(_) => f.debug_tuple("Password").field(&Redacted).finish(),
+        }
+    }
 }
 
 impl<'a> Recipient<'a> {
@@ -183,7 +200,7 @@ impl<'a> Recipient<'a> {
 /// assert_eq!(*content, b"hello");
 /// # Ok::<(), oxi_ssl_cms::Error>(())
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct EnvelopedDataBuilder<'a> {
     content: &'a [u8],
     content_type: ObjectIdentifier,
@@ -193,6 +210,22 @@ pub struct EnvelopedDataBuilder<'a> {
     pkcs7: bool,
     auth_attributes: Option<Attributes>,
     unprotected_attributes: Option<Attributes>,
+}
+
+/// The content is left out: it is the plaintext.
+impl core::fmt::Debug for EnvelopedDataBuilder<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("EnvelopedDataBuilder")
+            .field("content", &Redacted)
+            .field("content_type", &self.content_type)
+            .field("cipher", &self.cipher)
+            .field("recipients", &self.recipients)
+            .field("detached", &self.detached)
+            .field("pkcs7", &self.pkcs7)
+            .field("auth_attributes", &self.auth_attributes)
+            .field("unprotected_attributes", &self.unprotected_attributes)
+            .finish()
+    }
 }
 
 impl<'a> EnvelopedDataBuilder<'a> {
@@ -741,6 +774,29 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    #[test]
+    fn debug_shows_no_key_password_or_plaintext() {
+        let secret = b"kek-secret-kek-secret-kek-secret";
+        let password = b"a password";
+        let content = b"the plaintext";
+        let builder = EnvelopedDataBuilder::new(content)
+            .recipient(Recipient::kek(secret, b"id"))
+            .recipient(Recipient::password(password));
+        let keys = [
+            crate::DecryptionKey::Secret {
+                key: secret,
+                id: Some(b"id"),
+            },
+            crate::DecryptionKey::Password(password),
+        ];
+        let text = alloc::format!("{builder:?} {keys:?}");
+        for hidden in [&secret[..], password, content] {
+            let bytes = alloc::format!("{hidden:?}");
+            assert!(!text.contains(&bytes[1..bytes.len() - 1]), "{text}");
+        }
+        assert!(text.contains("<redacted>"));
     }
 
     #[test]

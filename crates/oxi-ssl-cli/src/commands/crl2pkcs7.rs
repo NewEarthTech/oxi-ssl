@@ -4,7 +4,9 @@
 //! The CRL comes from `-in` or stdin, PEM or DER, unless `-nocrl`. Each
 //! `-certfile` adds the certificates of a PEM file, in the order they come;
 //! a file that holds none adds none, but makes the message carry a
-//! certificates field, empty if need be, as the oracle writes it. The
+//! certificates field, empty if need be, as the oracle writes it. A
+//! certificate block that does not decode fails the command, as it fails
+//! the oracle's. The
 //! message is a SignedData with no content and no signer (RFC 5652
 //! section 5.2), written as PEM or DER.
 
@@ -104,7 +106,13 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
             say!(io.stderr, "error loading certificates");
             return 1;
         };
-        let found = Certificate::from_pem_all(&bytes).unwrap_or_default();
+        // A certificate block that does not decode fails the file, as the
+        // oracle's does; text without one gives no certificates.
+        let Ok(found) = Certificate::from_pem_all(&bytes) else {
+            say!(io.stderr, "error reading the file, ", file);
+            say!(io.stderr, "error loading certificates");
+            return 1;
+        };
         certificates.get_or_insert_default().extend(found);
     }
     let der = certs_only(certificates.as_deref(), &crls);

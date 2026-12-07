@@ -41,9 +41,9 @@ mod write;
 
 use oxi_ssl::asn1::{DateTime, ObjectIdentifier};
 use oxi_ssl::cms::{
-    AgreementKdf, Content, ContentCipher, ContentFailure, ContentInfo, DecryptOptions,
-    DecryptionKey, DigestedData, EnvelopedDataBuilder, Error as CmsError, KeyTransportPadding,
-    KeyWrap, Recipient, SignedDataBuilder, Signer, VerifyOptions,
+    AgreementKdf, CertificateIdentifier, Content, ContentCipher, ContentFailure, ContentInfo,
+    DecryptOptions, DecryptionKey, DigestedData, EnvelopedDataBuilder, Error as CmsError,
+    KeyTransportPadding, KeyWrap, Recipient, SignedDataBuilder, Signer, VerifyOptions,
 };
 use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey};
@@ -780,7 +780,7 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     for file in &request.certfiles {
         inputs
             .extra
-            .extend(load::certificates(file, "extra certificates", io).map_err(|_| Stop(2))?);
+            .extend(load::extra_certificates(file, io).map_err(|_| Stop(2))?);
     }
     if operation == Operation::Decrypt {
         if let Some(file) = request.recip_file {
@@ -990,6 +990,17 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
         }
         if flavor == Flavor::Smime && !smime_signs(&key) {
             reason(io, "PKCS7", "signing not supported for this key type", "");
+            return Err(Stop(3));
+        }
+        if request.keyid
+            && let Err(error) = CertificateIdentifier::for_certificate(&certificate, true)
+        {
+            say!(
+                io.stderr,
+                "Error adding SignerInfo with key from ",
+                key_file
+            );
+            cms_reason(io, &error);
             return Err(Stop(3));
         }
         let options = match signer_options(&files.keyopts) {
@@ -1529,7 +1540,14 @@ fn read_message_and(
     }
     match operation {
         Operation::Verify => verify(request, &message, detached.as_deref(), inputs, io),
-        Operation::Decrypt => decrypt(request, &message, detached.as_deref(), inputs, io),
+        // Only the content is needed to decrypt, so the input goes first.
+        Operation::Decrypt => decrypt(
+            request,
+            &message.into_content(),
+            detached.as_deref(),
+            inputs,
+            io,
+        ),
         Operation::DigestVerify => {
             let Content::DigestedData(digested) = message.content() else {
                 say!(io.stderr, "Verification failure");
@@ -1763,7 +1781,7 @@ fn recipient_failure(error: &CmsError) -> bool {
 
 fn decrypt(
     request: &Request<'_>,
-    message: &ContentInfo,
+    message: &Content,
     detached: Option<&[u8]>,
     inputs: &Inputs,
     io: &mut Io<'_>,

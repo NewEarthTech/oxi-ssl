@@ -521,6 +521,155 @@ fn mime_messages_read_as_the_oracles_read_them() {
     assert!(differ.is_empty(), "{}", differ.join("\n"));
 }
 
+/// Certificate files with a block that does not decode: `crl2pkcs7`
+/// refuses them and `cms -verify` and `-sign` skip the block, each as both
+/// oracles do; `crl2pkcs7` writes what they write where it reads the file.
+#[test]
+fn certificate_files_with_a_bad_block_load_as_the_oracles_load_them() {
+    let binary = oxi_ssl();
+    let dir = cms_dir("4.1.1");
+    let work = scratch("bad-blocks");
+    fs::write(work.join("no.cnf"), b"").expect("no.cnf");
+    let good = fs::read(under(&dir, "certs/RSA.pem")).expect("RSA.pem");
+    let other = fs::read(under(&dir, "certs/other.pem")).expect("other.pem");
+    let bad = b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    let files: [(&str, Vec<u8>); 7] = [
+        ("good", good.clone()),
+        ("good-bad", [&good[..], bad].concat()),
+        ("bad-good", [&bad[..], &good].concat()),
+        ("other-bad-good", [&other[..], bad, &good].concat()),
+        (
+            "unended",
+            [&good[..], b"-----BEGIN CERTIFICATE-----\nAAAA\n"].concat(),
+        ),
+        ("bad", bad.to_vec()),
+        ("text", b"no certificate here\n".to_vec()),
+    ];
+    let message = under(&dir, "sign/RSA/nocerts.der");
+    let content = under(&dir, "inputs/msg.txt");
+    let key = under(&dir, "keys/RSA.pem");
+    let signer = under(&dir, "certs/RSA.pem");
+    let oracles = oracles();
+    let mut differ = Vec::new();
+    for (name, bytes) in &files {
+        let file = work.join(format!("{name}.pem"));
+        fs::write(&file, bytes).expect("certificate file");
+        let runs: [Vec<&OsStr>; 3] = [
+            vec![
+                "crl2pkcs7".as_ref(),
+                "-nocrl".as_ref(),
+                "-outform".as_ref(),
+                "DER".as_ref(),
+                "-certfile".as_ref(),
+                file.as_os_str(),
+            ],
+            vec![
+                "cms".as_ref(),
+                "-verify".as_ref(),
+                "-noverify".as_ref(),
+                "-inform".as_ref(),
+                "DER".as_ref(),
+                "-in".as_ref(),
+                message.as_os_str(),
+                "-certfile".as_ref(),
+                file.as_os_str(),
+            ],
+            vec![
+                "cms".as_ref(),
+                "-sign".as_ref(),
+                "-in".as_ref(),
+                content.as_os_str(),
+                "-signer".as_ref(),
+                signer.as_os_str(),
+                "-inkey".as_ref(),
+                key.as_os_str(),
+                "-certfile".as_ref(),
+                file.as_os_str(),
+            ],
+        ];
+        for args in &runs {
+            let ours = run(binary, args, &work, b"");
+            for oracle in &oracles {
+                let theirs = run(&oracle.path, args, &work, b"");
+                let what = format!("{name}: {:?} {}", args[0], oracle.version);
+                if theirs.status != ours.status {
+                    differ.push(format!(
+                        "{what}: oracle {:?}, oxi-ssl {:?} {}",
+                        theirs.status, ours.status, ours.stderr
+                    ));
+                } else if args[0] == "crl2pkcs7" && ours.stdout != theirs.stdout {
+                    differ.push(format!("{what}: another message"));
+                }
+            }
+            if args[0] == "crl2pkcs7" && matches!(*name, "good-bad" | "bad-good" | "unended") {
+                assert_eq!(ours.status, Some(1), "{name}");
+                assert!(ours.stderr.contains("error loading certificates"), "{name}");
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// `-keyid` with a signer certificate that has no subject key identifier:
+/// exit 3, and 4.1.1's first line, which names the key file.
+#[test]
+fn a_keyid_signer_without_a_key_identifier_is_named_as_the_oracle_names_it() {
+    let binary = oxi_ssl();
+    let work = scratch("keyid");
+    fs::write(work.join("no.cnf"), b"").expect("no.cnf");
+    let made = |args: &[&str]| {
+        let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        let ran = run(binary, &args, &work, b"");
+        assert_eq!(ran.status, Some(0), "{args:?}: {}", ran.stderr);
+    };
+    made(&["genpkey", "-algorithm", "ED25519", "-out", "key.pem"]);
+    made(&[
+        "req",
+        "-x509",
+        "-new",
+        "-key",
+        "key.pem",
+        "-subj",
+        "/CN=no key id",
+        "-days",
+        "30",
+        "-addext",
+        "subjectKeyIdentifier=none",
+        "-addext",
+        "authorityKeyIdentifier=none",
+        "-out",
+        "cert.pem",
+    ]);
+    fs::write(work.join("msg.txt"), b"hello\n").expect("msg.txt");
+    let args: Vec<&OsStr> = [
+        "cms", "-sign", "-keyid", "-in", "msg.txt", "-signer", "cert.pem", "-inkey", "key.pem",
+    ]
+    .into_iter()
+    .map(OsStr::new)
+    .collect();
+    let ours = run(binary, &args, &work, b"");
+    assert_eq!(ours.status, Some(3), "{}", ours.stderr);
+    assert_eq!(
+        ours.stderr.lines().next(),
+        Some("Error adding SignerInfo with key from key.pem")
+    );
+    assert_eq!(reasons(&ours.stderr), ["certificate has no keyid"]);
+    for oracle in oracles() {
+        let theirs = run(&oracle.path, &args, &work, b"");
+        assert_eq!(
+            theirs.status,
+            Some(3),
+            "{}: {}",
+            oracle.version,
+            theirs.stderr
+        );
+        assert!(reasons(&theirs.stderr).ends_with(&["certificate has no keyid".to_string()]));
+        if oracle.at_least(4, 0) {
+            assert_eq!(theirs.stderr.lines().next(), ours.stderr.lines().next());
+        }
+    }
+}
+
 /// The SHA-256 of the content every fixture message holds.
 const CONTENT_SHA256: &str = "7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9";
 

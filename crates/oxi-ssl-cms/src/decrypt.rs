@@ -35,8 +35,9 @@ use crate::recipient::{
 };
 use crate::{AlgorithmIdentifier, EncryptedContentInfo, Error, RecipientInfo, oid};
 
-/// What a recipient decrypts with.
-#[derive(Clone, Copy, Debug)]
+/// What a recipient decrypts with. Its `Debug` shows neither a secret key
+/// nor a password.
+#[derive(Clone, Copy)]
 #[non_exhaustive]
 pub enum DecryptionKey<'a> {
     /// A private key (`-inkey`), and the recipient's certificate when it
@@ -61,6 +62,33 @@ pub enum DecryptionKey<'a> {
     },
     /// A password (`-pwri_password`) for a password recipient.
     Password(&'a [u8]),
+}
+
+impl core::fmt::Debug for DecryptionKey<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::PrivateKey { key, certificate } => f
+                .debug_struct("PrivateKey")
+                .field("key", key)
+                .field("certificate", certificate)
+                .finish(),
+            Self::Secret { id, .. } => f
+                .debug_struct("Secret")
+                .field("key", &Redacted)
+                .field("id", id)
+                .finish(),
+            Self::Password(_) => f.debug_tuple("Password").field(&Redacted).finish(),
+        }
+    }
+}
+
+/// What `Debug` shows in place of a secret.
+pub(crate) struct Redacted;
+
+impl core::fmt::Debug for Redacted {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("<redacted>")
+    }
 }
 
 /// How a message is decrypted.

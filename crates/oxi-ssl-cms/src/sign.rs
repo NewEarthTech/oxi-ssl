@@ -336,7 +336,7 @@ impl Source<'_> {
 /// assert_eq!(signed.verify(&store, &options)?.content(), b"hello\n");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct SignedDataBuilder<'a> {
     content_type: ObjectIdentifier,
     content: &'a [u8],
@@ -346,6 +346,22 @@ pub struct SignedDataBuilder<'a> {
     crls: Vec<CertificateRevocationList>,
     signer_certificates: bool,
     pkcs7: bool,
+}
+
+/// The content is left out, as a builder that encrypts leaves it out.
+impl core::fmt::Debug for SignedDataBuilder<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SignedDataBuilder")
+            .field("content_type", &self.content_type)
+            .field("content", &crate::decrypt::Redacted)
+            .field("detached", &self.detached)
+            .field("signers", &self.signers)
+            .field("certificates", &self.certificates)
+            .field("crls", &self.crls)
+            .field("signer_certificates", &self.signer_certificates)
+            .field("pkcs7", &self.pkcs7)
+            .finish()
+    }
 }
 
 impl<'a> SignedDataBuilder<'a> {

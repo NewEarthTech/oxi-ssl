@@ -43,6 +43,27 @@ pub enum Content {
     },
 }
 
+impl Content {
+    /// Decrypts EnvelopedData or AuthEnvelopedData content with `key`, as
+    /// [`ContentInfo::decrypt`] does.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`ContentInfo::decrypt`].
+    pub fn decrypt(
+        &self,
+        key: &DecryptionKey<'_>,
+        options: &DecryptOptions<'_>,
+        rng: &mut dyn Rng,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        match self {
+            Self::EnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
+            Self::AuthEnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
+            _ => Err(Error::NotEnveloped),
+        }
+    }
+}
+
 /// A CMS or PKCS #7 message.
 ///
 /// It keeps the bytes it was read from, or that it was built as, and
@@ -205,6 +226,12 @@ impl ContentInfo {
         &self.content
     }
 
+    /// The content, the bytes it was read from let go: for a caller that
+    /// needs no more than the content of a large message.
+    pub fn into_content(self) -> Content {
+        self.content
+    }
+
     /// The SignedData, when that is the content.
     pub fn signed_data(&self) -> Option<&SignedData> {
         match &self.content {
@@ -227,11 +254,7 @@ impl ContentInfo {
         options: &DecryptOptions<'_>,
         rng: &mut dyn Rng,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
-        match &self.content {
-            Content::EnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
-            Content::AuthEnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
-            _ => Err(Error::NotEnveloped),
-        }
+        self.content.decrypt(key, options, rng)
     }
 
     /// A `data` message holding `content` (`openssl cms -data_create`).
