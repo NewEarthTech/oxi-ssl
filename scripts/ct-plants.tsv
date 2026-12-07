@@ -139,6 +139,10 @@ CM8	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	if let Ok(key) = <&[u8; 16]>::try
 CM9	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	let ccm = mode == Mode::Ccm;	key[0]
 CM10	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	let (len, valid) = pkcs7_unpadded_len(plain.as_flattened(), N);	len as u8
 CM11	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	cbc_decrypt_in_place(&DesEde3::new(key), &mut chain, &mut plain);	key[0]
+CM12	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	cbc_decrypt_in_place(cipher, &mut chain, blocks);	blocks[0][0]
+CM13	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	cbc_encrypt_in_place(cipher, &mut chain, blocks);	blocks[0][0]
+CM14	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	formatted.extend_from_slice(padding);	formatted[4]
+CM15	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	let formatted = cbc_raw(block, kek, iv, &inner, true)?;	formatted[4]
 T1	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	let ikm = ikm.unwrap_or(&zeros[..self.suite.hash_len()]);	ikm.first().copied().unwrap_or(0)
 T2	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	self.expand_label(label, context, next.as_mut_bytes())?;	next.as_bytes()[0]
 T4	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {	inner.first().copied().unwrap_or(0)
