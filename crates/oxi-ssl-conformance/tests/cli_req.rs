@@ -1081,12 +1081,17 @@ fn reading_dev_zero_ends() {
             true,
         ),
     ];
-    let mut binaries = vec![oxi_ssl().to_path_buf()];
+    // Each binary, and whether its message must be the parity target's.
+    let mut binaries = vec![(oxi_ssl().to_path_buf(), true)];
     let oracles = oracles();
-    binaries.extend(oracles.iter().map(|oracle| oracle.path.clone()));
+    binaries.extend(
+        oracles
+            .iter()
+            .map(|oracle| (oracle.path.clone(), oracle.at_least(4, 1))),
+    );
     let mut failures = Vec::new();
     for (args, message, oracles_stop) in runs {
-        for binary in &binaries {
+        for (binary, exact) in &binaries {
             if !oracles_stop && binary != oxi_ssl() {
                 continue;
             }
@@ -1110,7 +1115,7 @@ fn reading_dev_zero_ends() {
             let stderr = without_stack(&output.stderr);
             let stderr = stderr.strip_prefix(&warning[..]).unwrap_or(&stderr);
             if output.status.code() != Some(1)
-                || stderr != message
+                || (*exact && stderr != message)
                 || started.elapsed() > Duration::from_secs(60)
             {
                 failures.push(format!(
