@@ -619,7 +619,10 @@ impl Setup {
                 }
             }
             KdfKind::Lib(Kdf::SnmpKdf) => {
-                if given.octets("pass").is_some_and(|pass| pass.len() < 8) {
+                if given
+                    .octets("pass")
+                    .is_some_and(|pass| pass.len() < snmpkdf::MIN_PASSWORD_LEN)
+                {
                     return None;
                 }
             }

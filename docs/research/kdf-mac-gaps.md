@@ -30,7 +30,7 @@ The digest is SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, `mode` 0 to 2, and `n
 
 ## SNMPKDF
 
-RFC 3414 appendix A.2's password-to-key over any digest: `pass` of fewer than 8 bytes fails as it is set, the output is one hash length, an XOF fails when deriving, and an empty `eid` is allowed but a missing one is not.
+RFC 3414 appendix A.2's password-to-key over any digest: `pass` of fewer than 8 bytes fails as it is set, as section 11.2 requires, and `oxi_ssl::hash::snmpkdf::derive` refuses one too, the output is one hash length, an XOF fails when deriving, and an empty `eid` is allowed but a missing one is not.
 
 ## SRTPKDF
 

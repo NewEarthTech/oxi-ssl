@@ -17,29 +17,33 @@ use crate::{Algorithm, Digest, Error};
 /// How many bytes of the repeated password are hashed.
 const EXPANDED_LEN: usize = 1 << 20;
 
+/// The shortest password RFC 3414 section 11.2 lets an implementation
+/// take: "passwords are at least 8 characters in length".
+pub const MIN_PASSWORD_LEN: usize = 8;
+
 /// The localized key `Kul` of `password` for the engine `engine_id`, into
 /// `out`.
 ///
 /// # Errors
 ///
-/// [`Error::InvalidKeyLength`] for an empty password, which cannot be
-/// repeated. `out` is then unchanged.
+/// [`Error::InvalidKeyLength`] for a password shorter than
+/// [`MIN_PASSWORD_LEN`]. `out` is then unchanged.
 pub fn derive<D: Digest>(
     password: &[u8],
     engine_id: &[u8],
     out: &mut D::Output,
 ) -> Result<(), Error> {
-    if password.is_empty() {
+    if password.len() < MIN_PASSWORD_LEN {
         return Err(Error::InvalidKeyLength);
     }
     wiping_stack::<KDF_STACK_WORDS, _>(|| localized_key::<D>(password, engine_id, out));
     Ok(())
 }
 
-/// The derivation of [`derive()`], for a password that is not empty. Out of
-/// line, so the constant-time scan (scripts/ct-scans/kdfs.scan) roots it
-/// for each hash. The password's length is public: where the repetition
-/// wraps is decided by it alone.
+/// The derivation of [`derive()`], for a password of at least
+/// [`MIN_PASSWORD_LEN`] bytes. Out of line, so the constant-time scan
+/// (scripts/ct-scans/kdfs.scan) roots it for each hash. The password's
+/// length is public: where the repetition wraps is decided by it alone.
 #[inline(never)]
 fn localized_key<D: Digest>(password: &[u8], engine_id: &[u8], out: &mut D::Output) {
     let mut hash = D::default();
@@ -111,13 +115,19 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_password_or_a_wrong_length_is_refused() {
+    fn a_short_password_or_a_wrong_length_is_refused() {
         let mut out = [3u8; 20];
-        assert_eq!(
-            derive_dyn(Algorithm::Sha1, b"", &ENGINE, &mut out),
-            Err(Error::InvalidKeyLength)
-        );
+        for password in [&b""[..], b"1", b"1234567"] {
+            assert_eq!(
+                derive_dyn(Algorithm::Sha1, password, &ENGINE, &mut out),
+                Err(Error::InvalidKeyLength),
+                "{} bytes",
+                password.len()
+            );
+        }
         assert_eq!(out, [3; 20]);
+        derive_dyn(Algorithm::Sha1, b"12345678", &ENGINE, &mut out).expect("8 bytes");
+        assert_ne!(out, [3; 20]);
         assert_eq!(
             derive_dyn(Algorithm::Sha1, b"password", &ENGINE, &mut out[..16]),
             Err(Error::WrongOutputLength)
