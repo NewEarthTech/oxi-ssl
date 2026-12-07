@@ -15,10 +15,12 @@
 #
 # The 8-byte cores take the cipher as `&dyn BlockCipher<8>`, as the
 # 16-byte ones in symm-aes-modes.scan do; their secrets are named the same
-# way. The Triple DES block functions hold the cipher itself (#0) secret
-# too, as symm-cores.scan's AES roots do: PKCS #12 passes a cipher it holds
-# secret. release_unpadded branches on the result of CBC's constant-time
-# padding check, which decryption reveals by failing.
+# way, CBC's in-place core with the cipher, the chain, and the blocks, as
+# CMS and PKCS #12 hand it all three secret. The Triple DES block functions
+# hold the cipher itself (#0) secret too, as symm-cores.scan's AES roots
+# do: PKCS #12 passes a cipher it holds secret. release_unpadded branches
+# on the result of CBC's constant-time padding check, which decryption
+# reveals by failing.
 #
 # ARIA-GCM and ARIA-CCM are their own instantiations of the generic AEAD
 # code, so they are rooted here as symm-aes-gcm.scan and
@@ -46,8 +48,10 @@ root NtB5_7Aria19214decrypt_blocks:blocks.0
 root NtB5_7Aria2563new:key
 root NtB5_7Aria25614encrypt_blocks:blocks.0
 root NtB5_7Aria25614decrypt_blocks:blocks.0
-root 3cbc21cbc_encrypt_blocks_64:blocks.0
-root 3cbc21cbc_decrypt_blocks_64:cipher.0,held
+root 3cbc21cbc_encrypt_blocks_64:cipher.0,chain,blocks.0
+root 3cbc21cbc_decrypt_blocks_64:cipher.0,chain,blocks.0
+root 3cbc21cbc_encrypt_update_64:blocks.0
+root 3cbc21cbc_decrypt_update_64:cipher.0,held
 root 3cfb13cfb64_encrypt:register,data.0
 root 3cfb13cfb64_decrypt:register,data.0
 root 3cfb15cfb8_encrypt_64:register,data.0

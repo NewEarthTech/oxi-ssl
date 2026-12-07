@@ -167,7 +167,10 @@ pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
 pub use aria::{Aria, Aria128, Aria192, Aria256};
 pub use block_cipher::BlockCipher;
 pub use camellia::{Camellia, Camellia128, Camellia192, Camellia256};
-pub use cbc::{CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt};
+pub use cbc::{
+    CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_decrypt_in_place, cbc_encrypt,
+    cbc_encrypt_in_place, pkcs7_unpadded_len,
+};
 pub use ccm::{Aes128Ccm, Aes192Ccm, Aes256Ccm, AesCcm, Aria128Ccm, Aria192Ccm, Aria256Ccm};
 pub use cfb::{Cfb, Cfb1, Cfb8, Cfb64, Cfb128};
 pub use chacha20::{ChaCha20, chacha20_block};
