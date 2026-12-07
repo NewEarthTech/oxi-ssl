@@ -173,6 +173,50 @@ fn the_index_answers_offline() {
         ["good", "revoked keyCompromise", "revoked cACompromise", "unknown"]
     );
     assert_eq!(basic.responses()[2].extensions().len(), 1, "invalidity date");
+    let CertStatus::Revoked { time, .. } = basic.responses()[1].cert_status() else {
+        panic!("17 is revoked");
+    };
+    assert_eq!(
+        *time,
+        oxi_ssl::asn1::DateTime::new(2026, 3, 1, 0, 0, 0).expect("date")
+    );
+    assert!(basic.responses().iter().all(|single| single.next_update().is_none()));
+    assert_eq!(basic.certificates().len(), 1);
+}
+
+/// The options that shape a response: `-resp_key_id`, `-resp_no_certs`,
+/// `-rother`, `-rcid`, `-ndays` and `-nmin`.
+#[test]
+fn the_responder_options_shape_the_response() {
+    let ca = certs("ca");
+    let out_file = scratch("shaped.der");
+    let out_path = out_file.to_string_lossy().into_owned();
+    let answer = |extra: &[&str]| {
+        let mut args = index_args();
+        for arg in ["-issuer", &ca, "-serial", "16", "-no_nonce", "-respout", &out_path] {
+            args.push(arg.to_string());
+        }
+        args.extend(extra.iter().map(|arg| (*arg).to_string()));
+        assert_eq!(ocsp(&strings(&args)).0, 0);
+        OcspResponse::from_der(&std::fs::read(&out_file).expect("written")).expect("reads")
+    };
+    let response = answer(&["-resp_key_id", "-resp_no_certs"]);
+    let basic = response.basic().expect("successful");
+    assert!(matches!(basic.responder_id(), oxi_ssl::ocsp::ResponderId::ByKey(_)));
+    assert!(basic.certificates().is_empty());
+    let int = certs("int");
+    let response = answer(&["-rother", &int, "-rcid", "sha256", "-ndays", "1", "-nmin", "30"]);
+    let basic = response.basic().expect("successful");
+    assert!(matches!(basic.responder_id(), oxi_ssl::ocsp::ResponderId::ByName(_)));
+    assert_eq!(basic.certificates().len(), 2);
+    let single = &basic.responses()[0];
+    assert_eq!(single.cert_id().digest(), Some(oxi_ssl::hash::Algorithm::Sha256));
+    let seconds = |time| oxi_ssl::x509::unix_from_date_time(time);
+    assert_eq!(
+        single.next_update().map(|next| seconds(next) - seconds(single.this_update())),
+        Some(86_400 + 1_800)
+    );
+    let _ = std::fs::remove_file(&out_file);
 }
 
 #[test]
@@ -423,7 +467,11 @@ fn multi_answers_past_a_silent_client() {
     let reply = server.exchange(&post(&request()));
     assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
     assert!(started.elapsed() < Duration::from_secs(40));
-    assert_eq!(server.finish().0, 0);
+    // As the oracles' children are started again, `-multi` goes on past
+    // `-nrequest` and a malformed request.
+    assert!(server.exchange(b"hello\r\n\r\n").starts_with(b"HTTP/1.0 400"));
+    let reply = server.exchange(&post(&request()));
+    assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
 }
 
 #[test]

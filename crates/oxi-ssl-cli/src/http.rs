@@ -779,6 +779,36 @@ mod tests {
     }
 
     #[test]
+    fn a_host_header_given_replaces_the_default() {
+        let post = |headers: &[(Vec<u8>, Vec<u8>)]| {
+            super::Post {
+                host: "::1",
+                port: 8,
+                path: "/p",
+                host_header: "[::1]",
+                headers,
+                proxy: Some(("proxy".to_string(), 3128)),
+                timeout: None,
+            }
+            .message(b"")
+        };
+        assert_eq!(
+            post(&[]),
+            b"POST http://[::1]:8/p HTTP/1.0\r\nHost: [::1]\r\nContent-Type: application/ocsp-request\r\nContent-Length: 0\r\n\r\n"
+        );
+        let given = post(&[(b"HOST".to_vec(), b"x".to_vec())]);
+        assert!(given.starts_with(b"POST http://[::1]:8/p HTTP/1.0\r\nHOST: x\r\nContent-Type"));
+    }
+
+    #[test]
+    fn der_past_its_cap_is_refused_before_it_is_read() {
+        let der = b"\x30\x0a\x04\x08abcdefgh";
+        assert_eq!(Lines::new(der.as_slice()).der(12).ok(), Some(Some(der.to_vec())));
+        assert_eq!(Lines::new(der.as_slice()).der(11).ok(), Some(None));
+        assert_eq!(Lines::new(b"\x30\x85\x01\x00\x00\x00\x00".as_slice()).der(usize::MAX).ok(), Some(None));
+    }
+
+    #[test]
     fn a_response_needs_its_type_and_a_matching_length() {
         let der = b"\x30\x03\x0a\x01\x01";
         let ok = [

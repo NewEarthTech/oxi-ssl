@@ -9,6 +9,8 @@
 //! exit 0 after that many requests. When it stops after a response that
 //! was not successful and some request was read whole, it prints the
 //! status as a client would ("Responder Error"), as both oracles do.
+//! Under `-multi` neither ends it: the oracles' children end that way and
+//! their parent starts others, so it runs until stopped.
 //!
 //! Requests are read by threads of their own (one, or `-multi`'s count, up
 //! to [`MOST_READERS`]), each request under a deadline (`-timeout`, or
@@ -199,7 +201,12 @@ fn respond(
             Received::Nothing => continue,
         };
         count += 1;
-        let ended = if malformed && !settings.ignore_err {
+        // Under `-multi` each oracle child ends after `-nrequest` requests
+        // or a malformed one, and its parent starts another, so the server
+        // runs until it is stopped.
+        let ended = if settings.multi.is_some() {
+            None
+        } else if malformed && !settings.ignore_err {
             Some(1)
         } else if settings.nrequest.is_some_and(|most| count >= most) {
             Some(0)
