@@ -78,7 +78,9 @@ fn instantiate<D: Digest>(state: &mut State<D>, seed: &[&[u8]]) {
 
 /// HMAC_DRBG_Update (§10.1.2.2) with `provided` the parts of the provided
 /// data joined: `K = HMAC(K, V | 0x00 | provided)`, `V = HMAC(K, V)`, and,
-/// when the provided data is not empty, the same again with 0x01.
+/// when the provided data is not empty, the same again with 0x01. Out of
+/// line, so the constant-time scan roots it, as it does a reseed.
+#[inline(never)]
 fn update<D: Digest>(state: &mut State<D>, provided: &[&[u8]]) {
     let empty = provided.iter().all(|part| part.is_empty());
     for round in [0u8, 1] {

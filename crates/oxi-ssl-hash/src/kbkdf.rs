@@ -255,7 +255,7 @@ pub fn derive_cmac_64(
 }
 
 /// The blocks of [`derive_cmac`]. Out of line and not generic, so the
-/// constant-time scan (scripts/ct-scans/kdfs.scan) roots it.
+/// constant-time scan (scripts/ct-scans/kdf-ciphers.scan) roots it.
 #[inline(never)]
 fn cmac_blocks(cipher: &dyn BlockCipher, params: &Params<'_>, out: &mut [u8]) {
     prf_blocks(&mut Cmac::new(cipher), params, out);

@@ -45,7 +45,7 @@ pub fn derive(
 }
 
 /// The derivation of [`derive`], once the key is expanded. Out of line, so
-/// the constant-time scan (scripts/ct-scans/kdfs.scan) roots it.
+/// the constant-time scan (scripts/ct-scans/kdf-ciphers.scan) roots it.
 #[inline(never)]
 fn keystream(cipher: Aes, master_salt: &[u8; SALT_LEN], label: u8, r: &[u8], out: &mut [u8]) {
     let mut iv = Zeroizing::new([0u8; BLOCK_SIZE]);

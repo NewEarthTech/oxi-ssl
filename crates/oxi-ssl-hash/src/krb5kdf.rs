@@ -61,7 +61,7 @@ fn folded(constant: &[u8], block: &mut [u8]) -> Result<(), Error> {
 }
 
 /// The blocks of [`derive`]. Out of line, so the constant-time scan
-/// (scripts/ct-scans/kdfs.scan) roots it.
+/// (scripts/ct-scans/kdf-ciphers.scan) roots it.
 #[inline(never)]
 fn blocks(cipher: &dyn BlockCipher, folded: &[u8; BLOCK_SIZE], out: &mut [u8]) {
     chain(cipher, folded, out);

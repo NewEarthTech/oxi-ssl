@@ -1,0 +1,21 @@
+# The KDFs that run over a block cipher: KBKDF over CMAC (AES, ARIA,
+# Camellia, and Triple DES), SRTP's AES-CM derivation, and Kerberos 5's DR,
+# over the key-derivation key behind the cipher and into the derived keys,
+# rooted at the out-of-line bodies their stack wipes run. KBKDF and
+# Kerberos 5 take the cipher as `&dyn BlockCipher`, its key schedule behind
+# `cipher.0`, and SRTP takes AES by value (#0), its master salt named too.
+#
+# The block cipher runs through its vtable, and CMAC and CTR through the
+# generic wrappers of oxi-ssl-symm, whose cores symm-aes-modes.scan and
+# symm-ciphers.scan root; this scan checks the KDF bodies and lists those
+# calls, so it does not take strict-calls, whose matching of secret
+# parameters a call through a vtable cannot meet.
+package oxi-ssl-hash
+scope oxi-ssl-hash/src/kbkdf.rs
+scope oxi-ssl-hash/src/srtpkdf.rs
+scope oxi-ssl-hash/src/krb5kdf.rs
+root 5kbkdf11cmac_blocks:cipher.0,out.0
+root 5kbkdf14cmac_blocks_64:cipher.0,out.0
+root 7srtpkdf9keystream:#0,master_salt,out.0
+root 7krb5kdf6blocks:cipher.0,out.0
+root 7krb5kdf9blocks_64:cipher.0,out.0

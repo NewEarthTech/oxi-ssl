@@ -165,3 +165,16 @@ Q4	symm-cores	symm	oxi-ssl-symm/src/chacha20.rs	after	1	xor_batches(input, self.
 Q5	symm-cores	symm	oxi-ssl-symm/src/poly1305.rs	after	1	let d2 = h2 * r0 + (d1 >> 64) as u64;	d2
 Q6	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/poly1305.rs	after	1	let g2 = h2 + u64::from(carry);	g2
 Q7	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	xor_keystream_at(input, 0, &mut key);	key[0]
+T3K1	kdfs	hash	oxi-ssl-hash/src/tls13_kdf.rs	after	1	hmac_extract::<D>(salt, ikm.unwrap_or((*zeros).as_ref()), prk);	prk.as_ref()[0]
+T3K2	kdfs	hash	oxi-ssl-hash/src/ikev2kdf.rs	after	1	mac.finish_into(out);	out.as_ref()[0]
+T3K3	kdfs	hash	oxi-ssl-hash/src/ikev2kdf.rs	after	1	mac.absorb(&[counter]);	key.first().copied().unwrap_or(0)
+T3K4	kdfs	hash	oxi-ssl-hash/src/snmpkdf.rs	after	1	hash.finalize_into(&mut ku);	(*ku).as_ref()[0]
+T3K5	kdf-ciphers	hash	oxi-ssl-hash/src/srtpkdf.rs	after	1	ctr.apply_keystream(out);	out.first().copied().unwrap_or(0)
+T3K6	kdf-ciphers	hash	oxi-ssl-hash/src/krb5kdf.rs	after	1	chunk.copy_from_slice(&block[..chunk.len()]);	block[0]
+T3K7	kdfs	hash	oxi-ssl-hash/src/hmac_drbg.rs	after	1	update::<D>(state, seed);	(*state.key).as_ref()[0]
+T3K8	kdfs	hash	oxi-ssl-hash/src/hmac_drbg.rs	after	1	chunk.copy_from_slice(&(*state.v).as_ref()[..chunk.len()]);	chunk[0]
+T3K9	kdf-ciphers	hash	oxi-ssl-hash/src/kbkdf.rs	after	1	prf_blocks(&mut Cmac::new(cipher), params, out);	out.first().copied().unwrap_or(0)
+T3K10	kdf-ciphers	hash	oxi-ssl-hash/src/kbkdf.rs	after	1	prf_blocks(&mut Cmac64::new(cipher), params, out);	out.first().copied().unwrap_or(0)
+T3C1	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	after	1	subkeys(cipher, keys, double_be_64);	keys.k1[0]
+T3C2	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	before	2	update(cipher, running, pending_len, data)	data.first().copied().unwrap_or(0)	hits: 2
+T3C3	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	before	2	finish(cipher, keys, running, pending_len, tag);	running.chain[0]	hits: 2
