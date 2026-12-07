@@ -766,11 +766,12 @@ mod tests {
     #[test]
     fn a_folder_opens_only_the_hashes_a_chain_can_look_up() {
         let root = certificate("root", 1, "root", 1);
-        let middle = certificate("middle", 2, "root", 1);
+        let upper = certificate("upper", 5, "root", 1);
+        let middle = certificate("middle", 2, "upper", 5);
         let leaf = certificate("leaf", 3, "middle", 2);
         let other = certificate("other", 4, "other", 4);
         let dir = folder("capath-lookups");
-        for stored in [&root, &middle, &other] {
+        for stored in [&root, &upper, &middle, &other] {
             file(&dir, stored.subject(), false, stored.to_pem().as_bytes());
         }
         file(&dir, &name("broken"), false, b"not a certificate");
@@ -785,8 +786,8 @@ mod tests {
         let chain = sources.store_for(Some(&[leaf.subject(), leaf.issuer()]));
         let every = sources.store_for(None);
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(ders(&chain), sorted(&[&root, &middle]));
-        assert_eq!(ders(&every), sorted(&[&root, &middle, &other]));
+        assert_eq!(ders(&chain), sorted(&[&root, &upper, &middle]));
+        assert_eq!(ders(&every), sorted(&[&root, &upper, &middle, &other]));
     }
 
     #[test]
