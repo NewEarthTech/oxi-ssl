@@ -528,7 +528,7 @@ fn srtpkdf_matches_acvp() {
         });
         let r = |index: &[u8]| {
             let index = index.iter().fold(0u64, |acc, &b| acc << 8 | u64::from(b));
-            let r = if rate == 0 { 0 } else { index / rate };
+            let r = index.checked_div(rate).unwrap_or(0);
             r.to_be_bytes()[2..].to_vec()
         };
         for (label, index, name) in [

@@ -1491,6 +1491,9 @@
     "kdf-snmpkdf-short-pass": [
       "stderr"
     ],
+    "kdf-srtpkdf-aria-ctr": [
+      "stderr"
+    ],
     "kdf-srtpkdf-cbc": [
       "stderr"
     ],
@@ -8584,6 +8587,9 @@
     "dhparam-generate-3-512",
     "kdf-krb5kdf-des3-ecb-21",
     "kdf-ikev2kdf-rekey-key-33",
-    "kdf-srtpkdf-properties-cipher"
+    "kdf-srtpkdf-properties-cipher",
+    "kdf-srtpkdf-srtcp-salt",
+    "kdf-srtpkdf-srtcp-auth",
+    "kdf-srtpkdf-aria-ctr"
   ]
 }

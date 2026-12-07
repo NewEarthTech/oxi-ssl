@@ -9,7 +9,7 @@
 //! §6.3.1), which turns 168 bits of `DR` into a key with parity bits; for
 //! the AES, Camellia, and ARIA profiles random-to-key is the identity.
 //!
-//! [`derive`] runs over a 16-byte block cipher and [`derive_64`] over an
+//! [`derive()`] runs over a 16-byte block cipher and [`derive_64`] over an
 //! 8-byte one, each under a stack wipe.
 
 use alloc::vec;
@@ -35,11 +35,11 @@ pub fn derive(cipher: &dyn BlockCipher, constant: &[u8], out: &mut [u8]) -> Resu
     Ok(())
 }
 
-/// [`derive`] over an 8-byte block cipher, Triple DES.
+/// [`derive()`] over an 8-byte block cipher, Triple DES.
 ///
 /// # Errors
 ///
-/// As for [`derive`], with 8-byte blocks.
+/// As for [`derive()`], with 8-byte blocks.
 pub fn derive_64(
     cipher: &dyn BlockCipher<8>,
     constant: &[u8],
@@ -60,7 +60,7 @@ fn folded(constant: &[u8], block: &mut [u8]) -> Result<(), Error> {
     Ok(())
 }
 
-/// The blocks of [`derive`]. Out of line, so the constant-time scan
+/// The blocks of [`derive()`]. Out of line, so the constant-time scan
 /// (scripts/ct-scans/kdf-ciphers.scan) roots it.
 #[inline(never)]
 fn blocks(cipher: &dyn BlockCipher, folded: &[u8; BLOCK_SIZE], out: &mut [u8]) {
@@ -250,6 +250,12 @@ mod tests {
         let mut key = [0u8; 16];
         derive(&Aes128::new(&tkey), b"kerberos", &mut key).expect("valid");
         assert_eq!(key[..], hex("42263c6e89f4fc28b8df68ee09799f15")[..]);
+        // A constant a block long is not folded: K1 is its encryption.
+        let mut out = [0u8; 16];
+        derive(&Aes128::new(&tkey), &[7; 16], &mut out).expect("valid");
+        let mut block = [7u8; 16];
+        Aes128::new(&tkey).encrypt_block(&mut block);
+        assert_eq!(out, block);
         let mut out = [1u8; 16];
         assert_eq!(
             derive(&Aes128::new(&tkey), b"", &mut out),

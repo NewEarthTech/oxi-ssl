@@ -8721,6 +8721,10 @@
       "digest": "6aa53b428f9d0fe07796fbf8fcb8d72e9a70a755c5d9d621d29445700ce048b9",
       "wild": []
     },
+    "kdf-srtpkdf-aria-ctr": {
+      "digest": "711b0779d908136044a6550dfcfdb1d73a3470564d44851b27af34738c8b2133",
+      "wild": []
+    },
     "kdf-srtpkdf-cbc": {
       "digest": "c3e88ba1dc3df4b275ee7b41da2c6f08156244f9403be2dbb24111e4f50aa2b7",
       "wild": []
@@ -8777,8 +8781,16 @@
       "digest": "4186b205f5778ff467ba65fc42c3351d2634d67dd66c425a898bdc9b885d12e3",
       "wild": []
     },
+    "kdf-srtpkdf-srtcp-auth": {
+      "digest": "c328b9ef28aa5505be466c91a26aaedf38db3e868d3fb6ac102fa60906666133",
+      "wild": []
+    },
     "kdf-srtpkdf-srtcp-index": {
       "digest": "7fbfee95beb26f7ae60073e0be98990e9c1d51709343a49cde1f1706abca412c",
+      "wild": []
+    },
+    "kdf-srtpkdf-srtcp-salt": {
+      "digest": "1f984fe2d53a0e4674580a72d98b3b772c66734c50081691f6a056416db138f9",
       "wild": []
     },
     "kdf-sshkdf-example": {

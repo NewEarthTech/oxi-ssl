@@ -36,7 +36,7 @@ pub fn derive<D: Digest>(
     Ok(())
 }
 
-/// The derivation of [`derive`], for a password that is not empty. Out of
+/// The derivation of [`derive()`], for a password that is not empty. Out of
 /// line, so the constant-time scan (scripts/ct-scans/kdfs.scan) roots it
 /// for each hash. The password's length is public: where the repetition
 /// wraps is decided by it alone.
@@ -63,14 +63,14 @@ fn localized_key<D: Digest>(password: &[u8], engine_id: &[u8], out: &mut D::Outp
     hash.finalize_into(out);
 }
 
-/// [`derive`] with the hash chosen at run time, into `out`, which must be
+/// [`derive()`] with the hash chosen at run time, into `out`, which must be
 /// [`Algorithm::output_len`] bytes long.
 ///
 /// # Errors
 ///
 /// [`Error::NotFixedLength`] for SHAKE128 and SHAKE256,
 /// [`Error::WrongOutputLength`] if `out` is not the hash's length, and the
-/// errors of [`derive`].
+/// errors of [`derive()`].
 pub fn derive_dyn(
     algorithm: Algorithm,
     password: &[u8],

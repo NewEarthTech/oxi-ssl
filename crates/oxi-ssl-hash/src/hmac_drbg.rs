@@ -3,7 +3,7 @@
 //!
 //! [`HmacDrbg`] holds the working state `(K, V)` and runs the standard's
 //! instantiate, reseed, and generate algorithms on inputs the caller gives;
-//! it draws no entropy of its own and keeps no reseed counter. [`derive`]
+//! it draws no entropy of its own and keeps no reseed counter. [`derive()`]
 //! is the KDF: instantiate with the entropy input and the nonce, then
 //! generate the output in one request, of any length.
 //!
@@ -132,12 +132,12 @@ pub fn derive<D: Digest>(entropy: &[u8], nonce: &[u8], out: &mut [u8]) -> Result
     Ok(())
 }
 
-/// [`derive`] with the hash chosen at run time.
+/// [`derive()`] with the hash chosen at run time.
 ///
 /// # Errors
 ///
 /// [`Error::NotFixedLength`] for SHAKE128 and SHAKE256, and the errors of
-/// [`derive`].
+/// [`derive()`].
 pub fn derive_dyn(
     algorithm: Algorithm,
     entropy: &[u8],
@@ -194,6 +194,10 @@ mod tests {
         let mut out = [4u8; 8];
         assert_eq!(
             derive_dyn(Algorithm::Sha256, b"", b"n", &mut out),
+            Err(Error::InvalidParameter)
+        );
+        assert_eq!(
+            derive_dyn(Algorithm::Sha256, b"e", b"", &mut out),
             Err(Error::InvalidParameter)
         );
         assert_eq!(out, [4; 8]);

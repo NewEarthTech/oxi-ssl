@@ -77,7 +77,9 @@ const PRIVATE_BITS: [(usize, u32); 14] = [
 
 /// The private-key length, in bits, that OpenSSL records with the
 /// safe-prime parameters of a `bits`-bit modulus it generates, as their
-/// privateValueLength ([`PRIVATE_BITS`]).
+/// privateValueLength: twice the modulus's estimated strength, rounded up
+/// to a multiple of 25 bits, as OpenSSL 4.1.1 records it (125 bits at 512,
+/// 225 at 2048, 400 at 8192).
 pub fn generated_private_bits(bits: usize) -> u32 {
     PRIVATE_BITS
         .iter()
@@ -172,7 +174,7 @@ impl Sieve {
             for multiple in (n * n..SIEVE_BOUND).step_by(2 * n as usize) {
                 composite[multiple as usize] = true;
             }
-            if add % n != 0 {
+            if !add.is_multiple_of(n) {
                 primes.push(n);
             }
         }
@@ -242,10 +244,12 @@ fn fermat(n: &Uint) -> Result<bool, Error> {
 
 #[cfg(test)]
 mod tests {
-    use oxi_ssl_bignum::Uint;
     use oxi_ssl_bignum::prime::is_probable_prime_vartime;
+    use oxi_ssl_bignum::{Modulus, Uint};
+    use subtle::ConstantTimeEq;
 
-    use super::{class, generated_private_bits, small_rem};
+    use super::{generated_private_bits, small_rem};
+    use crate::dh::params::{halve, minus_one};
     use crate::dh::{Error, MAX_MODULUS_BITS, MIN_MODULUS_BITS, Params};
 
     struct TestRng(u64);
@@ -271,8 +275,20 @@ mod tests {
             assert_eq!(params.g(), [generator as u8]);
             assert_eq!(params.q(), None);
             let p = Uint::from_be_bytes(&params.p());
-            let (add, rem) = class(generator).expect("a generator");
+            // The classes OpenSSL 4.1.1's parameters fall in, by generator.
+            let (add, rem) = match generator {
+                2 => (24, 23),
+                3 => (12, 11),
+                _ => (60, 59),
+            };
             assert_eq!(small_rem(&p, add), rem);
+            // g is a quadratic residue, so it spans the subgroup of order q.
+            let q = halve(&minus_one(&p));
+            let modulus = Modulus::new(&p).expect("odd");
+            let g = modulus.to_residue(&Uint::from_u64(u64::from(generator), p.nlimbs()));
+            assert!(bool::from(
+                modulus.pow_vartime(&g, &q).ct_eq(&modulus.one())
+            ));
             assert_eq!(
                 params.check(&mut rng),
                 Ok(()),

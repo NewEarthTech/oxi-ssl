@@ -14,8 +14,9 @@
 //! as the oracle does, and records with it the private-key length OpenSSL
 //! records (`oxi_ssl::pkey::dh::generated_private_bits`). It prints no
 //! progress characters, which the oracle draws at random. RFC 7919
-//! recommends its named groups over parameters made for one use; `genpkey
-//! -genparam -algorithm DH -pkeyopt group:ffdhe2048` gives one.
+//! recommends its named groups over parameters made for one use: generating
+//! as the oracle does is the choice here, and keys in a named group come
+//! from `genpkey -algorithm DH -pkeyopt group:ffdhe2048`.
 //!
 //! Not here: DSA parameters (`-dsaparam`), which oxi-ssl does not have;
 //! the provider options other than `-provider default`, `-provider-path`

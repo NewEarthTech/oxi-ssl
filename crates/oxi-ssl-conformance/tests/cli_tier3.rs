@@ -52,8 +52,6 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-kdf-krb5kdf-ctr", KRB5_MODES),
     ("pending-kdf-propquery", PROPERTIES),
     ("pending-dhparam-bad-*", DH_LOAD),
-    ("pending-dhparam-bits-1024", DH_PROGRESS),
-    ("pending-dhparam-generate-1536", DH_RANDOM),
     ("pending-dhparam-dsaparam-generate", DSA),
     ("pending-ciphers-list-*", SUITES),
     ("pending-ciphers-V*", SUITES),
@@ -111,8 +109,6 @@ const KBKDF_BLOCKS: &str =
 const KRB5_MODES: &str = "oxi-ssl's KRB5KDF runs over CBC and ECB, as RFC 3961 defines it; the oracle also runs other modes";
 const PROPERTIES: &str = "the properties parameter is not matched against providers";
 const DH_LOAD: &str = "the DH library refuses at load parameters the oracle loads and only -check calls invalid (docs/research/dh-oracle.md)";
-const DH_PROGRESS: &str = "the oracle prints random progress characters as it generates a safe prime; oxi-ssl prints none";
-const DH_RANDOM: &str = "generated parameters are random: dh_generation_agrees checks their form, primality and private length";
 const DSA: &str = "oxi-ssl has no DSA";
 const SUITES: &str = "oxi-ssl lists only the suites its TLS library runs: no ARIA, Camellia, DSS, anonymous, SRP or NULL suites";
 const CHACHA_FIRST: &str = "ChaCha20-Poly1305 comes first of the default TLS 1.3 suites, as the TLS library prefers it (ADR 0011)";
