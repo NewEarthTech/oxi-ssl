@@ -299,8 +299,10 @@ fn run_in(
     }
 }
 
-/// How long one run may take: SLH-DSA's slowest sets sign in seconds.
-const DEADLINE: Duration = Duration::from_secs(120);
+/// How long one run may take: SLH-DSA's slowest sets sign in seconds, and
+/// the oracle's search for a 2048-bit safe prime has no fixed bound, so it
+/// can pass two minutes on a loaded machine.
+const DEADLINE: Duration = Duration::from_secs(600);
 
 /// What the child printed, with `stdin` written to it and its output read
 /// on threads of their own, so that a full pipe holds nothing up; a child
