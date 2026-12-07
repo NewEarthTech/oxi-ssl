@@ -103,23 +103,8 @@ fn cert_id(out: &mut String, id: &CertId, indent: usize) {
     out.push_str(&format!("\n{pad}  Issuer Key Hash: "));
     upper_hex(out, id.issuer_key_hash());
     out.push_str(&format!("\n{pad}  Serial Number: "));
-    integer(out, id.serial_number());
+    integer(out, id.serial_number().as_bytes());
     out.push('\n');
-}
-
-fn reason_name(reason: CrlReason) -> &'static str {
-    match reason {
-        CrlReason::Unspecified => "unspecified",
-        CrlReason::KeyCompromise => "keyCompromise",
-        CrlReason::CaCompromise => "cACompromise",
-        CrlReason::AffiliationChanged => "affiliationChanged",
-        CrlReason::Superseded => "superseded",
-        CrlReason::CessationOfOperation => "cessationOfOperation",
-        CrlReason::CertificateHold => "certificateHold",
-        CrlReason::RemoveFromCrl => "removeFromCRL",
-        CrlReason::PrivilegeWithdrawn => "privilegeWithdrawn",
-        CrlReason::AaCompromise => "aACompromise",
-    }
 }
 
 /// One extension's value, as its OpenSSL printer writes it at `indent`.
@@ -144,7 +129,7 @@ fn extension_value(out: &mut String, extension: &Extension, indent: usize) {
     if *extension.oid() == <CrlReason as ExtensionValue>::OID
         && let Ok(reason) = extension.decode_value::<CrlReason>()
     {
-        out.push_str(&format!("{pad}{}\n", reason_name(reason)));
+        out.push_str(&format!("{pad}{}\n", RevocationReason::Named(reason).name()));
         return;
     }
     out.push_str(&pad);
@@ -279,12 +264,9 @@ fn single_response(out: &mut String, single: &SingleResponse) {
                 date(*time)
             ));
             if let Some(reason) = reason {
-                let name = match reason {
-                    RevocationReason::Named(reason) => reason_name(*reason),
-                    RevocationReason::Unnamed(_) => "(UNKNOWN)",
-                };
                 out.push_str(&format!(
-                    "    Revocation Reason: {name} (0x{:x})\n",
+                    "    Revocation Reason: {} (0x{:x})\n",
+                    reason.name(),
                     reason.code()
                 ));
             }

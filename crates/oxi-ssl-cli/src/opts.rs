@@ -43,6 +43,9 @@ pub enum Value {
     NonNegative,
     /// An integer that fits in 64 bits, shown as `intmax`.
     IntMax,
+    /// An unsigned integer that fits in 64 bits, shown as `ulong`; see
+    /// [`ulong`].
+    ULong,
     /// A folder that must exist when the option is read, shown as `dir`.
     Dir,
     /// A store URI, shown as `uri`.
@@ -67,6 +70,7 @@ impl Value {
             Self::Int => "int",
             Self::NonNegative => "nonneg",
             Self::IntMax => "intmax",
+            Self::ULong => "ulong",
             Self::Dir => "dir",
             Self::Uri => "uri",
             Self::MailFormat | Self::Parm => "parm",
@@ -662,6 +666,45 @@ pub fn integer(value: &[u8]) -> Result<i64, ParseError> {
     i64::try_from(signed).map_err(|_| bad())
 }
 
+/// A `ulong` option's value as the oracle reads it with `strtoul` in base
+/// 0: leading white space, a sign, then decimal, octal after `0`, or hex
+/// after `0x`; a negative number wraps around 2^64, as `strtoul`'s does.
+///
+/// # Errors
+///
+/// [`ParseError::BadNumber`] for anything else and for a magnitude past
+/// 64 bits.
+pub fn ulong(value: &[u8]) -> Result<u64, ParseError> {
+    let bad = || ParseError::BadNumber(value.to_vec(), Radix::Decimal);
+    let start = value
+        .iter()
+        .position(|byte| !b" \t\n\x0b\x0c\r".contains(byte))
+        .unwrap_or(value.len());
+    let rest = &value[start..];
+    let (negative, rest) = match rest.strip_prefix(b"-") {
+        Some(rest) => (true, rest),
+        None => (false, rest.strip_prefix(b"+").unwrap_or(rest)),
+    };
+    let (radix, digits) = match rest
+        .strip_prefix(b"0x")
+        .or_else(|| rest.strip_prefix(b"0X"))
+    {
+        Some(digits) => (16, digits),
+        None if rest.starts_with(b"0") => (8, rest),
+        None => (10, rest),
+    };
+    let digits = std::str::from_utf8(digits).map_err(|_| bad())?;
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return Err(bad());
+    }
+    let magnitude = u64::from_str_radix(digits, radix).map_err(|_| bad())?;
+    Ok(if negative {
+        magnitude.wrapping_neg()
+    } else {
+        magnitude
+    })
+}
+
 fn check(opt: &Opt, value: &[u8]) -> Result<(), ParseError> {
     let bad_format = |first| {
         Err(ParseError::BadFormat {
@@ -703,6 +746,7 @@ fn check(opt: &Opt, value: &[u8]) -> Result<(), ParseError> {
             Ok(_) => Ok(()),
         },
         Value::IntMax => integer(value).map(|_| ()),
+        Value::ULong => ulong(value).map(|_| ()),
         Value::Dir if !path(value).is_dir() => Err(ParseError::NotADirectory(value.to_vec())),
         _ => Ok(()),
     }
@@ -981,6 +1025,20 @@ mod tests {
             super::integer(b"0x8000000000000000"),
             bad("0x8000000000000000", Radix::Hex)
         );
+    }
+
+    #[test]
+    fn ulongs_read_as_strtoul_and_wrap_below_zero() {
+        assert_eq!(super::ulong(b" 0x10"), Ok(16));
+        assert_eq!(super::ulong(b"010"), Ok(8));
+        assert_eq!(super::ulong(b"-1"), Ok(u64::MAX));
+        assert_eq!(super::ulong(b"18446744073709551615"), Ok(u64::MAX));
+        for bad in [&b"abc"[..], b"5x", b"18446744073709551616", b""] {
+            assert_eq!(
+                super::ulong(bad),
+                Err(ParseError::BadNumber(bad.to_vec(), Radix::Decimal))
+            );
+        }
     }
 
     #[test]
