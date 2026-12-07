@@ -126,7 +126,8 @@ impl<'e> Link<'e> {
     }
 
     /// Runs the handshake to its end, a record at a time, so the bytes it
-    /// read are counted as the oracle counts them.
+    /// read are counted as the oracle counts them. What came after its last
+    /// record waits for [`Link::next_record`].
     ///
     /// # Errors
     ///
@@ -162,13 +163,21 @@ impl<'e> Link<'e> {
                 result.map_err(Failure::Tls)?;
             }
         }
-        let rest = std::mem::take(&mut self.partial);
-        if !rest.is_empty() {
-            let result = connection.receive(&rest, now());
-            self.flush(connection)?;
-            result.map_err(Failure::Tls)?;
-        }
         Ok(())
+    }
+
+    /// Keeps bytes from the socket for [`Link::next_record`].
+    pub fn push(&mut self, bytes: &[u8]) {
+        self.partial.extend_from_slice(bytes);
+    }
+
+    /// The next whole record the socket has given, the bytes that came with
+    /// the handshake's last included: after the handshake the commands hand
+    /// the connection one record at a time, as the oracle reads them, and
+    /// print what each gave before the next.
+    pub fn next_record(&mut self) -> Option<Vec<u8>> {
+        let len = record_len(&self.partial)?;
+        Some(self.partial.drain(..len).collect())
     }
 
     /// The next bytes from the socket, keeping stdin events for later;

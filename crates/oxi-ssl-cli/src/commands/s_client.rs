@@ -15,8 +15,8 @@
 //! first, which resume when the protocol allows it.
 //!
 //! What the TLS library does not expose is left out and listed in
-//! docs/research/cli-s-client-server.md: `-msg`, renegotiation, and the
-//! server's CA names.
+//! docs/research/cli-s-client-server.md: renegotiation and the server's CA
+//! names.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -40,6 +40,7 @@ use crate::net::hello;
 use crate::net::input::{self, Event};
 use crate::net::keylog::KeyLogFile;
 use crate::net::link::{self, Link};
+use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
 use crate::net::session::{self, Arrivals, Session};
@@ -57,7 +58,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 67] = [
+const HEAD: [Entry; 69] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -141,6 +142,12 @@ const HEAD: [Entry; 67] = [
     ),
     Entry::Section("Debug options"),
     Entry::flag("showcerts", "Show all certificates sent by the server"),
+    Entry::flag("msg", "Show protocol messages"),
+    Entry::opt(
+        "msgfile",
+        Value::OutFile,
+        "File to send output of -msg or -trace, instead of stdout",
+    ),
     Entry::opt("keylogfile", Value::OutFile, "Write TLS secrets to file"),
     Entry::flag("nocommands", "Do not use interactive command letters"),
     Entry::opt(
@@ -235,7 +242,7 @@ const TAIL: [Entry; 5] = [
     Entry::Param("host:port", "Where to connect; same as -connect option"),
 ];
 
-const ENTRIES: [Entry; 97] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 99] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,6 +272,8 @@ struct Request<'a> {
     return_error: bool,
     verify_quiet: bool,
     tls: Tls<'a>,
+    /// `-msg` and `-msgfile`.
+    msg: MsgOptions,
     reconnect: bool,
     sess_out: Option<&'a [u8]>,
     sess_in: Option<&'a [u8]>,
@@ -302,11 +311,12 @@ impl Request<'_> {
 
 /// Runs `s_client`.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    let request = match parse(args, io) {
+    let mut request = match parse(args, io) {
         Ok(request) => request,
         Err(Stop(code)) => return code,
     };
-    let setup = match prepare(&request, io) {
+    let msg = request.msg.log();
+    let setup = match prepare(&request, msg, io) {
         Ok(setup) => setup,
         Err(Stop(code)) => return code,
     };
@@ -333,6 +343,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         return_error: false,
         verify_quiet: false,
         tls: Tls::default(),
+        msg: MsgOptions::default(),
         reconnect: false,
         sess_out: None,
         sess_in: None,
@@ -379,6 +390,14 @@ fn option<'a>(
     value: &'a [u8],
     io: &mut Io<'_>,
 ) -> Result<(), Stop> {
+    match request.msg.option(name, value) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(line) => {
+            say!(io.stderr, line);
+            return Err(Stop(1));
+        }
+    }
     if request.validation.option("s_client", name, value, io)?
         || request.trust.option(name, value)
         || request.tls.option(name, value)
@@ -437,11 +456,23 @@ struct Setup {
     sni: Option<String>,
     /// The client's sessions, `-sess_in`'s among them.
     sessions: Arc<Arrivals>,
+    /// `-msg`'s callback.
+    msg: Option<Arc<MsgLog>>,
+}
+
+/// Writes out the `-msg` lines waiting for stdout, before anything the
+/// command prints after a call into the connection.
+fn drain(setup: &Setup, io: &mut Io<'_>) {
+    msg::drain(setup.msg.as_deref(), io.stdout);
 }
 
 /// Sets up what the connections need, reporting the first failure as
 /// the oracle does, in its order.
-fn prepare(request: &Request<'_>, io: &mut Io<'_>) -> Result<Setup, Stop> {
+fn prepare(
+    request: &Request<'_>,
+    msg: Option<Arc<MsgLog>>,
+    io: &mut Io<'_>,
+) -> Result<Setup, Stop> {
     if let Some(line) = request.tls.conflict() {
         say!(io.stderr, line);
         return Err(Stop(1));
@@ -594,6 +625,9 @@ fn prepare(request: &Request<'_>, io: &mut Io<'_>) -> Result<Setup, Stop> {
     if let Some(keylog) = keylog {
         builder = builder.key_log(keylog);
     }
+    if let Some(log) = &msg {
+        builder = builder.message_callback(log.clone());
+    }
     if let Some(psk) = psk {
         builder = builder.psk(psk);
     }
@@ -617,6 +651,7 @@ fn prepare(request: &Request<'_>, io: &mut Io<'_>) -> Result<Setup, Stop> {
         checker,
         sni,
         sessions,
+        msg,
     })
 }
 
@@ -777,6 +812,7 @@ fn connection(
         let _ = connection.send_early_data(&data);
     }
     let result = link.handshake(&mut connection);
+    drain(setup, io);
     let verdict = setup.checker.take();
     if connection.protocol_version().is_some() && setup.sni.is_none() {
         say!(io.stderr, "Can't use SSL_get_servername");
@@ -803,6 +839,7 @@ fn connection(
     if !last {
         let _ = connection.close();
         let _ = link.flush(&mut connection);
+        drain(setup, io);
         return Ended::Reconnect;
     }
     Ended::Done(data(request, setup, &mut connection, link, io))
@@ -1149,46 +1186,68 @@ fn data(
     tickets(request, setup, io);
     deliver(connection, io);
     loop {
-        let event = link.next(stdin_open);
-        let next = match event {
-            Event::Net(_, bytes) => {
-                let result = connection.receive(&bytes, link::now());
-                if link.flush(connection).is_err() {
-                    return 1;
+        // A record that has come is read before the next event, as the
+        // oracle reads one record at a time.
+        let next = match link.next_record() {
+            Some(record) => received(request, setup, connection, link, &record, io),
+            None => match link.next(stdin_open) {
+                Event::Net(_, bytes) => {
+                    link.push(&bytes);
+                    Next::Go
                 }
-                tickets(request, setup, io);
-                deliver(connection, io);
-                match result {
-                    Err(_) => Next::Stop(1),
-                    Ok(()) if connection.peer_closed() => {
+                Event::NetEnd(_) => {
+                    let _ = connection.end_of_input();
+                    server_closed(request, io)
+                }
+                Event::Input(bytes) => input_chunk(request, connection, link, &bytes, io),
+                Event::InputEnd => {
+                    stdin_open = false;
+                    if request.ign_eof() {
+                        Next::Go
+                    } else {
                         let _ = connection.close();
                         let _ = link.flush(connection);
-                        server_closed(request, io)
+                        say!(io.stderr, "DONE");
+                        Next::Stop(0)
                     }
-                    Ok(()) => Next::Go,
                 }
-            }
-            Event::NetEnd(_) => {
-                let _ = connection.end_of_input();
-                server_closed(request, io)
-            }
-            Event::Input(bytes) => input_chunk(request, connection, link, &bytes, io),
-            Event::InputEnd => {
-                stdin_open = false;
-                if request.ign_eof() {
-                    Next::Go
-                } else {
-                    let _ = connection.close();
-                    let _ = link.flush(connection);
-                    say!(io.stderr, "DONE");
-                    Next::Stop(0)
-                }
-            }
+            },
         };
+        drain(setup, io);
         if let Next::Stop(code) = next {
             let _ = io.stdout.flush();
             return code;
         }
+    }
+}
+
+/// One record from the server: its `-msg` lines, the tickets it carried,
+/// and its data.
+fn received(
+    request: &Request<'_>,
+    setup: &Setup,
+    connection: &mut Connection,
+    link: &mut Link<'_>,
+    record: &[u8],
+    io: &mut Io<'_>,
+) -> Next {
+    let result = connection.receive(record, link::now());
+    let flushed = link.flush(connection);
+    drain(setup, io);
+    if flushed.is_err() {
+        return Next::Stop(1);
+    }
+    tickets(request, setup, io);
+    deliver(connection, io);
+    match result {
+        Err(_) => Next::Stop(1),
+        Ok(()) if connection.peer_closed() => {
+            let _ = connection.close();
+            let _ = link.flush(connection);
+            drain(setup, io);
+            server_closed(request, io)
+        }
+        Ok(()) => Next::Go,
     }
 }
 

@@ -21,7 +21,9 @@
 //! pre-shared keys with and without a server certificate, 0-RTT data taken,
 //! not allowed, and refused, chains refused under `-verify_return_error`,
 //! refused handshakes, a failed connect, a mebibyte each way through
-//! `-rev`, and the server's full output with and without `-www`.
+//! `-rev`, the server's full output with and without `-www`, and `-msg`
+//! on both sides of TLS 1.3 and TLS 1.2 handshakes, a HelloRetryRequest,
+//! resumption, client authentication, and an alert.
 //!
 //! One process pair runs at a time, each server on a loopback port of its
 //! own; a client that finds the port not yet open is started again, for
@@ -229,6 +231,83 @@ const DIFFERENCES: &[Difference] = &[
         None,
         ONE_USE_TICKETS,
     ),
+    differs(
+        "msg/*",
+        Role::Client,
+        Part::Msg,
+        Some(&[Mask::Line(">>> TLS 1.3 Handshake ClientHello")]),
+        HANDSHAKE_BYTES,
+    ),
+    differs(
+        "msg/13*",
+        Role::Server,
+        Part::Msg,
+        Some(&[
+            Mask::Line(">>> TLS 1.2 RecordHeader"),
+            Mask::Line(">>> TLS 1.2 InnerContent"),
+        ]),
+        COALESCED,
+    ),
+    differs(
+        "msg/13-client-auth",
+        Role::Client,
+        Part::Msg,
+        Some(&[
+            Mask::Line(">>> TLS 1.2 RecordHeader"),
+            Mask::Line(">>> TLS 1.2 InnerContent"),
+        ]),
+        COALESCED,
+    ),
+    differs(
+        "msg/13-alert",
+        Role::Client,
+        Part::Msg,
+        Some(&[Mask::Line(">>> TLS 1.2 InnerContent")]),
+        PROTECTED_ALERT,
+    ),
+    differs(
+        "msg/13-resumed",
+        Role::Server,
+        Part::Msg,
+        Some(&[Mask::Line(">>> TLS 1.3 Handshake NewSessionTicket")]),
+        TICKET_FORMAT,
+    ),
+    differs(
+        "msg/12*",
+        Role::Server,
+        Part::Msg,
+        Some(&[Mask::Line(">>> TLS 1.2 Handshake NewSessionTicket")]),
+        TICKET_FORMAT,
+    ),
+    // A resuming client's ClientHello carries the library's ticket.
+    differs(
+        "msg/13-resumed",
+        Role::Server,
+        Part::Msg,
+        Some(&[Mask::Line("<<< TLS 1.3 Handshake ClientHello")]),
+        TICKET_FORMAT,
+    ),
+    differs(
+        "msg/12-resumed",
+        Role::Server,
+        Part::Msg,
+        Some(&[Mask::Line("<<< TLS 1.3 Handshake ClientHello")]),
+        TICKET_FORMAT,
+    ),
+    differs(
+        "msg/13-client-auth",
+        Role::Server,
+        Part::Msg,
+        Some(&[Mask::Line(">>> TLS 1.3 Handshake CertificateRequest")]),
+        CERTIFICATE_REQUEST,
+    ),
+    differs(
+        "msg/12-client-auth",
+        Role::Server,
+        Part::Msg,
+        Some(&[Mask::Line(">>> TLS 1.2 Handshake CertificateRequest")]),
+        CERTIFICATE_REQUEST,
+    ),
 ];
 /// A TLS 1.3 server that requires a certificate refuses the client after
 /// the client's handshake has ended; the oracle's client reads that alert
@@ -280,6 +359,25 @@ const SHARED_LISTS: &str = "the library signs with and takes fewer schemes and g
 /// register keeps the ClientHello's random).
 const ONE_USE_TICKETS: &str = "the library's server resumes a ticket more than once";
 
+/// `-msg`: the TLS library seals the TLS 1.3 handshake messages queued
+/// under one key into as few records as fit (the server's
+/// EncryptedExtensions to Finished, a client's Certificate,
+/// CertificateVerify and Finished, a server's tickets), where OpenSSL seals
+/// one message per record, so its sender prints fewer record headers and
+/// inner types before the same messages; the peer prints the same records
+/// either way, which `Part::Mirror` checks byte for byte.
+const COALESCED: &str = "the library seals a flight's messages into one record";
+/// `-msg`: the library's client writes under its handshake key from the
+/// ServerHello on, so its alert refusing the server's certificate is
+/// protected and has an inner type; OpenSSL's client has no write key
+/// until its second flight and sends that alert in the clear.
+const PROTECTED_ALERT: &str = "the library's client protects its alert before its second flight";
+/// `-msg`: the library's tickets have their own format and length.
+const TICKET_FORMAT: &str = "the library's tickets are another size";
+/// `-msg`: the library's server requests a certificate with the schemes it
+/// verifies and no CA names, so its CertificateRequest is another size.
+const CERTIFICATE_REQUEST: &str = "the library's CertificateRequest is another size";
+
 /// One process pair at a time, across the tests of this file.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -295,7 +393,10 @@ enum Role {
 /// fields masked, apart from its handshake byte count, the `-www` page it
 /// received, and the tickets it printed, which the oracle prints before or
 /// after the page as they arrive; and each session file written, through
-/// `sess_id -text`.
+/// `sess_id -text`. With `-msg`, its lines leave stdout for two parts of
+/// their own: `Msg`, the side oxi-ssl plays against the oracle's in the
+/// same role, and `Mirror`, each side's sent lines against what its peer
+/// printed receiving them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
     Code,
@@ -307,6 +408,8 @@ enum Part {
     Tickets,
     Keylog,
     SessId,
+    Msg,
+    Mirror,
 }
 
 /// The `oxi-ssl` binary, built on first use.
@@ -831,6 +934,11 @@ impl Difference {
 }
 
 impl Case {
+    /// Whether the server prints `-msg` lines, and its clients do.
+    fn shows_msg(&self) -> bool {
+        self.server.iter().any(|arg| arg == "-msg")
+    }
+
     /// Whether an option of either side pins the suite.
     fn pins_suite(&self) -> bool {
         let pins = |args: &[String]| {
@@ -865,7 +973,7 @@ fn split_suite(text: &str) -> (String, String) {
 fn split_stdout(bytes: &[u8]) -> (String, String, String, String) {
     const PAGE_START: &str = "HTTP/1.0 200 ok";
     const TICKET_START: &str = "Post-Handshake New Session Ticket arrived:";
-    let text = String::from_utf8_lossy(bytes);
+    let (text, _) = split_msg(bytes);
     let (mut own, mut count, mut page) = (Vec::new(), String::new(), String::new());
     let mut tickets = Vec::new();
     let mut ticket: Option<String> = None;
@@ -952,6 +1060,235 @@ fn mask(line: &str) -> String {
         }
         None => line.to_string(),
     }
+}
+
+/// One `-msg` line and its dump.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Block {
+    head: String,
+    dump: Vec<String>,
+}
+
+impl Block {
+    fn sent(&self) -> bool {
+        self.head.starts_with(">>> ")
+    }
+
+    /// The version, the type, the length and the name, when the line names
+    /// a version: `TLS 1.3, Handshake [length 05be], ClientHello`.
+    fn fields(&self) -> Option<(&str, &str, &str, &str)> {
+        let rest = self.head.get(4..)?;
+        let (version, rest) = rest.split_once(", ")?;
+        let (kind, rest) = rest.split_once(" [length ")?;
+        let (length, name) = rest.split_once(']')?;
+        Some((
+            version,
+            kind,
+            length,
+            name.strip_prefix(", ").unwrap_or(name),
+        ))
+    }
+
+    fn is_kind(&self, kind: &str) -> bool {
+        self.fields().is_some_and(|(_, k, _, _)| k == kind)
+    }
+
+    /// The first record header a client writes, 0x0301: where a connection
+    /// starts.
+    fn starts_connection(&self) -> bool {
+        self.head.ends_with("TLS 1.0, RecordHeader [length 0005]")
+    }
+
+    fn is_close_notify(&self) -> bool {
+        self.head.ends_with("], warning close_notify")
+    }
+}
+
+/// Stdout without its `-msg` lines, and those lines: a line that starts
+/// with `>>> ` or `<<< `, and the dump lines after it.
+fn split_msg(bytes: &[u8]) -> (String, Vec<Block>) {
+    let text = String::from_utf8_lossy(bytes);
+    let (mut rest, mut blocks) = (String::new(), Vec::<Block>::new());
+    let mut in_block = false;
+    for line in text.lines() {
+        let dump = line.len() > 4
+            && line.starts_with("    ")
+            && line[4..].split(' ').all(|byte| {
+                byte.len() == 2 && byte.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+            });
+        if line.starts_with(">>> ") || line.starts_with("<<< ") {
+            blocks.push(Block {
+                head: line.to_string(),
+                dump: Vec::new(),
+            });
+            in_block = true;
+        } else if in_block && dump {
+            if let Some(block) = blocks.last_mut() {
+                block.dump.push(line.to_string());
+            }
+        } else {
+            in_block = false;
+            rest.push_str(line);
+            rest.push('\n');
+        }
+    }
+    (rest, blocks)
+}
+
+/// One side's `-msg` lines as the same-role comparison reads them: what it
+/// sent, then what it received, each in order, as the two interleave by
+/// timing; a line `>>> TLS 1.3 Handshake ClientHello [length 05be]`, its
+/// name before its length, so a difference can name a message; without the
+/// dumps, whose bytes are random, and which `mirror` compares instead; and
+/// without what a side received after its own `close_notify` and before
+/// its next connection, which the oracle's client may not stay to read.
+fn msg_text(blocks: &[Block]) -> String {
+    let (mut sent, mut received) = (String::new(), String::new());
+    let mut reading = true;
+    for block in blocks {
+        if block.starts_connection() {
+            reading = true;
+        }
+        let line = match block.fields() {
+            Some((version, kind, length, "")) => {
+                format!("{} {version} {kind} [length {length}]\n", &block.head[..3])
+            }
+            Some((version, kind, length, name)) => {
+                format!(
+                    "{} {version} {kind} {name} [length {length}]\n",
+                    &block.head[..3]
+                )
+            }
+            None => format!("{}\n", block.head),
+        };
+        if block.sent() {
+            sent.push_str(&line);
+            if block.is_close_notify() {
+                reading = false;
+            }
+        } else if reading {
+            received.push_str(&line);
+        }
+    }
+    format!("sent:\n{sent}received:\n{received}")
+}
+
+/// What a sender printed sending, as its receiver prints receiving it, as
+/// both oracles do: an inner type under TLS 1.3 where the sender's is under
+/// TLS 1.2, no TLS 1.2 `change_cipher_spec` (its receiver prints its
+/// record header alone), and each message without its version, which each
+/// side labels by its own until the version is settled.
+fn as_received(sent: &[Block]) -> Vec<Block> {
+    sent.iter()
+        .filter(|block| !(block.is_kind("ChangeCipherSpec") && block.head.contains("TLS 1.2, ")))
+        .map(|block| {
+            let head = block.head.replacen(">>> ", "<<< ", 1);
+            let head = if block.is_kind("InnerContent") {
+                head.replacen("TLS 1.2, InnerContent", "TLS 1.3, InnerContent", 1)
+            } else {
+                without_message_version(&head)
+            };
+            Block {
+                head,
+                dump: block.dump.clone(),
+            }
+        })
+        .collect()
+}
+
+/// A message's line without its version.
+fn without_message_version(head: &str) -> String {
+    for kind in ["Handshake", "Alert", "ChangeCipherSpec"] {
+        for version in ["TLS 1.0", "TLS 1.1", "TLS 1.2", "TLS 1.3"] {
+            let label = format!("{version}, {kind} [");
+            if let Some(at) = head.find(&label) {
+                return format!("{}{kind} [{}", &head[..at], &head[at + label.len()..]);
+            }
+        }
+    }
+    head.to_string()
+}
+
+/// What a receiver printed, as `as_received` reads it: messages without
+/// their versions, and without the inner type the oracles print for an
+/// alert in the clear read under record protection, which no sender
+/// prints.
+fn received(blocks: &[Block]) -> Vec<Block> {
+    let mut out: Vec<Block> = Vec::new();
+    for block in blocks.iter().filter(|block| !block.sent()) {
+        let clear_alert = out.last().is_some_and(|last| {
+            last.is_kind("RecordHeader")
+                && last.dump.first().is_some_and(|d| d.starts_with("    15 "))
+        });
+        if block.is_kind("InnerContent") && clear_alert && block.dump == ["    15"] {
+            continue;
+        }
+        let head = if block.is_kind("InnerContent") || block.is_kind("RecordHeader") {
+            block.head.clone()
+        } else {
+            without_message_version(&block.head)
+        };
+        out.push(Block {
+            head,
+            dump: block.dump.clone(),
+        });
+    }
+    out
+}
+
+/// One side's blocks, connection by connection.
+fn connections(blocks: &[Block]) -> Vec<Vec<Block>> {
+    let mut out: Vec<Vec<Block>> = Vec::new();
+    for block in blocks {
+        if block.starts_connection() || out.is_empty() {
+            out.push(Vec::new());
+        }
+        if let Some(last) = out.last_mut() {
+            last.push(block.clone());
+        }
+    }
+    out
+}
+
+/// Whether each side, in each connection, printed receiving the start of
+/// what the other printed sending, dumps and all: a side may stop reading
+/// before the other stops writing. The mismatches, one line each, or
+/// nothing.
+fn mirror(run: &Run) -> String {
+    let client = connections(&split_msg(&run.client_out).1);
+    let server = connections(&split_msg(&run.server_out).1);
+    let mut out = String::new();
+    if client.len() != server.len() {
+        out.push_str(&format!(
+            "{} connections by the client's lines, {} by the server's\n",
+            client.len(),
+            server.len()
+        ));
+    }
+    for (index, (client, server)) in client.iter().zip(&server).enumerate() {
+        for (from, to, sender, receiver) in [
+            ("client", "server", client, server),
+            ("server", "client", server, client),
+        ] {
+            let sent = as_received(
+                &sender
+                    .iter()
+                    .filter(|b| b.sent())
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            );
+            let got = received(receiver);
+            let agreed = sent.iter().zip(&got).take_while(|(a, b)| a == b).count();
+            if agreed < got.len() {
+                out.push_str(&format!(
+                    "connection {index}, {from} to {to}: line {agreed} sent {:?}, received {:?}\n",
+                    sent.get(agreed).map(|b| &b.head),
+                    got.get(agreed).map(|b| &b.head)
+                ));
+            }
+        }
+    }
+    out
 }
 
 /// The counts a test reports: cases run and compared per pairing.
@@ -1048,7 +1385,8 @@ impl Tally {
                 self.check(pairing, Part::Suite, &ours_suite, &oracle_suite);
                 self.check(pairing, Part::Stderr, &ours_err, &oracle_err);
                 let masked = |bytes: &[u8]| -> String {
-                    String::from_utf8_lossy(bytes)
+                    split_msg(bytes)
+                        .0
                         .lines()
                         .map(|line| mask(line) + "\n")
                         .collect()
@@ -1086,6 +1424,20 @@ impl Tally {
             )
         };
         self.check(pairing, Part::Keylog, &mismatch, "");
+        if case.shows_msg() {
+            let side = |run: &Run| match role {
+                Role::Client => msg_text(&split_msg(&run.client_out).1),
+                Role::Server => msg_text(&split_msg(&run.server_out).1),
+            };
+            self.check(pairing, Part::Msg, &side(ours), &side(reference));
+            // The oracle's own pair is the control: the rules of the mirror
+            // hold there, or they are wrong.
+            let mut mismatch = mirror(ours);
+            for line in mirror(reference).lines() {
+                mismatch.push_str(&format!("reference: {line}\n"));
+            }
+            self.check(pairing, Part::Mirror, &mismatch, "");
+        }
         if ours.client_codes.iter().all(|&code| code == 0) && !ours.client_keylog.is_empty() {
             *self.handshakes.entry(role).or_default() += ours.client_codes.len();
         }
@@ -1159,7 +1511,10 @@ impl Tally {
         let strict = oracle.at_least(4, 1);
         let mut unlisted = Vec::new();
         for found in &self.found {
-            let printed = matches!(found.part, Part::Suite | Part::Stderr | Part::Stdout);
+            let printed = matches!(
+                found.part,
+                Part::Suite | Part::Stderr | Part::Stdout | Part::Msg
+            );
             let known = printed && !strict;
             eprintln!(
                 "  {} {:?} {:?}: {}",
@@ -1253,6 +1608,127 @@ fn matrix(test: &str, cases: &[Case]) {
 
 /// `ping\n`, sent before stdin ends, which closes the client.
 const PING: &[u8] = b"ping\n";
+
+#[test]
+fn msg_lines() {
+    let tls13 = || {
+        let mut server = identity("ed25519");
+        server.extend(strings(&[
+            "-brief",
+            "-msg",
+            "-tls1_3",
+            "-ciphersuites",
+            "TLS_AES_128_GCM_SHA256",
+        ]));
+        server
+    };
+    let tls12 = || {
+        let mut server = identity("ed25519");
+        server.extend(strings(&[
+            "-brief",
+            "-msg",
+            "-tls1_2",
+            "-cipher",
+            "ECDHE-ECDSA-AES128-GCM-SHA256",
+        ]));
+        server
+    };
+    let client = |extra: &[&str]| {
+        let mut args = trusting("ed25519");
+        args.extend(strings(&["-brief", "-msg"]));
+        args.extend(strings(extra));
+        args
+    };
+    let with = |mut args: Vec<String>, extra: &[&str]| {
+        args.extend(strings(extra));
+        args
+    };
+    let msg_case = |name: &str, server: Vec<String>, clients: Vec<Client>| Case {
+        name: name.to_string(),
+        server,
+        clients,
+        both: true,
+        listening: true,
+    };
+    // No tickets in TLS 1.3 unless a client waits for them, and a TLS 1.2
+    // client that keeps its session, so every client reads all the server
+    // writes before its stdin ends.
+    let client_auth = ["-Verify", "1", "-CAfile", &fixture("self/ed25519.pem")].map(str::to_string);
+    let client_cert = identity("ed25519");
+    let mut cases = vec![
+        msg_case(
+            "msg/13",
+            with(tls13(), &["-num_tickets", "0"]),
+            vec![Client::new(client(&[]), None)],
+        ),
+        msg_case(
+            "msg/13-hrr",
+            with(tls13(), &["-num_tickets", "0", "-groups", "secp256r1"]),
+            vec![Client::new(client(&[]), None)],
+        ),
+        msg_case(
+            "msg/13-resumed",
+            with(tls13(), &["-num_tickets", "1"]),
+            vec![
+                Client::new(client(&["-sess_out", "first.pem"]), Some("first.pem")),
+                Client::new(
+                    client(&["-sess_in", "first.pem", "-sess_out", "second.pem"]),
+                    Some("second.pem"),
+                ),
+            ],
+        ),
+        msg_case(
+            "msg/13-alert",
+            with(tls13(), &["-num_tickets", "0"]),
+            vec![Client::new(
+                {
+                    let mut args = trusting("mldsa44");
+                    args.extend(strings(&["-brief", "-msg"]));
+                    args
+                },
+                None,
+            )],
+        ),
+        msg_case(
+            "msg/12",
+            tls12(),
+            vec![Client::new(
+                client(&["-sess_out", "session.pem"]),
+                Some("session.pem"),
+            )],
+        ),
+        msg_case(
+            "msg/12-resumed",
+            tls12(),
+            vec![
+                Client::new(client(&["-sess_out", "first.pem"]), Some("first.pem")),
+                Client::new(
+                    client(&["-sess_in", "first.pem", "-sess_out", "second.pem"]),
+                    Some("second.pem"),
+                ),
+            ],
+        ),
+    ];
+    let mut server = with(tls13(), &["-num_tickets", "0"]);
+    server.extend(client_auth.iter().cloned());
+    let mut args = client(&[]);
+    args.extend(client_cert.iter().cloned());
+    cases.push(msg_case(
+        "msg/13-client-auth",
+        server,
+        vec![Client::new(args, None)],
+    ));
+    let mut server = tls12();
+    server.extend(client_auth.iter().cloned());
+    let mut args = client(&["-sess_out", "session.pem"]);
+    args.extend(client_cert.iter().cloned());
+    cases.push(msg_case(
+        "msg/12-client-auth",
+        server,
+        vec![Client::new(args, Some("session.pem"))],
+    ));
+    matrix("msg_lines", &cases);
+}
 
 #[test]
 fn every_tls13_group_and_suite() {
