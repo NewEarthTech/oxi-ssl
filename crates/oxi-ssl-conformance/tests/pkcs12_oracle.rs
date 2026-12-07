@@ -19,7 +19,6 @@
 use std::ffi::OsString;
 use std::fs;
 use std::num::NonZeroU32;
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 
@@ -74,10 +73,26 @@ fn run(oracle: &Oracle, args: &[OsString]) -> Output {
         .expect("runs")
 }
 
+/// `pass:PASSWORD` as one argument. Off Unix, arguments are UTF-16, so
+/// only a UTF-8 password can be passed: [`non_utf8_passwords`] are Unix's.
 fn pass_arg(password: Option<&[u8]>) -> OsString {
     let mut arg = b"pass:".to_vec();
     arg.extend_from_slice(password.unwrap_or_default());
-    OsString::from_vec(arg)
+    #[cfg(unix)]
+    let arg = std::os::unix::ffi::OsStringExt::from_vec(arg);
+    #[cfg(not(unix))]
+    let arg = OsString::from(String::from_utf8(arg).expect("a UTF-8 password off Unix"));
+    arg
+}
+
+/// Passwords that are not UTF-8, which an oracle can be given as an
+/// argument only on Unix: Windows arguments are UTF-16.
+#[cfg(unix)]
+fn non_utf8_passwords() -> [(&'static str, Option<&'static [u8]>); 2] {
+    [
+        ("latin1", Some(b"caf\xe9 \xff")),
+        ("surrogate-bytes", Some(b"\xed\xa0\x80z")),
+    ]
 }
 
 /// The oracle's `pkcs12 -info -nodes` of `path`: its exit status, the
@@ -301,7 +316,9 @@ fn every_fixture_is_described_as_the_oracle_described_it() {
             if fields[2] != "ok" {
                 continue;
             }
-            let path = fixtures(version).join(fields[0]);
+            let path = fields[0]
+                .split('/')
+                .fold(fixtures(version), |path, part| path.join(part));
             let password = hex(fields[1]).expect("hex");
             let info =
                 String::from_utf8(read(&path.with_extension("p12.info.txt"))).expect("UTF-8");
@@ -566,14 +583,15 @@ fn written() -> Vec<Written> {
         options: ExportOptions::openssl(),
         password: Some(PASSWORD.to_vec()),
     });
-    let passwords: [(&str, Option<&[u8]>); 6] = [
+    let passwords: [(&str, Option<&[u8]>); 4] = [
         ("empty", Some(b"")),
         ("absent", None),
         ("non-ascii", Some("naïve €𝄞 ключ".as_bytes())),
-        ("latin1", Some(b"caf\xe9 \xff")),
         ("long", Some(&[b'x'; 300])),
-        ("surrogate-bytes", Some(b"\xed\xa0\x80z")),
     ];
+    #[cfg(unix)]
+    let passwords: Vec<(&str, Option<&[u8]>)> =
+        passwords.into_iter().chain(non_utf8_passwords()).collect();
     for (name, password) in passwords {
         for (scheme, encryption) in [("aes", Encryption::default()), ("3des", des3)] {
             let mut options = ExportOptions::openssl();
@@ -1216,7 +1234,7 @@ fn pbmac1_key_lengths_match_the_oracles() {
 fn speed_next_to_the_oracle() {
     use std::time::{Duration, Instant};
     let dir = fixtures("4.1.1");
-    let path = dir.join("files/default.p12");
+    let path = dir.join("files").join("default.p12");
     let der = read(&path);
     let password = read(&dir.join("passphrase.txt"));
     let fastest = |f: &mut dyn FnMut()| {
@@ -1362,7 +1380,7 @@ fn two_passwords_read_alike() {
     );
     let path = dir.join("ours.p12");
     fs::write(&path, &ours).expect("writes");
-    let key_dir = fixtures("4.1.1").join("keys/ML-KEM-768");
+    let key_dir = fixtures("4.1.1").join("keys").join("ML-KEM-768");
     for oracle in &oracles {
         let reading = [
             "pkcs12",
