@@ -1311,6 +1311,9 @@
     "kdf-out-dir-no-key": [
       "stderr"
     ],
+    "kdf-out-dir-no-keylen": [
+      "stderr"
+    ],
     "kdf-pbkdf2-iter-0": [
       "stderr"
     ],
@@ -8272,6 +8275,7 @@
     "dhparam-bits-1",
     "crl-print-hash-twice",
     "crl-dateopt-rfc-822-upper",
-    "crl-text-idp-empty"
+    "crl-text-idp-empty",
+    "kdf-out-dir-no-keylen"
   ]
 }

@@ -71,7 +71,7 @@ The `req` cases read `keys/` and `x509/` and carry their own configuration files
 
 ## Tier 3 cases
 
-The `mac`, `kdf`, `ciphers`, `crl` and `dhparam` cases read `keys/` and `verify/` and carry their own files in `files`: the CRLs of `crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/crl/` and their CA, malformed DH parameters, and for `crl -gendelta` an RSA CA (`keys/RSA.pem`) with a base CRL and a newer one, made once with the oracle's `ca -gencrl`, whose delta the oracle signs deterministically with that key. `mac` and `kdf` cases give their keys and inputs as text or hex; a `ciphers` list passes `-ciphersuites` so the TLS 1.3 suites do not differ by the default order (`docs/research/cli-part4.md`).
+The `mac`, `kdf`, `ciphers`, `crl` and `dhparam` cases read `keys/` and `verify/` and carry their own files in `files`: the CRLs of `crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/crl/` and their CA, malformed DH parameters, and for `crl -gendelta` an RSA CA (`keys/RSA.pem`) with a base CRL and a newer one, made once with the oracle's `ca -gencrl`, whose delta the oracle signs deterministically with that key. `mac` and `kdf` cases give their keys and inputs as text or hex. A MAC of 32 bytes prints as 64 hex digits, which the `rand` normalizer takes for a base64 line, so each such case has a `-binary` twin (`mac-*-binary`) whose bytes the corpus compares. A `ciphers` list passes `-ciphersuites` so the TLS 1.3 suites do not differ by the default order (`docs/research/cli-part4.md`).
 
 ## Session fixtures
 

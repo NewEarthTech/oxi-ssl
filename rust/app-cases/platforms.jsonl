@@ -74,3 +74,4 @@
 {"name": "crl-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "crl-out-dir-issuer", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "crl-verify-then-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "kdf-out-dir-no-keylen", "only": "unix", "why": "Windows cannot open a folder as a file"}
