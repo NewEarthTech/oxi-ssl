@@ -59,14 +59,20 @@ mod tests {
     #[test]
     fn help_lists_commands_on_stderr() {
         let (code, out, err) = run(&["help"], b"");
-        let expected = format!(
-            "help:\n\nStandard commands\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n\n\
-             Message Digest commands (see the `dgst' command for more details)\n",
+        let names = [
+            "ciphers",
+            "cms",
+            "crl",
+            "crl2pkcs7",
             "dgst",
+            "dhparam",
             "enc",
             "genpkey",
             "help",
+            "kdf",
             "list",
+            "mac",
+            "pkcs7",
             "pkey",
             "pkeyparam",
             "pkeyutl",
@@ -75,9 +81,22 @@ mod tests {
             "s_client",
             "s_server",
             "sess_id",
+            "smime",
             "verify",
             "version",
-            "x509"
+            "x509",
+        ];
+        let rows: String = names
+            .chunks(4)
+            .map(|row| {
+                let mut line: String = row.iter().map(|name| format!("{name:<18}")).collect();
+                line.push('\n');
+                line
+            })
+            .collect();
+        let expected = format!(
+            "help:\n\nStandard commands\n{rows}\n\
+             Message Digest commands (see the `dgst' command for more details)\n"
         );
         assert_eq!(
             (code, out.as_str(), err.starts_with(&expected)),

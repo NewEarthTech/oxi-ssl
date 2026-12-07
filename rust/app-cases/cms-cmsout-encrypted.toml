@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-cmsout", "-inform", "DER", "-in", "cms/other/encrypted.der"]
+status.code = 0
+fs.sandbox = true

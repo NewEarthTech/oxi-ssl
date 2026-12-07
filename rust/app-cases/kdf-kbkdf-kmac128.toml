@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["kdf", "-keylen", "16", "-kdfopt", "mac:KMAC128", "-kdfopt", "key:kkkk", "-kdfopt", "salt:l", "-kdfopt", "info:c", "KBKDF"]
+status.code = 0
+fs.sandbox = true

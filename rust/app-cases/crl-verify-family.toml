@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["crl", "-in", "verify/crl/family/ML-DSA-65/int.crl.pem", "-noout", "-verify", "-CAfile", "verify/crl/family/ML-DSA-65/untrusted.pem"]
+status.code = 0
+fs.sandbox = true

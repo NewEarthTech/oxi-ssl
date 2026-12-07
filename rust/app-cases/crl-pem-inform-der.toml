@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-inform", "DER", "-in", "c.pem", "-noout"]
+status.code = 1
+fs.sandbox = true
+fs.base = "crl-pem-inform-der.in"

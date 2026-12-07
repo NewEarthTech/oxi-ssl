@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["cms", "-data_create", "-in", "cms/msg.txt", "-outform", "DER"]
+status.code = 0
+fs.sandbox = true
+binary = true

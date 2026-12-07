@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["smime", "-verify", "-in", "cms/smime-signed.eml", "-CAfile", "cms/certs/ca.pem"]
+status.code = 0
+fs.sandbox = true

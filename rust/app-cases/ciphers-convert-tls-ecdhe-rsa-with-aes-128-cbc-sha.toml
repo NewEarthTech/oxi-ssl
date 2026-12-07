@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ciphers", "-convert", "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA"]
+status.code = 0
+fs.sandbox = true

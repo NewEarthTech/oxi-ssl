@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dhparam", "-in", "keys/DHX-explicit.params.pem", "-outform", "DER", "-out", "out.der"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,4 @@
+dhparam: Bad format "XYZ"
+dhparam: Invalid format "XYZ" for option -inform
+dhparam: Use -help for summary.
+[..]

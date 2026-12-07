@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-cmsout", "-inform", "PEM", "-in", "cms/pkcs7/smime-rsa.pem", "-outform", "PEM"]
+status.code = 0
+fs.sandbox = true

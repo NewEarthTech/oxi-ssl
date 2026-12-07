@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl2pkcs7", "-nocrl", "-certfile", "b.pem"]
+status.code = 0
+fs.sandbox = true
+fs.base = "crl2pkcs7-certfile-bundle.in"

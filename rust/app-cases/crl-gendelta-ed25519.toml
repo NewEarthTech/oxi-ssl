@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-gendelta", "n.pem", "-key", "keys/ED25519.pem", "-noout"]
+status.code = 1
+fs.sandbox = true
+fs.base = "crl-gendelta-ed25519.in"

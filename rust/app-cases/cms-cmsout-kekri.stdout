@@ -1,0 +1,12 @@
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIHVBgkqhkiG9w0BBwOggccwgcQCAQIxQaI/AgEEMAMEAQEwCwYJYIZIAWUDBAEF
+BCjpZ7uvVgUFwA1TxbWgeN7Vi0Bax/q3+UGP0i0G+QE22px412LBUTS7MHwGCSqG
+SIb3DQEHATAdBglghkgBZQMEASoEEMhd4jaho179+MepzRIkzXaAUO3RHSeag3IP
+jAZcvishPrRF91bdF1z+WbjoieX85vlf0FPmgpADihwJaWCUvBsad4gmSgT76KHu
+PxuG+7sUkW+Jd8iM0ulb3f1g4BLxd4Ge
+
+[..]

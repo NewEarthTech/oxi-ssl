@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-digest_create", "-in", "cms/msg.txt", "-econtent_type", "1.2.3.4", "-outform", "PEM"]
+status.code = 0
+fs.sandbox = true

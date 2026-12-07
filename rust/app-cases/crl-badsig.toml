@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-badsig"]
+status.code = 0
+fs.sandbox = true
+fs.base = "crl-badsig.in"

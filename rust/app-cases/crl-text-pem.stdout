@@ -1,0 +1,48 @@
+Certificate Revocation List (CRL):
+    Version 2 (0x1)
+    Signature Algorithm: sha256WithRSAEncryption
+    Issuer: CN=fam-RSA
+    Last Update: Jan  1 00:00:00 2026 GMT
+    Next Update: Jan  1 00:00:00 2036 GMT
+    CRL extensions:
+        X509v3 Authority Key Identifier: 
+            D0:4A:81:A7:AA:A5:C4:74:3E:9D:FF:64:25:FD:3A:61:B1:53:B0:3C
+        X509v3 CRL Number: 
+            7
+Revoked Certificates:
+    Serial Number: 10
+        Revocation Date: Mar  1 00:00:00 2026 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code: 
+                Key Compromise
+    Serial Number: 2A
+        Revocation Date: Mar  1 00:00:00 2026 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code: 
+                Superseded
+    Signature Algorithm: sha256WithRSAEncryption
+    Signature Value:
+        88:09:8b:4a:4f:c1:49:d6:fb:05:ca:e3:12:d5:19:37:66:4a:f6:6c:16:10:99:f9:
+        88:91:b8:14:25:71:b7:0a:33:9d:eb:b4:76:46:8c:cf:9e:5e:41:d8:01:ee:ad:31:
+        e9:e1:ab:08:23:51:24:36:65:d7:cd:43:56:67:7b:73:16:20:f3:9d:f7:97:12:3b:
+        24:1a:21:28:c9:88:64:8a:5c:e4:f3:f3:8f:63:f9:0f:0a:6e:99:1a:46:17:cc:f4:
+        36:77:18:c3:c8:9b:7e:42:24:16:f6:c3:61:81:a4:31:c6:bb:e8:e8:e0:f1:43:5f:
+        a6:48:92:7e:f0:d1:4f:06:ab:9c:60:43:62:0d:96:28:f7:51:92:e8:54:3c:2f:b6:
+        77:d5:ce:db:c1:e3:af:4e:a1:1c:dd:4c:c7:38:66:59:f3:09:19:aa:9b:e6:63:29:
+        10:1f:79:a8:0e:17:89:87:82:a7:d1:d9:38:a0:23:d6:e3:00:86:5f:2c:cb:e2:56:
+        89:fc:14:30:0c:33:67:57:ec:bb:ca:0b:7a:4a:24:47:19:a2:5a:c9:75:fa:f1:84:
+        21:25:a6:fa:30:dd:ba:19:88:24:76:ab:1a:c4:37:07:88:b7:9e:fc:62:13:a6:70:
+        09:3e:14:9b:84:f3:d3:7e:1a:08:26:43:4e:41:be:0d
+-----BEGIN X509 CRL-----
+MIIB0jCBuwIBATANBgkqhkiG9w0BAQsFADASMRAwDgYDVQQDDAdmYW0tUlNBFw0y
+NjAxMDEwMDAwMDBaFw0zNjAxMDEwMDAwMDBaMEQwIAIBEBcNMjYwMzAxMDAwMDAw
+WjAMMAoGA1UdFQQDCgEBMCACASoXDTI2MDMwMTAwMDAwMFowDDAKBgNVHRUEAwoB
+BKAvMC0wHwYDVR0jBBgwFoAU0EqBp6qlxHQ+nf9kJf06YbFTsDwwCgYDVR0UBAMC
+AQcwDQYJKoZIhvcNAQELBQADggEBAIgJi0pPwUnW+wXK4xLVGTdmSvZsFhCZ+YiR
+uBQlcbcKM53rtHZGjM+eXkHYAe6tMenhqwgjUSQ2ZdfNQ1Zne3MWIPOd95cSOyQa
+ISjJiGSKXOTz849j+Q8KbpkaRhfM9DZ3GMPIm35CJBb2w2GBpDHGu+jo4PFDX6ZI
+kn7w0U8Gq5xgQ2INlij3UZLoVDwvtnfVztvB469OoRzdTMc4ZlnzCRmqm+ZjKRAf
+eagOF4mHgqfR2TigI9bjAIZfLMviVon8FDAMM2dX7LvKC3pKJEcZolrJdfrxhCEl
+pvow3boZiCR2qxrENweIt578YhOmcAk+FJuE89N+GggmQ05Bvg0=
+-----END X509 CRL-----
+[..]

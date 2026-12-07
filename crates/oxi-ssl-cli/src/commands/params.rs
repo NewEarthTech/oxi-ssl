@@ -1,0 +1,539 @@
+//! Algorithm parameters given as text, `name:value`, as `mac -macopt` and
+//! `kdf -kdfopt` take them (OSSL_PARAM_allocate_from_text(3)).
+//!
+//! Each algorithm lists the parameters it takes and their kinds. A name
+//! that starts with `hex` names the parameter after it, with the value in
+//! hexadecimal. Names are case-sensitive. A value is read by its
+//! parameter's kind:
+//! - octets: the bytes as given, or after `hex` two hex digits a byte with
+//!   no separators;
+//! - text (a digest, cipher or mode name): the bytes as given; `hex`
+//!   before it is an error;
+//! - a number: decimal digits, or hex digits after `0x` or `0X` or after a
+//!   `hex` name, read up to the first other character, as the oracle reads
+//!   `16x` as 16. A sign, a space first, or no digit at all is an error,
+//!   and so is a number too wide for the parameter.
+//!
+//! A name the algorithm does not list gives `Parameter unknown 'TEXT'`; a
+//! value that does not read gives `Parameter error 'TEXT'`, both with the
+//! text as given.
+
+use std::io::Read;
+
+use zeroize::Zeroizing;
+
+use crate::opts;
+use crate::stream::Stdin;
+
+/// How a parameter's value is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Bytes: a key, a salt, an IV.
+    Octets,
+    /// A name: a digest, a cipher, a mode.
+    Text,
+    /// An unsigned number of this many bits.
+    Unsigned(u32),
+    /// A signed number of this many bits.
+    Signed(u32),
+}
+
+/// A parameter an algorithm takes.
+pub type Settable = (&'static str, Kind);
+
+/// A parameter's value, read by its kind.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Value {
+    /// Bytes, wiped when dropped: they may be a key or a password.
+    Octets(Zeroizing<Vec<u8>>),
+    /// A name, as given.
+    Text(Vec<u8>),
+    /// A number.
+    Number(i128),
+}
+
+/// One parameter read from text.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Param {
+    /// The name the algorithm lists.
+    pub name: &'static str,
+    /// The value.
+    pub value: Value,
+}
+
+/// Why `name:value` gave no parameter. The line names the text as given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextError {
+    /// The algorithm takes no parameter of that name.
+    Unknown,
+    /// The value does not read as the parameter's kind.
+    Malformed,
+}
+
+impl TextError {
+    /// The oracle's line for this error about `text`.
+    pub fn line(self, text: &[u8]) -> Vec<u8> {
+        let head: &[u8] = match self {
+            Self::Unknown => b"Parameter unknown '",
+            Self::Malformed => b"Parameter error '",
+        };
+        [head, text, b"'"].concat()
+    }
+}
+
+/// Reads `text`, `name:value`, as one of the parameters in `settable`.
+///
+/// # Errors
+///
+/// [`TextError::Malformed`] for text with no `:`, or a value that does not
+/// read as its parameter's kind; [`TextError::Unknown`] for a name
+/// `settable` does not list.
+pub fn from_text(text: &[u8], settable: &[Settable]) -> Result<Param, TextError> {
+    let colon = text
+        .iter()
+        .position(|&byte| byte == b':')
+        .ok_or(TextError::Malformed)?;
+    let (name, value) = (&text[..colon], &text[colon + 1..]);
+    let (hex, name) = match name.strip_prefix(b"hex") {
+        Some(rest) => (true, rest),
+        None => (false, name),
+    };
+    let &(name, kind) = settable
+        .iter()
+        .find(|(known, _)| known.as_bytes() == name)
+        .ok_or(TextError::Unknown)?;
+    let value = match kind {
+        Kind::Octets if hex => Value::Octets(decode_hex(value).ok_or(TextError::Malformed)?),
+        Kind::Octets => Value::Octets(Zeroizing::new(value.to_vec())),
+        Kind::Text if hex => return Err(TextError::Malformed),
+        Kind::Text => Value::Text(value.to_vec()),
+        Kind::Unsigned(bits) => Value::Number(
+            number(value, hex, bits)
+                .map(i128::from)
+                .ok_or(TextError::Malformed)?,
+        ),
+        Kind::Signed(bits) => {
+            let (negative, digits) = match value.strip_prefix(b"-") {
+                Some(rest) => (true, rest),
+                None => (false, value),
+            };
+            let magnitude = i128::from(number(digits, hex, bits).ok_or(TextError::Malformed)?);
+            let value = if negative { -magnitude } else { magnitude };
+            let half = 1i128 << (bits - 1);
+            if !(-half..half).contains(&value) {
+                return Err(TextError::Malformed);
+            }
+            Value::Number(value)
+        }
+    };
+    Ok(Param { name, value })
+}
+
+/// A number as the oracle reads one: hex after `0x` or a `hex` name,
+/// else decimal, up to the first character that is not a digit, within
+/// `bits` bits.
+fn number(value: &[u8], hex: bool, bits: u32) -> Option<u64> {
+    let (radix, digits) = match value
+        .strip_prefix(b"0x")
+        .or_else(|| value.strip_prefix(b"0X"))
+    {
+        Some(rest) if !hex => (16, rest),
+        _ if hex => (16, value),
+        _ => (10, value),
+    };
+    let run = digits
+        .iter()
+        .take_while(|&&byte| char::from(byte).is_digit(radix))
+        .count();
+    if run == 0 {
+        return None;
+    }
+    let text = std::str::from_utf8(&digits[..run]).ok()?;
+    let number = u64::from_str_radix(text, radix).ok()?;
+    (bits >= 64 || number >> bits == 0).then_some(number)
+}
+
+/// Two hex digits a byte, with no separators; `None` for anything else.
+pub fn decode_hex(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut out = Zeroizing::new(Vec::with_capacity(text.len() / 2));
+    for pair in text.chunks(2) {
+        let digit = |byte: u8| char::from(byte).to_digit(16);
+        out.push(u8::try_from(digit(pair[0])? << 4 | digit(pair[1])?).ok()?);
+    }
+    Some(out)
+}
+
+/// The parameter options of a command line, in order: each `-macopt` or
+/// `-kdfopt` as given, and `-cipher`, `-digest` and `-mac` as `name:value`
+/// where their first occurrence stands, with their last value, as the
+/// oracle lists them.
+#[derive(Debug, Default)]
+pub struct Options<'a> {
+    entries: Vec<Option<&'a [u8]>>,
+    named: Vec<(&'static str, &'a [u8])>,
+}
+
+impl<'a> Options<'a> {
+    /// A `-macopt` or `-kdfopt`.
+    pub fn text(&mut self, text: &'a [u8]) {
+        self.entries.push(Some(text));
+    }
+
+    /// An option that sets the parameter `name`.
+    pub fn named(&mut self, name: &'static str, value: &'a [u8]) {
+        match self.named.iter_mut().find(|(known, _)| *known == name) {
+            Some(entry) => entry.1 = value,
+            None => {
+                self.named.push((name, value));
+                self.entries.push(None);
+            }
+        }
+    }
+
+    /// The parameter texts in order, the key sources among the options
+    /// turned first when `sources` is set (see [`key_sources`]).
+    ///
+    /// # Errors
+    ///
+    /// The line that says why a key source gave no key.
+    pub fn texts(
+        &self,
+        sources: bool,
+        stdin: &mut Stdin<'_>,
+    ) -> Result<Vec<Zeroizing<Vec<u8>>>, Vec<u8>> {
+        let given: Vec<&[u8]> = self.entries.iter().filter_map(|entry| *entry).collect();
+        let mut turned = if sources {
+            key_sources(&given, stdin)?
+        } else {
+            given
+                .iter()
+                .map(|text| Zeroizing::new(text.to_vec()))
+                .collect()
+        }
+        .into_iter();
+        let mut named = self.named.iter();
+        Ok(self
+            .entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Some(_) => turned.next(),
+                None => named
+                    .next()
+                    .map(|(name, value)| Zeroizing::new([name.as_bytes(), b":", value].concat())),
+            })
+            .collect())
+    }
+}
+
+/// The parameters `options` give, in order, after the key sources:
+/// `keyfile:`, `keyenv:`, `keyenvhex:` and `keystdin` become `hexkey:` or
+/// `key:` (openssl-mac(1)). The oracle turns them all before it reads any
+/// other parameter, so their errors come first.
+///
+/// # Errors
+///
+/// The line that says why a key source gave no key.
+pub fn key_sources(
+    options: &[&[u8]],
+    stdin: &mut Stdin<'_>,
+) -> Result<Vec<Zeroizing<Vec<u8>>>, Vec<u8>> {
+    options
+        .iter()
+        .map(|&option| {
+            if option == b"keystdin" {
+                let key = read_key_line(stdin)?;
+                return Ok(Zeroizing::new([b"key:".as_slice(), &key].concat()));
+            }
+            if let Some(path) = option.strip_prefix(b"keyfile:") {
+                let key = key_file(path)?;
+                let mut text = Zeroizing::new(Vec::with_capacity(7 + key.len() * 2));
+                text.extend_from_slice(b"hexkey:");
+                for &byte in key.iter() {
+                    text.extend_from_slice(&super::hex_pair(byte));
+                }
+                return Ok(text);
+            }
+            for (prefix, name) in [
+                (b"keyenv:".as_slice(), b"key:".as_slice()),
+                (b"keyenvhex:", b"hexkey:"),
+            ] {
+                if let Some(var) = option.strip_prefix(prefix) {
+                    let value = env(var)?;
+                    return Ok(Zeroizing::new([name, &value].concat()));
+                }
+            }
+            Ok(Zeroizing::new(option.to_vec()))
+        })
+        .collect()
+}
+
+/// The most bytes `keystdin` reads for the key, its newline included.
+const KEY_LINE_MAX: usize = 2046;
+
+/// `keystdin`: one line of stdin, which a NUL also ends, without its
+/// newline. The rest of stdin stays for the data.
+fn read_key_line(stdin: &mut Stdin<'_>) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
+    let mut line = stdin
+        .read_line(KEY_LINE_MAX)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if let Some(nul) = line.iter().position(|&byte| byte == 0) {
+        line.truncate(nul);
+    }
+    if line.is_empty() {
+        return Err(b"Error reading from (null)".to_vec());
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    }
+    if line.is_empty() {
+        return Err(b"Empty key".to_vec());
+    }
+    Ok(line)
+}
+
+/// The value of the environment variable `name`.
+fn env(name: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
+    if name.is_empty() {
+        return Err(b"Empty environment variable name".to_vec());
+    }
+    match std::env::var_os(opts::os_str(name)) {
+        Some(value) => Ok(Zeroizing::new(value.into_encoded_bytes())),
+        None => Err([b"No environment variable ", name].concat()),
+    }
+}
+
+/// `keyfile:path`: the whole file is the key.
+fn key_file(path: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
+    if path.is_empty() {
+        return Err(b"Empty key file name".to_vec());
+    }
+    let mut file =
+        std::fs::File::open(opts::path(path)).map_err(|_| [b"Can't open file ", path].concat())?;
+    let len = file.metadata().map_or(0, |meta| meta.len());
+    let mut key = Zeroizing::new(Vec::with_capacity(
+        usize::try_from(len).unwrap_or(0).saturating_add(1),
+    ));
+    file.read_to_end(&mut key)
+        .map_err(|_| [b"Can't read file ", path].concat())?;
+    if key.is_empty() {
+        return Err([b"File ", path, b" is empty"].concat());
+    }
+    Ok(key)
+}
+
+/// The providers `-provider` loads and the `-propquery` an algorithm is
+/// fetched under. oxi-ssl is the default provider; `base` only encodes and
+/// decodes, so naming it alone leaves no algorithm to fetch, as in the
+/// oracle, where a `-provider` stops the default one from loading.
+#[derive(Debug, Default)]
+pub struct Providers {
+    named: Vec<bool>,
+    query: Option<Vec<u8>>,
+}
+
+impl Providers {
+    /// `-provider NAME`: `default` or `base`; any other cannot load.
+    ///
+    /// # Errors
+    ///
+    /// The exit code, once the oracle's lines are said.
+    pub fn load(&mut self, command: &str, name: &[u8], io: &mut crate::Io<'_>) -> Result<(), u8> {
+        if name == b"default" || name == b"base" {
+            self.named.push(name == b"default");
+            return Ok(());
+        }
+        say!(io.stderr, command, ": unable to load provider ", name);
+        say!(
+            io.stderr,
+            "Hint: use -provider-path option or OPENSSL_MODULES environment variable."
+        );
+        Err(1)
+    }
+
+    /// `-propquery QUERY`.
+    pub fn query(&mut self, query: &[u8]) {
+        self.query = Some(query.to_vec());
+    }
+
+    /// Whether an algorithm of the default provider can be fetched: the
+    /// default provider is loaded, and the query, if any, matches its
+    /// properties, `provider=default` and `fips=no`.
+    pub fn fetch(&self) -> bool {
+        (self.named.is_empty() || self.named.contains(&true))
+            && self.query.as_deref().is_none_or(matches_default)
+    }
+}
+
+/// Whether a property query (property(7)) matches the default provider:
+/// each clause, split at commas, is `name=value`, `name!=value`, or a
+/// bare `name`, which means `name=yes`; one that starts with `?` is a
+/// preference and `-` drops a property, and neither can fail.
+fn matches_default(query: &[u8]) -> bool {
+    let has = |name: &[u8], value: &[u8]| {
+        let name = name.trim_ascii();
+        let value = value.trim_ascii();
+        (name.eq_ignore_ascii_case(b"provider") && value.eq_ignore_ascii_case(b"default"))
+            || (name.eq_ignore_ascii_case(b"fips") && value.eq_ignore_ascii_case(b"no"))
+    };
+    query.split(|&byte| byte == b',').all(|clause| {
+        let clause = clause.trim_ascii();
+        if clause.is_empty() || clause.starts_with(b"?") || clause.starts_with(b"-") {
+            return true;
+        }
+        if let Some(at) = clause.windows(2).position(|pair| pair == b"!=") {
+            return !has(&clause[..at], &clause[at + 2..]);
+        }
+        match clause.iter().position(|&byte| byte == b'=') {
+            Some(at) => has(&clause[..at], &clause[at + 1..]),
+            None => has(clause, b"yes"),
+        }
+    })
+}
+
+/// The parameters given, by name, with a repeated name refused as the
+/// oracle's algorithms refuse it.
+#[derive(Debug, Default)]
+pub struct Given {
+    params: Vec<Param>,
+}
+
+impl Given {
+    /// Collects `params`; `None` when a name repeats.
+    pub fn new(params: Vec<Param>) -> Option<Self> {
+        Self::joining(params, &[])
+    }
+
+    /// Collects `params`, joining the octets of each repeated name in
+    /// `joined` in order; `None` when any other name repeats.
+    pub fn joining(params: Vec<Param>, joined: &[&str]) -> Option<Self> {
+        let mut kept: Vec<Param> = Vec::with_capacity(params.len());
+        for param in params {
+            match kept.iter_mut().find(|seen| seen.name == param.name) {
+                None => kept.push(param),
+                Some(seen) if joined.contains(&param.name) => {
+                    match (&mut seen.value, &param.value) {
+                        (Value::Octets(seen), Value::Octets(more)) => seen.extend_from_slice(more),
+                        _ => return None,
+                    }
+                }
+                Some(_) => return None,
+            }
+        }
+        Some(Self { params: kept })
+    }
+
+    fn get(&self, name: &str) -> Option<&Value> {
+        self.params
+            .iter()
+            .find(|param| param.name == name)
+            .map(|param| &param.value)
+    }
+
+    /// The bytes of the octet parameter `name`.
+    pub fn octets(&self, name: &str) -> Option<&[u8]> {
+        match self.get(name)? {
+            Value::Octets(bytes) => Some(bytes),
+            _ => None,
+        }
+    }
+
+    /// The text of the name parameter `name`.
+    pub fn text(&self, name: &str) -> Option<&[u8]> {
+        match self.get(name)? {
+            Value::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The number parameter `name`.
+    pub fn number(&self, name: &str) -> Option<i128> {
+        match self.get(name)? {
+            Value::Number(number) => Some(*number),
+            _ => None,
+        }
+    }
+
+    /// Whether `name` was given.
+    pub fn has(&self, name: &str) -> bool {
+        self.get(name).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, TextError, Value, from_text};
+
+    const SETTABLE: &[super::Settable] = &[
+        ("key", Kind::Octets),
+        ("digest", Kind::Text),
+        ("size", Kind::Unsigned(64)),
+        ("r", Kind::Unsigned(32)),
+        ("use-l", Kind::Signed(32)),
+    ];
+
+    fn read(text: &str) -> Result<Value, TextError> {
+        from_text(text.as_bytes(), SETTABLE).map(|param| param.value)
+    }
+
+    #[test]
+    fn numbers_read_as_the_oracle_reads_them() {
+        assert_eq!(read("size:16x"), Ok(Value::Number(16)));
+        assert_eq!(read("size:0x10"), Ok(Value::Number(16)));
+        assert_eq!(read("size:0X10"), Ok(Value::Number(16)));
+        assert_eq!(read("hexsize:10"), Ok(Value::Number(16)));
+        assert_eq!(read("size:010"), Ok(Value::Number(10)));
+        for bad in [
+            "size:",
+            "size:0x",
+            "size:-1",
+            "size:+1",
+            "size: 1",
+            "r:4294967296",
+        ] {
+            assert_eq!(read(bad), Err(TextError::Malformed), "{bad}");
+        }
+        assert_eq!(
+            read("r:4294967295"),
+            Ok(Value::Number(i128::from(u32::MAX)))
+        );
+        assert_eq!(read("use-l:2147483648"), Err(TextError::Malformed));
+        assert_eq!(read("use-l:-2147483648"), Ok(Value::Number(-2_147_483_648)));
+        assert_eq!(read("use-l:--1"), Err(TextError::Malformed));
+    }
+
+    #[test]
+    fn property_queries_match_the_default_provider() {
+        for (query, matches) in [
+            ("fips=no", true),
+            ("provider=default,fips=no", true),
+            (" provider = default ", true),
+            ("?fips=yes", true),
+            ("-fips", true),
+            ("provider!=fips", true),
+            ("fips=yes", false),
+            ("fips", false),
+            ("provider=base", false),
+            ("x", false),
+        ] {
+            assert_eq!(super::matches_default(query.as_bytes()), matches, "{query}");
+        }
+    }
+
+    #[test]
+    fn names_are_exact_and_hex_names_the_rest() {
+        assert_eq!(read("KEY:k"), Err(TextError::Unknown));
+        assert_eq!(read(":k"), Err(TextError::Unknown));
+        assert_eq!(read("key"), Err(TextError::Malformed));
+        assert_eq!(read("hexdigest:00"), Err(TextError::Malformed));
+        assert_eq!(read("hexkey:0a0B"), Ok(Value::Octets(vec![10, 11].into())));
+        for bad in ["hexkey:0", "hexkey:0g", "hexkey:01:02"] {
+            assert_eq!(read(bad), Err(TextError::Malformed), "{bad}");
+        }
+        assert_eq!(read("key:a:b"), Ok(Value::Octets(b"a:b".to_vec().into())));
+    }
+}

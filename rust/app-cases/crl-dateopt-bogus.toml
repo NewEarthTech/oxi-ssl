@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-noout", "-lastupdate", "-nextupdate", "-dateopt", "bogus"]
+status.code = 1
+fs.sandbox = true
+fs.base = "crl-dateopt-bogus.in"

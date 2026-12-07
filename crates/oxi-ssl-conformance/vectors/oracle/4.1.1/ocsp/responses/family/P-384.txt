@@ -1,0 +1,72 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: Basic OCSP Response
+    Version: 1 (0x0)
+    Responder Id: CN = resp-P-384
+    Produced At: Dec  7 01:02:23 2026 GMT
+    Responses:
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+      Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+      Serial Number: 10
+    Cert Status: good
+    This Update: Dec  7 01:02:23 2026 GMT
+
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:66:02:31:00:b4:33:3f:b0:07:28:77:15:6a:66:09:2e:a6:23:18:34:dd:e8:b4:
+        f5:de:b0:62:80:cd:67:17:d0:e4:3c:80:70:5a:77:37:c7:a4:82:46:15:d3:2a:23:
+        c1:4a:b6:64:5d:02:31:00:d9:c6:17:5c:06:6e:9c:0b:ab:a0:80:2f:6e:42:b5:2d:
+        6c:5c:fc:08:61:1f:08:43:95:1d:5a:a7:89:d8:5d:55:38:fc:45:99:f5:fb:28:69:
+        e4:ac:dd:5c:ef:05:33:c8
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 259 (0x103)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=resp-P-384
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (384 bit field, 192 bit security level)
+                pub:
+                    04:1d:58:06:e0:ce:cc:ab:e6:2b:9a:f4:75:f0:e8:1a:
+                    45:22:57:1e:c6:09:87:fb:bb:ee:76:05:30:06:45:4a:
+                    5a:90:25:80:ae:6f:bc:12:49:bc:a9:d1:71:96:85:61:
+                    b9:4e:24:9c:43:07:f6:65:27:32:85:98:cf:11:2d:65:
+                    40:39:03:5f:7d:f9:19:67:40:24:e8:45:8e:1d:d1:84:
+                    10:61:0f:1f:03:b6:d5:5e:27:49:de:11:56:33:b8:43:
+                    19
+                ASN1 OID: secp384r1
+                NIST CURVE: P-384
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                OCSP Signing
+            X509v3 Subject Key Identifier: 
+                37:ED:B4:84:B1:E0:77:9A:B7:41:CD:75:57:50:FF:79:ED:8A:C6:D8
+            X509v3 Authority Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        78:c5:58:f1:a8:4e:2e:60:12:04:f8:4f:45:75:42:fd:e3:6d:bc:1e:3f:18:50:7f:
+        43:04:73:6a:0a:39:13:9f:ce:43:2f:9b:0c:4a:df:63:0a:ac:15:bb:96:d0:1c:cb:
+        82:49:54:72:3a:bc:31:f5:59:68:08:b3:bf:78:a9:0d
+-----BEGIN CERTIFICATE-----
+MIIBkDCCAUKgAwIBAgICAQMwBQYDK2VwMA0xCzAJBgNVBAMMAmNhMB4XDTI2MDEw
+MTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowFTETMBEGA1UEAwwKcmVzcC1QLTM4NDB2
+MBAGByqGSM49AgEGBSuBBAAiA2IABB1YBuDOzKvmK5r0dfDoGkUiVx7GCYf7u+52
+BTAGRUpakCWArm+8Ekm8qdFxloVhuU4knEMH9mUnMoWYzxEtZUA5A199+RlnQCTo
+RY4d0YQQYQ8fA7bVXidJ3hFWM7hDGaNyMHAwCQYDVR0TBAIwADAOBgNVHQ8BAf8E
+BAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwkwHQYDVR0OBBYEFDfttISx4Heat0HN
+dVdQ/3ntisbYMB8GA1UdIwQYMBaAFE4c8bsVIM0NmpnuH0rnUhZH3WpTMAUGAytl
+cANBAHjFWPGoTi5gEgT4T0V1Qv3jbbwePxhQf0MEc2oKOROfzkMvmwxK32MKrBW7
+ltAcy4JJVHI6vDH1WWgIs794qQ0=
+-----END CERTIFICATE-----

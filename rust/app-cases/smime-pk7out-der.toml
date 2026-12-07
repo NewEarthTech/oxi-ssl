@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["smime", "-pk7out", "-inform", "DER", "-in", "cms/smime/RSA/attached.der"]
+status.code = 0
+fs.sandbox = true

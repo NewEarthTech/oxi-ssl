@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-bogus", "-sha256", "-in", "c.pem"]
+status.code = 1
+fs.sandbox = true
+fs.base = "crl-unknown-then-digest.in"

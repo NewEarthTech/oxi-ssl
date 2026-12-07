@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-help"]
+status.code = 0
+fs.sandbox = true

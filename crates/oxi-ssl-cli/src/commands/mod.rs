@@ -1,10 +1,19 @@
 //! The command table and the dispatcher.
 
+mod ciphers;
+mod cms;
+mod crl;
+mod crl2pkcs7;
 mod dgst;
+mod dhparam;
 mod enc;
 mod genpkey;
 mod help;
+mod kdf;
 mod list;
+mod mac;
+mod params;
+mod pkcs7;
 mod pkey;
 mod pkeyparam;
 mod pkeyutl;
@@ -14,6 +23,7 @@ mod req;
 mod s_client;
 mod s_server;
 mod sess_id;
+mod smime;
 mod verify;
 mod version;
 mod x509;
@@ -36,8 +46,28 @@ pub struct Command {
 /// Every standard command, in the order `help` lists them.
 pub const STANDARD: &[Command] = &[
     Command {
+        name: "ciphers",
+        run: ciphers::run,
+    },
+    Command {
+        name: "cms",
+        run: cms::run,
+    },
+    Command {
+        name: "crl",
+        run: crl::run,
+    },
+    Command {
+        name: "crl2pkcs7",
+        run: crl2pkcs7::run,
+    },
+    Command {
         name: "dgst",
         run: dgst::run,
+    },
+    Command {
+        name: "dhparam",
+        run: dhparam::run,
     },
     Command {
         name: "enc",
@@ -52,8 +82,20 @@ pub const STANDARD: &[Command] = &[
         run: help::run,
     },
     Command {
+        name: "kdf",
+        run: kdf::run,
+    },
+    Command {
         name: "list",
         run: list::run,
+    },
+    Command {
+        name: "mac",
+        run: mac::run,
+    },
+    Command {
+        name: "pkcs7",
+        run: pkcs7::run,
     },
     Command {
         name: "pkey",
@@ -86,6 +128,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "sess_id",
         run: sess_id::run,
+    },
+    Command {
+        name: "smime",
+        run: smime::run,
     },
     Command {
         name: "verify",

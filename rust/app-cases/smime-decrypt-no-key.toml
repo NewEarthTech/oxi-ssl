@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["smime", "-decrypt", "-in", "cms/smime-enc.eml"]
+status.code = 0
+fs.sandbox = true

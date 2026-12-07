@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "k.pem", "-passin", "pass:x", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "PEM"]
+status.code = 3
+fs.sandbox = true
+fs.base = "cms-sign-passin.in"

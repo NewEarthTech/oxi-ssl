@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-noout", "-lastupdate", "-nextupdate", "-dateopt", "rfc_822"]
+status.code = 0
+fs.sandbox = true
+fs.base = "crl-dateopt-rfc-822.in"

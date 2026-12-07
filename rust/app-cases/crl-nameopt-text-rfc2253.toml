@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-noout", "-text", "-nameopt", "RFC2253"]
+status.code = 0
+fs.sandbox = true
+fs.base = "crl-nameopt-text-rfc2253.in"

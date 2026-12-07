@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-noout", "-text", "-dateopt", "iso_8601"]
+status.code = 0
+fs.sandbox = true
+fs.base = "crl-dateopt-text.in"

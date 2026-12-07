@@ -1,0 +1,42 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 3
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.pwri: 
+        version: 0
+        keyDerivationAlgorithm: 
+          algorithm: PBKDF2 (1.2.840.113549.1.5.12)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  22 cons: SEQUENCE          
+    2:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:DFD6819A3FBECC15150967B04D1AC5A7
+   20:d=1  hl=2 l=   2 prim:  INTEGER           :0800
+        keyEncryptionAlgorithm: 
+          algorithm: id-alg-PWRI-KEK (1.2.840.113549.1.9.16.3.9)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  29 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :aes-256-cbc
+   13:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:C988AB26EC0C84FCEAA6CF90D02F790A
+        encryptedKey: 
+          0000 - d3 d1 dc af a9 bb aa 05-c4 fc 0b 72 4c b1 dd   ...........rL..
+          000f - 45 c5 75 75 b0 9e 84 09-be 35 fc 80 5b 36 9c   E.uu.....5..[6.
+          001e - 51 57 e8 97 8c 7d f0 9e-2b 53 09 ed 56 f8 d7   QW...}..+S..V..
+          002d - 3d 1c b5                                       =..
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - 3f f2 86 cb 84 c3 51 dc-5f 40 f9 57 2e cd 61   ?.....Q._@.W..a
+          000f - 11                                             .
+      encryptedContent: 
+        0000 - d3 86 48 6e e6 6b 10 9d-1f 2c cc 8a ce a5 3e   ..Hn.k...,....>
+        000f - 22 25 26 e3 64 87 86 57-ba b2 f1 a5 54 69 45   "%&.d..W....TiE
+        001e - 6d 9f 5f ad d1 4b 03 5e-76 e8 2d 1f a4 4c 67   m._..K.^v.-..Lg
+        002d - 63 a1 c3 2b fa bc e1 7b-7d 7b 5d c0 de 0f c6   c..+...{}{]....
+        003c - 0f d3 7c 74 4e 7a 59 09-d0 4e e4 8b 8f 61 0e   ..|tNzY..N...a.
+        004b - bf fc 6f e3 9f                                 ..o..
+    unprotectedAttrs:
+      <ABSENT>
+[..]

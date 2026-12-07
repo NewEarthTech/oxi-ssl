@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["cms", "-data_create", "-in", "t.txt", "-outform", "PEM"]
+status.code = 0
+fs.sandbox = true
+fs.base = "cms-data-create-pem.in"

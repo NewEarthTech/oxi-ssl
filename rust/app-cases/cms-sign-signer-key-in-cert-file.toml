@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-in", "cms/msg.txt"]
+status.code = 2
+fs.sandbox = true
