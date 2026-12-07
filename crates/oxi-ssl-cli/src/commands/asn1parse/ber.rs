@@ -762,5 +762,62 @@ mod tests {
         assert_eq!(dig(&[0x06, 0x01, 0x2a]), Dig::Opaque("OBJECT"));
         assert_eq!(dig(&[0x01, 0x02, 0x00, 0x00]), Dig::Broken);
         assert_eq!(dig(&[0x02, 0x01, 0xff]), Dig::Bytes(vec![0x01]));
+        assert_eq!(dig(&[0x02, 0x01, 0x00]), Dig::Bytes(vec![0x00]));
+        assert_eq!(dig(&[0x02, 0x02, 0x00, 0x01]), Dig::Broken);
+        assert_eq!(dig(&[0x05, 0x00]), Dig::Opaque("NULL"));
+        assert_eq!(dig(&[0x01, 0x01, 0xff]), Dig::Opaque("BOOLEAN"));
+        assert_eq!(dig(&[0x22, 0x03, 0x02, 0x01, 0x05]), Dig::Broken);
+        assert_eq!(dig(&[0x03, 0x02, 0x08, 0xff]), Dig::Broken);
+        assert_eq!(dig(&[0x03, 0x02, 0x00, 0xff]), Dig::Bytes(vec![0xff]));
+        assert_eq!(
+            dig(&[
+                0x23, 0x80, 0x03, 0x02, 0x00, 0x61, 0x04, 0x01, 0x62, 0x00, 0x00
+            ]),
+            Dig::Bytes(b"ab".to_vec())
+        );
+        assert_eq!(dig(&[0x10, 0x01, 0x00]), Dig::Broken);
+        assert_eq!(dig(&[0x30, 0x80, 0x02, 0x01, 0x01]), Dig::Broken);
+        assert_eq!(
+            dig(&[0x30, 0x80, 0x02, 0x01, 0x01, 0x00, 0x00, 0x05]),
+            Dig::Bytes(vec![0x30, 0x80, 0x02, 0x01, 0x01, 0x00, 0x00])
+        );
+        assert_eq!(
+            dig(&[0x9f, 0x22, 0x01, 0x41]),
+            Dig::Bytes(vec![0x9f, 0x22, 0x01, 0x41])
+        );
+        assert_eq!(dig(&[0x1f, 0x22, 0x01, 0x41]), Dig::Bytes(vec![0x41]));
+    }
+
+    #[test]
+    fn digging_checks_lengths_as_d2i_does() {
+        let utc = |len: u8| {
+            let mut der = vec![0x17, len];
+            der.extend(std::iter::repeat_n(b'0', usize::from(len)));
+            dig(&der) != Dig::Broken
+        };
+        let generalized = |len: u8| {
+            let mut der = vec![0x18, len];
+            der.extend(std::iter::repeat_n(b'0', usize::from(len)));
+            dig(&der) != Dig::Broken
+        };
+        assert_eq!(
+            [utc(12), utc(13), generalized(14), generalized(15)],
+            [false, true, false, true]
+        );
+        assert_eq!(dig(&[0x1e, 0x01, 0x41]), Dig::Broken);
+        assert_eq!(dig(&[0x1e, 0x02, 0x00, 0x41]), Dig::Bytes(vec![0, 0x41]));
+        assert_eq!(dig(&[0x1c, 0x02, 0x00, 0x41]), Dig::Broken);
+        assert_eq!(
+            dig(&[0x1c, 0x04, 0, 0, 0, 0x41]),
+            Dig::Bytes(vec![0, 0, 0, 0x41])
+        );
+        // End-of-contents octets end indefinite contents and break
+        // definite ones; a tag 0 element of another length is a segment.
+        assert_eq!(dig(&[0x24, 0x02, 0x00, 0x00]), Dig::Broken);
+        assert_eq!(
+            dig(&[0x24, 0x03, 0x00, 0x01, 0x61]),
+            Dig::Bytes(b"a".to_vec())
+        );
+        assert_eq!(dig(&[0x24, 0x80, 0x04, 0x01, 0x61]), Dig::Broken);
     }
 }

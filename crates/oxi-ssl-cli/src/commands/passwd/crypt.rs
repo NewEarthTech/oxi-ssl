@@ -643,6 +643,27 @@ mod tests {
         }
     }
 
+    /// SHA-crypt repeats the salt `16 + A[0]` times: passwords whose
+    /// digest A starts with 255 and with 0, the two ends of the selection,
+    /// with what the oracle printed for them.
+    #[test]
+    fn salt_repeats_at_both_ends_of_the_selection() {
+        assert_eq!(
+            [
+                hash(Scheme::Sha256, "pw134", "abc"),
+                hash(Scheme::Sha256, "pw5", "abc"),
+                hash(Scheme::Sha512, "pw1015", "abc"),
+                hash(Scheme::Sha512, "pw428", "abc"),
+            ],
+            [
+                "$5$abc$FjHWCUiONa53IiGlnyFezGRkEXHzmy/DAf8p6cQHuj0",
+                "$5$abc$hzrSCW5v7voPgQ.tX/hn5IklZAdaK45cfNwoEEPGhA5",
+                "$6$abc$GFwsSNVL0SGmwMYeud1CvreuS0AvIy8TUlNY3z1zga1n6H0kkOxARASfZQzj0F4E7T7yJ3rBVDlDLPuzu.Csr0",
+                "$6$abc$TbAviwh7om85q/pBhYlK3vSh9ZV4lN560etOxVO7P3AUJYwmc.Yg.icesDVJt2DUC/b8JTeAi89cmeViny11C0",
+            ]
+        );
+    }
+
     #[test]
     fn sha_salts_and_passwords_the_oracle_refuses() {
         for salt in [
