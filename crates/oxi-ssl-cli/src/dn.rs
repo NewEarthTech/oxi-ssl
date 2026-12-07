@@ -38,19 +38,12 @@ impl StringMask {
 
     /// A `string_mask` value: `default`, `pkix` (no TeletexString),
     /// `nombstr` (no BMPString or UTF8String), `utf8only`, or `MASK:` and a
-    /// number in C's notation (`0x` hex, `0` octal, or decimal).
+    /// number as C's `strtoul` reads one.
     pub fn parse(text: &[u8]) -> Option<Self> {
         if let Some(number) = text.strip_prefix(b"MASK:") {
-            let text = std::str::from_utf8(number).ok()?;
-            let value =
-                if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-                    u32::from_str_radix(hex, 16).ok()?
-                } else if text.len() > 1 && text.starts_with('0') {
-                    u32::from_str_radix(&text[1..], 8).ok()?
-                } else {
-                    text.parse().ok()?
-                };
-            return Some(Self(value));
+            // Only the low bits name string types.
+            let low = strtoul(number)? & u64::from(u32::MAX);
+            return u32::try_from(low).ok().map(Self);
         }
         match text {
             b"default" => Some(Self::ANY),
@@ -60,6 +53,50 @@ impl StringMask {
             _ => None,
         }
     }
+}
+
+/// A whole number as C's `strtoul` reads one into 64 bits: white space, a
+/// sign, then digits in base 16 after `0x`, base 8 after `0`, else base
+/// 10. A minus negates modulo 2^64, a number too large reads as the
+/// largest, and nothing may follow the digits.
+fn strtoul(text: &[u8]) -> Option<u64> {
+    let start = text
+        .iter()
+        .position(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
+        .unwrap_or(text.len());
+    let (negative, rest) = match text[start..].split_first() {
+        Some((b'-', rest)) => (true, rest),
+        Some((b'+', rest)) => (false, rest),
+        _ => (false, &text[start..]),
+    };
+    let hex = (rest.starts_with(b"0x") || rest.starts_with(b"0X"))
+        && rest.get(2).is_some_and(u8::is_ascii_hexdigit);
+    let (radix, digits) = if hex {
+        (16, &rest[2..])
+    } else if rest.first() == Some(&b'0') {
+        (8, rest)
+    } else {
+        (10, rest)
+    };
+    let mut value: Option<u64> = Some(0);
+    let mut count = 0;
+    for &byte in digits {
+        let Some(digit) = char::from(byte).to_digit(radix) else {
+            break;
+        };
+        value = value
+            .and_then(|value| value.checked_mul(u64::from(radix)))
+            .and_then(|value| value.checked_add(u64::from(digit)));
+        count += 1;
+    }
+    if count == 0 || count != digits.len() {
+        return None;
+    }
+    Some(match value {
+        None => u64::MAX,
+        Some(value) if negative => value.wrapping_neg(),
+        Some(value) => value,
+    })
 }
 
 impl Default for StringMask {
@@ -100,8 +137,15 @@ const RULES: [(&str, u32, usize, usize, bool); 20] = [
     ("2.5.4.98", PRINTABLE, 3, 3, true),
     ("2.5.4.99", PRINTABLE, 3, 3, true),
     // challengePassword: RFC 2985 section 5.4.1 makes it a
-    // DirectoryString, where the oracle's table also allows an IA5String.
-    ("1.2.840.113549.1.9.7", DIRECTORY, 1, usize::MAX, false),
+    // DirectoryString that SHOULD be a PrintableString, else a UTF8String;
+    // the oracle's table allows any DirectoryString and an IA5String.
+    (
+        "1.2.840.113549.1.9.7",
+        PRINTABLE | UTF8,
+        1,
+        usize::MAX,
+        false,
+    ),
     ("1.2.840.113549.1.9.2", PKCS9, 1, usize::MAX, false),
     ("1.2.840.113549.1.9.8", DIRECTORY, 1, usize::MAX, false),
 ];
@@ -406,9 +450,51 @@ pub fn name_of(rdns: Vec<Vec<AttributeTypeAndValue>>) -> Option<Name> {
 
 #[cfg(test)]
 mod tests {
-    use super::{EntryError, Note, entry, parse_name};
-    use oxi_ssl::x509::AttributeValue;
+    use super::{EntryError, Note, StringMask, Strings, entry, entry_with, parse_name};
     use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{AttributeValue, RequestAttribute};
+
+    // The oracle writes an IA5String here, which pending.jsonl lists, so
+    // the corpus cannot see oxi-ssl's choice.
+    #[test]
+    fn a_challenge_password_is_printable_else_utf8() {
+        let strings = |mask: &[u8]| Strings {
+            mask: StringMask::parse(mask).unwrap_or_default(),
+            utf8: false,
+        };
+        let challenge = RequestAttribute::CHALLENGE_PASSWORD;
+        assert_eq!(
+            entry_with(&challenge, b"abc", strings(b"default")),
+            Ok(AttributeValue::Printable("abc".into()))
+        );
+        assert_eq!(
+            entry_with(&challenge, b"a@b", strings(b"default")),
+            Ok(AttributeValue::Utf8("a@b".into()))
+        );
+        assert_eq!(
+            entry_with(&challenge, b"a@b", strings(b"nombstr")),
+            Err(EntryError::IllegalCharacters)
+        );
+    }
+
+    #[test]
+    fn a_mask_number_reads_as_strtoul_reads_it() {
+        let mask = |text: &[u8]| StringMask::parse(text).map(|mask| mask.0);
+        assert_eq!(mask(b"MASK:-1"), Some(u32::MAX));
+        assert_eq!(mask(b"MASK:4294967298"), Some(2));
+        assert_eq!(mask(b"MASK:99999999999999999999999"), Some(u32::MAX));
+        assert_eq!(mask(b"MASK: +0x10"), Some(16));
+        assert_eq!(mask(b"MASK:010"), Some(8));
+        for bad in [
+            &b"MASK:"[..],
+            b"MASK:0x",
+            b"MASK:08",
+            b"MASK:5x",
+            b"MASK:--1",
+        ] {
+            assert_eq!(mask(bad), None, "{}", String::from_utf8_lossy(bad));
+        }
+    }
 
     #[test]
     fn values_take_their_attributes_types() {

@@ -21,7 +21,7 @@ use super::pass::{self, Passphrase};
 use crate::Io;
 use crate::commands::strerror;
 use crate::opts::{self, FileFormat};
-use crate::stream::MIN_READ;
+use crate::stream::{MAX_INPUT, MIN_READ};
 
 const PRIVATE_KEY_LABEL: &str = "PRIVATE KEY";
 const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
@@ -183,14 +183,14 @@ impl KeySource<'_> {
 
     fn read_as(&self, what: &str, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Reported> {
         let read = match self.path {
-            Some(path) => std::fs::File::open(opts::path(path)).and_then(|mut file| {
+            Some(path) => std::fs::File::open(opts::path(path)).and_then(|file| {
                 let meta = file.metadata()?;
                 if meta.is_dir() {
                     return Err(ErrorKind::IsADirectory.into());
                 }
-                read_secret(&mut file, usize::try_from(meta.len()).unwrap_or(0))
+                read_input(file, meta.len())
             }),
-            None => read_secret(&mut io.stdin, 0),
+            None => read_input(&mut io.stdin, 0),
         };
         read.map_err(|error| match error.kind() {
             ErrorKind::IsADirectory => self.undecodable(io),
@@ -227,6 +227,19 @@ impl KeySource<'_> {
         );
         Reported
     }
+}
+
+/// The first [`MAX_INPUT`] bytes of an input a command takes whole, in a
+/// buffer wiped on drop: a key file, or a request, certificate or parameter
+/// file, which a device such as `/dev/zero` could fill without end. `size`
+/// is the file's length when it is known.
+///
+/// # Errors
+///
+/// The first read error other than an interruption.
+pub fn read_input(reader: impl Read, size: u64) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    let hint = usize::try_from(size.min(MAX_INPUT)).unwrap_or(0);
+    read_secret(&mut reader.take(MAX_INPUT), hint)
 }
 
 /// Everything `reader` holds, in a buffer wiped on drop. `hint` is the

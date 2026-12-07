@@ -366,6 +366,112 @@ impl RsaParams {
     }
 }
 
+/// What a certificate or request signature (`req` and `x509 -sigopt`) takes
+/// from a key's parameters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Certifying {
+    /// The key's one signature algorithm; deterministic is RFC 6979's
+    /// nonce, ML-DSA's zero randomness, or SLH-DSA's none added.
+    Signs {
+        /// Whether the signature is deterministic.
+        deterministic: bool,
+    },
+    /// RSASSA-PSS (RFC 4055 section 3.1), its salt length settled for the
+    /// key.
+    Pss {
+        /// The message digest.
+        digest: Algorithm,
+        /// MGF1's digest.
+        mgf1: Algorithm,
+        /// The salt length in bytes.
+        salt: usize,
+    },
+    /// A signature the oracle does not make either: no padding or ANSI
+    /// X9.31, a μ, pure Ed25519 with a context string, or a salt longer
+    /// than the key holds.
+    Fails,
+    /// One the oracle makes but no certificate signature algorithm names:
+    /// Ed25519 and Ed448 with a context or as a prehash variant (RFC 8410
+    /// section 3), and ML-DSA and SLH-DSA with a context, without message
+    /// encoding, or with test randomness (RFC 9881 and RFC 9909 sign with
+    /// the empty context and the pure variant).
+    Unlisted,
+}
+
+impl SignatureParams {
+    /// How a certificate or request signed by `key` under these
+    /// parameters is made.
+    pub fn certifying(&self, key: &PrivateKey) -> Certifying {
+        match key {
+            PrivateKey::Rsa(rsa) | PrivateKey::RsaPss { key: rsa, .. } => match self.rsa.padding {
+                Padding::Pkcs1 => Certifying::Signs {
+                    deterministic: false,
+                },
+                Padding::Pss => self.rsa.certifying_pss(rsa),
+                Padding::None | Padding::X931 => Certifying::Fails,
+            },
+            PrivateKey::Ec { .. } => Certifying::Signs {
+                deterministic: self.ec.deterministic,
+            },
+            PrivateKey::Ed25519(_) | PrivateKey::Ed448(_) => {
+                let ed25519 = matches!(key, PrivateKey::Ed25519(_));
+                match (self.instance, self.context.is_empty()) {
+                    (EdInstance::Pure, true) => Certifying::Signs {
+                        deterministic: false,
+                    },
+                    (EdInstance::Pure, false) if ed25519 => Certifying::Fails,
+                    _ => Certifying::Unlisted,
+                }
+            }
+            PrivateKey::MlDsa(_) | PrivateKey::SlhDsa(_) => {
+                if self.mu {
+                    Certifying::Fails
+                } else if !self.context.is_empty() || self.raw || self.entropy.is_some() {
+                    Certifying::Unlisted
+                } else {
+                    Certifying::Signs {
+                        deterministic: self.deterministic,
+                    }
+                }
+            }
+            _ => Certifying::Fails,
+        }
+    }
+}
+
+impl RsaParams {
+    /// PSS for a certificate: the salt length the oracle settles on for
+    /// `key` (RFC 8017 section 9.1.1: at most emLen - hLen - 2 bytes).
+    fn certifying_pss(&self, key: &RsaPrivateKey) -> Certifying {
+        let Some(digest) = self.digest else {
+            return Certifying::Fails;
+        };
+        let em_len = key.public_key().bits().saturating_sub(1).div_ceil(8);
+        let h_len = digest.output_len();
+        let Some(max) = em_len.checked_sub(h_len + 2) else {
+            return Certifying::Fails;
+        };
+        let salt = match self.salt {
+            Some(SaltLength::Exact(len)) => len,
+            Some(SaltLength::Digest) => h_len,
+            Some(SaltLength::Max | SaltLength::Auto) => max,
+            Some(SaltLength::AutoDigestMax) => h_len.min(max),
+            None => match self.restrictions {
+                Some(restricted) => usize::try_from(restricted.salt_length()).unwrap_or(usize::MAX),
+                None => h_len.min(max),
+            },
+        };
+        if salt > max {
+            return Certifying::Fails;
+        }
+        Certifying::Pss {
+            digest,
+            mgf1: self.mgf1.unwrap_or(digest),
+            salt,
+        }
+    }
+}
+
 /// Whether the oracle signs with RSA over `digest`, or takes it for MGF1:
 /// every digest PKCS#1 v1.5 has a DigestInfo for, so not an XOF, BLAKE2,
 /// KECCAK, or SHA-256/192.

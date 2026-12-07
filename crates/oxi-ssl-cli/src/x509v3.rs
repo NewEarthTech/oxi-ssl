@@ -12,6 +12,8 @@
 //! line that cannot be met (`keyid:always` with no key identifier) is an
 //! "adding" error.
 
+use std::cell::Cell;
+
 use oxi_ssl::asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl::x509::name::object_by_name;
 use oxi_ssl::x509::{Extension, Name, SubjectKeyIdentifier};
@@ -34,6 +36,20 @@ pub struct Issuer {
     pub alt_names: Option<Vec<u8>>,
 }
 
+/// Whose key signs the certificate a build is for, which settles what an
+/// authorityKeyIdentifier can name.
+#[derive(Clone, Debug)]
+pub enum Signer {
+    /// The subject's own key: a self-signed certificate, or a request.
+    Subject,
+    /// Another key, with no certificate of its own (`req -x509 -in` with
+    /// `-key`, `x509 -force_pubkey`): its SubjectPublicKeyInfo. `keyid`
+    /// takes that key's identifier, and `issuer` has no certificate to name.
+    Key(Vec<u8>),
+    /// The key of an issuer certificate.
+    Issuer(Issuer),
+}
+
 /// What a build knows of the certificate it builds for.
 pub struct Context {
     /// The subject, which `email:move` takes addresses out of.
@@ -42,8 +58,8 @@ pub struct Context {
     pub subject_key: Vec<u8>,
     /// The certificate's serial number, as INTEGER contents.
     pub serial: Vec<u8>,
-    /// The issuer, or `None` when the certificate signs itself.
-    pub issuer: Option<Issuer>,
+    /// Whose key signs.
+    pub signer: Signer,
 }
 
 /// Which pass of a build this is.
@@ -69,13 +85,23 @@ type Result<T> = core::result::Result<T, ExtError>;
 /// The items of a name-value list: each name, and its value when it has one.
 type Items = Vec<(Vec<u8>, Option<Vec<u8>>)>;
 
-/// The extensions of section `section` of `config`.
+/// The extensions of section `section` of `config`, built onto `built`,
+/// the extensions made before it: the request's, an earlier section's, or
+/// the certificate's being signed again. A line replaces any extension of
+/// its object, the new one going last, and a line that adds none (`none`,
+/// or a key identifier there is none of) removes it, as the oracle's lines
+/// do to what the certificate or request already holds.
 ///
 /// # Errors
 ///
 /// [`ExtError::Check`] for a missing section or a line that does not
 /// parse, [`ExtError::Add`] for one the context cannot meet.
-pub fn build(config: &Config, section: &[u8], mut pass: Build<'_>) -> Result<Vec<Extension>> {
+pub fn build(
+    config: &Config,
+    section: &[u8],
+    mut pass: Build<'_>,
+    mut built: Vec<Extension>,
+) -> Result<Vec<Extension>> {
     let section = config.section(section).ok_or(ExtError::Check)?;
     let mut lines: Vec<&(Vec<u8>, Vec<u8>)> = section.values().iter().collect();
     let position = |name: &[u8]| lines.iter().position(|(key, _)| key == name);
@@ -86,27 +112,31 @@ pub fn build(config: &Config, section: &[u8], mut pass: Build<'_>) -> Result<Vec
     {
         lines.swap(akid, skid);
     }
-    let mut built: Vec<Extension> = Vec::new();
+    let budget = Cell::new(MAX_GENERATED);
     for (name, value) in lines {
-        let Some((oid, critical, der)) = line(config, name, value, &mut pass, &built)? else {
-            continue;
+        let input = Input {
+            config,
+            value,
+            built: &built,
+            budget: &budget,
         };
-        let extension = Extension::new(oid, critical, der).map_err(|_| ExtError::Add)?;
-        built.retain(|other| other.oid() != extension.oid());
-        built.push(extension);
+        let (oid, made) = line(&input, name, &mut pass)?;
+        built.retain(|other| *other.oid() != oid);
+        if let Some((critical, der)) = made {
+            built.push(Extension::new(oid, critical, der).map_err(|_| ExtError::Add)?);
+        }
     }
     Ok(built)
 }
 
-/// One line: its identifier, criticality and value, or `None` for a line
-/// that adds no extension (`none`, or a key identifier there is none of).
-fn line(
-    config: &Config,
-    name: &[u8],
-    value: &[u8],
-    pass: &mut Build<'_>,
-    built: &[Extension],
-) -> Result<Option<(ObjectIdentifier, bool, Vec<u8>)>> {
+/// What one line builds: its object, and its criticality and value, or
+/// `None` for a line that adds no extension (`none`, or a key identifier
+/// there is none of).
+type Line = (ObjectIdentifier, Option<(bool, Vec<u8>)>);
+
+/// One line of a section.
+fn line(input: &Input<'_>, name: &[u8], pass: &mut Build<'_>) -> Result<Line> {
+    let value = input.value;
     let (critical, value) = match value.strip_prefix(b"critical,") {
         Some(rest) => (true, &rest[skip_spaces(rest, 0)..]),
         None => (false, value),
@@ -114,7 +144,7 @@ fn line(
     let raw = if let Some(hex) = value.strip_prefix(b"DER:") {
         Some(hex_string(hex)?)
     } else if let Some(generator) = value.strip_prefix(b"ASN1:") {
-        Some(generate(config, generator)?)
+        Some(generate(input.config, generator, input.budget)?)
     } else {
         None
     };
@@ -124,26 +154,22 @@ fn line(
             Some(kind) => kind.oid.parse().map_err(|_| ExtError::Check)?,
             None => object(name).ok_or(ExtError::Check)?,
         };
-        return Ok(Some((oid, critical, der)));
+        return Ok((oid, Some((critical, der))));
     }
     let kind = kind.ok_or(ExtError::Check)?;
-    let der = (kind.build)(
-        &Input {
-            config,
-            value,
-            built,
-        },
-        pass,
-    )?;
+    let der = (kind.build)(&Input { value, ..*input }, pass)?;
     let oid = kind.oid.parse().map_err(|_| ExtError::Check)?;
-    Ok(der.map(|der| (oid, critical, der)))
+    Ok((oid, der.map(|der| (critical, der))))
 }
 
 /// What one extension's builder reads.
+#[derive(Clone, Copy)]
 struct Input<'a> {
     config: &'a Config,
     value: &'a [u8],
     built: &'a [Extension],
+    /// What is left of the work the section's `ASN1:` generators may do.
+    budget: &'a Cell<usize>,
 }
 
 type Builder = fn(&Input<'_>, &mut Build<'_>) -> Result<Option<Vec<u8>>>;
@@ -375,7 +401,18 @@ fn basic_constraints(input: &Input<'_>, _: &mut Build<'_>) -> Result<Option<Vec<
     let mut path_len = None;
     for (name, value) in values(input)? {
         match name.as_slice() {
-            b"CA" if ca.is_none() => ca = Some(boolean(value.as_deref())?),
+            // An item's value keeps the white space before its comma, which
+            // the oracle's boolean takes but for a carriage return.
+            b"CA" if ca.is_none() => {
+                let value = value.as_deref().map(|value| {
+                    let end = value
+                        .iter()
+                        .rposition(|&byte| !matches!(byte, b' ' | b'\t' | 0x0b | 0x0c))
+                        .map_or(0, |last| last + 1);
+                    &value[..end]
+                });
+                ca = Some(boolean(value)?);
+            }
             b"pathlen" if path_len.is_none() => {
                 path_len = Some(integer(value.as_deref().ok_or(ExtError::Check)?)?);
             }
@@ -528,35 +565,46 @@ fn authority_key_identifier(input: &Input<'_>, pass: &mut Build<'_>) -> Result<O
     let Build::Add(context) = pass else {
         return Ok(Some(sequence(&[])));
     };
-    let self_signed = context.issuer.is_none();
+    let self_signed = matches!(context.signer, Signer::Subject);
     let skip = |qualifier: Option<Qualifier>| {
         qualifier.filter(|&q| !(q == Qualifier::NonSelfSigned && self_signed))
     };
     let keyid = skip(keyid);
     let issuer_wanted = skip(issuer);
+    let (own_id, issuer_fields) = match &context.signer {
+        Signer::Subject => (
+            input
+                .built
+                .iter()
+                .find(|extension| extension.oid().to_string() == "2.5.29.14")
+                .and_then(|extension| {
+                    oxi_ssl::asn1::Reader::new(extension.value())
+                        .read_element()
+                        .ok()
+                        .map(|element| element.contents().to_vec())
+                }),
+            Some((context.subject.to_der(), context.serial.clone())),
+        ),
+        Signer::Key(spki) => (
+            SubjectKeyIdentifier::from_spki(spki).ok().map(|id| id.0),
+            None,
+        ),
+        Signer::Issuer(issuer) => (
+            issuer.key_id.clone(),
+            Some((issuer.issuer_name.to_der(), issuer.serial.clone())),
+        ),
+    };
     let key_id = match keyid {
         None => None,
         Some(qualifier) => {
-            let found = match &context.issuer {
-                Some(issuer) => issuer.key_id.clone(),
-                None => input
-                    .built
-                    .iter()
-                    .find(|extension| extension.oid().to_string() == "2.5.29.14")
-                    .and_then(|extension| {
-                        oxi_ssl::asn1::Reader::new(extension.value())
-                            .read_element()
-                            .ok()
-                            .map(|element| element.contents().to_vec())
-                    }),
-            };
-            if found.is_none() && qualifier == Qualifier::Always {
+            if own_id.is_none() && qualifier == Qualifier::Always {
                 return Err(ExtError::Add);
             }
-            found
+            own_id
         }
     };
     let with_issuer = match issuer_wanted {
+        Some(Qualifier::Always) if issuer_fields.is_none() => return Err(ExtError::Add),
         Some(Qualifier::Always) => true,
         Some(_) => key_id.is_none(),
         None => false,
@@ -565,11 +613,7 @@ fn authority_key_identifier(input: &Input<'_>, pass: &mut Build<'_>) -> Result<O
     if let Some(id) = &key_id {
         fields.push(element(Tag::context(0), id));
     }
-    if with_issuer {
-        let (name, serial) = match &context.issuer {
-            Some(issuer) => (issuer.issuer_name.to_der(), issuer.serial.clone()),
-            None => (context.subject.to_der(), context.serial.clone()),
-        };
+    if with_issuer && let Some((name, serial)) = issuer_fields {
         let directory = element(Tag::context_constructed(4), &name);
         fields.push(element(Tag::context_constructed(1), &directory));
         fields.push(element(Tag::context(2), &serial));
@@ -596,7 +640,7 @@ enum NameUse {
 /// The GeneralNames one item gives: one name, or the copies `copy`
 /// makes, as DER.
 fn general_names_of(
-    config: &Config,
+    input: &Input<'_>,
     name: &[u8],
     value: Option<&[u8]>,
     use_: NameUse,
@@ -632,10 +676,14 @@ fn general_names_of(
             let Build::Add(context) = pass else {
                 return Ok(Vec::new());
             };
-            let Some(names) = context.issuer.as_ref().and_then(|i| i.alt_names.clone()) else {
+            let Signer::Issuer(Issuer {
+                alt_names: Some(names),
+                ..
+            }) = &context.signer
+            else {
                 return Ok(Vec::new());
             };
-            let mut reader = oxi_ssl::asn1::Reader::new(&names);
+            let mut reader = oxi_ssl::asn1::Reader::new(names);
             let mut out = Vec::new();
             while !reader.is_empty() {
                 let element = reader.read_element().map_err(|_| ExtError::Add)?;
@@ -669,7 +717,7 @@ fn general_names_of(
             Ok(vec![element(Tag::context(7), &octets)])
         }
         b"dirName" => {
-            let section = section_values(config, value)?;
+            let section = section_values(input.config, value)?;
             let rdns = dn::from_section(section.values()).map_err(|_| ExtError::Check)?;
             let name = dn::name_of(rdns).ok_or(ExtError::Check)?;
             Ok(vec![element(Tag::context_constructed(4), &name.to_der())])
@@ -680,7 +728,7 @@ fn general_names_of(
                 .position(|&byte| byte == b';')
                 .ok_or(ExtError::Check)?;
             let type_id = object(&value[..semicolon]).ok_or(ExtError::Check)?;
-            let inner = generate(config, &value[semicolon + 1..])?;
+            let inner = generate(input.config, &value[semicolon + 1..], input.budget)?;
             let explicit = element(Tag::context_constructed(0), &inner);
             let mut contents = oid_der(&type_id);
             contents.extend(explicit);
@@ -758,7 +806,7 @@ fn alt_names(input: &Input<'_>, pass: &mut Build<'_>, use_: NameUse) -> Result<V
     let mut names = Vec::new();
     for (name, value) in values(input)? {
         names.extend(general_names_of(
-            input.config,
+            input,
             &name,
             value.as_deref(),
             use_,
@@ -785,7 +833,7 @@ fn access(input: &Input<'_>, pass: &mut Build<'_>) -> Result<Option<Vec<u8>>> {
             .ok_or(ExtError::Check)?;
         let method = object(&name[..semicolon]).ok_or(ExtError::Check)?;
         let location = general_names_of(
-            input.config,
+            input,
             &name[semicolon + 1..],
             value.as_deref(),
             NameUse::Plain,
@@ -800,9 +848,9 @@ fn access(input: &Input<'_>, pass: &mut Build<'_>) -> Result<Option<Vec<u8>>> {
 
 /// GeneralNames for a distribution point field: `@section` lines, or a
 /// comma list, which when it does not parse names a section too.
-fn names_field(config: &Config, text: &[u8], pass: &mut Build<'_>) -> Result<Vec<u8>> {
+fn names_field(input: &Input<'_>, text: &[u8], pass: &mut Build<'_>) -> Result<Vec<u8>> {
     let items: Items = match text.strip_prefix(b"@") {
-        Some(section) => section_values(config, section)?
+        Some(section) => section_values(input.config, section)?
             .values()
             .iter()
             .map(|(name, value)| (name.clone(), Some(value.clone())))
@@ -812,7 +860,7 @@ fn names_field(config: &Config, text: &[u8], pass: &mut Build<'_>) -> Result<Vec
     let mut names = Vec::new();
     for (name, value) in items {
         names.extend(general_names_of(
-            config,
+            input,
             &name,
             value.as_deref(),
             NameUse::Plain,
@@ -826,7 +874,7 @@ fn distribution_points(input: &Input<'_>, pass: &mut Build<'_>) -> Result<Option
     let mut points = Vec::new();
     for (name, value) in values(input)? {
         if let Some(value) = value {
-            let names = general_names_of(input.config, &name, Some(&value), NameUse::Plain, pass)?;
+            let names = general_names_of(input, &name, Some(&value), NameUse::Plain, pass)?;
             let full = element(Tag::context_constructed(0), &names.concat());
             points.push(sequence(&[element(Tag::context_constructed(0), &full)]));
             continue;
@@ -841,7 +889,7 @@ fn distribution_points(input: &Input<'_>, pass: &mut Build<'_>) -> Result<Option
                     return Err(ExtError::Check);
                 }
                 b"fullname" => {
-                    let names = names_field(input.config, text, pass)?;
+                    let names = names_field(input, text, pass)?;
                     point_name = Some(element(Tag::context_constructed(0), &names));
                 }
                 b"relativename" => {
@@ -863,7 +911,7 @@ fn distribution_points(input: &Input<'_>, pass: &mut Build<'_>) -> Result<Option
                     reasons = Some(implicit(&bits, Tag::context(1)));
                 }
                 b"CRLissuer" => {
-                    let names = names_field(input.config, text, pass)?;
+                    let names = names_field(input, text, pass)?;
                     issuer = Some(element(Tag::context_constructed(2), &names));
                 }
                 _ => {}
@@ -1036,13 +1084,7 @@ fn name_constraints(input: &Input<'_>, pass: &mut Build<'_>) -> Result<Option<Ve
         } else {
             return Err(ExtError::Check);
         };
-        for base in general_names_of(
-            input.config,
-            rest,
-            value.as_deref(),
-            NameUse::Constraint,
-            pass,
-        )? {
+        for base in general_names_of(input, rest, value.as_deref(), NameUse::Constraint, pass)? {
             list.push(sequence(&[base]));
         }
     }
@@ -1097,17 +1139,33 @@ fn tls_feature(input: &Input<'_>, _: &mut Build<'_>) -> Result<Option<Vec<u8>>> 
 }
 
 /// One value of OpenSSL's ASN.1 generator (ASN1_generate_nconf(3)):
-/// modifiers, then a type and its value.
+/// modifiers, then a type and its value. Each string read and each element
+/// made, at every level, is taken from `budget`.
 ///
 /// # Errors
 ///
-/// [`ExtError::Check`] for a string the generator refuses.
-pub fn generate(config: &Config, text: &[u8]) -> Result<Vec<u8>> {
-    generate_at(config, text, 0)
+/// [`ExtError::Check`] for a string the generator refuses, or when the
+/// budget runs out.
+fn generate(config: &Config, text: &[u8], budget: &Cell<usize>) -> Result<Vec<u8>> {
+    generate_at(config, text, 0, budget)
 }
 
 /// Nested SEQUENCE and SET sections go at most this deep.
 const MAX_GENERATE_DEPTH: usize = 32;
+
+/// The work one section's `ASN1:` values may do: the bytes of the strings
+/// they read and of the elements they make, counted at every level. A
+/// section whose values name others twice over doubles its output at each
+/// level, which the depth bound alone lets reach 2^32 elements; the oracle
+/// runs until memory runs out. An extension a mebibyte long is far past any
+/// certificate's.
+const MAX_GENERATED: usize = 1 << 20;
+
+/// Takes `bytes` from `budget`, or fails when there are not that many.
+fn spend(budget: &Cell<usize>, bytes: usize) -> Result<()> {
+    budget.set(budget.get().checked_sub(bytes).ok_or(ExtError::Check)?);
+    Ok(())
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -1125,10 +1183,16 @@ enum Wrap {
     Bit,
 }
 
-fn generate_at(config: &Config, text: &[u8], depth: usize) -> Result<Vec<u8>> {
+fn generate_at(
+    config: &Config,
+    text: &[u8],
+    depth: usize,
+    budget: &Cell<usize>,
+) -> Result<Vec<u8>> {
     if depth > MAX_GENERATE_DEPTH {
         return Err(ExtError::Check);
     }
+    spend(budget, text.len())?;
     let mut rest = text;
     let mut format = Format::Ascii;
     let mut wraps: Vec<Wrap> = Vec::new();
@@ -1171,10 +1235,11 @@ fn generate_at(config: &Config, text: &[u8], depth: usize) -> Result<Vec<u8>> {
                     Some(colon) => (&typed[..colon], Some(&typed[colon + 1..])),
                     None => (trim(typed), None),
                 };
-                let mut der = primitive(config, word, value, format, depth)?;
+                let mut der = primitive(config, word, value, format, depth, budget)?;
                 if let Some(tag) = implicit_tag {
                     der = retag(&der, tag)?;
                 }
+                spend(budget, der.len())?;
                 for wrap in wraps.iter().rev() {
                     der = match wrap {
                         Wrap::Explicit(tag) => {
@@ -1189,6 +1254,7 @@ fn generate_at(config: &Config, text: &[u8], depth: usize) -> Result<Vec<u8>> {
                             element(Tag::BIT_STRING, &contents)
                         }
                     };
+                    spend(budget, der.len())?;
                 }
                 return Ok(der);
             }
@@ -1242,6 +1308,7 @@ fn primitive(
     value: Option<&[u8]>,
     format: Format,
     depth: usize,
+    budget: &Cell<usize>,
 ) -> Result<Vec<u8>> {
     let upper = word.to_ascii_uppercase();
     let need = || value.ok_or(ExtError::Check);
@@ -1344,7 +1411,7 @@ fn primitive(
             if let Some(name) = value {
                 let section = section_values(config, name)?;
                 for (_, line) in section.values() {
-                    items.push(generate_at(config, line, depth + 1)?);
+                    items.push(generate_at(config, line, depth + 1, budget)?);
                 }
             }
             if upper == b"SET" {
@@ -1360,7 +1427,45 @@ fn primitive(
 
 #[cfg(test)]
 mod tests {
-    use super::{integer, ip_address, named_bits};
+    use super::{Build, ExtError, MAX_GENERATED, build, integer, ip_address, named_bits};
+    use crate::config::Config;
+
+    struct NoEnvironment;
+
+    impl crate::config::Environment for NoEnvironment {
+        fn var(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    /// A section whose `ASN1:` value nests `levels` sections, each naming
+    /// the next twice, over a leaf of `leaf` octets: 2^levels leaves.
+    fn fan_out(levels: usize, leaf: usize) -> Config {
+        let mut text = String::from("[e]\n1.2.3.4 = ASN1:SEQUENCE:s0\n");
+        for level in 0..levels {
+            let next = level + 1;
+            text.push_str(&format!(
+                "[s{level}]\na = SEQUENCE:s{next}\nb = SEQUENCE:s{next}\n"
+            ));
+        }
+        text.push_str(&format!(
+            "[s{levels}]\nx = FORMAT:HEX,OCTETSTRING:{}\n",
+            "ab".repeat(leaf)
+        ));
+        Config::parse_with(text.as_bytes(), &NoEnvironment).unwrap_or_default()
+    }
+
+    #[test]
+    fn generated_values_stop_at_the_work_bound() {
+        let built = |config: &Config| build(config, b"e", Build::Check, Vec::new());
+        // 32 leaves of 1,000 octets fit; 2,048 of them, two mebibytes, do not.
+        let small = built(&fan_out(5, 1000));
+        assert_eq!(small.as_ref().map(Vec::len), Ok(1));
+        const { assert!(MAX_GENERATED < 2048 * 1000) };
+        assert_eq!(built(&fan_out(11, 1000)).err(), Some(ExtError::Check));
+        // Thirty levels would be 2^30 leaves; the bound ends it at once.
+        assert_eq!(built(&fan_out(30, 1)).err(), Some(ExtError::Check));
+    }
 
     #[test]
     fn integers_read_as_the_oracle_reads_them() {

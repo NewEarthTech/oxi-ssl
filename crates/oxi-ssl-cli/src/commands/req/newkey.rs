@@ -17,7 +17,7 @@ use super::{Request, Settings, Stop, config_value};
 use crate::Io;
 use crate::commands::genpkey;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, create_output};
+use crate::keys::file::{Access, Output, create_output, read_input};
 use crate::keys::pass;
 use crate::keys::table::KeyType;
 use crate::keys::write::{self, Encoding};
@@ -124,7 +124,8 @@ pub(super) fn generate(
 
 /// The parameters of `path`: EC parameters in PEM, or a certificate's key.
 fn read_parameters(path: &[u8], io: &mut Io<'_>) -> Result<Parameters, Stop> {
-    let Ok(bytes) = std::fs::read(opts::path(path)) else {
+    let read = std::fs::File::open(opts::path(path)).and_then(|file| read_input(file, 0));
+    let Ok(bytes) = read else {
         say!(io.stderr, "Cannot open parameter file ", path);
         return Err(Stop(1));
     };
@@ -192,7 +193,8 @@ fn key_parameters(key: &PublicKey) -> Option<Parameters> {
 }
 
 /// Writes `key` to `-keyout`, the `default_keyfile`, or stdout, encrypted
-/// unless `encrypt` is off, then prints the oracle's `-----` line.
+/// unless `encrypt` is off, then prints the oracle's `-----` line. The
+/// file's name when it wrote to one.
 pub(super) fn write(
     request: &Request<'_>,
     settings: &Settings,
@@ -201,7 +203,7 @@ pub(super) fn write(
     passout: Option<&[u8]>,
     codecs: &KeyCodecs,
     io: &mut Io<'_>,
-) -> Result<(), Stop> {
+) -> Result<Option<Vec<u8>>, Stop> {
     let path = request
         .keyout
         .or_else(|| config_value(settings, b"default_keyfile"));
@@ -232,7 +234,10 @@ pub(super) fn write(
         return Err(Stop(output.failed("req", &error, io.stderr)));
     }
     say!(io.stderr, "-----");
-    Ok(())
+    Ok(match output {
+        Output::File(_, name) => Some(name.to_vec()),
+        Output::Stdout => None,
+    })
 }
 
 /// The passphrase the oracle asks for when it encrypts a new key: at least
