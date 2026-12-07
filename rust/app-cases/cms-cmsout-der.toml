@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["cms", "-cmsout", "-in", "cms/opaque.eml", "-outform", "DER"]
+status.code = 0
+fs.sandbox = true
+binary = true

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["smime", "-pk7out", "-in", "cms/smime-opaque.eml"]
+status.code = 0
+fs.sandbox = true

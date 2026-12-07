@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs7", "-in", "cms/sign/ED25519/detached.pem"]
+status.code = 1
+fs.sandbox = true

@@ -61,7 +61,9 @@ mod tests {
         let (code, out, err) = run(&["help"], b"");
         let names = [
             "ciphers",
+            "cms",
             "crl",
+            "crl2pkcs7",
             "dgst",
             "dhparam",
             "enc",
@@ -70,6 +72,7 @@ mod tests {
             "kdf",
             "list",
             "mac",
+            "pkcs7",
             "pkey",
             "pkeyparam",
             "pkeyutl",
@@ -78,6 +81,7 @@ mod tests {
             "s_client",
             "s_server",
             "sess_id",
+            "smime",
             "verify",
             "version",
             "x509",

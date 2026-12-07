@@ -1,0 +1,40 @@
+MIME-Version: 1.0
+Content-Type: multipart/signed; protocol="application/x-pkcs7-signature"; micalg="sha-256"; boundary="[..]"
+
+This is an S/MIME signed message
+
+--[..]
+Content-Type: text/plain
+
+A message signed for the CMS fixtures.
+
+--[..]
+Content-Type: application/x-pkcs7-signature; name="smime.p7s"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="smime.p7s"
+
+MIID1gYJKoZIhvcNAQcCoIIDxzCCA8MCAQExDzANBglghkgBZQMEAgEFADALBgkq
+hkiG9w0BBwGgggJcMIICWDCCAgqgAwIBAgIBEDAFBgMrZXAwDjEMMAoGA1UEAwwD
+aW50MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowDjEMMAoGA1UEAwwD
+UlNBMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxmwtrviLMeyr3Qy3
+RPpOXTvcdmpZC/3sMKjG3TMekCLG+zaaf8oIg/ymnNHONTmqdwSkXareTBwxwIPW
+/l6R30du/9n1w2vcKbZdqQh7vlYWDf+/sq+A+Azo93MWrW3p6IHt6sM1mKgshVPZ
+Y1p0YQHK9FnEUPt4LxssxvH+b3gClsKQFgxw5pwhYx4MD6cU0nQqLobZqEQ9qcYY
+Jcu16HFQud0AuHV2Eq4gZpBiJfQ4Id3td4G4su3psPJd81TrnKanE1VNp+Znnn9i
+2MwO0mHd7bWTq5OdO5gdKw0Ov5XdQ3xG6ba5ADJkuoJgLtts2eHntj1XLIhVP9GY
+JhbmUwIDAQABo4GSMIGPMAkGA1UdEwQCMAAwDgYDVR0PAQH/BAQDAgXgMBMGA1Ud
+JQQMMAoGCCsGAQUFBwMEMB0GA1UdEQQWMBSBEnNpZ25lckBleGFtcGxlLmNvbTAd
+BgNVHQ4EFgQUdLqWqReBhhNW78zgQ2jteglyTqkwHwYDVR0jBBgwFoAU+bIJwHl3
+aFcZq/yPDSJWfWujDAowBQYDK2VwA0EAokw4xTiHRm/HZe+Sl/ews/Rccd37MtWt
+cBn04t9PD1qGh2FUxvDjgFIgLeVIgHypLFJwNAHtJlfXLzoipZO4DzGCAT4wggE6
+AgEBMBMwDjEMMAoGA1UEAwwDaW50AgEQMA0GCWCGSAFlAwQCAQUAMA0GCSqGSIb3
+DQEBAQUABIIBABSDXhOQO5+z/y/t+PPzyajK1CEk79FjKFK0qbVYgq9vYAeS/2iJ
+ORglAyDkMHdjL/rzqE5hgP1d6Gv6k/Q9JyTWcTk3uDjg6PnfU6MiH7Ug1uQp0skl
+GQLDMP95r2pUuv1P4ZBHtG2tMeyp2Z+1klBPPc90dg+/LFVregZnwqlg2OzOear/
+hd81QFk3jZsjo5GNU63wx1m01Wt1cs9EHKnndyjM3Rs1GwIhGp0GCyLyI+6EYURf
+/o2Lrr48JJHOeFFPX8TOMHnOaa47QCGqt2zcfF446A2sQV67DtyItJfbWOXZz9fZ
+QGWdyLrt4ESFZQ/uZLD15thHrX6PGbTuZ6c=
+
+--[..]--
+
+[..]

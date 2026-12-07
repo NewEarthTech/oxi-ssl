@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["smime", "-in"]
+status.code = 0
+fs.sandbox = true

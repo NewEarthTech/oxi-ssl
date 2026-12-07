@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-cmsout", "-inform", "SMIME", "-in", "cms/enc-gcm.eml"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-inform", "DER", "-in", "cms/enc/crafted/cbc-no-content.der", "-inkey", "cms/keys/RSA.pem", "-content", "cms/enc/crafted/cbc-no-content.bin"]
+status.code = 0
+fs.sandbox = true

@@ -47,6 +47,11 @@ pub enum Value {
     Dir,
     /// A store URI, shown as `uri`.
     Uri,
+    /// `SMIME`, `PEM`, or `DER`, shown as `parm`. See [`MailFormat::parse`].
+    MailFormat,
+    /// Any string, shown as `parm`: what `cms -help` shows for its
+    /// `-cert...` line.
+    Parm,
 }
 
 impl Value {
@@ -64,6 +69,7 @@ impl Value {
             Self::IntMax => "intmax",
             Self::Dir => "dir",
             Self::Uri => "uri",
+            Self::MailFormat | Self::Parm => "parm",
         }
     }
 }
@@ -152,6 +158,41 @@ pub enum BadFormat {
 const ANY_FORMAT: &str = "pem der b64 pkcs12 smime msblob nss text http pvk";
 /// The formats a `PemDer` option takes.
 const PEM_OR_DER: &str = "pem der";
+/// The formats a `MailFormat` option takes.
+const MAIL_FORMATS: &str = "pem der smime";
+
+/// The format of a message `cms` and `smime` read or write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MailFormat {
+    /// S/MIME: a MIME message, the default.
+    Smime,
+    /// PEM text.
+    Pem,
+    /// DER, or BER as read.
+    Der,
+}
+
+impl MailFormat {
+    /// The format a value names, by the oracle's rules: any word starting
+    /// with `s` is S/MIME, and PEM and DER are read as [`FileFormat::parse`]
+    /// reads them.
+    ///
+    /// # Errors
+    ///
+    /// [`BadFormat`] says which of the oracle's messages a value that
+    /// names no format, or another format, gets.
+    pub fn parse(value: &[u8]) -> Result<Self, BadFormat> {
+        if matches!(value.first(), Some(b's' | b'S')) {
+            return Ok(Self::Smime);
+        }
+        match FileFormat::parse(value) {
+            Ok(FileFormat::Pem) => Ok(Self::Pem),
+            Ok(FileFormat::Der) => Ok(Self::Der),
+            Ok(_) => Err(BadFormat::Listed),
+            Err(error) => Err(error),
+        }
+    }
+}
 
 impl FileFormat {
     /// The format a value names, by the oracle's rules. Its first letter
@@ -629,12 +670,18 @@ fn check(opt: &Opt, value: &[u8]) -> Result<(), ParseError> {
             first,
         })
     };
-    let list = if opt.value == Value::PemDer {
-        PEM_OR_DER
-    } else {
-        ANY_FORMAT
+    let list = match opt.value {
+        Value::PemDer => PEM_OR_DER,
+        Value::MailFormat => MAIL_FORMATS,
+        _ => ANY_FORMAT,
     };
     match opt.value {
+        Value::MailFormat => match MailFormat::parse(value) {
+            Ok(_) => Ok(()),
+            Err(BadFormat::Listed) => bad_format(Some(Some(list))),
+            Err(BadFormat::Named) => bad_format(Some(None)),
+            Err(BadFormat::Silent) => bad_format(None),
+        },
         Value::Format | Value::PemDer => match FileFormat::parse(value) {
             Ok(FileFormat::Pem | FileFormat::Der) => Ok(()),
             Ok(_) if opt.value == Value::Format => Ok(()),

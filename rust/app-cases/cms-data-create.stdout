@@ -1,0 +1,9 @@
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MFMGCSqGSIb3DQEHAaBGBERDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCg0KQSBt
+ZXNzYWdlIHNpZ25lZCBmb3IgdGhlIENNUyBmaXh0dXJlcy4NCg==
+
+[..]

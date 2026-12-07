@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-digest_verify", "-inform", "DER", "-in", "cms/other/digested-sha512.der"]
+status.code = 0
+fs.sandbox = true

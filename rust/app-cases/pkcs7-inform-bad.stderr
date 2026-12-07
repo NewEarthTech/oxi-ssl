@@ -1,0 +1,4 @@
+pkcs7: Bad format "smime"; must be one of:  pem der
+pkcs7: Invalid format "smime" for option -inform
+pkcs7: Use -help for summary.
+[..]

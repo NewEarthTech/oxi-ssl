@@ -1,0 +1,195 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 16 (0x10)
+        Signature Algorithm: ED25519
+        Issuer: CN=int
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=RSA
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+                Modulus:
+                    c6:6c:2d:ae:f8:8b:31:ec:ab:dd:0c:b7:44:fa:4e:5d:
+                    3b:dc:76:6a:59:0b:fd:ec:30:a8:c6:dd:33:1e:90:22:
+                    c6:fb:36:9a:7f:ca:08:83:fc:a6:9c:d1:ce:35:39:aa:
+                    77:04:a4:5d:aa:de:4c:1c:31:c0:83:d6:fe:5e:91:df:
+                    47:6e:ff:d9:f5:c3:6b:dc:29:b6:5d:a9:08:7b:be:56:
+                    16:0d:ff:bf:b2:af:80:f8:0c:e8:f7:73:16:ad:6d:e9:
+                    e8:81:ed:ea:c3:35:98:a8:2c:85:53:d9:63:5a:74:61:
+                    01:ca:f4:59:c4:50:fb:78:2f:1b:2c:c6:f1:fe:6f:78:
+                    02:96:c2:90:16:0c:70:e6:9c:21:63:1e:0c:0f:a7:14:
+                    d2:74:2a:2e:86:d9:a8:44:3d:a9:c6:18:25:cb:b5:e8:
+                    71:50:b9:dd:00:b8:75:76:12:ae:20:66:90:62:25:f4:
+                    38:21:dd:ed:77:81:b8:b2:ed:e9:b0:f2:5d:f3:54:eb:
+                    9c:a6:a7:13:55:4d:a7:e6:67:9e:7f:62:d8:cc:0e:d2:
+                    61:dd:ed:b5:93:ab:93:9d:3b:98:1d:2b:0d:0e:bf:95:
+                    dd:43:7c:46:e9:b6:b9:00:32:64:ba:82:60:2e:db:6c:
+                    d9:e1:e7:b6:3d:57:2c:88:55:3f:d1:98:26:16:e6:53
+                Exponent: 65537 (0x10001)
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature, Non Repudiation, Key Encipherment
+            X509v3 Extended Key Usage: 
+                E-mail Protection
+            X509v3 Subject Alternative Name: 
+                email:signer@example.com
+            X509v3 Subject Key Identifier: 
+                74:BA:96:A9:17:81:86:13:56:EF:CC:E0:43:68:ED:7A:09:72:4E:A9
+            X509v3 Authority Key Identifier: 
+                F9:B2:09:C0:79:77:68:57:19:AB:FC:8F:0D:22:56:7D:6B:A3:0C:0A
+    Signature Algorithm: ED25519
+    Signature Value:
+        a2:4c:38:c5:38:87:46:6f:c7:65:ef:92:97:f7:b0:b3:f4:5c:71:dd:fb:32:d5:ad:
+        70:19:f4:e2:df:4f:0f:5a:86:87:61:54:c6:f0:e3:80:52:20:2d:e5:48:80:7c:a9:
+        2c:52:70:34:01:ed:26:57:d7:2f:3a:22:a5:93:b8:0f
+
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 23 (0x17)
+        Signature Algorithm: ED25519
+        Issuer: CN=int
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=ML-DSA-44
+        Subject Public Key Info:
+            Public Key Algorithm: ML-DSA-44
+                ML-DSA-44 Public-Key:
+                pub:
+                    76:53:fa:32:96:47:d2:7e:16:b5:ea:74:54:fb:44:ac:
+                    33:03:8f:aa:8d:41:15:8b:2a:45:18:12:e9:c4:14:60:
+                    c9:6a:74:a1:e9:2e:24:aa:fe:93:11:5a:bf:3f:36:bb:
+                    71:c9:ff:b7:74:5e:c4:79:25:af:55:52:5a:e2:bb:b0:
+                    82:f6:26:16:dd:f8:71:c6:08:85:77:4c:63:98:7e:c0:
+                    23:57:1c:53:9d:15:30:f3:b5:53:9e:14:a1:4f:34:93:
+                    dc:95:26:ea:a8:8a:2e:fa:37:0d:f0:26:2f:1e:51:7c:
+                    b5:70:ca:68:66:17:46:68:7e:2c:7c:f6:3e:dc:5f:50:
+                    d5:bb:ec:96:04:d1:61:27:3e:db:75:12:f4:73:dd:e5:
+                    1f:a4:12:02:8f:3e:0b:8b:4d:8e:c2:e0:6f:ea:ee:d3:
+                    3f:1e:23:60:4e:63:c2:95:7c:ad:91:af:1a:78:4f:6b:
+                    fc:45:db:4f:dc:a0:82:48:c5:b3:49:1b:fa:58:04:5a:
+                    13:b7:5f:33:a4:fa:ad:b5:a9:2d:89:40:e6:bc:82:e0:
+                    80:69:11:9c:19:d8:76:62:4c:c4:56:50:2d:0f:7c:da:
+                    78:6e:e7:42:eb:7c:d8:d6:20:0b:50:39:28:ab:37:64:
+                    dd:0c:ba:b9:68:1c:c6:ef:c3:6d:5a:0f:41:35:54:5e:
+                    00:34:13:de:ec:57:83:e3:97:85:40:e7:3d:fa:d5:04:
+                    27:8a:fd:8a:b5:58:f9:19:88:78:1d:d6:5e:55:cb:37:
+                    2d:78:87:ae:97:f9:1b:a2:4e:20:65:18:f4:64:35:c0:
+                    c9:d2:d3:83:6d:db:7e:4e:34:98:af:13:16:09:b7:a8:
+                    85:07:2f:2d:8d:29:68:7a:cf:13:92:18:18:76:c6:96:
+                    1d:e6:a6:6c:5f:16:6f:28:55:53:bf:07:c1:a7:b0:ee:
+                    dc:c4:4e:1f:c5:f4:ee:fc:06:4a:83:87:d3:67:76:27:
+                    ea:6e:1c:c6:4e:20:d7:c0:87:8b:12:ce:44:ac:dc:f1:
+                    93:f1:d0:5a:9c:a5:93:c5:97:5a:99:e7:a5:8c:b6:37:
+                    db:54:64:6a:42:fb:dc:5f:fb:3a:7a:0f:be:4e:cf:5f:
+                    06:2a:f5:b4:ab:9f:b7:d8:9e:62:c9:da:ec:fb:98:3e:
+                    7f:37:64:32:71:e4:32:95:15:92:d4:96:8a:b5:a3:2e:
+                    86:af:04:0e:c3:57:22:86:ca:fe:37:a3:52:e6:18:94:
+                    87:6f:6a:a4:da:fd:21:92:9c:19:a7:df:a2:b9:76:cb:
+                    53:0e:ed:37:5d:68:da:5a:a1:a8:e4:bd:df:c9:c6:51:
+                    10:a7:cc:53:0d:9a:78:12:93:3e:60:9e:bb:c2:11:74:
+                    64:1b:e2:30:a5:ae:9f:5a:50:52:b5:13:d6:bc:dd:4d:
+                    8f:13:6c:5f:74:34:49:8d:d0:b0:86:91:1c:53:f5:20:
+                    e3:21:4c:a7:09:09:92:92:f6:67:7b:5a:50:c0:ce:a9:
+                    c4:0b:4d:d1:08:0a:10:07:c5:4b:f6:c3:8f:20:b1:af:
+                    28:16:e3:a5:aa:49:1c:e0:c5:b3:7e:c9:43:37:24:3d:
+                    6b:47:c6:1b:ac:3d:28:65:68:1d:b9:1a:17:70:9e:39:
+                    51:35:86:1d:12:03:b2:4b:2f:f0:fe:a7:de:4e:dc:8d:
+                    65:87:f0:c6:87:0d:ec:e9:1d:90:15:53:98:95:e4:d2:
+                    56:35:a6:db:43:40:57:bc:4d:26:7b:ee:5f:60:e5:69:
+                    1e:8b:2f:cc:b9:38:55:76:b7:8d:40:25:06:c2:7e:c5:
+                    0a:f5:7a:69:49:ba:2c:b4:0d:31:19:77:02:5e:51:8b:
+                    10:84:89:5f:6f:69:66:d0:9c:a5:76:86:f3:10:0a:3b:
+                    59:26:d2:ad:be:cb:43:3b:ad:3a:04:65:51:2b:63:20:
+                    ce:49:9c:82:4f:86:dd:3a:1c:b3:ae:52:d0:ad:2d:f2:
+                    96:21:74:6e:f4:a0:9f:7e:c5:44:b1:bb:c4:b9:78:3d:
+                    76:61:12:76:a3:dc:72:e0:f0:eb:f8:75:f7:e0:3f:67:
+                    af:6c:e0:b7:a2:6f:ce:a3:f9:42:93:32:25:53:08:92:
+                    30:0e:76:ab:12:2f:23:dc:48:61:71:84:49:c4:3f:86:
+                    b4:d6:fd:f7:5a:bc:ba:c7:64:84:e0:8f:8b:1d:27:43:
+                    89:3c:43:a5:0a:cd:22:bf:b2:b5:b9:bb:ba:ba:eb:76:
+                    75:7e:3f:8b:0b:26:f1:ba:ac:1e:70:02:fe:7b:11:06:
+                    f4:e2:39:39:a0:ff:2d:ad:31:b8:51:b3:92:96:17:64:
+                    7c:63:0d:3a:00:0f:6a:2a:18:9e:3d:23:04:bb:89:ab:
+                    6d:aa:b8:6c:87:96:1c:8c:c2:fe:29:04:ff:50:ab:f3:
+                    f7:9a:65:d2:4a:de:96:6b:75:b3:4f:d2:3b:58:02:46:
+                    a3:5d:c0:52:7d:52:73:64:4f:b2:54:77:d0:37:12:aa:
+                    a7:14:7f:fc:d2:50:31:f4:5d:72:00:92:92:2a:b7:b0:
+                    27:79:ee:a3:b1:a3:9c:1d:6e:01:1d:7a:5b:7e:b4:01:
+                    58:af:85:99:07:0b:dc:31:75:1c:1c:b8:48:14:0b:91:
+                    7f:8f:27:4c:8b:70:f1:d4:6b:22:7c:c5:9c:8f:2b:cf:
+                    08:9a:dd:29:c5:85:3b:0a:22:15:e1:bb:9a:82:e1:56:
+                    9a:4f:11:c5:c8:31:d6:1b:e7:7b:32:f0:f2:3e:79:1d:
+                    2e:e7:db:f2:31:c4:21:69:14:25:39:1a:7e:f2:22:d6:
+                    89:f1:4f:a5:a0:9a:62:cc:f2:f2:d2:ac:82:78:25:54:
+                    eb:5a:96:3e:eb:61:2f:c3:0e:6b:c5:95:b0:7a:46:55:
+                    0a:2b:36:9a:07:60:27:e5:29:eb:70:d9:37:f3:a3:9d:
+                    79:05:5c:a5:71:f5:da:60:65:25:8e:5f:a6:34:9e:2e:
+                    b1:17:d3:ef:18:e7:cd:a5:a6:50:de:9e:13:90:30:34:
+                    44:b0:5e:48:de:6c:31:8b:93:f0:d7:c9:be:8b:51:c7:
+                    20:a8:14:16:43:f4:f4:8d:f6:2c:ad:07:28:d9:aa:33:
+                    33:b6:62:d8:20:83:ec:f6:f7:be:76:7b:21:c4:8c:72:
+                    c3:97:78:f2:2f:5a:f7:cd:2b:4d:8c:cf:16:d3:c5:a1:
+                    7f:ab:5c:16:90:29:4d:1b:14:f3:0e:51:15:dc:c5:fd:
+                    d2:5e:a1:34:50:46:0c:31:58:fc:01:0c:05:43:ab:d4:
+                    47:39:6e:2e:08:76:90:fd:78:7a:bb:e5:d3:76:79:5b:
+                    10:9b:2a:8a:43:6d:2d:66:f7:5b:02:d0:1b:88:0e:63:
+                    f5:85:d2:5f:08:e8:ce:f7:35:3b:9e:4e:c6:b4:ab:2f:
+                    3f:a7:40:52:3d:00:fe:ad:95:ee:31:12:4b:3a:03:e9:
+                    9e:1f:18:20:62:dd:8e:a3:aa:35:bc:b5:85:08:fe:da:
+                    43:04:8e:c7:f3:59:8b:da:ca:45:0a:73:f0:b2:1f:d0
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature, Non Repudiation
+            X509v3 Extended Key Usage: 
+                E-mail Protection
+            X509v3 Subject Alternative Name: 
+                email:signer@example.com
+            X509v3 Subject Key Identifier: 
+                96:4C:F1:E5:A1:8C:DC:C5:0E:7C:56:40:3A:B0:FA:23:D8:8E:75:1E
+            X509v3 Authority Key Identifier: 
+                F9:B2:09:C0:79:77:68:57:19:AB:FC:8F:0D:22:56:7D:6B:A3:0C:0A
+    Signature Algorithm: ED25519
+    Signature Value:
+        bb:b0:27:ce:a4:a8:2f:bd:54:3f:2f:58:dc:45:aa:bf:c0:a0:17:35:b6:a8:f2:68:
+        06:40:c4:1e:23:8e:cc:43:f0:1c:06:a1:5b:4f:e4:21:75:31:b2:ba:6c:bd:17:ca:
+        02:b3:26:8d:c0:32:cc:e5:dc:e9:b5:f4:d0:ae:16:00
+
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 1 (0x1)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=ca
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    79:b5:56:2e:8f:e6:54:f9:40:78:b1:12:e8:a9:8b:a7:
+                    90:1f:85:3a:e6:95:be:d7:e0:e3:91:0b:ad:04:96:64
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+            X509v3 Key Usage: critical
+                Certificate Sign, CRL Sign
+            X509v3 Subject Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        df:67:f6:7a:31:e8:af:bc:89:9f:a0:a3:85:88:a5:f4:ac:ed:ec:9a:eb:9f:2c:f6:
+        47:c6:03:39:0e:2e:69:74:3f:40:7f:e9:40:20:3f:2b:cf:f7:fe:c6:2e:bc:82:f1:
+        1b:22:3c:23:00:8f:76:68:0d:1f:8b:3e:fd:fd:d6:0a
+
+[..]
