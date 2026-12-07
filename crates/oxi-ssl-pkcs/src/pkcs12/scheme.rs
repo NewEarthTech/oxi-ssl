@@ -524,6 +524,44 @@ mod tests {
         }
     }
 
+    /// A PBES2 scheme is checked as PKCS #8 checks it, before anything is
+    /// derived: more iterations than the limit, and a ciphertext that is
+    /// empty or not whole blocks of its cipher, are refused.
+    #[test]
+    fn a_pbes2_scheme_is_checked_before_it_derives() {
+        for (cipher, block) in [
+            (crate::Pbes2Cipher::Aes128Cbc, 16),
+            (crate::Pbes2Cipher::DesEde3Cbc, 8),
+        ] {
+            let scheme = EncryptionScheme::Pbes2(crate::Pbes2Parameters {
+                salt: alloc::vec![7; 16],
+                iterations: NonZeroU32::new(3).expect("nonzero"),
+                prf: crate::Pbkdf2Prf::HMAC_SHA256,
+                cipher,
+                iv: alloc::vec![9; block],
+            });
+            let ciphertext = scheme
+                .encrypt(b"sixteen bytes!!!", Some(b"pw"))
+                .expect("encrypts");
+            assert_eq!(ciphertext.len(), 16 + block);
+            let (plaintext, valid) = checked(&scheme, &ciphertext, 3).expect("whole blocks");
+            assert!(bool::from(valid));
+            assert_eq!(plaintext.as_slice(), b"sixteen bytes!!!");
+            assert_eq!(
+                checked(&scheme, &ciphertext, 2).err(),
+                Some(super::Error::TooManyIterations)
+            );
+            assert_eq!(
+                checked(&scheme, &ciphertext[..block / 2], 3).err(),
+                Some(super::Error::DecryptionFailed)
+            );
+            assert_eq!(
+                checked(&scheme, &[], 3).err(),
+                Some(super::Error::DecryptionFailed)
+            );
+        }
+    }
+
     /// A Triple DES ciphertext that is not a whole number of blocks is
     /// refused before anything is derived.
     #[test]

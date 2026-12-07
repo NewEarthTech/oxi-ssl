@@ -1104,6 +1104,29 @@ mod tests {
         assert_eq!(aes.check(&[0; 8], 3), Err(Error::DecryptionFailed));
     }
 
+    /// A file whose IV is not one block of its cipher is refused as it is
+    /// read: 16 bytes for Triple DES, 8 for AES and Camellia.
+    #[test]
+    fn an_iv_of_another_block_is_refused_when_read() {
+        for (cipher, iv_len) in [
+            (Pbes2Cipher::DesEde3Cbc, 16),
+            (Pbes2Cipher::Aes256Cbc, 8),
+            (Pbes2Cipher::Camellia128Cbc, 8),
+        ] {
+            let mut wrong = parameters(cipher, Pbkdf2Prf::HMAC_SHA256);
+            wrong.iv = vec![2; iv_len];
+            let mut writer = oxi_ssl_asn1::Writer::new();
+            writer.sequence(|w| {
+                wrong.encode(w);
+                w.write(&oxi_ssl_asn1::OctetString::new(&[0; 32]));
+            });
+            let der = writer.into_vec();
+            let info = EncryptedPrivateKeyInfo::from_der(&der).expect("the container parses");
+            assert_eq!(info.parameters(), Err(Error::InvalidParameters), "{cipher}");
+            assert_eq!(info.decrypt(b"pass").err(), Some(Error::InvalidParameters));
+        }
+    }
+
     #[test]
     fn a_wrong_passphrase_fails_to_decrypt() {
         let parameters = parameters(Pbes2Cipher::Aes128Cbc, Pbkdf2Prf::HMAC_SHA256);

@@ -538,12 +538,13 @@ fn des_cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi
 
 /// `ciphertext` as `N`-byte blocks in a buffer wiped on drop, where CBC
 /// decrypts it in place, or the error a padded decryption gives when it is
-/// not a whole, nonzero number of blocks.
+/// not a whole number of blocks. No blocks at all hold no padding, which
+/// the padding check refuses.
 fn whole_blocks<const N: usize>(
     ciphertext: &[u8],
 ) -> Result<Zeroizing<Vec<[u8; N]>>, oxi_ssl_symm::Error> {
     match ciphertext.as_chunks::<N>() {
-        (blocks, []) if !blocks.is_empty() => Ok(Zeroizing::new(blocks.to_vec())),
+        (blocks, []) => Ok(Zeroizing::new(blocks.to_vec())),
         _ => Err(oxi_ssl_symm::Error::InvalidPadding),
     }
 }
@@ -1331,6 +1332,9 @@ mod tests {
                     }
                 } else {
                     assert_eq!(open(&plain), Err(Error::BadDecrypt), "{pad}");
+                    // Every byte holding the value, so only the block size
+                    // rules it out.
+                    assert_eq!(open(&vec![pad; 2 * block]), Err(Error::BadDecrypt), "{pad}");
                 }
             }
             for len in [0, 1, block - 1, block + 1] {

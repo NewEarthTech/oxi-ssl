@@ -451,7 +451,7 @@ pub fn pkcs7_unpadded_len(plaintext: &[u8], block: usize) -> (usize, Choice) {
     let (Some(start), Ok(size)) = (plaintext.len().checked_sub(block), u8::try_from(block)) else {
         return invalid;
     };
-    let Some(&pad) = plaintext.last().filter(|_| size > 0) else {
+    let Some(&pad) = plaintext.last() else {
         return invalid;
     };
     let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&size);
