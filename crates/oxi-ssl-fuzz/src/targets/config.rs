@@ -28,7 +28,7 @@ pub fn run(input: &[u8]) -> Outcome {
         return Outcome::Rejected;
     };
     for section in config.sections() {
-        let _ = x509v3::build(&config, section.name(), Build::Check);
+        let _ = x509v3::build(&config, section.name(), Build::Check, Vec::new());
     }
     Outcome::Accepted
 }
