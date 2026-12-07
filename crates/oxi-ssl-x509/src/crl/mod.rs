@@ -243,15 +243,18 @@ impl CertificateRevocationList {
     /// # Errors
     ///
     /// [`Error::Der`] when the input is no BER element, or breaks RFC
-    /// 5280's structure, the issuingDistributionPoint, cRLNumber or
-    /// deltaCRLIndicator included, as both oracles refuse to load such a
-    /// CRL; [`Error::InvalidValue`] for a certificateIssuer entry in a CRL
-    /// that is not indirect (RFC 5280 section 5.3.3), which both oracles
-    /// refuse to load, and for an authorityKeyIdentifier whose value starts
-    /// with a BER element that is no AuthorityKeyIdentifier, which both
-    /// oracles read as naming a key or as none, depending on the encoding;
-    /// and the errors of [`Extensions`]. The version field
-    /// is read as [`CrlVersion`] says, whatever it holds.
+    /// 5280's structure, as both oracles refuse to load such a CRL; for an
+    /// issuingDistributionPoint, cRLNumber or deltaCRLIndicator, the first
+    /// BER element of the value is read, whatever follows it, as both
+    /// oracles read it, and [`Error::Der`] or [`Error::InvalidValue`] when
+    /// it is not of the extension's structure or the value holds no whole
+    /// element. [`Error::InvalidValue`] for a certificateIssuer entry in a
+    /// CRL that is not indirect (RFC 5280 section 5.3.3), which both
+    /// oracles refuse to load, and for an authorityKeyIdentifier whose
+    /// value starts with a BER element that is no AuthorityKeyIdentifier,
+    /// which both oracles read as naming a key or as none, depending on the
+    /// encoding; and the errors of [`Extensions`]. The version field is
+    /// read as [`CrlVersion`] says, whatever it holds.
     pub fn from_der(der: &[u8]) -> Result<Self, Error> {
         let mut whole = Reader::new(der);
         let strict = whole
@@ -397,17 +400,15 @@ impl CertificateRevocationList {
         };
         fields.finish()?;
         let extensions = extensions.unwrap_or_default();
-        der_structure::<IssuingDistributionPoint>(&extensions)?;
-        der_structure::<CrlNumber>(&extensions)?;
-        der_structure::<DeltaCrlIndicator>(&extensions)?;
+        let idp = structure_as_read::<IssuingDistributionPoint>(&extensions, IDP_IMPLICIT)?;
+        structure_as_read::<CrlNumber>(&extensions, &[])?;
+        structure_as_read::<DeltaCrlIndicator>(&extensions, &[])?;
         if let Some(extension) = extensions.get(&AuthorityKeyIdentifier::OID)
             && let Some(Err(())) = value_as_read::<AuthorityKeyIdentifier>(extension, AKID_IMPLICIT)
         {
             return Err(Error::InvalidValue);
         }
-        let indirect = extensions
-            .find::<IssuingDistributionPoint>()
-            .is_ok_and(|idp| idp.is_some_and(|idp| idp.indirect_crl));
+        let indirect = idp.is_some_and(|idp| idp.is_ok_and(|idp| idp.indirect_crl));
         if certificate_issuer && !indirect {
             return Err(Error::InvalidValue);
         }
@@ -585,6 +586,36 @@ impl CertificateRevocationList {
             .and_then(Result::ok)
     }
 
+    /// The issuingDistributionPoint as both oracles read it: the first BER
+    /// element of its value, whatever follows it, `Err` when that breaks
+    /// RFC 5280's profile (two only* flags, a flag written FALSE, or none
+    /// at all), which makes the CRL unusable. A value that holds no
+    /// element of that structure keeps the CRL from loading
+    /// ([`CertificateRevocationList::from_der`]).
+    pub(crate) fn issuing_distribution_point_as_read(
+        &self,
+    ) -> Result<Option<IssuingDistributionPoint>, ()> {
+        match self.extensions.get(&IssuingDistributionPoint::OID) {
+            None => Ok(None),
+            Some(extension) => match value_as_read(extension, IDP_IMPLICIT) {
+                Some(Ok(idp)) => Ok(Some(idp)),
+                _ => Err(()),
+            },
+        }
+    }
+
+    /// The INTEGER of the extension `oid` (a cRLNumber or a
+    /// deltaCRLIndicator) as both oracles read it: the contents of the
+    /// first BER element of its value rewritten as DER, whatever follows
+    /// it, or `None` without one or when that is no INTEGER.
+    pub(crate) fn integer_as_read(&self, oid: &oxi_ssl_asn1::ObjectIdentifier) -> Option<Vec<u8>> {
+        let der = first_element_der(self.extensions.get(oid)?, &[])?.ok()?;
+        let mut reader = Reader::new(&der);
+        let integer: Integer<'_> = reader.read().ok()?;
+        reader.finish().ok()?;
+        Some(integer.as_bytes().to_vec())
+    }
+
     /// The freshestCRL, or `None` without one.
     ///
     /// # Errors
@@ -645,13 +676,16 @@ enum NoElement {
     /// The input ends before the element does: none is there to read.
     CutShort,
     /// The octets are not BER this reader takes: an identifier of more than
-    /// five octets, more than eight length octets, an indefinite length on
-    /// a primitive element, or nesting past 64.
+    /// five octets, the reserved length octet 0xFF, a length past
+    /// `usize`, an indefinite length on a primitive element, or nesting
+    /// past 64.
     Refused,
 }
 
 /// Where the BER element `input` starts with lies, indefinite lengths
-/// included, nesting at most 64 deep.
+/// included, nesting at most 64 deep. A long-form length may take up to
+/// 126 octets, leading zeros included, as both oracles read it and
+/// [`oxi_ssl_asn1::ber_to_der`] rewrites it.
 fn ber_extent(input: &[u8], depth: usize) -> Result<Extent, NoElement> {
     let octet = |at: usize| input.get(at).copied().ok_or(NoElement::CutShort);
     if depth > 64 {
@@ -676,13 +710,14 @@ fn ber_extent(input: &[u8], depth: usize) -> Result<Extent, NoElement> {
     let contents = match length {
         0x80 if first & 0x20 != 0 => None,
         0..0x80 => Some(usize::from(length)),
-        0x81..=0x88 => {
+        0x81..=0xfe => {
             let mut value = 0usize;
             for _ in 0..usize::from(length & 0x7f) {
                 value = value
                     .checked_mul(256)
-                    .and_then(|value| value.checked_add(usize::from(*input.get(at)?)))
-                    .ok_or(NoElement::CutShort)?;
+                    .ok_or(NoElement::Refused)?
+                    .checked_add(usize::from(octet(at)?))
+                    .ok_or(NoElement::Refused)?;
                 at += 1;
             }
             Some(value)
@@ -786,17 +821,27 @@ const GENERAL_NAMES_IMPLICIT: &[(u32, Tag)] = &[
     (7, Tag::OCTET_STRING),
 ];
 
-/// The value of `extension`, of kind `T`, as both oracles read it: the
-/// first BER element of its extnValue, rewritten as DER
+/// The context-specific tags of an IssuingDistributionPoint's components
+/// that stand for a universal type (RFC 5280 section 5.2.5): the four
+/// BOOLEAN flags and onlySomeReasons, a BIT STRING.
+const IDP_IMPLICIT: &[(u32, Tag)] = &[
+    (1, Tag::BOOLEAN),
+    (2, Tag::BOOLEAN),
+    (3, Tag::BIT_STRING),
+    (4, Tag::BOOLEAN),
+    (5, Tag::BOOLEAN),
+];
+
+/// The first BER element of `extension`'s extnValue, rewritten as DER
 /// ([`oxi_ssl_asn1::ber_to_der`], with `implicit` its context-specific
-/// string tags), whatever follows it. `None` when the value starts with no
-/// whole element, being empty or cut short, which both oracles take for no
-/// value; `Some(Err)` when that element does not read as `T`, which both
-/// oracles may read otherwise.
-pub(crate) fn value_as_read<T: ExtensionValue>(
+/// tags that stand for a universal type), as both oracles read a value:
+/// whatever follows that element is ignored. `None` when the value starts
+/// with no whole element, being empty or cut short; `Some(Err)` when the
+/// element is BER this reader does not take.
+fn first_element_der(
     extension: &Extension,
     implicit: &[(u32, Tag)],
-) -> Option<Result<T, ()>> {
+) -> Option<Result<Vec<u8>, ()>> {
     let value = extension.value();
     let first = match ber_extent(value, 0) {
         Ok(extent) => value.get(..extent.total)?,
@@ -806,24 +851,54 @@ pub(crate) fn value_as_read<T: ExtensionValue>(
     let limit = first.len().saturating_mul(2).saturating_add(64);
     Some(
         oxi_ssl_asn1::ber_to_der(first, implicit, limit)
-            .map_err(|_| ())
-            .and_then(|der| {
-                let mut reader = Reader::new(&der);
-                let read = T::decode(&mut reader).map_err(|_| ())?;
-                reader.finish().map_err(|_| ())?;
-                Ok(read)
-            }),
+            .map(|der| der.to_vec())
+            .map_err(|_| ()),
     )
 }
 
-/// Refuses an extension of kind `T` whose DER is not `T`'s structure, as
-/// both oracles refuse to load such a CRL. A value that decodes but breaks
-/// the profile, such as a negative CRL number, is left for revocation
-/// checking to judge.
-fn der_structure<T: ExtensionValue>(extensions: &Extensions) -> Result<(), Error> {
-    match extensions.find::<T>() {
+/// `der`, one DER element, read as `T`.
+fn decode_whole<T: ExtensionValue>(der: &[u8]) -> Result<T, Error> {
+    let mut reader = Reader::new(der);
+    let read = T::decode(&mut reader)?;
+    reader.finish()?;
+    Ok(read)
+}
+
+/// The value of `extension`, of kind `T`, as both oracles read it: the
+/// first BER element of its extnValue ([`first_element_der`]), whatever
+/// follows it. `None` when the value starts with no whole element, being
+/// empty or cut short; `Some(Err)` when that element does not read as `T`,
+/// which both oracles may read otherwise.
+pub(crate) fn value_as_read<T: ExtensionValue>(
+    extension: &Extension,
+    implicit: &[(u32, Tag)],
+) -> Option<Result<T, ()>> {
+    Some(
+        first_element_der(extension, implicit)?
+            .and_then(|der| decode_whole::<T>(&der).map_err(|_| ())),
+    )
+}
+
+/// Refuses an extension of kind `T` whose value does not start with one
+/// whole BER element of `T`'s structure ([`first_element_der`]), as both
+/// oracles refuse to load such a CRL, whatever follows that element. A
+/// value of that structure that breaks the profile, such as a negative CRL
+/// number or an IssuingDistributionPoint with two only* flags, is left for
+/// revocation checking to judge. Gives the value, `None` without the
+/// extension.
+fn structure_as_read<T: ExtensionValue>(
+    extensions: &Extensions,
+    implicit: &[(u32, Tag)],
+) -> Result<Option<Result<T, Error>>, Error> {
+    let Some(extension) = extensions.get(&T::OID) else {
+        return Ok(None);
+    };
+    let der = first_element_der(extension, implicit)
+        .ok_or(Error::InvalidValue)?
+        .map_err(|()| Error::InvalidValue)?;
+    match decode_whole::<T>(&der) {
         Err(Error::Der(err)) => Err(Error::Der(err)),
-        _ => Ok(()),
+        read => Ok(Some(read)),
     }
 }
 
@@ -1348,6 +1423,14 @@ mod tests {
         long_form.extend(&keyed);
         let mut trailing = tlv(0x30, &keyed);
         trailing.extend([0x05, 0x00]);
+        // Nine length octets, and 126, leading zeros included, which both
+        // oracles read too.
+        let mut nine = vec![0x30, 0x89, 0, 0, 0, 0, 0, 0, 0, 0, 22];
+        nine.extend(&keyed);
+        let mut most = vec![0x30, 0xfe];
+        most.extend([0; 125]);
+        most.push(22);
+        most.extend(&keyed);
         // The first element of the value, in DER or BER, whatever follows.
         for value in [
             tlv(0x30, &keyed),
@@ -1355,6 +1438,8 @@ mod tests {
             indefinite,
             segmented,
             trailing,
+            nine,
+            most,
         ] {
             assert_eq!(read(&value), Ok(named.clone()), "{value:02x?}");
         }
@@ -1367,12 +1452,106 @@ mod tests {
         // load, so no other CRL stands in for one they would use.
         let mut high_tag = vec![0x9f, 0x00, 20];
         high_tag.extend(key_id);
-        // Nine length octets, which both oracles read too.
-        let mut nine = vec![0x30, 0x89, 0, 0, 0, 0, 0, 0, 0, 0, 22];
-        nine.extend(&keyed);
-        for value in [hex("0500"), tlv(0x30, &high_tag), hex("3003 020105"), nine] {
+        // The reserved length octet, and a length past any memory.
+        let mut reserved = vec![0x30, 0xff, 22];
+        reserved.extend(&keyed);
+        let mut past = vec![0x30, 0x89, 1, 0, 0, 0, 0, 0, 0, 0, 22];
+        past.extend(&keyed);
+        for value in [
+            hex("0500"),
+            tlv(0x30, &high_tag),
+            hex("3003 020105"),
+            reserved,
+            past,
+        ] {
             assert_eq!(read(&value), Err(Error::InvalidValue), "{value:02x?}");
         }
+    }
+
+    #[test]
+    fn idp_and_crl_numbers_read_from_their_first_ber_element() {
+        let read = |oid: &str, value: &[u8]| {
+            CertificateRevocationList::from_der(&resigned(&[], &extension(oid, value)))
+        };
+        let idp = |value: &str| {
+            read("0603551d1c", &hex(value)).map(|crl| crl.issuing_distribution_point_as_read())
+        };
+        let user = Ok(Ok(Some(IssuingDistributionPoint {
+            distribution_point: None,
+            scope: CrlScope::UserCertificates,
+            only_some_reasons: None,
+            indirect_crl: false,
+        })));
+        // A flag written 01, long-form lengths, leading zeros, nine length
+        // octets, an indefinite SEQUENCE, and octets after the element,
+        // even part of one, all read as both oracles read them.
+        for value in [
+            "30038101ff",
+            "3003810101",
+            "30048181 01ff",
+            "3081038101ff",
+            "308200038101ff",
+            "3089000000000000000003 8101ff",
+            "30808101ff0000",
+            "30038101ff 0500",
+            "30038101ff 05",
+        ] {
+            assert_eq!(idp(value), user, "{value}");
+        }
+        let reasons = Ok(Ok(Some(IssuingDistributionPoint {
+            distribution_point: None,
+            scope: CrlScope::All,
+            only_some_reasons: ReasonFlags::new(ReasonFlags::KEY_COMPROMISE).ok(),
+            indirect_crl: false,
+        })));
+        assert_eq!(idp("3005 8381020640"), reasons);
+        assert_eq!(idp("3006 a304 03020640"), reasons);
+        // A profile both oracles take for an unusable IDP loads.
+        assert_eq!(idp("3000"), Ok(Err(())));
+        assert_eq!(idp("3003810100"), Ok(Err(())));
+        // No whole element, one of another type, or BER that is no BER:
+        // the CRL does not load, as in 4.1.1.
+        for value in [
+            "",
+            "30",
+            "30058101",
+            "31038101ff",
+            "3f8100",
+            "30038180ff0000",
+            "3005a1030101ff",
+        ] {
+            assert!(idp(value).is_err(), "{value}");
+        }
+        let number = |value: &str| {
+            read("0603551d14", &hex(value)).map(|crl| crl.integer_as_read(&CrlNumber::OID))
+        };
+        for value in [
+            "020105",
+            "02810105",
+            "0282000105",
+            "0201050500",
+            "02010505",
+            "02890000000000000000 0105",
+        ] {
+            assert_eq!(number(value), Ok(Some(vec![5])), "{value}");
+        }
+        assert_eq!(number("0201ff"), Ok(Some(vec![0xff])));
+        for value in [
+            "",
+            "0201",
+            "040105",
+            "02020005",
+            "2203020105",
+            "02800500 00",
+        ] {
+            assert!(number(value).is_err(), "{value}");
+        }
+        let delta = |value: &str| {
+            read("0603551d1b", &hex(value)).map(|crl| crl.integer_as_read(&DeltaCrlIndicator::OID))
+        };
+        assert_eq!(delta("02810101"), Ok(Some(vec![1])));
+        assert_eq!(delta("0201010500"), Ok(Some(vec![1])));
+        assert!(delta("0201").is_err());
     }
 
     #[test]

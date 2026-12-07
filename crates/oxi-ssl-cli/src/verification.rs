@@ -8,14 +8,14 @@
 //! the command that read them.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use oxi_ssl::asn1::{DateTime, ObjectIdentifier};
 use oxi_ssl::x509::{
-    CRL_PEM_LABEL, Certificate, CrlCheck, Name, Purpose, ReferenceIdentity, TrustStore,
-    VerifyOptions, date_time_from_unix, subject_hash,
+    CRL_PEM_LABEL, Certificate, CrlCheck, DEFAULT_MAX_DEPTH, HashedDirectory, Name, Purpose,
+    ReferenceIdentity, TrustStore, VerifyOptions, date_time_from_unix, subject_hash,
 };
 
 use crate::Io;
@@ -541,9 +541,9 @@ impl<'a> Trust<'a> {
 
     /// The trust store's sources: the CRLs, then `-trusted`'s certificates
     /// alone, or `-CAfile`, `-CApath` and `-CAstore`, the first two in their
-    /// default forms unless told not to. The files are read now, the
-    /// folders' when [`Sources::store_for`] knows which it needs. A default
-    /// that does not load adds nothing.
+    /// default forms unless told not to. The files are read now and the
+    /// folders listed, their files read when [`Sources::lazy`] knows which
+    /// a verification needs. A default that does not load adds nothing.
     ///
     /// # Errors
     ///
@@ -559,7 +559,7 @@ impl<'a> Trust<'a> {
             for contents in trusted {
                 let _ = held.add_ca_file_contents(contents);
             }
-            return Ok(Sources::new(held, Vec::new(), None));
+            return Ok(Sources::new(held, &[]));
         }
         match self.ca_file {
             Some(name) => {
@@ -585,7 +585,6 @@ impl<'a> Trust<'a> {
             None if !self.no_ca_path => default_dirs(),
             None => Vec::new(),
         };
-        let mut store_file = None;
         if let Some(name) = self.ca_store {
             let path = store_path(name);
             if path.is_dir() {
@@ -594,10 +593,10 @@ impl<'a> Trust<'a> {
                 let Ok(bytes) = std::fs::read(&path) else {
                     return Err(StoreError::CaStore(name));
                 };
-                store_file = Some(bytes);
+                let _ = held.add_ca_file_contents(&bytes);
             }
         }
-        Ok(Sources::new(held, folders, store_file))
+        Ok(Sources::new(held, &folders))
     }
 }
 
@@ -605,89 +604,164 @@ impl<'a> Trust<'a> {
 /// (`-CApath`, a `-CAstore` folder), whose files are read only for the
 /// name hashes a verification can look up, as both oracles open them.
 pub struct Sources {
-    /// The CRLs and `-trusted` or `-CAfile`.
+    /// The CRLs, then `-trusted`, or `-CAfile` and a `-CAstore` file.
     held: TrustStore,
-    folders: Vec<PathBuf>,
-    /// A `-CAstore` file, added after the folders.
-    store_file: Option<Vec<u8>>,
-    /// The subject and issuer name hashes of every certificate held or in
-    /// the `-CAstore` file.
-    certificates: Vec<(u32, u32)>,
-    /// The issuer name hashes of every CRL held or in the `-CAstore` file.
-    crl_issuers: Vec<u32>,
+    /// The hashed folders, each listed once; one that does not list holds
+    /// nothing.
+    folders: Vec<HashedDirectory>,
 }
 
 impl Sources {
-    fn new(held: TrustStore, folders: Vec<PathBuf>, store_file: Option<Vec<u8>>) -> Self {
-        let mut named = held.clone();
-        if let Some(bytes) = &store_file {
-            let _ = named.add_ca_file_contents(bytes);
-        }
+    fn new(held: TrustStore, folders: &[PathBuf]) -> Self {
         Self {
-            certificates: named
-                .certificates()
-                .map(|certificate| {
-                    (
-                        subject_hash(certificate.subject()),
-                        subject_hash(certificate.issuer()),
-                    )
-                })
-                .collect(),
-            crl_issuers: named.crls().map(|crl| subject_hash(crl.issuer())).collect(),
             held,
-            folders,
-            store_file,
+            folders: folders
+                .iter()
+                .filter_map(|folder| HashedDirectory::list(folder).ok())
+                .collect(),
         }
     }
 
     /// The trust store for a verification of certificates and CRLs with
-    /// the names `looked_up` gives: their folders' files of every name hash
-    /// the verification can look up, which are those names, every CRL's
-    /// issuer, and the issuer of every certificate those hashes find, to
-    /// the top of every chain. Every file of the folders with `None`.
+    /// the names `looked_up` gives ([`Lazy::include`]), or with every file
+    /// of the folders for `None`.
     pub fn store_for(&self, looked_up: Option<&[&Name]>) -> TrustStore {
-        let mut store = self.held.clone();
-        let hashes = looked_up.map(|names| self.hashes_for(names));
-        for folder in &self.folders {
-            let _ = match &hashes {
-                Some(hashes) => store.add_ca_path_hashes(folder, hashes),
-                None => store.add_ca_path(folder),
-            };
+        match looked_up {
+            Some(names) => {
+                let mut lazy = self.lazy(DEFAULT_MAX_DEPTH);
+                lazy.include(names);
+                lazy.store
+            }
+            None => {
+                let mut store = self.held.clone();
+                for folder in &self.folders {
+                    for hash in folder.hashes() {
+                        let _ = store.add_hashed_directory(folder, hash);
+                    }
+                }
+                store
+            }
         }
-        if let Some(bytes) = &self.store_file {
-            let _ = store.add_ca_file_contents(bytes);
-        }
-        store
     }
 
-    /// The name hashes a verification starting from `names` can look up.
-    fn hashes_for(&self, names: &[&Name]) -> BTreeSet<u32> {
-        let mut hashes: BTreeSet<u32> = names
-            .iter()
-            .map(|name| subject_hash(name))
-            .chain(self.crl_issuers.iter().copied())
-            .collect();
-        let mut new = hashes.clone();
-        while !new.is_empty() {
-            let mut found = TrustStore::new();
-            for folder in &self.folders {
-                let _ = found.add_ca_path_hashes(folder, &new);
-            }
-            let held = self
-                .certificates
-                .iter()
-                .filter(|(subject, _)| new.contains(subject))
-                .map(|&(_, issuer)| issuer);
-            let filed = found
-                .certificates()
-                .map(|certificate| subject_hash(certificate.issuer()))
-                .chain(found.crls().map(|crl| subject_hash(crl.issuer())));
-            new = held
-                .chain(filed)
-                .filter(|&hash| hashes.insert(hash))
-                .collect();
+    /// A trust store that reads the folders' files as verifications whose
+    /// chains are at most `max_depth` intermediates long need them
+    /// ([`Lazy::include`]).
+    pub fn lazy(&self, max_depth: usize) -> Lazy<'_> {
+        let mut held: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for certificate in self.held.certificates() {
+            held.entry(subject_hash(certificate.subject()))
+                .or_default()
+                .push(subject_hash(certificate.issuer()));
         }
-        hashes
+        let mut lazy = Lazy {
+            folders: &self.folders,
+            store: self.held.clone(),
+            levels: max_depth.saturating_add(1),
+            reached: BTreeMap::new(),
+            next: BTreeMap::new(),
+            held,
+        };
+        let issuers: Vec<u32> = self
+            .held
+            .crls()
+            .map(|crl| subject_hash(crl.issuer()))
+            .collect();
+        lazy.reach(issuers);
+        lazy
+    }
+}
+
+/// A trust store whose hashed folders' files are read as the
+/// verifications against it need them: each hash's files once, when a
+/// lookup can open them, the folders listed once. Both oracles open a
+/// folder's files only for the name hashes they look up, and keep what
+/// they opened for the command's later verifications, which
+/// [`oxi_ssl::x509::Lookups`] records; this store reads the files those
+/// lookups can open, so what it holds and nothing more is what an
+/// unlimited store would give.
+pub struct Lazy<'s> {
+    folders: &'s [HashedDirectory],
+    store: TrustStore,
+    /// How many issuers a lookup can follow from a name it starts at: a
+    /// chain's `-verify_depth` intermediates, and one more, as a CRL
+    /// issuer's own chain starts above the name its CRL gives.
+    levels: usize,
+    /// Each hash reached, with the fewest issuers followed to it.
+    reached: BTreeMap<u32, usize>,
+    /// Each hash whose files were read, with the hashes a lookup can go on
+    /// to from what they hold: the issuers of its certificates, and of its
+    /// CRLs, each with whether a chain starts there afresh (a CRL's issuer,
+    /// or a certificate filed under another hash, which a later lookup of
+    /// its own name, at any depth, may find).
+    next: BTreeMap<u32, Vec<(u32, bool)>>,
+    /// The issuers of the certificates held, by their subjects' hashes.
+    held: BTreeMap<u32, Vec<u32>>,
+}
+
+impl Lazy<'_> {
+    /// Reads the files a verification of certificates and CRLs with these
+    /// names can open, beyond those read already: the files of every name
+    /// hash a lookup can reach from them, from every CRL's issuer, and from
+    /// every certificate a file filed under another hash, following each
+    /// certificate's issuer, through the folders and the certificates held,
+    /// as far as a chain may go.
+    pub fn include(&mut self, names: &[&Name]) {
+        self.reach(names.iter().map(|name| subject_hash(name)).collect());
+    }
+
+    /// The store, with every file read so far.
+    pub fn store(&self) -> &TrustStore {
+        &self.store
+    }
+
+    /// Reaches `starts` and what a lookup can follow from them, each hash
+    /// with the fewest issuers followed, reading each hash's files the
+    /// first time it is reached.
+    fn reach(&mut self, starts: Vec<u32>) {
+        let mut queue: BTreeSet<(usize, u32)> = starts.into_iter().map(|hash| (0, hash)).collect();
+        while let Some((level, hash)) = queue.pop_first() {
+            if self.reached.get(&hash).is_some_and(|&known| known <= level) {
+                continue;
+            }
+            self.reached.insert(hash, level);
+            let filed = self.read(hash);
+            let held = self.held.get(&hash).into_iter().flatten();
+            for (to, fresh) in filed
+                .iter()
+                .copied()
+                .chain(held.map(|&issuer| (issuer, false)))
+            {
+                let at = if fresh { 0 } else { level.saturating_add(1) };
+                if at <= self.levels && self.reached.get(&to).is_none_or(|&known| at < known) {
+                    queue.insert((at, to));
+                }
+            }
+        }
+    }
+
+    /// The files of `hash` in every folder, read once, and the hashes a
+    /// lookup can go on to from what they hold.
+    fn read(&mut self, hash: u32) -> Vec<(u32, bool)> {
+        if let Some(next) = self.next.get(&hash) {
+            return next.clone();
+        }
+        for folder in self.folders {
+            let _ = self.store.add_hashed_directory(folder, hash);
+        }
+        let certificates = self.store.filed_certificates(hash).map(|certificate| {
+            (
+                subject_hash(certificate.issuer()),
+                subject_hash(certificate.subject()) != hash,
+            )
+        });
+        let crls = self
+            .store
+            .filed_crls(hash)
+            .map(|crl| (subject_hash(crl.issuer()), true));
+        let next: Vec<(u32, bool)> = certificates.chain(crls).collect();
+        self.next.insert(hash, next.clone());
+        next
     }
 }
 
@@ -827,6 +901,91 @@ mod tests {
         let store = sources.store_for(Some(&[leaf.subject(), leaf.issuer()]));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(ders(&store), sorted(&[&middle, &root, &signer, &filer]));
+    }
+
+    /// A lazy store reads what lookups from the names given can reach: a
+    /// chain's issuers `-verify_depth` + 1 levels up, and from the issuer
+    /// of a certificate filed under another hash, or of a CRL, as many
+    /// again, since a later lookup may reach either at any depth.
+    #[test]
+    fn a_lazy_store_reads_what_lookups_can_reach() {
+        let chain: Vec<Certificate> = (1..=5u8)
+            .map(|n| {
+                let issuer = format!("c{}", n + 1);
+                certificate(&format!("c{n}"), n, &issuer, n + 1)
+            })
+            .collect();
+        let leaf = certificate("leaf", 9, "c1", 1);
+        let misfiled = certificate("m", 20, "p", 21);
+        let above_misfiled: Vec<Certificate> = ["p", "q", "r", "s"]
+            .windows(2)
+            .zip(21u8..)
+            .map(|(pair, seed)| certificate(pair[0], seed, pair[1], seed + 1))
+            .collect();
+        let above_crl: Vec<Certificate> = ["x", "y", "z", "w", "v"]
+            .windows(2)
+            .zip(31u8..)
+            .map(|(pair, seed)| certificate(pair[0], seed, pair[1], seed + 1))
+            .collect();
+        let dir = folder("capath-reach");
+        for stored in chain
+            .iter()
+            .skip(1)
+            .chain(&above_misfiled)
+            .chain(&above_crl)
+        {
+            file(&dir, stored.subject(), false, stored.to_pem().as_bytes());
+        }
+        let first = [chain[0].to_pem(), misfiled.to_pem()].concat();
+        file(&dir, chain[0].subject(), false, first.as_bytes());
+        let crl = CrlBuilder::new(name("x"), DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"))
+            .sign_deterministic(&key(31), sign(&key(31)))
+            .expect("CRL");
+        file(&dir, chain[0].subject(), true, crl.to_pem().as_bytes());
+        let path = dir.to_string_lossy().into_owned();
+        let trust = Trust {
+            ca_path: Some(path.as_bytes()),
+            no_ca_file: true,
+            ..Trust::default()
+        };
+        let sources = trust.open().expect("opens");
+        let mut lazy = sources.lazy(1);
+        lazy.include(&[leaf.subject(), leaf.issuer()]);
+        let store = lazy.store();
+        let held = |certificate: &Certificate| store.contains(certificate);
+        // Levels 0 to 2 of the chain: c1's file, c2's, c3's.
+        assert_eq!(
+            chain.iter().map(held).collect::<Vec<_>>(),
+            [true, true, true, false, false]
+        );
+        // m, misfiled in c1's file, is in the store, though no lookup of
+        // its name finds it there; from its issuer p, levels 0 to 2 again.
+        assert_eq!(
+            store
+                .filed_certificates(subject_hash(chain[0].subject()))
+                .count(),
+            2
+        );
+        assert_eq!(
+            above_misfiled.iter().map(held).collect::<Vec<_>>(),
+            [true, true, true]
+        );
+        // From the CRL's issuer x, at level 0 as the start of its own
+        // chain, levels 0 to 2 again: x, y and z, not w.
+        assert_eq!(
+            above_crl.iter().map(held).collect::<Vec<_>>(),
+            [true, true, true, false]
+        );
+        let mut shallow = sources.lazy(0);
+        shallow.include(&[leaf.subject(), leaf.issuer()]);
+        assert_eq!(
+            chain
+                .iter()
+                .map(|c| shallow.store().contains(c))
+                .collect::<Vec<_>>(),
+            [true, true, false, false, false]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

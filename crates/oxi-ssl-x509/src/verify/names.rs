@@ -109,7 +109,12 @@ fn is_space(c: char) -> bool {
 /// assert_eq!(subject_hash(&name), subject_hash(&same));
 /// ```
 pub fn subject_hash(name: &Name) -> u32 {
-    let digest = Sha1::digest(&canonical(name));
+    canonical_hash(&canonical(name))
+}
+
+/// [`subject_hash`] of the name whose canonical encoding is `canonical`.
+pub(crate) fn canonical_hash(canonical: &[u8]) -> u32 {
+    let digest = Sha1::digest(canonical);
     let mut first = [0u8; 4];
     first.copy_from_slice(digest.get(..4).unwrap_or(&[0; 4]));
     u32::from_le_bytes(first)

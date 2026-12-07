@@ -9,10 +9,14 @@
 //! OpenSSL ranks them, then `-trusted` alone, or `-CAfile`, `-CApath` and
 //! `-CAstore`, the first two falling back to their defaults unless
 //! `-no-CAfile` or `-no-CApath` says not to. Each certificate file, or stdin when none is
-//! given, is then verified by `verify_report` under
+//! given, is then verified by `verify_report_with_lookups` under
 //! [`Continuation::Verify`], which goes on past the errors `openssl
 //! verify` goes on past, and its errors are printed in the order the
-//! report gives them. The exit status is 2 when any file fails.
+//! report gives them. All of them are verified against one store, which
+//! reads the folders' files as they are needed, with one record of the
+//! files opened, so a file one verification opened counts for the next,
+//! as both oracles keep one store for the command. The exit status is 2
+//! when any file fails.
 //!
 //! Not here: `-crl_download`, which needs an HTTP client; `-x509_strict`,
 //! `-allow_proxy_certs`, the Suite B modes and `-vfyopt`, which the library
@@ -24,16 +28,17 @@ use std::io::Read;
 use oxi_ssl::asn1::{Integer, ObjectIdentifier, Reader, Tag};
 use oxi_ssl::x509::name::{NameFlags, NameOptions, object_name};
 use oxi_ssl::x509::{
-    Certificate, Continuation, Name, NameContext, Origin, PolicyQualifier, PolicySets, ValidPolicy,
-    VerifyErrorKind, VerifyEvent, VerifyOptions, VerifyReport, verify_report,
+    Certificate, Continuation, Lookups, Name, NameContext, NoRevocation, Origin, PolicyQualifier,
+    PolicySets, ValidPolicy, VerifyErrorKind, VerifyEvent, VerifyOptions, VerifyReport,
+    verify_report_with_lookups,
 };
 
 use super::usage_error;
 use crate::Io;
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 use crate::verification::{
-    self, Sources, Stop, StoreError, Trust, VALIDATION, Validation, is_pem, join,
-    load_certificates, load_crls, load_trusted, read_file, store_path,
+    self, Lazy, Stop, StoreError, Trust, VALIDATION, Validation, is_pem, join, load_certificates,
+    load_crls, load_trusted, read_file, store_path,
 };
 
 const SPEC: Spec = Spec {
@@ -130,12 +135,21 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         }
     };
     let options = request.validation.options_at(verification::now());
+    let mut store = sources.lazy(options.max_depth);
+    let mut lookups = Lookups::new();
     let mut failed = false;
     if request.targets.is_empty() {
-        failed |= !check(None, &request, &sources, &options, io);
+        failed |= !check(None, &request, &mut store, &mut lookups, &options, io);
     }
     for target in &request.targets {
-        failed |= !check(Some(target), &request, &sources, &options, io);
+        failed |= !check(
+            Some(target),
+            &request,
+            &mut store,
+            &mut lookups,
+            &options,
+            io,
+        );
     }
     if failed { 2 } else { 0 }
 }
@@ -209,12 +223,14 @@ fn option<'a>(
     Ok(())
 }
 
-/// Verifies one certificate file, or stdin, and prints the verdict.
-/// Returns whether it verified.
+/// Verifies one certificate file, or stdin, against `store` after the
+/// verifications `lookups` records, and prints the verdict. Returns
+/// whether it verified.
 fn check(
     target: Option<&[u8]>,
     request: &Request<'_>,
-    sources: &Sources,
+    store: &mut Lazy<'_>,
+    lookups: &mut Lookups,
     options: &VerifyOptions,
     io: &mut Io<'_>,
 ) -> bool {
@@ -226,12 +242,15 @@ fn check(
         .chain(&request.untrusted)
         .flat_map(|certificate| [certificate.subject(), certificate.issuer()])
         .collect();
-    let report = verify_report(
+    store.include(&names);
+    let report = verify_report_with_lookups(
         &certificate,
         &request.untrusted,
-        &sources.store_for(Some(&names)),
+        store.store(),
         options,
+        &NoRevocation,
         Continuation::Verify,
+        lookups,
     );
     let flags = request.names.flags();
     for event in report.events() {
