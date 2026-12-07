@@ -86,11 +86,6 @@ fn single(oid: ObjectIdentifier, value: AttributeValue) -> Name {
     Name::from_attributes([(oid, value)])
 }
 
-/// Labels of the probe names the oracle refuses to load a certificate
-/// with: a commonName that is not a DirectoryString, and a value that is not
-/// a string.
-const ORACLE_REFUSES: [&str; 2] = ["VisibleString", "an INTEGER value"];
-
 /// Subjects that probe the canonical form, each with a label.
 fn probe_names() -> Vec<(&'static str, Name)> {
     let utf8 = |text: &str| AttributeValue::Utf8(text.into());
@@ -176,24 +171,10 @@ fn probe_names() -> Vec<(&'static str, Name)> {
             ),
         ),
         (
-            "VisibleString",
-            single(
-                attribute::COMMON_NAME,
-                AttributeValue::Visible("Visible  Name".into()),
-            ),
-        ),
-        (
             "TeletexString",
             single(
                 attribute::COMMON_NAME,
                 AttributeValue::Teletex(b"T61 Name".to_vec()),
-            ),
-        ),
-        (
-            "an INTEGER value",
-            single(
-                ObjectIdentifier::from_dotted("1.2.3.4"),
-                AttributeValue::Other(Any::new(Tag::INTEGER, &[5])),
             ),
         ),
         ("empty", Name::default()),
@@ -277,6 +258,32 @@ fn subject_hash_matches_the_oracle_on_the_system_bundle() {
     }
 }
 
+/// Names that make both oracles refuse to load a certificate, a
+/// VisibleString commonName and an INTEGER value (`x509_names.rs`,
+/// `value_types_read_as_the_oracles_read_them`), are not signed: the
+/// library refuses to read them too.
+#[test]
+fn names_the_oracles_cannot_load_are_not_signed() {
+    for (oid, value) in [
+        (
+            attribute::COMMON_NAME,
+            AttributeValue::Visible("Visible  Name".into()),
+        ),
+        (
+            ObjectIdentifier::from_dotted("1.2.3.4"),
+            AttributeValue::Other(Any::new(Tag::INTEGER, &[5])),
+        ),
+    ] {
+        let name = single(oid, value);
+        let key = key(1);
+        let algorithm = Algorithm::for_key(key.algorithm(), None).expect("Ed25519");
+        let signed =
+            CertificateBuilder::new(1.into(), name.clone(), validity(), name, &key.public_key())
+                .sign_deterministic(&key, algorithm);
+        assert_eq!(signed.err(), Some(oxi_ssl::x509::Error::InvalidValue));
+    }
+}
+
 #[test]
 fn subject_hash_matches_the_oracle_on_probe_names() {
     let oracles = oracles();
@@ -295,8 +302,7 @@ fn subject_hash_matches_the_oracle_on_probe_names() {
                 "{}: {label}: oxi-ssl {ours}, oracle {theirs}",
                 oracle.version
             );
-            let refused = theirs.starts_with("Could not find");
-            if refused != ORACLE_REFUSES.contains(label) || (!refused && ours != theirs) {
+            if ours != theirs {
                 differ.push(*label);
             }
         }
@@ -372,7 +378,7 @@ fn ca_path_loads_what_rehash_links() {
         .filter(|entry| entry.file_name().to_string_lossy().contains('.'))
         .filter(|entry| !entry.file_name().to_string_lossy().ends_with(".pem"))
         .count();
-    let linked = probes.len() - ORACLE_REFUSES.len();
+    let linked = probes.len();
     assert_eq!(links, linked, "rehash: {out}");
     let mut store = TrustStore::new();
     assert_eq!(store.add_ca_path(&dir).expect("load"), linked);
