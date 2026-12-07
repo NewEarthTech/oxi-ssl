@@ -1,0 +1,105 @@
+# Each parser of input a user or a peer controls, for scripts/fuzz-reach.py: crate, parser, file, a piece of the demangled function name that starts its reading, and the input it reads. docs/research/fuzz-coverage.md says what counts.
+asn1	DER reader, every primitive	crates/oxi-ssl-asn1/src/reader.rs	Reader>::read_element	DER from a file or a peer
+asn1	BER to DER	crates/oxi-ssl-asn1/src/ber.rs	ber::ber_to_der	BER from a file
+asn1	dotted object identifiers	crates/oxi-ssl-asn1/src/oid.rs	ObjectIdentifier as core::str::traits::FromStr>::from_str	text of options and configuration files
+pem	PEM blocks (decode, decode_all)	crates/oxi-ssl-pem/src/lib.rs	oxi_ssl_pem::decode_all	PEM text
+pem	PEM by label (decode_labeled)	crates/oxi-ssl-pem/src/lib.rs	oxi_ssl_pem::decode_labeled	PEM text
+pem	base64	crates/oxi-ssl-pem/src/base64.rs	base64::decode	PEM bodies
+bignum	decimal and hexadecimal numbers	crates/oxi-ssl-bignum/src/radix.rs	from_str_radix_vartime	text
+x509	Certificate (DER, PEM, PEM bundles)	crates/oxi-ssl-x509/src/certificate.rs	Certificate>::from_der	files, peers' Certificate messages
+x509	Name	crates/oxi-ssl-x509/src/name/mod.rs	Name>::decode	certificates, requests, CRLs
+x509	extension values	crates/oxi-ssl-x509/src/extension.rs	decode_value	certificates, requests, CRLs
+x509	GeneralName	crates/oxi-ssl-x509/src/general_name.rs	GeneralName>::decode	extensions
+x509	Time	crates/oxi-ssl-x509/src/time.rs	Time>::decode	certificates, CRLs
+x509	AlgorithmIdentifier	crates/oxi-ssl-x509/src/algorithm.rs	>::decode	signatures and keys
+x509	CertificateRequest	crates/oxi-ssl-x509/src/request.rs	CertificateRequest>::from_der	files
+x509	CertificateRevocationList	crates/oxi-ssl-x509/src/crl/mod.rs	CertificateRevocationList>::from_der	files
+x509	-nameopt (NameFlags, NameOptions)	crates/oxi-ssl-x509/src/name/print.rs	NameFlags>::apply	command lines
+x509	IP addresses	crates/oxi-ssl-x509/src/verify/identity.rs	IpAddress>::parse	command lines, certificates
+x509	attribute names (object_by_name)	crates/oxi-ssl-x509/src/name/print.rs	object_by_name	configuration files, -subj
+x509	purpose names	crates/oxi-ssl-x509/src/verify/purpose.rs	Purpose>::from_name	command lines
+pkcs	PrivateKey (PKCS #8, SEC1, PKCS #1)	crates/oxi-ssl-pkcs/src/key.rs	PrivateKey>::from_der_with	key files
+pkcs	SEC1 ECPrivateKey	crates/oxi-ssl-pkcs/src/key.rs	PrivateKey>::from_sec1_der	key files
+pkcs	PKCS #1 RSAPrivateKey	crates/oxi-ssl-pkcs/src/key.rs	PrivateKey>::from_pkcs1_der	key files
+pkcs	encrypted PrivateKey	crates/oxi-ssl-pkcs/src/key.rs	PrivateKey>::from_encrypted_der_with	key files
+pkcs	PublicKey (SPKI, PKCS #1)	crates/oxi-ssl-pkcs/src/key.rs	PublicKey>::from_der	key files, certificates
+pkcs	PrivateKeyInfo	crates/oxi-ssl-pkcs/src/pkcs8.rs	PrivateKeyInfo>::decode	key files
+pkcs	SubjectPublicKeyInfo	crates/oxi-ssl-pkcs/src/spki.rs	SubjectPublicKeyInfo>::decode	key files, certificates
+pkcs	EncryptedPrivateKeyInfo, PBES2 parameters	crates/oxi-ssl-pkcs/src/encrypted.rs	EncryptedPrivateKeyInfo>::decode	key files
+pkcs	DhParameters (PKCS #3, X9.42)	crates/oxi-ssl-pkcs/src/dh_der.rs	DhParameters>::from_der_with	parameter files
+pkcs	PKCS #12 PFX	crates/oxi-ssl-pkcs/src/pkcs12/pfx.rs	Pfx>::from_der	files
+pkcs	PKCS #12 bags	crates/oxi-ssl-pkcs/src/pkcs12/bag.rs	from_der	files
+pkcs	ML key format lists	crates/oxi-ssl-pkcs/src/ml.rs	MlKeyFormat>::parse_list	-provparam values
+pkey	ML-KEM encapsulation key	crates/oxi-ssl-pkey/src/ml_kem/mod.rs	EncapsulationKey>::from_bytes	peers' key shares, keys
+pkey	ML-DSA public key	crates/oxi-ssl-pkey/src/ml_dsa/mod.rs	from_bytes	certificates, keys
+pkey	SLH-DSA public key	crates/oxi-ssl-pkey/src/slh_dsa/mod.rs	from_bytes	certificates, keys
+pkey	X25519 public key	crates/oxi-ssl-pkey/src/x25519.rs	PublicKey>::from_bytes	peers' key shares, keys
+pkey	X448 public key	crates/oxi-ssl-pkey/src/x448.rs	PublicKey>::from_bytes	peers' key shares, keys
+pkey	Ed25519 public key	crates/oxi-ssl-pkey/src/ed25519.rs	from_bytes	certificates, keys
+pkey	Ed448 public key	crates/oxi-ssl-pkey/src/ed448.rs	from_bytes	certificates, keys
+pkey	EC points (SEC1)	crates/oxi-ssl-pkey/src/ec/keys.rs	from_sec1	peers' key shares, certificates
+pkey	ECDSA signature	crates/oxi-ssl-pkey/src/ec/ecdsa.rs	Signature>::from_der	signatures
+pkey	DH public value	crates/oxi-ssl-pkey/src/dh/key.rs	dh::key::PublicKey>::new	peers' key exchange, keys
+pkey	RSA OAEP decoding	crates/oxi-ssl-pkey/src/rsa/oaep.rs	oaep::decode	ciphertexts
+pkey	RSA PKCS #1 v1.5 decryption block	crates/oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	decrypt_pkcs1v15_block	ciphertexts
+symm	AES key unwrap (KW, KWP)	crates/oxi-ssl-symm/src/kw.rs	unwrap	wrapped keys
+cms	ContentInfo (CMS, PKCS #7)	crates/oxi-ssl-cms/src/content_info.rs	ContentInfo>::from_ber_with	messages
+cms	attributes	crates/oxi-ssl-cms/src/attribute.rs	from_der	messages
+ocsp	OCSPRequest	crates/oxi-ssl-ocsp/src/request.rs	from_der_with	requests
+ocsp	OCSPResponse, BasicOCSPResponse	crates/oxi-ssl-ocsp/src/response.rs	from_der_with	responses
+tls	record deframer	crates/oxi-ssl-tls/src/deframer.rs	Deframer>::	peers
+tls	record protection (open)	crates/oxi-ssl-tls/src/record.rs	Opener>::open	peers
+tls	handshake messages, TLS 1.3	crates/oxi-ssl-tls/src/message.rs	decode	peers
+tls	extensions	crates/oxi-ssl-tls/src/extension.rs	extension::read	peers
+tls	HelloRetryRequest key_share and cookie	crates/oxi-ssl-tls/src/extension.rs	read_selected_group	servers
+tls	alerts	crates/oxi-ssl-tls/src/alert.rs	Alert>::parse	peers
+tls	TLS 1.2 messages	crates/oxi-ssl-tls/src/tls12/message.rs	decode	peers
+tls	TLS 1.2 DHE ServerKeyExchange	crates/oxi-ssl-tls/src/tls12/message.rs	DheServerKeyExchange>::decode	servers
+tls	TLS 1.2 DHE public value	crates/oxi-ssl-tls/src/tls12/dhe.rs	dhe::peer_key	peers
+tls	tickets a server reads back	crates/oxi-ssl-tls/src/resumption.rs	>::open	clients
+tls	session files (SavedSession, Ticket, Tls12Session)	crates/oxi-ssl-tls/src/session_file.rs	SavedSession>::from_der	files
+cli	option parser	crates/oxi-ssl-cli/src/opts.rs	Parser	command lines
+cli	configuration files	crates/oxi-ssl-cli/src/config.rs	Loader>::read	files
+cli	extension sections (x509v3_config)	crates/oxi-ssl-cli/src/x509v3.rs	x509v3::build	configuration files
+cli	distinguished names from sections	crates/oxi-ssl-cli/src/dn.rs	dn::from_section_with	configuration files
+cli	-subj and -set_issuer	crates/oxi-ssl-cli/src/dn.rs	dn::parse_name_with	command lines
+cli	string_mask	crates/oxi-ssl-cli/src/dn.rs	StringMask>::parse	configuration files
+cli	password sources	crates/oxi-ssl-cli/src/keys/pass.rs	Source>::parse	command lines
+cli	-pkeyopt values (split, hex, integers)	crates/oxi-ssl-cli/src/keys/mod.rs	keys::	command lines
+cli	-kdfopt, -macopt, -pkeyopt parameters	crates/oxi-ssl-cli/src/commands/params.rs	params::from_text	command lines
+cli	key files (format detection, PEM and DER)	crates/oxi-ssl-cli/src/keys/file.rs	keys::file::	files, standard input
+cli	cipher strings (ciphers)	crates/oxi-ssl-cli/src/commands/ciphers.rs	CipherList>::evaluate	command lines
+cli	cipher strings, groups, sigalgs (s_client, s_server)	crates/oxi-ssl-cli/src/net/names.rs	names::	command lines
+cli	s_client and s_server shared options	crates/oxi-ssl-cli/src/net/options.rs	Tls>::settings	command lines
+cli	host:port	crates/oxi-ssl-cli/src/net/address.rs	HostPort>::parse	command lines
+cli	s_server's ClientHello reader	crates/oxi-ssl-cli/src/net/hello.rs	hello::parse	peers
+cli	session files (sess_id, -sess_in)	crates/oxi-ssl-cli/src/net/session.rs	Session>::from_der	files
+cli	enc base64	crates/oxi-ssl-cli/src/commands/enc/base64.rs	base64::	standard input, files
+cli	enc salt header and hex values	crates/oxi-ssl-cli/src/commands/enc.rs	enc::read_salt	standard input, files
+cli	kdf options	crates/oxi-ssl-cli/src/commands/kdf.rs	kdf::parse	command lines
+cli	mac options	crates/oxi-ssl-cli/src/commands/mac.rs	mac::parse	command lines
+cli	req options and inputs	crates/oxi-ssl-cli/src/commands/req.rs	req::parse	command lines, files
+cli	x509 options and inputs	crates/oxi-ssl-cli/src/commands/x509.rs	x509::parse	command lines, files
+cli	x509 dates (-not_before, -not_after)	crates/oxi-ssl-cli/src/commands/x509.rs	parse_time	command lines
+cli	trust settings (TRUSTED CERTIFICATE)	crates/oxi-ssl-cli/src/certtext.rs	TrustSettings>::decode	files
+cli	crl options and inputs	crates/oxi-ssl-cli/src/commands/crl.rs	crl::parse	command lines, files
+cli	cms and smime options	crates/oxi-ssl-cli/src/commands/cms.rs	cms::parse	command lines
+cli	cms inputs (read_input, first_message)	crates/oxi-ssl-cli/src/commands/cms/load.rs	load::read_input	files, standard input
+cli	pkcs7 and crl2pkcs7 inputs	crates/oxi-ssl-cli/src/commands/pkcs7.rs	pkcs7::read_input	files, standard input
+cli	dhparam options and inputs	crates/oxi-ssl-cli/src/commands/dhparam.rs	dhparam::parse	command lines, files
+cli	pkeyparam options and inputs	crates/oxi-ssl-cli/src/commands/pkeyparam.rs	pkeyparam::parse	command lines, files
+cli	sess_id options	crates/oxi-ssl-cli/src/commands/sess_id.rs	sess_id::parse	command lines
+cli	rand count	crates/oxi-ssl-cli/src/commands/rand.rs	parse_count	command lines
+cli	verify inputs (CA files, CA paths, CRLs, purposes)	crates/oxi-ssl-cli/src/verification.rs	verification::	command lines, files
+cli	MIME (S/MIME messages)	crates/oxi-ssl-cli/src/mime.rs	mime::read	files, standard input
+names	digest names	crates/oxi-ssl-hash/src/algorithm.rs	Algorithm>::from_name	command lines
+names	MAC and KDF names	crates/oxi-ssl-hash/src/registry.rs	from_name	command lines
+names	PBES2 cipher and PRF names	crates/oxi-ssl-pkcs/src/encrypted.rs	from_name	command lines
+names	PKCS #12 PBE names	crates/oxi-ssl-pkcs/src/pkcs12/scheme.rs	from_name	command lines
+names	DH group names	crates/oxi-ssl-pkey/src/dh/group.rs	from_name	command lines
+names	TLS group, scheme, and suite names	crates/oxi-ssl-tls/src/group.rs	from_name	command lines
+names	CMS cipher and key-wrap names	crates/oxi-ssl-cms/src/cipher.rs	from_name	command lines
+pkey	ML-DSA signature hints	crates/oxi-ssl-pkey/src/ml_dsa/encoding.rs	hint_bit_unpack	signatures
+pkey	RSA-PSS encoded message	crates/oxi-ssl-pkey/src/rsa/pss.rs	verify	signatures
+symm	CBC padding (PKCS #7)	crates/oxi-ssl-symm/src/cbc.rs	padding_length	decrypted messages
+tls	TLS 1.2 CBC record padding and MAC	crates/oxi-ssl-tls/src/tls12/cbc.rs	check_padding	peers
