@@ -22,6 +22,10 @@
 //! `Proc-Type`. `docs/research/pem-leniency.md` in the repository lists
 //! every case and how two OpenSSL releases treat it.
 //!
+//! [`decode_all_with_headers`] reads the headers too, for the one reader
+//! that needs them: a private key under the traditional PEM encryption,
+//! whose `Proc-Type` and `DEK-Info` headers name its cipher and IV.
+//!
 //! [`encode`] writes exactly what OpenSSL writes.
 //!
 //! Part of the oxi-ssl workspace. Core crates are `no_std` + `alloc`;
@@ -53,6 +57,7 @@ pub use error::Error;
 pub struct Pem {
     label: String,
     contents: Vec<u8>,
+    headers: Vec<String>,
 }
 
 impl Pem {
@@ -64,6 +69,14 @@ impl Pem {
     /// The decoded body, usually DER.
     pub fn contents(&self) -> &[u8] {
         &self.contents
+    }
+
+    /// The RFC 1421 header lines before the blank line that ends them, each
+    /// without its line ending and trailing whitespace, such as
+    /// `Proc-Type: 4,ENCRYPTED`. Empty for a block with none; only
+    /// [`decode_all_with_headers`] returns a block that has any.
+    pub fn headers(&self) -> &[String] {
+        &self.headers
     }
 }
 
@@ -141,6 +154,29 @@ pub fn decode_all(text: &[u8]) -> Result<Vec<Pem>, Error> {
     Blocks(text).map(Block::decode).collect()
 }
 
+/// Decodes every PEM block in `text`, in order, as [`decode_all`] does,
+/// except that a block whose body opens with RFC 1421 header lines and a
+/// blank line is read rather than refused: the headers are kept
+/// ([`Pem::headers`]), and the base64 after the blank line must hold
+/// 64-character lines but the last, as after a blank line right after
+/// BEGIN, the one layout OpenSSL reads there.
+///
+/// ```
+/// let text = b"-----BEGIN DATA-----\nProc-Type: 4,ENCRYPTED\n\nAQID\n-----END DATA-----\n";
+/// let blocks = oxi_ssl_pem::decode_all_with_headers(text)?;
+/// assert_eq!(blocks[0].headers(), ["Proc-Type: 4,ENCRYPTED"]);
+/// assert_eq!(blocks[0].contents(), [1, 2, 3]);
+/// # Ok::<(), oxi_ssl_pem::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// The error of the first block that fails, [`Error::Headers`] for header
+/// lines with no blank line after them among them.
+pub fn decode_all_with_headers(text: &[u8]) -> Result<Vec<Pem>, Error> {
+    Blocks(text).map(Block::decode_with_headers).collect()
+}
+
 /// Encodes `der` as one PEM block the way OpenSSL writes it: 64 base64
 /// symbols per line, LF line endings, and a final newline. The text is
 /// zeroized on drop, since `der` is often a private key, and its string is
@@ -197,6 +233,22 @@ impl Block<'_> {
         Ok(Pem {
             label: String::from(self.label),
             contents,
+            headers: Vec::new(),
+        })
+    }
+
+    fn decode_with_headers(self) -> Result<Pem, Error> {
+        let body = self.body?;
+        let (headers, rest) = split_headers(body)?;
+        let contents = if headers.is_empty() {
+            decode_body(body)?
+        } else {
+            decode_after_headers(rest)?
+        };
+        Ok(Pem {
+            label: String::from(self.label),
+            contents,
+            headers,
         })
     }
 }
@@ -307,6 +359,39 @@ fn decode_body(body: &[u8]) -> Result<Vec<u8>, Error> {
     base64::decode(body)
 }
 
+/// The header lines a body opens with, when its first line holds a colon,
+/// and the body after the blank line that ends them; no headers and the
+/// whole body otherwise. A header line is kept without its trailing
+/// whitespace, and as UTF-8 with any other byte replaced.
+fn split_headers(body: &[u8]) -> Result<(Vec<String>, &[u8]), Error> {
+    let mut headers = Vec::new();
+    let mut rest = body;
+    let opens_with_header = split_line(body).is_some_and(|(first, _)| first.contains(&b':'));
+    if !opens_with_header {
+        return Ok((headers, body));
+    }
+    while let Some((line, after)) = split_line(rest) {
+        rest = after;
+        let line = trim_end(line);
+        if line.is_empty() {
+            return Ok((headers, rest));
+        }
+        headers.push(String::from_utf8_lossy(line).into_owned());
+    }
+    Err(Error::Headers)
+}
+
+/// The base64 after the blank line that ends a block's headers, in the
+/// layout OpenSSL reads there.
+fn decode_after_headers(rest: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut lines = rest.split(|&byte| byte == b'\n').map(trim_end);
+    lines.next_back();
+    if !strict_layout(lines) {
+        return Err(Error::InvalidBase64);
+    }
+    base64::decode(rest)
+}
+
 /// Whether the lines after a blank first line hold 64 characters each but
 /// the last, which holds 1 to 64.
 fn strict_layout<'a>(lines: impl Iterator<Item = &'a [u8]>) -> bool {
@@ -348,6 +433,54 @@ mod tests {
             }
         }
         fits
+    }
+
+    /// Every 48 bytes of `der` as one 64-character base64 line.
+    fn lines(der: &[u8]) -> alloc::string::String {
+        let pem = encode("X", der);
+        pem.lines()
+            .filter(|line| !line.starts_with("-----"))
+            .map(|line| alloc::format!("{line}\n"))
+            .collect()
+    }
+
+    #[test]
+    fn headers_are_kept_and_the_base64_after_them_decoded() {
+        let der: Vec<u8> = (0..100).collect();
+        let text = alloc::format!(
+            "-----BEGIN EC PRIVATE KEY-----\r\nProc-Type: 4,ENCRYPTED \r\n\
+             DEK-Info: AES-128-CBC,00\r\n\r\n{}-----END EC PRIVATE KEY-----\n",
+            lines(&der)
+        );
+        let blocks = super::decode_all_with_headers(text.as_bytes()).expect("decodes");
+        assert_eq!(
+            blocks[0].headers(),
+            ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00"]
+        );
+        assert_eq!(blocks[0].contents(), der.as_slice());
+        assert_eq!(
+            super::decode_all(text.as_bytes()).err(),
+            Some(super::Error::Headers)
+        );
+    }
+
+    #[test]
+    fn headers_need_a_blank_line_and_full_lines_after_it() {
+        let der: Vec<u8> = (0..100).collect();
+        let body = lines(&der);
+        let no_blank = alloc::format!("-----BEGIN K-----\nA: b\n{body}-----END K-----\n");
+        let short = alloc::format!(
+            "-----BEGIN K-----\nA: b\n\n{}\n-----END K-----\n",
+            body.replace('\n', "").as_bytes().chunks(40).map(|c| core::str::from_utf8(c).unwrap_or_default()).collect::<Vec<_>>().join("\n")
+        );
+        let plain = alloc::format!("-----BEGIN K-----\n{body}-----END K-----\n");
+        let decoded = |text: &str| {
+            super::decode_all_with_headers(text.as_bytes())
+                .map(|blocks| (blocks[0].headers().len(), blocks[0].contents().to_vec()))
+        };
+        assert_eq!(decoded(&no_blank), Err(super::Error::Headers));
+        assert_eq!(decoded(&short), Err(super::Error::InvalidBase64));
+        assert_eq!(decoded(&plain), Ok((0, der)));
     }
 
     #[test]

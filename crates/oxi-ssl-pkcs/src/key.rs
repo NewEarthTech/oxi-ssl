@@ -20,8 +20,11 @@ use zeroize::Zeroizing;
 
 use crate::dh_der::{self, DhForm, DhParameters, Pkcs3, X942};
 use crate::ec_der::{self, PointFormat};
+use crate::encrypted::Padding;
 use crate::ml::{self, Chosen, SeededKey};
 use crate::rsa_der;
+use crate::pkcs12::EncryptionScheme;
+use crate::traditional::{self, DekInfo, PemCipher};
 use crate::{
     AlgorithmIdentifier, DecodeOptions, EncodeOptions, EncryptOptions, EncryptedPrivateKeyInfo,
     Error, KeyAlgorithm, Pbes2Parameters, PrivateKeyInfo, RsaPssParameters, SubjectPublicKeyInfo,
@@ -570,8 +573,9 @@ impl PrivateKey {
         let mut reader = Reader::new(&der);
         let (encrypted, depth) = EncryptedPrivateKeyInfo::decode_fields(&mut reader)?;
         reader.finish()?;
-        let (plaintext, padding) =
-            encrypted.decrypt_at(passphrase, &depth, options.max_iterations)?;
+        let scheme = EncryptionScheme::decode_at(&encrypted.algorithm, &depth)?;
+        scheme.check(encrypted.encrypted_data, options.max_iterations)?;
+        let (plaintext, padding) = scheme.decrypt(encrypted.encrypted_data, Some(passphrase));
         // The PrivateKeyInfo is read as far as its own encoding goes, never
         // as far as the padding says, and the key inside it whether or not
         // the padding checks and ends it there, so neither the time taken
@@ -762,6 +766,166 @@ impl PrivateKey {
     /// and the errors of [`PrivateKey::from_pkcs1_der`].
     pub fn from_pkcs1_pem(text: &[u8]) -> Result<Self, Error> {
         Self::from_pkcs1_der(pem_block(text, RSA_PRIVATE_KEY_LABEL)?.contents())
+    }
+
+    /// Reads the first `EC PRIVATE KEY` or `RSA PRIVATE KEY` block of PEM
+    /// text that carries the traditional PEM encryption's headers, as
+    /// [`PrivateKey::from_encrypted_traditional_block`] reads it.
+    ///
+    /// ```
+    /// use oxi_ssl_pkcs::{PemCipher, PrivateKey};
+    /// use oxi_ssl_pkey::ec::{Curve, PrivateKey as EcKey};
+    ///
+    /// let key = PrivateKey::from(EcKey::from_bytes(Curve::P256, &[7; 32]).expect("scalar"));
+    /// let cipher = PemCipher::from_name("aes-256-cbc").expect("known");
+    /// let pem = key.to_encrypted_traditional_pem_with_iv(cipher, b"secret", &[1; 16])?;
+    /// assert!(pem.starts_with("-----BEGIN EC PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n"));
+    /// let read = PrivateKey::from_encrypted_traditional_pem(pem.as_bytes(), b"secret")?;
+    /// assert_eq!(read.public_key(), key.public_key());
+    /// assert!(PrivateKey::from_encrypted_traditional_pem(pem.as_bytes(), b"wrong").is_err());
+    /// # Ok::<(), oxi_ssl_pkcs::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingPemBlock`] when no such block carries headers,
+    /// [`Error::Pem`] when the text does not decode, and the errors of
+    /// [`PrivateKey::from_encrypted_traditional_block`].
+    pub fn from_encrypted_traditional_pem(text: &[u8], passphrase: &[u8]) -> Result<Self, Error> {
+        let blocks = oxi_ssl_pem::decode_all_with_headers(text).map_err(Error::Pem)?;
+        let block = blocks
+            .iter()
+            .find(|block| {
+                !block.headers().is_empty()
+                    && matches!(block.label(), EC_PRIVATE_KEY_LABEL | RSA_PRIVATE_KEY_LABEL)
+            })
+            .ok_or(Error::MissingPemBlock)?;
+        Self::from_encrypted_traditional_block(block, passphrase)
+    }
+
+    /// Reads a SEC 1 `EC PRIVATE KEY` or PKCS#1 `RSA PRIVATE KEY` block
+    /// under the traditional PEM encryption, decrypting it with
+    /// `passphrase`, taken as bytes: its `Proc-Type: 4,ENCRYPTED` and
+    /// `DEK-Info` headers name a cipher of [`PemCipher`] and the IV, and the
+    /// key is derived from the passphrase and the IV by `EVP_BytesToKey`
+    /// over MD5, as OpenSSL reads such a block.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingPemBlock`] for another label, [`Error::InvalidParameters`]
+    /// for headers that are not `Proc-Type: 4,ENCRYPTED` then a `DEK-Info`
+    /// with an IV in hex, [`Error::UnsupportedEncryption`] for a cipher
+    /// [`PemCipher`] does not name, and [`Error::DecryptionFailed`] for a
+    /// ciphertext the cipher cannot have written, a wrong passphrase, and
+    /// every failure once the decryption has run: padding that does not
+    /// check or does not end where the key's DER does, and decrypted bytes
+    /// that are not a key. The key inside is read either way, so neither
+    /// the error nor the time taken tells a tampered ciphertext's padding
+    /// apart from a wrong passphrase. Nothing authenticates the ciphertext,
+    /// though: the DER reader stops at the first byte that does not parse,
+    /// so whoever can alter a ciphertext and time its reading learns how far
+    /// the decrypted bytes parse.
+    pub fn from_encrypted_traditional_block(
+        block: &oxi_ssl_pem::Pem,
+        passphrase: &[u8],
+    ) -> Result<Self, Error> {
+        let sec1 = match block.label() {
+            EC_PRIVATE_KEY_LABEL => true,
+            RSA_PRIVATE_KEY_LABEL => false,
+            _ => return Err(Error::MissingPemBlock),
+        };
+        let dek = DekInfo::parse(block.headers())?;
+        dek.check(block.contents())?;
+        let (plaintext, padding) = traditional::open(&dek, block.contents(), passphrase);
+        Self::from_traditional_plaintext(sec1, &plaintext, padding)
+    }
+
+    /// The key in decrypted traditional DER, SEC 1 when `sec1` and PKCS#1
+    /// otherwise, read as far as its own encoding goes, never as far as the
+    /// padding says, and refused unless the padding checks and ends it
+    /// there: every failure is the one a wrong passphrase gives, after the
+    /// same reading.
+    fn from_traditional_plaintext(
+        sec1: bool,
+        plaintext: &[u8],
+        padding: Padding,
+    ) -> Result<Self, Error> {
+        let read = ber_to_der_prefix(plaintext, &[], MAX_KEY_DER).ok();
+        let ends = padding.ends_at(read.as_ref().map_or(0, |(_, len)| *len));
+        let key = read
+            .ok_or(Error::DecryptionFailed)
+            .and_then(|(der, _)| {
+                if sec1 {
+                    Self::from_sec1_der(&der)
+                } else {
+                    Self::from_pkcs1_der(&der)
+                }
+            });
+        match key {
+            Ok(key) if bool::from(ends) => Ok(key),
+            _ => Err(Error::DecryptionFailed),
+        }
+    }
+
+    /// The key's traditional form, SEC 1 for EC and PKCS#1 for RSA, under
+    /// the traditional PEM encryption with `cipher`, keyed from
+    /// `passphrase`, and an IV drawn from `rng`, as `openssl ec` and
+    /// `rsa -traditional` write it under a cipher option.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Rng`] when `rng` fails, and the errors of
+    /// [`PrivateKey::to_encrypted_traditional_pem_with_iv`].
+    pub fn to_encrypted_traditional_pem(
+        &self,
+        cipher: PemCipher,
+        passphrase: &[u8],
+        rng: &mut impl Rng,
+    ) -> Result<Zeroizing<String>, Error> {
+        let mut iv = alloc::vec![0; cipher.iv_len()];
+        rng.fill_bytes(&mut iv).map_err(Error::Rng)?;
+        self.to_encrypted_traditional_pem_with_iv(cipher, passphrase, &iv)
+    }
+
+    /// [`PrivateKey::to_encrypted_traditional_pem`] with the IV given, which
+    /// writes a file back byte for byte: the `Proc-Type` and `DEK-Info`
+    /// headers, then the ciphertext in base64, in a block labeled for the
+    /// key's form. Zeroized on drop.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoOutputFormat`] for a key that is neither EC nor
+    /// `rsaEncryption`, which has no traditional form, and
+    /// [`Error::InvalidParameters`] for an IV that is not the cipher's
+    /// length.
+    pub fn to_encrypted_traditional_pem_with_iv(
+        &self,
+        cipher: PemCipher,
+        passphrase: &[u8],
+        iv: &[u8],
+    ) -> Result<Zeroizing<String>, Error> {
+        if iv.len() != cipher.iv_len() {
+            return Err(Error::InvalidParameters);
+        }
+        let (label, der) = match self {
+            Self::Ec { .. } => (EC_PRIVATE_KEY_LABEL, self.to_sec1_der()?),
+            Self::Rsa(_) => (RSA_PRIVATE_KEY_LABEL, self.to_pkcs1_der()?),
+            _ => return Err(Error::NoOutputFormat),
+        };
+        let dek = DekInfo {
+            cipher,
+            iv: iv.to_vec(),
+        };
+        let ciphertext = traditional::seal(&dek, &der, passphrase);
+        let block = oxi_ssl_pem::encode(label, &ciphertext);
+        let headers = dek.headers();
+        let (begin, body) = block.split_at(block.find('\n').map_or(0, |end| end + 1));
+        let mut pem = Zeroizing::new(String::with_capacity(block.len() + headers.len() + 1));
+        pem.push_str(begin);
+        pem.push_str(&headers);
+        pem.push('\n');
+        pem.push_str(body);
+        Ok(pem)
     }
 
     /// An `rsaEncryption` key as a PKCS#1 RSAPrivateKey, as `openssl pkey

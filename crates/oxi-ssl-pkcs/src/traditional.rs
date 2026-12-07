@@ -1,0 +1,607 @@
+//! The traditional PEM encryption of a private key: OpenSSL's use of RFC
+//! 1421's `Proc-Type: 4,ENCRYPTED` and `DEK-Info: <cipher>,<IV>` headers
+//! around a SEC 1 or PKCS#1 key, as `openssl ec`, `rsa -traditional`,
+//! `genrsa -traditional`, and `pkey -traditional` write it under a cipher.
+//!
+//! The cipher's key is `EVP_BytesToKey` (EVP_BytesToKey(3)) over MD5 with
+//! one round, from the passphrase and the IV's first 8 bytes as the salt;
+//! the cipher runs over the DER in its mode from the IV, and CBC pads it as
+//! PKCS #7 does. Nothing authenticates the ciphertext, so a reader learns
+//! only from the padding and the DER whether the passphrase was right:
+//! [`open`] returns the plaintext whole with what its padding says, and the
+//! key reader in `key.rs` reads the plaintext as far as its own encoding
+//! goes and folds in where the padding ends, so every failure after the
+//! decryption is one error and takes the time a good key takes.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+use oxi_ssl_hash::{Md5, bytes_to_key};
+use oxi_ssl_symm::{
+    Aes, Aria, BlockCipher, Camellia, Cfb, Cfb1, Cfb8, ChaCha20, Ctr, DesEde, DesEde3, Ofb,
+    cbc_decrypt_in_place, cbc_encrypt_in_place,
+};
+use zeroize::Zeroizing;
+
+use crate::Error;
+use crate::encrypted::Padding;
+
+/// The block cipher under a mode, or ChaCha20 on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Family {
+    Aes,
+    Aria,
+    Camellia,
+    DesEde3,
+    DesEde,
+    ChaCha20,
+}
+
+/// How the cipher runs over the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Mode {
+    /// CBC with the PKCS #7 padding.
+    Cbc,
+    /// CTR over the whole 16-byte IV.
+    Ctr,
+    /// OFB.
+    Ofb,
+    /// CFB with segments of a whole block.
+    Cfb,
+    /// CFB with 8-bit segments.
+    Cfb8,
+    /// CFB with 1-bit segments.
+    Cfb1,
+    /// ChaCha20's own: a 4-byte little-endian block counter, then the
+    /// 12-byte nonce, in the 16-byte IV.
+    Stream,
+}
+
+/// One row of the table: a cipher, the name the `DEK-Info` header gives
+/// it, and the other names OpenSSL takes for it there.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct Spec {
+    name: &'static str,
+    aliases: &'static [&'static str],
+    family: Family,
+    key_len: usize,
+    mode: Mode,
+}
+
+const fn spec(
+    name: &'static str,
+    aliases: &'static [&'static str],
+    family: Family,
+    key_len: usize,
+    mode: Mode,
+) -> Spec {
+    Spec {
+        name,
+        aliases,
+        family,
+        key_len,
+        mode,
+    }
+}
+
+/// Every cipher the traditional PEM encryption runs here: AES, ARIA, and
+/// Camellia in CBC, CTR, OFB, CFB, CFB8, and CFB1; Triple DES with three
+/// keys in CBC, CFB, OFB, CFB8, and CFB1, and with two in CBC, CFB, and
+/// OFB; and ChaCha20. These are the ciphers of OpenSSL 4.1's default
+/// provider that take an IV and are neither authenticated nor XTS, less
+/// SM4, CBC-CTS, and the key wraps.
+const TABLE: &[Spec] = &[
+    spec("AES-128-CBC", &["AES128"], Family::Aes, 16, Mode::Cbc),
+    spec("AES-192-CBC", &["AES192"], Family::Aes, 24, Mode::Cbc),
+    spec("AES-256-CBC", &["AES256"], Family::Aes, 32, Mode::Cbc),
+    spec("AES-128-CTR", &[], Family::Aes, 16, Mode::Ctr),
+    spec("AES-192-CTR", &[], Family::Aes, 24, Mode::Ctr),
+    spec("AES-256-CTR", &[], Family::Aes, 32, Mode::Ctr),
+    spec("AES-128-OFB", &[], Family::Aes, 16, Mode::Ofb),
+    spec("AES-192-OFB", &[], Family::Aes, 24, Mode::Ofb),
+    spec("AES-256-OFB", &[], Family::Aes, 32, Mode::Ofb),
+    spec("AES-128-CFB", &[], Family::Aes, 16, Mode::Cfb),
+    spec("AES-192-CFB", &[], Family::Aes, 24, Mode::Cfb),
+    spec("AES-256-CFB", &[], Family::Aes, 32, Mode::Cfb),
+    spec("AES-128-CFB8", &[], Family::Aes, 16, Mode::Cfb8),
+    spec("AES-192-CFB8", &[], Family::Aes, 24, Mode::Cfb8),
+    spec("AES-256-CFB8", &[], Family::Aes, 32, Mode::Cfb8),
+    spec("AES-128-CFB1", &[], Family::Aes, 16, Mode::Cfb1),
+    spec("AES-192-CFB1", &[], Family::Aes, 24, Mode::Cfb1),
+    spec("AES-256-CFB1", &[], Family::Aes, 32, Mode::Cfb1),
+    spec("ARIA-128-CBC", &["ARIA128"], Family::Aria, 16, Mode::Cbc),
+    spec("ARIA-192-CBC", &["ARIA192"], Family::Aria, 24, Mode::Cbc),
+    spec("ARIA-256-CBC", &["ARIA256"], Family::Aria, 32, Mode::Cbc),
+    spec("ARIA-128-CTR", &[], Family::Aria, 16, Mode::Ctr),
+    spec("ARIA-192-CTR", &[], Family::Aria, 24, Mode::Ctr),
+    spec("ARIA-256-CTR", &[], Family::Aria, 32, Mode::Ctr),
+    spec("ARIA-128-OFB", &[], Family::Aria, 16, Mode::Ofb),
+    spec("ARIA-192-OFB", &[], Family::Aria, 24, Mode::Ofb),
+    spec("ARIA-256-OFB", &[], Family::Aria, 32, Mode::Ofb),
+    spec("ARIA-128-CFB", &[], Family::Aria, 16, Mode::Cfb),
+    spec("ARIA-192-CFB", &[], Family::Aria, 24, Mode::Cfb),
+    spec("ARIA-256-CFB", &[], Family::Aria, 32, Mode::Cfb),
+    spec("ARIA-128-CFB8", &[], Family::Aria, 16, Mode::Cfb8),
+    spec("ARIA-192-CFB8", &[], Family::Aria, 24, Mode::Cfb8),
+    spec("ARIA-256-CFB8", &[], Family::Aria, 32, Mode::Cfb8),
+    spec("ARIA-128-CFB1", &[], Family::Aria, 16, Mode::Cfb1),
+    spec("ARIA-192-CFB1", &[], Family::Aria, 24, Mode::Cfb1),
+    spec("ARIA-256-CFB1", &[], Family::Aria, 32, Mode::Cfb1),
+    spec(
+        "CAMELLIA-128-CBC",
+        &["CAMELLIA128"],
+        Family::Camellia,
+        16,
+        Mode::Cbc,
+    ),
+    spec(
+        "CAMELLIA-192-CBC",
+        &["CAMELLIA192"],
+        Family::Camellia,
+        24,
+        Mode::Cbc,
+    ),
+    spec(
+        "CAMELLIA-256-CBC",
+        &["CAMELLIA256"],
+        Family::Camellia,
+        32,
+        Mode::Cbc,
+    ),
+    spec("CAMELLIA-128-CTR", &[], Family::Camellia, 16, Mode::Ctr),
+    spec("CAMELLIA-192-CTR", &[], Family::Camellia, 24, Mode::Ctr),
+    spec("CAMELLIA-256-CTR", &[], Family::Camellia, 32, Mode::Ctr),
+    spec("CAMELLIA-128-OFB", &[], Family::Camellia, 16, Mode::Ofb),
+    spec("CAMELLIA-192-OFB", &[], Family::Camellia, 24, Mode::Ofb),
+    spec("CAMELLIA-256-OFB", &[], Family::Camellia, 32, Mode::Ofb),
+    spec("CAMELLIA-128-CFB", &[], Family::Camellia, 16, Mode::Cfb),
+    spec("CAMELLIA-192-CFB", &[], Family::Camellia, 24, Mode::Cfb),
+    spec("CAMELLIA-256-CFB", &[], Family::Camellia, 32, Mode::Cfb),
+    spec("CAMELLIA-128-CFB8", &[], Family::Camellia, 16, Mode::Cfb8),
+    spec("CAMELLIA-192-CFB8", &[], Family::Camellia, 24, Mode::Cfb8),
+    spec("CAMELLIA-256-CFB8", &[], Family::Camellia, 32, Mode::Cfb8),
+    spec("CAMELLIA-128-CFB1", &[], Family::Camellia, 16, Mode::Cfb1),
+    spec("CAMELLIA-192-CFB1", &[], Family::Camellia, 24, Mode::Cfb1),
+    spec("CAMELLIA-256-CFB1", &[], Family::Camellia, 32, Mode::Cfb1),
+    spec("DES-EDE3-CBC", &["DES3"], Family::DesEde3, 24, Mode::Cbc),
+    spec("DES-EDE3-CFB", &[], Family::DesEde3, 24, Mode::Cfb),
+    spec("DES-EDE3-OFB", &[], Family::DesEde3, 24, Mode::Ofb),
+    spec("DES-EDE3-CFB8", &[], Family::DesEde3, 24, Mode::Cfb8),
+    spec("DES-EDE3-CFB1", &[], Family::DesEde3, 24, Mode::Cfb1),
+    spec("DES-EDE-CBC", &[], Family::DesEde, 16, Mode::Cbc),
+    spec("DES-EDE-CFB", &[], Family::DesEde, 16, Mode::Cfb),
+    spec("DES-EDE-OFB", &[], Family::DesEde, 16, Mode::Ofb),
+    spec("ChaCha20", &[], Family::ChaCha20, 32, Mode::Stream),
+];
+
+/// The longest key a cipher here takes.
+const MAX_KEY: usize = 32;
+
+/// The salt `EVP_BytesToKey` takes from the IV, as OpenSSL's PEM writer
+/// and reader pass it.
+const SALT_LEN: usize = 8;
+
+/// A cipher of the traditional PEM encryption ([`PrivateKey::
+/// to_encrypted_traditional_pem`](crate::PrivateKey::to_encrypted_traditional_pem)).
+///
+/// ```
+/// use oxi_ssl_pkcs::PemCipher;
+///
+/// let cipher = PemCipher::from_name("aes128").expect("known");
+/// assert_eq!(cipher.name(), "AES-128-CBC");
+/// assert_eq!((cipher.key_len(), cipher.iv_len()), (16, 16));
+/// assert_eq!(PemCipher::from_name("des-ede3-cfb").map(PemCipher::iv_len), Some(8));
+/// assert_eq!(PemCipher::from_name("aes-128-gcm"), None);
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PemCipher(&'static Spec);
+
+impl PemCipher {
+    /// Every cipher, in the table's order.
+    pub fn all() -> impl Iterator<Item = Self> + Clone {
+        TABLE.iter().map(Self)
+    }
+
+    /// The cipher a `DEK-Info` header or a cipher option names, by its
+    /// name or a short name (`aes128`, `des3`), in any letter case.
+    pub fn from_name(name: &str) -> Option<Self> {
+        TABLE
+            .iter()
+            .find(|spec| {
+                spec.name.eq_ignore_ascii_case(name)
+                    || spec
+                        .aliases
+                        .iter()
+                        .any(|alias| alias.eq_ignore_ascii_case(name))
+            })
+            .map(Self)
+    }
+
+    /// The name the `DEK-Info` header gives it, as OpenSSL writes it:
+    /// `AES-128-CBC`, `DES-EDE3-CBC`, `ChaCha20`.
+    pub fn name(self) -> &'static str {
+        self.0.name
+    }
+
+    /// The key length in bytes.
+    pub fn key_len(self) -> usize {
+        self.0.key_len
+    }
+
+    /// The IV length in bytes: the block for a block cipher, 8 for Triple
+    /// DES and 16 for the rest, and 16 for ChaCha20.
+    pub fn iv_len(self) -> usize {
+        match self.0.family {
+            Family::DesEde3 | Family::DesEde => 8,
+            _ => 16,
+        }
+    }
+
+    /// Whether the ciphertext is padded to whole blocks: CBC only.
+    pub fn is_padded(self) -> bool {
+        self.0.mode == Mode::Cbc
+    }
+}
+
+impl fmt::Debug for PemCipher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0.name)
+    }
+}
+
+impl fmt::Display for PemCipher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0.name)
+    }
+}
+
+/// What a block's `Proc-Type` and `DEK-Info` headers say: the cipher and
+/// its IV.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DekInfo {
+    pub(crate) cipher: PemCipher,
+    pub(crate) iv: Vec<u8>,
+}
+
+impl DekInfo {
+    /// The headers as OpenSSL reads them: the first must be `Proc-Type:`
+    /// with `4,ENCRYPTED`, the second `DEK-Info:` with a cipher name, a
+    /// comma, and the IV in hex, upper or lower case, of which the first
+    /// two digits per IV byte are read. Spaces and tabs may follow each
+    /// colon, and further headers are ignored.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParameters`] when the headers are not those two or
+    /// the IV is not hex enough, and [`Error::UnsupportedEncryption`] for a
+    /// cipher this module does not run.
+    pub(crate) fn parse(headers: &[String]) -> Result<Self, Error> {
+        let field = |line: Option<&String>, name: &str| -> Result<String, Error> {
+            let line = line.ok_or(Error::InvalidParameters)?;
+            let value = line
+                .strip_prefix(name)
+                .and_then(|rest| rest.strip_prefix(':'))
+                .ok_or(Error::InvalidParameters)?;
+            Ok(String::from(value.trim_start_matches([' ', '\t'])))
+        };
+        let proc_type = field(headers.first(), "Proc-Type")?;
+        if proc_type.trim_end() != "4,ENCRYPTED" {
+            return Err(Error::InvalidParameters);
+        }
+        let dek = field(headers.get(1), "DEK-Info")?;
+        let (name, hex) = dek.split_once(',').ok_or(Error::InvalidParameters)?;
+        let cipher = PemCipher::from_name(name).ok_or(Error::UnsupportedEncryption)?;
+        let digits = hex
+            .as_bytes()
+            .get(..2 * cipher.iv_len())
+            .ok_or(Error::InvalidParameters)?;
+        let iv = digits
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[high, low]| Some(hex_digit(*high)? << 4 | hex_digit(*low)?))
+            .collect::<Option<Vec<u8>>>()
+            .ok_or(Error::InvalidParameters)?;
+        Ok(Self { cipher, iv })
+    }
+
+    /// The two header lines OpenSSL writes, each with its line feed: the IV
+    /// in upper-case hex.
+    pub(crate) fn headers(&self) -> String {
+        let mut text = String::from("Proc-Type: 4,ENCRYPTED\nDEK-Info: ");
+        text.push_str(self.cipher.name());
+        text.push(',');
+        for byte in &self.iv {
+            for nibble in [byte >> 4, byte & 0x0f] {
+                text.push(char::from(b"0123456789ABCDEF"[usize::from(nibble)]));
+            }
+        }
+        text.push('\n');
+        text
+    }
+
+    /// Refuses, before anything is derived, a ciphertext the cipher cannot
+    /// have written: empty, or in CBC not whole blocks. A wrong passphrase
+    /// cannot give either.
+    pub(crate) fn check(&self, ciphertext: &[u8]) -> Result<(), Error> {
+        let block = self.cipher.iv_len();
+        let whole = !self.cipher.is_padded() || ciphertext.len().is_multiple_of(block);
+        if ciphertext.is_empty() || !whole {
+            return Err(Error::DecryptionFailed);
+        }
+        Ok(())
+    }
+}
+
+fn hex_digit(digit: u8) -> Option<u8> {
+    char::from(digit)
+        .to_digit(16)
+        .and_then(|value| u8::try_from(value).ok())
+}
+
+/// Decrypts `ciphertext`, which [`DekInfo::check`] passed, with
+/// `passphrase`: the key from `EVP_BytesToKey`, the cipher over a wiped
+/// copy of the ciphertext, and for CBC the padding checked in constant
+/// time. Returns the plaintext whole with what its padding says, which
+/// stays secret: the caller reads the plaintext as far as its own encoding
+/// goes and only then asks [`Padding::ends_at`] whether the padding checks
+/// and ends it there. A mode with no padding says the plaintext ends where
+/// the ciphertext does. Nothing here fails, so nothing a secret decides
+/// comes back as an error. Not generic and kept out of line, so that
+/// `scripts/ct-scans/pkcs8.scan` starts at it.
+#[inline(never)]
+pub(crate) fn open(
+    dek: &DekInfo,
+    ciphertext: &[u8],
+    passphrase: &[u8],
+) -> (Zeroizing<Vec<u8>>, Padding) {
+    let mut plaintext = Zeroizing::new(ciphertext.to_vec());
+    run(dek, passphrase, &mut plaintext, Direction::Decrypt);
+    let padding = if dek.cipher.is_padded() {
+        Padding::of(&plaintext, dek.cipher.iv_len())
+    } else {
+        Padding::whole(plaintext.len())
+    };
+    (plaintext, padding)
+}
+
+/// Encrypts `plaintext` with `passphrase` under `dek`: for CBC the PKCS #7
+/// padding first, then the cipher in place in the buffer the ciphertext is
+/// returned in, whose capacity is set once, so the plaintext copied into
+/// it is encrypted where it lies and leaves no copy behind.
+pub(crate) fn seal(dek: &DekInfo, plaintext: &[u8], passphrase: &[u8]) -> Vec<u8> {
+    let pad = if dek.cipher.is_padded() {
+        let block = dek.cipher.iv_len();
+        block - plaintext.len() % block
+    } else {
+        0
+    };
+    let mut ciphertext = Vec::with_capacity(plaintext.len() + pad);
+    ciphertext.extend_from_slice(plaintext);
+    ciphertext.resize(plaintext.len() + pad, pad as u8);
+    seal_in_place(dek, passphrase, &mut ciphertext);
+    ciphertext
+}
+
+/// The encryption of [`seal`], on the padded plaintext in `buffer`. Not
+/// generic and kept out of line, so that the constant-time scan starts at
+/// it.
+#[inline(never)]
+fn seal_in_place(dek: &DekInfo, passphrase: &[u8], buffer: &mut [u8]) {
+    run(dek, passphrase, buffer, Direction::Encrypt);
+}
+
+/// Which way the cipher runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Encrypt,
+    Decrypt,
+}
+
+/// The cipher of `dek` keyed from `passphrase`, over `buffer` in place:
+/// the one place the key is derived. The derived key lives in a wiped
+/// buffer and is copied only into the cipher's key schedule; an IV or a
+/// buffer that does not fit the cipher, which [`DekInfo`]'s parsing and
+/// [`DekInfo::check`] rule out, leaves the buffer as it is.
+fn run(dek: &DekInfo, passphrase: &[u8], buffer: &mut [u8], direction: Direction) {
+    let spec = dek.cipher.0;
+    let Some(salt) = dek.iv.get(..SALT_LEN) else {
+        return;
+    };
+    let mut key = Zeroizing::new([0u8; MAX_KEY]);
+    let key = &mut key[..spec.key_len];
+    // MD5 has a fixed output and one round is not zero, so the derivation
+    // cannot fail.
+    let _ = bytes_to_key::derive::<Md5>(passphrase, salt, 1, key);
+    match spec.family {
+        Family::Aes => {
+            if let Ok(cipher) = Aes::new(key) {
+                run16(cipher, spec.mode, &dek.iv, buffer, direction);
+            }
+        }
+        Family::Aria => {
+            if let Ok(cipher) = Aria::new(key) {
+                run16(cipher, spec.mode, &dek.iv, buffer, direction);
+            }
+        }
+        Family::Camellia => {
+            if let Ok(cipher) = Camellia::new(key) {
+                run16(cipher, spec.mode, &dek.iv, buffer, direction);
+            }
+        }
+        Family::DesEde3 => {
+            if let Ok(key) = <&[u8; 24]>::try_from(&*key) {
+                run8(DesEde3::new(key), spec.mode, &dek.iv, buffer, direction);
+            }
+        }
+        Family::DesEde => {
+            if let Ok(key) = <&[u8; 16]>::try_from(&*key) {
+                run8(DesEde::new(key), spec.mode, &dek.iv, buffer, direction);
+            }
+        }
+        Family::ChaCha20 => {
+            if let (Ok(key), Some((counter, nonce))) = (
+                <&[u8; 32]>::try_from(&*key),
+                dek.iv.split_first_chunk::<4>(),
+            ) && let Ok(nonce) = <&[u8; 12]>::try_from(nonce)
+            {
+                // A key holds far less than ChaCha20's 256 GiB of
+                // keystream, so the stream cannot run out.
+                let _ = ChaCha20::new(key, nonce, u32::from_le_bytes(*counter))
+                    .apply_keystream(buffer);
+            }
+        }
+    }
+}
+
+/// A 16-byte block cipher in `mode` over `buffer`, from `iv`.
+fn run16<C: BlockCipher>(
+    cipher: C,
+    mode: Mode,
+    iv: &[u8],
+    buffer: &mut [u8],
+    direction: Direction,
+) {
+    let Ok(iv) = <&[u8; 16]>::try_from(iv) else {
+        return;
+    };
+    if mode == Mode::Ctr {
+        Ctr::new(cipher, iv).apply_keystream(buffer);
+        return;
+    }
+    run_n(cipher, mode, iv, buffer, direction);
+}
+
+/// An 8-byte block cipher in `mode` over `buffer`, from `iv`.
+fn run8<C: BlockCipher<8>>(
+    cipher: C,
+    mode: Mode,
+    iv: &[u8],
+    buffer: &mut [u8],
+    direction: Direction,
+) {
+    if let Ok(iv) = <&[u8; 8]>::try_from(iv) {
+        run_n(cipher, mode, iv, buffer, direction);
+    }
+}
+
+/// The modes every block width runs: CBC over whole blocks, OFB, and the
+/// three CFBs.
+fn run_n<const N: usize, C: BlockCipher<N>>(
+    cipher: C,
+    mode: Mode,
+    iv: &[u8; N],
+    buffer: &mut [u8],
+    direction: Direction,
+) {
+    let encrypt = direction == Direction::Encrypt;
+    match mode {
+        Mode::Cbc => {
+            let (blocks, []) = buffer.as_chunks_mut::<N>() else {
+                return;
+            };
+            let mut chain = Zeroizing::new(*iv);
+            if encrypt {
+                cbc_encrypt_in_place(&cipher, &mut chain, blocks);
+            } else {
+                cbc_decrypt_in_place(&cipher, &mut chain, blocks);
+            }
+        }
+        Mode::Ofb => Ofb::new(cipher, iv).apply_keystream(buffer),
+        Mode::Cfb if encrypt => Cfb::new(cipher, iv).encrypt(buffer),
+        Mode::Cfb => Cfb::new(cipher, iv).decrypt(buffer),
+        Mode::Cfb8 if encrypt => Cfb8::new(cipher, iv).encrypt(buffer),
+        Mode::Cfb8 => Cfb8::new(cipher, iv).decrypt(buffer),
+        Mode::Cfb1 if encrypt => Cfb1::new(cipher, iv).encrypt(buffer),
+        Mode::Cfb1 => Cfb1::new(cipher, iv).decrypt(buffer),
+        Mode::Ctr | Mode::Stream => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::{String, ToString};
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use super::{DekInfo, PemCipher, open, seal};
+    use crate::Error;
+
+    fn headers(lines: &[&str]) -> Vec<String> {
+        lines.iter().map(|line| (*line).to_string()).collect()
+    }
+
+    #[test]
+    fn every_cipher_opens_what_it_seals() {
+        let plaintext: Vec<u8> = (0..121).collect();
+        for cipher in PemCipher::all() {
+            let dek = DekInfo {
+                cipher,
+                iv: (16..16 + cipher.iv_len() as u8).collect(),
+            };
+            let sealed = seal(&dek, &plaintext, b"secret");
+            assert_ne!(&sealed[..plaintext.len()], plaintext.as_slice(), "{cipher}");
+            assert_eq!(dek.check(&sealed), Ok(()), "{cipher}");
+            let (opened, padding) = open(&dek, &sealed, b"secret");
+            assert!(bool::from(padding.ends_at(plaintext.len())), "{cipher}");
+            assert_eq!(&opened[..plaintext.len()], plaintext.as_slice(), "{cipher}");
+        }
+    }
+
+    #[test]
+    fn headers_parse_as_openssl_reads_them() {
+        let iv = "101112131415161718191A1B1C1D1E1F";
+        let parsed = DekInfo::parse(&headers(&[
+            "Proc-Type:  4,ENCRYPTED",
+            &["DEK-Info: aes128,", &iv.to_lowercase(), "AB"].concat(),
+            "Comment: ignored",
+        ]))
+        .expect("parses");
+        assert_eq!(parsed.cipher.name(), "AES-128-CBC");
+        assert_eq!(parsed.iv, (16..32).collect::<Vec<u8>>());
+        assert_eq!(
+            parsed.headers(),
+            ["Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,", iv, "\n"].concat()
+        );
+        let refused = |lines: &[&str]| DekInfo::parse(&headers(lines)).err();
+        let dek = ["DEK-Info: AES-128-CBC,", iv].concat();
+        assert_eq!(
+            refused(&[&dek, "Proc-Type: 4,ENCRYPTED"]),
+            Some(Error::InvalidParameters)
+        );
+        assert_eq!(
+            refused(&["Proc-Type: 4,MIC-ONLY", &dek]),
+            Some(Error::InvalidParameters)
+        );
+        assert_eq!(
+            refused(&["Proc-Type: 4,ENCRYPTED", "DEK-Info: BOGUS-CBC,00"]),
+            Some(Error::UnsupportedEncryption)
+        );
+        assert_eq!(
+            refused(&["Proc-Type: 4,ENCRYPTED", &dek[..dek.len() - 2]]),
+            Some(Error::InvalidParameters)
+        );
+        assert_eq!(
+            refused(&["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC, 1011"]),
+            Some(Error::InvalidParameters)
+        );
+        assert_eq!(refused(&["Proc-Type: 4,ENCRYPTED"]), Some(Error::InvalidParameters));
+    }
+
+    #[test]
+    fn a_cbc_ciphertext_of_part_of_a_block_is_refused_before_decryption() {
+        let dek = DekInfo {
+            cipher: PemCipher::from_name("des3").expect("known"),
+            iv: vec![0; 8],
+        };
+        assert_eq!(dek.check(&[0; 15]), Err(Error::DecryptionFailed));
+        assert_eq!(dek.check(&[]), Err(Error::DecryptionFailed));
+        assert_eq!(dek.check(&[0; 16]), Ok(()));
+        let stream = DekInfo {
+            cipher: PemCipher::from_name("chacha20").expect("known"),
+            iv: vec![0; 16],
+        };
+        assert_eq!(stream.check(&[0; 15]), Ok(()));
+    }
+}
