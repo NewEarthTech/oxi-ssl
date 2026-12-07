@@ -1666,7 +1666,7 @@
     "kdf-pbkdf2-iter-0": [
       "stderr"
     ],
-    "kdf-pbkdf2-iter-1-4369": [
+    "kdf-pbkdf2-iter-1-4377": [
       "stderr"
     ],
     "kdf-pbkdf2-no-pass": [
@@ -1687,7 +1687,7 @@
     "kdf-pbkdf2-pkcs5-0-short-salt": [
       "stderr"
     ],
-    "kdf-pbkdf2-pkcs5-1-4377": [
+    "kdf-pbkdf2-pkcs5-1-4385": [
       "stderr"
     ],
     "kdf-pbkdf2-shake": [
@@ -1786,7 +1786,7 @@
     "kdf-sshkdf-no-xcghash": [
       "stderr"
     ],
-    "kdf-sshkdf-type-a-4444": [
+    "kdf-sshkdf-type-a-4452": [
       "stderr"
     ],
     "kdf-sshkdf-type-g": [
@@ -2146,7 +2146,7 @@
     "mac-kmac-no-key": [
       "stderr"
     ],
-    "mac-kmac-size-1-4213": [
+    "mac-kmac-size-1-4221": [
       "stderr"
     ],
     "mac-kmac-xof-0": [
@@ -8323,7 +8323,7 @@
     "mac-kmac-size-8192",
     "mac-kmac-size-8193",
     "mac-kmac-size-abc",
-    "mac-kmac-size-1-4213",
+    "mac-kmac-size-1-4221",
     "mac-kmac-size-space16",
     "mac-kmac-size-0x",
     "mac-kmac-hexsize",
@@ -8479,7 +8479,7 @@
     "kdf-pbkdf2-iter-2x",
     "kdf-pbkdf2-iter-0x2",
     "kdf-pbkdf2-iter-0x",
-    "kdf-pbkdf2-iter-1-4369",
+    "kdf-pbkdf2-iter-1-4377",
     "kdf-pbkdf2-iter-plus2",
     "kdf-pbkdf2-iter-space2",
     "kdf-pbkdf2-iter-empty",
@@ -8487,7 +8487,7 @@
     "kdf-pbkdf2-pkcs5-0",
     "kdf-pbkdf2-pkcs5-1",
     "kdf-pbkdf2-pkcs5-2",
-    "kdf-pbkdf2-pkcs5-1-4377",
+    "kdf-pbkdf2-pkcs5-1-4385",
     "kdf-pbkdf2-pkcs5-0x1",
     "kdf-pbkdf2-pkcs5-0-ok",
     "kdf-pbkdf2-pkcs5-0-short-key",
@@ -8554,7 +8554,7 @@
     "kdf-sshkdf-type-f",
     "kdf-sshkdf-type-g",
     "kdf-sshkdf-type-ab",
-    "kdf-sshkdf-type-a-4444",
+    "kdf-sshkdf-type-a-4452",
     "kdf-sshkdf-type-empty",
     "kdf-sshkdf-no-type",
     "kdf-sshkdf-no-xcghash",
@@ -8896,9 +8896,9 @@
     "ciphers-v",
     "ciphers-stdname",
     "ciphers-v-v",
-    "ciphers-v-v-4786",
+    "ciphers-v-v-4794",
     "ciphers-v-tls13",
-    "ciphers-v-tls13-4788",
+    "ciphers-v-tls13-4796",
     "ciphers-tls13-list",
     "ciphers-tls13-lower",
     "ciphers-tls13-dup",
@@ -9985,6 +9985,15 @@
     "ocsp-index-bad-line",
     "ocsp-index-twice",
     "ocsp-index-name-twice",
-    "ocsp-index-blank-line"
+    "ocsp-index-blank-line",
+    "pkey-cipher-camellia",
+    "pkey-encrypted-des3-in",
+    "pkcs12-read-pbes2-des-ede3",
+    "pkcs12-read-pbes2-camellia-128",
+    "pkcs12-read-pbes2-camellia-192",
+    "pkcs12-read-pbes2-camellia-256",
+    "pkcs12-read-pbes2-aria-128",
+    "pkcs12-read-pbes2-aria-192",
+    "pkcs12-read-pbes2-aria-256"
   ]
 }

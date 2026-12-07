@@ -16,11 +16,12 @@
 # that cannot sign get one too). pkcs12/files/ holds what `pkcs12 -export`
 # writes: <name>.p12 for every key with the chain, -name, and -caname, and
 # a P-256 key under every encryption and MAC option, with and without
-# names and a chain, under empty and non-ASCII passwords, and in the
-# -legacy form the default provider reads. pkcs12/unsupported/ holds files
-# both oracles read that oxi-ssl refuses (an SM3 MAC, PBES2 over ciphers
-# other than AES), and pkcs12/legacy/ files the oracle writes with -legacy
-# and its default provider refuses (RC2, RC4, DES, PBES1).
+# names and a chain, under empty and non-ASCII passwords, under PBES2 over
+# Triple DES and each Camellia and ARIA cipher, and in the -legacy form the
+# default provider reads. pkcs12/unsupported/ holds a file both oracles
+# read that oxi-ssl refuses (an SM3 MAC), and pkcs12/legacy/ files the
+# oracle writes with -legacy and its default provider refuses (RC2, RC4,
+# DES, PBES1).
 #
 # pkcs12/passwords/ holds the P-256 key under 16 passwords that test how a
 # password becomes a BMPString (surrogates, overlong and five- and six-byte
@@ -207,11 +208,13 @@ if [ "$group" = all ]; then
   case_ files password-non-ascii-aes "naïve €𝄞" ok "${key[@]}"
   case_ files password-latin1 "$(printf 'caf\xe9')" ok "${key[@]}" -descert -keypbe PBE-SHA1-3DES
   case_ files password-long "$(printf 'x%.0s' {1..200})" ok "${key[@]}" -descert
+  for cipher in DES-EDE3-CBC CAMELLIA-128-CBC CAMELLIA-192-CBC CAMELLIA-256-CBC ARIA-128-CBC \
+    ARIA-192-CBC ARIA-256-CBC; do
+    name=$(printf '%s' "${cipher%-CBC}" | tr 'A-Z' 'a-z')
+    case_ files "pbes2-$name" "$pp" ok "${key[@]}" "${chain[@]}" -keypbe "$cipher" -certpbe "$cipher"
+  done
 
   case_ unsupported macalg-sm3 "$pp" unsupported-mac "${key[@]}" -macalg sm3
-  case_ unsupported pbes2-des-ede3 "$pp" unsupported-encryption "${key[@]}" -certpbe DES-EDE3-CBC
-  case_ unsupported pbes2-camellia-256 "$pp" unsupported-encryption "${key[@]}" -keypbe CAMELLIA-256-CBC
-  case_ unsupported pbes2-aria-128 "$pp" unsupported-encryption "${key[@]}" -certpbe ARIA-128-CBC
 
   for pbe in PBE-SHA1-RC2-40:RC2-40-CBC PBE-SHA1-RC2-128:RC2-CBC PBE-SHA1-RC4-128:RC4 PBE-SHA1-RC4-40:RC4-40 \
     PBE-SHA1-DES:DES-CBC PBE-MD5-DES:DES-CBC PBE-SHA1-RC2-64:RC2-64-CBC DES-CBC:des-cbc; do

@@ -28,6 +28,10 @@ cipher/AES-256-CBC/decrypt/16384	1884763
 cipher/AES-256-CBC/encrypt/16384	6614132
 cipher/AES-256-CTR/16384	1646491
 cipher/ChaCha20/16384	143569	new row; ChaCha20 vectorized across blocks (rank 4)
+cipher/DES-EDE3-CBC/decrypt/16384	8738138
+cipher/DES-EDE3-CBC/encrypt/16384	138621044
+cms/decrypt/AES-256-CBC/16384	2142206
+cms/decrypt/DES-EDE3-CBC/16384	9135952
 digest/BLAKE2B-512/16384	277013
 digest/BLAKE2B-512/64	3106
 digest/BLAKE2S-256/16384	462072
@@ -120,6 +124,10 @@ mac/POLY1305/16384	44579	Poly1305 in radix 2^64 (rank 4)
 mac/POLY1305/64	719	Poly1305 in radix 2^64 (rank 4)
 mac/SIPHASH/16384	82483
 mac/SIPHASH/64	883
+pkcs12/decrypt_all/3des-2des	38478250
+pkcs12/decrypt_all/default	37545113
+pkcs8/decrypt/AES-256-CBC/4098	521440
+pkcs8/decrypt/oracle-default	15362428
 pkey/DH-ffdhe2048/derive	4961148
 pkey/DH-ffdhe2048/keygen	4962405
 pkey/DH-ffdhe3072/derive	14966013

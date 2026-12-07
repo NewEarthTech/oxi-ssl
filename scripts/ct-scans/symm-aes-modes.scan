@@ -13,10 +13,15 @@
 # the plumbing between them and the cores is scanned. Nonces, IVs, tweaks,
 # lengths, and the direction flags are public.
 #
-# CBC decryption and CTR decrypt or generate from public input, so their
-# cores name the cipher (`cipher.0`) or the keystream buffer as secret: the
-# block cipher's output is then secret too. CBC's held-back last block and
-# its padding check are named.
+# CBC's core runs over whole blocks in place (cbc_encrypt_blocks,
+# cbc_decrypt_blocks), and every CBC in oxi-ssl runs over it: the streaming
+# steps here (cbc_encrypt_update, cbc_decrypt_update), ciphertext stealing,
+# and CMS, PKCS #8, and PKCS #12, which hand it a cipher keyed from a
+# secret, a chain that PKCS #12's Triple DES schemes derive from the
+# password, and plaintext; so the core's roots name all three. CTR
+# generates from public input, so its core names the keystream buffer.
+# CBC's held-back last block and the PKCS #7 check (pkcs7_unpadded_len),
+# which CMS and PKCS #8 call too, are named.
 #
 # release_if, release_length, refuse_equal, and release_unpadded branch on
 # the result of a constant-time check (a tag, a key wrap's integrity check,
@@ -28,9 +33,11 @@ public release_if
 public release_unpadded
 public release_length
 public refuse_equal
-root 3cbc18cbc_encrypt_blocks:blocks.0
-root 3cbc18cbc_decrypt_blocks:cipher.0,held
-root 3cbc14padding_length:block.0
+root 3cbc18cbc_encrypt_blocks:cipher.0,chain,blocks.0
+root 3cbc18cbc_decrypt_blocks:cipher.0,chain,blocks.0
+root 3cbc18cbc_encrypt_update:#3
+root 3cbc18cbc_decrypt_update:cipher.0,held
+root 3cbc18pkcs7_unpadded_len:plaintext.0
 root 3ctr9ctr_apply:keystream,data.0
 root 3cfb14cfb128_encrypt:register,data.0
 root 3cfb14cfb128_decrypt:register,data.0

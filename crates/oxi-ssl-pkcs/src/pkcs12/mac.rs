@@ -86,8 +86,6 @@ macro_rules! with_mac_digest {
     }};
 }
 
-pub(crate) use with_mac_digest;
-
 /// HMAC-`D` of `data` under `key`, written into `out`, which must be the
 /// digest's length.
 fn hmac<D: Digest>(key: &[u8], data: &[u8], out: &mut [u8]) -> Result<(), Error> {

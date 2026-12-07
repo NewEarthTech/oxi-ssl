@@ -7,8 +7,11 @@
 # each output block to that input; the MAC is computed, by appendix B or
 # PBMAC1, and compared with what the file holds; and a shrouded key or an
 # encrypted safe is decrypted, under PBES2 or a Triple DES scheme, and its
-# padding checked (open_key, open_safe). Every root is kept out of line and
-# not generic.
+# padding checked (open_key, open_safe). PBES2 is PKCS #8's
+# (Pbes2Parameters::decrypt in encrypted.rs, which pkcs8.scan roots); the
+# Triple DES schemes run oxi-ssl-symm's CBC core from the derived key and
+# IV and its PKCS #7 check (symm-ciphers, symm-aes-modes). Every root is
+# kept out of line and not generic.
 #
 # Public: the lengths of the password, the salt, and the output; the length
 # of the BMPString, which the characters decide and the derivation's work
@@ -37,6 +40,5 @@ root 13MacParameters7compute:#2
 root 19Pkcs12PbeParameters6derive:password.0
 root 19Pkcs12PbeParameters7decrypt:password.0
 root 19Pkcs12PbeParameters7encrypt:password.0,plaintext.0
-root 6pkcs126scheme12unpadded_len:plaintext.0
 root 6pkcs123bag8open_key:password.0
 root 6pkcs123pfx9open_safe:password.0

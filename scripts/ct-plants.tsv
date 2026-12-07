@@ -95,32 +95,49 @@ H12	hash-cores	hash	oxi-ssl-hash/src/sha256.rs	after	1	pub fn compress<const L: 
 H13	tls1-prf	hash	oxi-ssl-hash/src/tls1_prf.rs	after	1	mac.rekey(secret);	secret.first().copied().unwrap_or(0)
 H14	kdfs	hash	oxi-ssl-hash/src/sshkdf.rs	after	1	first.finalize_into(&mut block);	(*block).as_ref()[0]
 H15	argon2	hash	oxi-ssl-hash/src/argon2.rs	after	1	let mut hash = Blake2b::of_len(64);	password.first().copied().unwrap_or(0)
-S1	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	cipher.decrypt_blocks(&mut plain[..count]);	plain[0][0]
-S2	-	symm	oxi-ssl-symm/src/cbc.rs	after	1	let (valid, pad) = padding_length(&*self.held);	self.held[15]
-S3	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	let len = block.len() as u8;	pad
+S1	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	cipher.decrypt_blocks(batch);	batch[0][0]
+S2	-	symm	oxi-ssl-symm/src/cbc.rs	after	1	let (len, valid) = pkcs7_unpadded_len(&*self.held, N);	self.held[0]
+S3	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&size);	pad
+S4	symm-ciphers	symm	oxi-ssl-symm/src/cbc.rs	after	1	cipher.encrypt_blocks(core::slice::from_mut(chain));	chain[0]
+S7	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	held.copy_from_slice(last);	held[0]
 S5	symm-aes-modes	symm	oxi-ssl-symm/src/ctr.rs	after	1	cipher.encrypt_blocks(blocks);	blocks[0][0]
 S6	symm-cores	symm	oxi-ssl-symm/src/aes.rs	after	1	expand_key(key, &mut words[..4 * N]);	words[0][0]	hits: 2
 A1	symm-ciphers	symm	oxi-ssl-symm/src/gcm.rs	after	1	self.cipher.encrypt_blocks(&mut blocks[..count]);	blocks[1][0]
 A2	symm-ciphers	symm	oxi-ssl-symm/src/ccm.rs	after	1	check_lengths(nonce.len(), tag.len(), buffer.len())?;	buffer.first().copied().unwrap_or(0)	in: encrypt_in_place_detached
-K1	-	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	Aes::new(&key).map_err(|_| Error::UnsupportedEncryption)	key[0]
-K2	-	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	.update(ciphertext, &mut plaintext);	plaintext.first().copied().unwrap_or(0)
+K1	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let mut key = Zeroizing::new([0u8; N]);	passphrase.first().copied().unwrap_or(0)
+K2	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	self.cbc(passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
 K3	-	pkcs	oxi-ssl-pkcs/src/ec_der.rs	after	1	out.extend_from_slice(tail);	tail.first().copied().unwrap_or(0)
 K4	-	pkcs	oxi-ssl-pkcs/src/rsa_der.rs	after	1	let [n, e, d, p, q, dp, dq, qinv] = parts;	d.first().copied().unwrap_or(0)
 K5	-	pkcs	oxi-ssl-pkcs/src/ml.rs	before	1	if bool::from(sent.ct_eq(&received)) {	received.as_bytes()[0]
+K6	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = DesEde3::new(&self.key(passphrase));	passphrase.first().copied().unwrap_or(0)
+K7	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Camellia128::new(&self.key(passphrase));	passphrase.first().copied().unwrap_or(0)
+K8	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Aria256::new(&self.key(passphrase));	passphrase.first().copied().unwrap_or(0)
+K9	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	self.cbc(passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
 PK1	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let start = remaining.ct_eq(&0);	b0
 PK2	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let here = slots[at];	here as u8
 PK3	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let high = !byte.ct_lt(&0x80);	byte
 PK4	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/kdf.rs	after	2	*byte = from;	*byte	hits: 2
 PK5	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/kdf.rs	after	1	let sum = u16::from(*byte) + u16::from(addend) + carry;	sum as u8
 PK6	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/mac.rs	before	1	computed.ct_eq(stored)	computed.first().copied().unwrap_or(0)
-PK7	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/scheme.rs	after	1	let pad = last[block - 1];	pad
+PK7	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	let removed = u8::conditional_select(&0, &pad, valid);	removed
 PK8	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/kdf.rs	after	1	hash.finalize_into(&mut chain);	(**chain).as_ref().first().copied().unwrap_or(0)	hits: 2
 PK9	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	.zip(units.iter()) {	*unit as u8
-PK10	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/scheme.rs	after	1	let (unpadded, valid) = unpadded_len(&plaintext, DES_BLOCK);	plaintext.first().copied().unwrap_or(0)
-PK11	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/scheme.rs	after	1	let (unpadded, valid) = unpadded_len(&plaintext, AES_BLOCK);	plaintext.first().copied().unwrap_or(0)
+PK10	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/scheme.rs	after	1	let (unpadded, valid) = pkcs7_unpadded_len(&plaintext, DES_BLOCK);	plaintext.first().copied().unwrap_or(0)
+PK11	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	plaintext.truncate(release_len(&unpadded));	unpadded as u8
 PK12	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/mac.rs	after	1	.ok_or(Error::UnsupportedMac)?;	key.first().copied().unwrap_or(0)	hits: 2
 PK13	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/bag.rs	after	1	let (plaintext, valid) = scheme.decrypt(info.encrypted_data, password);	plaintext.first().copied().unwrap_or(0)
 PK14	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/pfx.rs	after	1	let (plaintext, valid) = scheme.decrypt(ciphertext, password);	plaintext.first().copied().unwrap_or(0)
+CM1	cms	cms	oxi-ssl-cms/src/decrypt.rs	after	1	let right = len.ct_eq(&(random.len() as u32));	block[0]
+CM2	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	for i in 1..4 {	formatted[i]
+CM3	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	let mut valid = checksum[..8].ct_eq(icv);	cek[0]
+CM4	cms	cms	oxi-ssl-cms/src/kek.rs	before	1	match kdf {	secret[0]
+CM5	cms	cms	oxi-ssl-cms/src/kek.rs	before	1	oxi_ssl_hash::hkdf::derive_dyn(digest, &[], secret, info, kek)	secret[0]
+CM6	cms	cms	oxi-ssl-cms/src/kek.rs	before	1	oxi_ssl_hash::pbkdf2::derive_dyn(prf, password, salt, iterations, kek)	password[0]
+CM7	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	if let Ok(kek) = <&[u8; 16]>::try_from(kek) {	kek[0]
+CM8	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	if let Ok(key) = <&[u8; 16]>::try_from(key) {	key[0]	in: cbc_open
+CM9	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	let ccm = mode == Mode::Ccm;	key[0]
+CM10	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	let (len, valid) = pkcs7_unpadded_len(plain.as_flattened(), N);	len as u8
+CM11	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	cbc_decrypt_in_place(&DesEde3::new(key), &mut chain, &mut plain);	key[0]
 T1	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	let ikm = ikm.unwrap_or(&zeros[..self.suite.hash_len()]);	ikm.first().copied().unwrap_or(0)
 T2	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	self.expand_label(label, context, next.as_mut_bytes())?;	next.as_bytes()[0]
 T4	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {	inner.first().copied().unwrap_or(0)
@@ -151,7 +168,7 @@ L3	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	let padding = u64::from(plai
 L4	tls-cbc	tls	oxi-ssl-tls/src/tls12/record.rs	after	1	fn macs_match(computed: &[u8], received: &[u8]) -> Choice {	computed.first().copied().unwrap_or(0)
 L5	tls-cbc	tls	oxi-ssl-tls/src/tls12/cbc.rs	after	1	let longest = len - mac_len - 1;	plain[len - 1]
 C1	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	core::hint::black_box(computed == received);
-C2	clean	pkcs	oxi-ssl-pkcs/src/encrypted.rs	rawafter	1	let pad = last[BLOCK_SIZE - 1];	core::hint::black_box(*last == [0x5au8; BLOCK_SIZE]);
+C2	clean	pkcs	oxi-ssl-pkcs/src/encrypted.rs	rawafter	1	let (unpadded, valid) = pkcs7_unpadded_len(&plaintext, self.cipher.block_len());	core::hint::black_box(plaintext.last_chunk::<16>().is_some_and(|last| *last == [0x5au8; 16]));
 C3	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	if computed == received { core::hint::black_box(()); }
 C4	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(ikm == salt);
 X1	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	rawafter	1	key.encrypt_blocks(&mut temp);	key.encrypt_block(&mut temp[0]);

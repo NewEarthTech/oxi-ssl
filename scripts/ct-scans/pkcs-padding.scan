@@ -1,8 +1,0 @@
-# The CBC padding check of an encrypted key (RFC 8018, appendix B.2.5):
-# unpadded_len reads the decrypted last block, which is secret, and gives
-# the length without the padding and whether the padding checks. The
-# plaintext is named; its length is public. unpadded_len is kept out of line
-# so that this root matches a function.
-package oxi-ssl-pkcs
-scope oxi-ssl-pkcs/src/
-root 9encrypted12unpadded_len:plaintext.0

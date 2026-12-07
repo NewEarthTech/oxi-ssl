@@ -275,7 +275,7 @@ fn every_fixture_reads_as_the_oracle_read_it() {
             "pkcs12 fixtures {version}: {read_count} read as the oracle read them, {refused} refused"
         );
         assert!(
-            read_count >= 70 && refused >= 13,
+            read_count >= 77 && refused >= 10,
             "{version}: {read_count} read, {refused} refused"
         );
     }
@@ -292,7 +292,7 @@ fn every_fixture_writes_back_byte_for_byte() {
             count += 1;
         }
         eprintln!("pkcs12 fixtures {version}: {count} written back byte for byte");
-        assert!(count >= 70);
+        assert!(count >= 77);
     }
 }
 

@@ -12,20 +12,23 @@
 # back unread: agreement_kdf a key agreement's shared secret (X9.63 or HKDF,
 # the kdfs scan), kem_hkdf a KEM recipient's (HKDF), password_kdf a
 # password (PBKDF2), aes_unwrap a key-encryption key (AES key wrap,
-# symm-aes-modes), and cbc_open and aead_open the content-encryption key
-# (symm-cores, symm-ciphers, symm-aes-gcm, symm-chacha20-poly1305). The
-# RSA, ECDH, X25519, X448, and ML-KEM steps before them are pkey's scans'.
+# symm-aes-modes), and cbc_open, des_cbc_open and aead_open the
+# content-encryption key (symm-cores, symm-aes-modes, symm-ciphers,
+# symm-aes-gcm, symm-chacha20-poly1305). The RSA, ECDH, X25519, X448, and
+# ML-KEM steps before them are pkey's scans'.
 #
-# cbc_open runs AES-CBC's chaining and the PKCS #7 check itself over
-# oxi-ssl-symm's block decryption (symm-cores), on lengths the ciphertext's
-# gives, and release_padding shows whether the padding checks and how long
-# the content is, as the decryption does by failing or by its output. The
-# scan follows the key-encryption key into oxi-ssl-symm's generic key wrap
-# code, which this crate's IR holds: kw_unwrap and kwp_unwrap return a key
-# wrap's integrity check and KWP's key length, each checked in constant
-# time first (symm-aes-modes). Named declassify, these three hand back
-# public outcomes, and what the caller does with them (a branch, a
-# truncation) is public too.
+# cbc_open (AES) and des_cbc_open (Triple-DES) hand the ciphertext, copied
+# into a buffer of whole blocks, to oxi-ssl-symm's CBC core and the padding
+# to its PKCS #7 check (pkcs7_unpadded_len), both non-generic and rooted in
+# symm-aes-modes and symm-ciphers, on lengths the ciphertext's gives; and
+# release_padding shows whether the padding checks and how long the content
+# is, as the decryption does by failing or by its output. The scan follows
+# the key-encryption key into oxi-ssl-symm's generic key wrap code, which
+# this crate's IR holds: kw_unwrap and kwp_unwrap return a key wrap's
+# integrity check and KWP's key length, each checked in constant time first
+# (symm-aes-modes). Named declassify, these three hand back public
+# outcomes, and what the caller does with them (a branch, a truncation) is
+# public too.
 #
 # The public functions that draw from a generator are listed in
 # scripts/ct-draws.tsv: what they draw reaches select_key and the other
@@ -44,4 +47,5 @@ root 3kek8kem_hkdf:secret.0
 root 3kek12password_kdf:password.0
 root 6cipher10aes_unwrap:kek.0
 root 6cipher8cbc_open:key.0
+root 6cipher12des_cbc_open:key.0
 root 6cipher9aead_open:key.0

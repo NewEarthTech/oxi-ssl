@@ -14,15 +14,17 @@
 
 use std::hint::black_box;
 
+use oxi_ssl::cms::{ContentCipher, ContentInfo, DecryptOptions, DecryptionKey};
 use oxi_ssl::hash::{
     self, Algorithm, Blake2bMac, Blake2sMac, Digest, Hasher, Hmac, Kmac128, Kmac256, Sha1,
     Sha3_256, Sha256, Sha384, Sha512, SipHash,
 };
-use oxi_ssl::pkcs::PrivateKey;
+use oxi_ssl::pkcs::pkcs12::{Limits, Pfx};
+use oxi_ssl::pkcs::{EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf, PrivateKey};
 use oxi_ssl::pkey::{dh, ec, ed448, ed25519, ml_dsa, ml_kem, rsa, slh_dsa, x448, x25519};
 use oxi_ssl::symm::{
     Aead, Aes128, Aes128Gcm, Aes256, Aes256Gcm, BlockCipher, CbcDecryptor, CbcEncryptor, ChaCha20,
-    ChaCha20Poly1305, Cmac, Ctr, Padding, Poly1305,
+    ChaCha20Poly1305, Cmac, Ctr, DesEde3, Padding, Poly1305,
 };
 
 use crate::rng::Seeded;
@@ -63,6 +65,7 @@ pub fn all() -> Vec<Op> {
     macs(&mut ops);
     kdfs(&mut ops);
     ciphers(&mut ops);
+    containers(&mut ops);
     curves(&mut ops);
     nist_curves(&mut ops);
     rsa_ops(&mut ops);
@@ -542,6 +545,136 @@ fn ciphers(ops: &mut Vec<Op>) {
             })
         },
     ));
+}
+
+/// CBC over Triple DES's 8-byte blocks, and the containers that decrypt
+/// with CBC: CMS content under a KEK recipient, PKCS #8 keys, and PKCS #12
+/// files. The PKCS #8 rows at one iteration show the decryption past
+/// PBKDF2; the oracle's own files, at its default 2,048, show what a reader
+/// waits for.
+fn containers(ops: &mut Vec<Op>) {
+    let size = 16384;
+    let iv = [0x24u8; 8];
+    let key = [0x0bu8; 24];
+    ops.push(op(
+        format!("cipher/DES-EDE3-CBC/encrypt/{size}"),
+        size,
+        1,
+        format!("speed -evp des-ede3-cbc -bytes {size} => F:0"),
+        move || {
+            let input = data(size);
+            let mut encryptor = CbcEncryptor::new(DesEde3::new(&key), &iv, Padding::None);
+            let mut output = Vec::with_capacity(size);
+            Box::new(move || {
+                output.clear();
+                encryptor.update(black_box(&input), &mut output);
+                black_box(&output);
+            })
+        },
+    ));
+    ops.push(op(
+        format!("cipher/DES-EDE3-CBC/decrypt/{size}"),
+        size,
+        1,
+        format!("speed -evp des-ede3-cbc -bytes {size} -decrypt => F:0"),
+        move || {
+            let input = data(size);
+            let mut decryptor = CbcDecryptor::new(DesEde3::new(&key), &iv, Padding::None);
+            let mut output = Vec::with_capacity(size + 8);
+            Box::new(move || {
+                output.clear();
+                decryptor.update(black_box(&input), &mut output);
+                black_box(&output);
+            })
+        },
+    ));
+    for (label, cipher) in [
+        ("AES-256-CBC", ContentCipher::Aes256Cbc),
+        ("DES-EDE3-CBC", ContentCipher::DesEde3Cbc),
+    ] {
+        ops.push(op(
+            format!("cms/decrypt/{label}/{size}"),
+            size,
+            1,
+            "-",
+            move || {
+                let content = data(size);
+                let kek = [0x0bu8; 32];
+                let message = oxi_ssl::cms::EnvelopedDataBuilder::new(&content)
+                    .cipher(cipher)
+                    .recipient(oxi_ssl::cms::Recipient::kek(&kek, b"bench"))
+                    .build(&mut Seeded::new(1))
+                    .expect("builds");
+                let message = ContentInfo::from_ber(message.to_ber()).expect("parses");
+                let mut rng = Seeded::new(2);
+                Box::new(move || {
+                    let key = DecryptionKey::Secret {
+                        key: &kek,
+                        id: None,
+                    };
+                    let plaintext = message
+                        .decrypt(&key, &DecryptOptions::default(), &mut rng)
+                        .expect("decrypts");
+                    black_box(&plaintext);
+                })
+            },
+        ));
+    }
+    let plain = fixture!("encrypted-keys/ML-DSA-65/plain.der");
+    ops.push(op(
+        format!("pkcs8/decrypt/AES-256-CBC/{}", plain.len()),
+        plain.len(),
+        1,
+        "-",
+        move || {
+            let parameters = Pbes2Parameters {
+                salt: vec![0x5a; 16],
+                iterations: core::num::NonZeroU32::MIN,
+                prf: Pbkdf2Prf::HMAC_SHA256,
+                cipher: Pbes2Cipher::Aes256Cbc,
+                iv: vec![0x24; 16],
+            };
+            let der =
+                EncryptedPrivateKeyInfo::encrypt(plain, b"bench", &parameters).expect("encrypts");
+            Box::new(move || {
+                let info = EncryptedPrivateKeyInfo::from_der(black_box(&der)).expect("parses");
+                black_box(info.decrypt(b"bench").expect("decrypts"));
+            })
+        },
+    ));
+    ops.push(op("pkcs8/decrypt/oracle-default", 0, 1, "-", || {
+        let pem = oxi_ssl::pem::decode_labeled(
+            fixture!("encrypted-keys/ML-DSA-65/aes-256-cbc-hmacWithSHA256.pem"),
+            "ENCRYPTED PRIVATE KEY",
+        )
+        .expect("a PEM block");
+        let der = pem.contents().to_vec();
+        let passphrase = fixture!("encrypted-keys/passphrase.txt");
+        Box::new(move || {
+            let info = EncryptedPrivateKeyInfo::from_der(black_box(&der)).expect("parses");
+            black_box(info.decrypt(passphrase).expect("decrypts"));
+        })
+    }));
+    for (label, der) in [
+        ("default", fixture!("pkcs12/files/default.p12")),
+        ("3des-2des", fixture!("pkcs12/files/3des-2des.p12")),
+    ] {
+        ops.push(op(
+            format!("pkcs12/decrypt_all/{label}"),
+            0,
+            1,
+            "-",
+            move || {
+                Box::new(move || {
+                    let pfx = Pfx::from_der(black_box(der), &Limits::default()).expect("parses");
+                    black_box(
+                        pfx.decrypt_all(b"oxi-ssl fixture passphrase")
+                            .expect("decrypts"),
+                    );
+                })
+            },
+        ));
+    }
 }
 
 /// A public-key row: `setup` runs once, outside the measurement, and

@@ -209,7 +209,8 @@ impl Pbe {
     /// looks it up: `NONE`, or a short name, long name or dotted object
     /// identifier, with case significant. Of the schemes and ciphers the
     /// oracle takes, oxi-ssl writes the PKCS #12 ones over Triple DES and
-    /// PBES2 over AES-CBC; every other name is unknown here.
+    /// PBES2 over AES, Triple DES, Camellia, and ARIA in CBC mode; every
+    /// other name is unknown here.
     fn parse(value: &[u8]) -> Option<Self> {
         if value == b"NONE" {
             return Some(Self::Clear);
@@ -637,6 +638,18 @@ mod tests {
         assert_eq!(
             Pbe::parse(b"2.16.840.1.101.3.4.1.42"),
             Some(Pbe::Pbes2(Pbes2Cipher::Aes256Cbc))
+        );
+        assert_eq!(
+            Pbe::parse(b"DES-EDE3-CBC"),
+            Some(Pbe::Pbes2(Pbes2Cipher::DesEde3Cbc))
+        );
+        assert_eq!(
+            Pbe::parse(b"camellia-256-cbc"),
+            Some(Pbe::Pbes2(Pbes2Cipher::Camellia256Cbc))
+        );
+        assert_eq!(
+            Pbe::parse(b"ARIA-128-CBC"),
+            Some(Pbe::Pbes2(Pbes2Cipher::Aria128Cbc))
         );
         for unknown in [
             "aes256",

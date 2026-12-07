@@ -10,10 +10,7 @@
 use zeroize::Zeroize;
 
 use crate::stack::wiping_stack;
-use crate::{BLOCK_SIZE, BlockCipher, Error};
-
-/// Whole blocks decrypted per call to the block cipher.
-const BATCH: usize = 16;
+use crate::{BLOCK_SIZE, BlockCipher, Error, cbc};
 
 /// The stack a CTS call may use, in 64-bit words: one and a half times the
 /// deepest a release build on x86-64 reaches (960 bytes, to decrypt,
@@ -120,11 +117,7 @@ fn cts_encrypt(cipher: &dyn BlockCipher, iv: &[u8; BLOCK_SIZE], buffer: &mut [u8
     let (whole, last) = buffer.split_at_mut(BLOCK_SIZE * (blocks - 1));
     // CBC over P1 .. Pn-1; `chain` ends as Cn-1, or the IV when n = 1.
     let mut chain = *iv;
-    for block in whole.as_chunks_mut::<BLOCK_SIZE>().0 {
-        xor(block, &chain);
-        cipher.encrypt_blocks(core::slice::from_mut(block));
-        chain = *block;
-    }
+    cbc::cbc_encrypt_blocks(cipher, &mut chain, whole.as_chunks_mut::<BLOCK_SIZE>().0);
     // Cn = CIPH(Pn* || 0 ⊕ Cn-1): the padding takes Cn-1's last bytes.
     let mut final_block = chain;
     xor(&mut final_block, last);
@@ -169,38 +162,20 @@ fn cts_decrypt(cipher: &dyn BlockCipher, iv: &[u8; BLOCK_SIZE], buffer: &mut [u8
     }
     // CBC decryption of C1 .. Cn-1, or of the single block.
     let whole = BLOCK_SIZE * blocks.saturating_sub(1).max(1);
-    cbc_decrypt_in_place(cipher, iv, buffer[..whole].as_chunks_mut::<BLOCK_SIZE>().0);
-}
-
-/// CBC decryption of whole blocks in place, [`BATCH`] at a time.
-fn cbc_decrypt_in_place(
-    cipher: &dyn BlockCipher,
-    iv: &[u8; BLOCK_SIZE],
-    blocks: &mut [[u8; BLOCK_SIZE]],
-) {
     let mut chain = *iv;
-    let mut plain = [[0u8; BLOCK_SIZE]; BATCH];
-    for batch in blocks.chunks_mut(BATCH) {
-        let count = batch.len();
-        plain[..count].copy_from_slice(batch);
-        cipher.decrypt_blocks(&mut plain[..count]);
-        let next = batch[count - 1];
-        // Backwards, so each block's predecessor is still ciphertext.
-        for i in (0..count).rev() {
-            let previous = if i == 0 { chain } else { batch[i - 1] };
-            batch[i] = plain[i];
-            xor(&mut batch[i], &previous);
-        }
-        chain = next;
-    }
-    plain.zeroize();
+    cbc::cbc_decrypt_blocks(
+        cipher,
+        &mut chain,
+        buffer[..whole].as_chunks_mut::<BLOCK_SIZE>().0,
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{BATCH, CtsMode, cbc_cts_decrypt, cbc_cts_encrypt};
+    use super::{CtsMode, cbc_cts_decrypt, cbc_cts_encrypt};
+    use crate::cbc::BATCH;
     use crate::testing::TestRng;
     use crate::{Aes128, BLOCK_SIZE, Error, Padding, cbc_encrypt};
 

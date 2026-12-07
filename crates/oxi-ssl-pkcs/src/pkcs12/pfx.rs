@@ -727,7 +727,7 @@ mod tests {
             iterations: NonZeroU32::MIN,
             prf: Pbkdf2Prf::HMAC_SHA256,
             cipher: Pbes2Cipher::Aes128Cbc,
-            iv: [2; 16],
+            iv: vec![2; 16],
         });
         let mut bags = vec![];
         // Other bags of a NULL value until the encoding fills whole blocks.

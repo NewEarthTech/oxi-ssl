@@ -17,6 +17,20 @@ pub(crate) mod sealed {
     /// `&dyn BlockCipher<N>`, so it is in the library's code whatever cipher
     /// a caller picks.
     pub trait Width<const N: usize> {
+        fn cbc_encrypt_in_place(
+            cipher: &dyn BlockCipher<N>,
+            chain: &mut [u8; N],
+            blocks: &mut [[u8; N]],
+        ) where
+            Self: Sized;
+
+        fn cbc_decrypt_in_place(
+            cipher: &dyn BlockCipher<N>,
+            chain: &mut [u8; N],
+            blocks: &mut [[u8; N]],
+        ) where
+            Self: Sized;
+
         fn cbc_encrypt(
             cipher: &dyn BlockCipher<N>,
             chain: &mut [u8; N],
@@ -107,13 +121,29 @@ pub trait BlockCipher<const N: usize = BLOCK_SIZE>: sealed::Sealed + sealed::Wid
 }
 
 impl<T: ?Sized> sealed::Width<BLOCK_SIZE> for T {
+    fn cbc_encrypt_in_place(
+        cipher: &dyn BlockCipher,
+        chain: &mut [u8; BLOCK_SIZE],
+        blocks: &mut [[u8; BLOCK_SIZE]],
+    ) {
+        cbc::cbc_encrypt_blocks(cipher, chain, blocks);
+    }
+
+    fn cbc_decrypt_in_place(
+        cipher: &dyn BlockCipher,
+        chain: &mut [u8; BLOCK_SIZE],
+        blocks: &mut [[u8; BLOCK_SIZE]],
+    ) {
+        cbc::cbc_decrypt_blocks(cipher, chain, blocks);
+    }
+
     fn cbc_encrypt(
         cipher: &dyn BlockCipher,
         chain: &mut [u8; BLOCK_SIZE],
         blocks: &[[u8; BLOCK_SIZE]],
         output: &mut Vec<u8>,
     ) {
-        cbc::cbc_encrypt_blocks(cipher, chain, blocks, output);
+        cbc::cbc_encrypt_update(cipher, chain, blocks, output);
     }
 
     fn cbc_decrypt(
@@ -125,7 +155,7 @@ impl<T: ?Sized> sealed::Width<BLOCK_SIZE> for T {
         ciphertext: &[[u8; BLOCK_SIZE]],
         output: &mut Vec<u8>,
     ) {
-        cbc::cbc_decrypt_blocks(cipher, chain, held, holding, pkcs7, ciphertext, output);
+        cbc::cbc_decrypt_update(cipher, chain, held, holding, pkcs7, ciphertext, output);
     }
 
     fn cfb_encrypt(
@@ -183,13 +213,29 @@ impl<T: ?Sized> sealed::Width<BLOCK_SIZE> for T {
 }
 
 impl<T: ?Sized> sealed::Width<8> for T {
+    fn cbc_encrypt_in_place(
+        cipher: &dyn BlockCipher<8>,
+        chain: &mut [u8; 8],
+        blocks: &mut [[u8; 8]],
+    ) {
+        cbc::cbc_encrypt_blocks_64(cipher, chain, blocks);
+    }
+
+    fn cbc_decrypt_in_place(
+        cipher: &dyn BlockCipher<8>,
+        chain: &mut [u8; 8],
+        blocks: &mut [[u8; 8]],
+    ) {
+        cbc::cbc_decrypt_blocks_64(cipher, chain, blocks);
+    }
+
     fn cbc_encrypt(
         cipher: &dyn BlockCipher<8>,
         chain: &mut [u8; 8],
         blocks: &[[u8; 8]],
         output: &mut Vec<u8>,
     ) {
-        cbc::cbc_encrypt_blocks_64(cipher, chain, blocks, output);
+        cbc::cbc_encrypt_update_64(cipher, chain, blocks, output);
     }
 
     fn cbc_decrypt(
@@ -201,7 +247,7 @@ impl<T: ?Sized> sealed::Width<8> for T {
         ciphertext: &[[u8; 8]],
         output: &mut Vec<u8>,
     ) {
-        cbc::cbc_decrypt_blocks_64(cipher, chain, held, holding, pkcs7, ciphertext, output);
+        cbc::cbc_decrypt_update_64(cipher, chain, held, holding, pkcs7, ciphertext, output);
     }
 
     fn cfb_encrypt(

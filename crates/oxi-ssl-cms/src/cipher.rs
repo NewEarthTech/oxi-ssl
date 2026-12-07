@@ -17,10 +17,11 @@ use oxi_ssl_asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl_hash::{Digest, Sha1};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
-    Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, CbcEncryptor,
-    ChaCha20Poly1305, DesEde3, Padding, cbc_decrypt, cbc_encrypt,
+    Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, BlockCipher, CbcEncryptor,
+    ChaCha20Poly1305, DesEde3, Padding, cbc_decrypt_in_place, cbc_encrypt, cbc_encrypt_in_place,
+    pkcs7_unpadded_len,
 };
-use subtle::{Choice, ConstantTimeEq, ConstantTimeGreater};
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::ber::BerReader;
@@ -494,81 +495,83 @@ impl core::fmt::Debug for Encryptor {
 
 /// AES-CBC with the key size `key`'s length picks, run over `ciphertext`
 /// (NIST SP 800-38A section 6.2) and its padding checked (RFC 5652 section
-/// 6.3). The key goes to oxi-ssl-symm's block decryption and nowhere else;
-/// the chaining, the padding check and its release are here, every branch,
-/// index and length decided by the ciphertext's length, which is public,
-/// until [`release_padding`] shows whether the padding checks and so how
-/// long the content is, as a CBC decryption shows by failing or by its
-/// output. Not generic and kept out of line, so that
-/// `scripts/ct-scans/cms.scan` roots it.
+/// 6.3). The key goes to oxi-ssl-symm's CBC core and nowhere else, and the
+/// padding check runs there too; every branch, index and length here is
+/// decided by the ciphertext's length, which is public, until
+/// [`release_padding`] shows whether the padding checks and so how long the
+/// content is, as a CBC decryption shows by failing or by its output. Not
+/// generic and kept out of line, so that `scripts/ct-scans/cms.scan` roots
+/// it.
 #[inline(never)]
 fn cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
     let invalid = oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() };
-    let Ok(iv) = <&[u8; 16]>::try_from(iv) else {
+    let Ok(&iv) = <&[u8; 16]>::try_from(iv) else {
         return Err(invalid);
     };
-    let (blocks, rest) = ciphertext.as_chunks::<16>();
-    if blocks.is_empty() || !rest.is_empty() {
-        return Err(oxi_ssl_symm::Error::InvalidPadding);
-    }
-    let mut plain = Zeroizing::new(blocks.to_vec());
+    let mut plain = whole_blocks::<16>(ciphertext)?;
+    let mut chain = iv;
     if let Ok(key) = <&[u8; 16]>::try_from(key) {
-        Aes128::new(key).decrypt_blocks(&mut plain);
+        cbc_decrypt_in_place(&Aes128::new(key), &mut chain, &mut plain);
     } else if let Ok(key) = <&[u8; 24]>::try_from(key) {
-        Aes192::new(key).decrypt_blocks(&mut plain);
+        cbc_decrypt_in_place(&Aes192::new(key), &mut chain, &mut plain);
     } else if let Ok(key) = <&[u8; 32]>::try_from(key) {
-        Aes256::new(key).decrypt_blocks(&mut plain);
+        cbc_decrypt_in_place(&Aes256::new(key), &mut chain, &mut plain);
     } else {
         return Err(invalid);
     }
-    for (block, previous) in plain.iter_mut().zip(core::iter::once(iv).chain(blocks)) {
-        for (byte, chained) in block.iter_mut().zip(previous) {
-            *byte ^= chained;
-        }
+    unpadded(plain)
+}
+
+/// Triple-DES CBC, as [`cbc_open`]: the key goes to oxi-ssl-symm's 8-byte
+/// CBC core and nowhere else. Not generic and kept out of line, so that
+/// `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn des_cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    let (Ok(key), Ok(&iv)) = (<&[u8; 24]>::try_from(key), <&[u8; 8]>::try_from(iv)) else {
+        return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() });
+    };
+    let mut plain = whole_blocks::<8>(ciphertext)?;
+    let mut chain = iv;
+    cbc_decrypt_in_place(&DesEde3::new(key), &mut chain, &mut plain);
+    unpadded(plain)
+}
+
+/// `ciphertext` as `N`-byte blocks in a buffer wiped on drop, where CBC
+/// decrypts it in place, or the error a padded decryption gives when it is
+/// not a whole number of blocks. No blocks at all hold no padding, which
+/// the padding check refuses.
+fn whole_blocks<const N: usize>(
+    ciphertext: &[u8],
+) -> Result<Zeroizing<Vec<[u8; N]>>, oxi_ssl_symm::Error> {
+    match ciphertext.as_chunks::<N>() {
+        (blocks, []) => Ok(Zeroizing::new(blocks.to_vec())),
+        _ => Err(oxi_ssl_symm::Error::InvalidPadding),
     }
-    let (valid, pad) = padding_of(&plain[plain.len() - 1]);
-    let len =
-        release_padding(valid, pad, ciphertext.len()).ok_or(oxi_ssl_symm::Error::InvalidPadding)?;
-    // The content is the blocks' bytes without the padding, given back
-    // where they were decrypted rather than copied.
+}
+
+/// The content of the decrypted blocks `plain` without their padding, once
+/// [`release_padding`] shows that it checks, given back where it was
+/// decrypted rather than copied; when it does not, `plain` is wiped as it
+/// drops.
+fn unpadded<const N: usize>(
+    mut plain: Zeroizing<Vec<[u8; N]>>,
+) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    let (len, valid) = pkcs7_unpadded_len(plain.as_flattened(), N);
+    let len = release_padding(valid, len).ok_or(oxi_ssl_symm::Error::InvalidPadding)?;
     let mut content = core::mem::take(&mut *plain).into_flattened();
     content.truncate(len);
     Ok(content)
 }
 
-/// Whether `block` ends in PKCS #7 padding, and the padding's length: its
-/// last byte, 1 to 16, repeated that many times. Every byte is read and
-/// compared in constant time.
-fn padding_of(block: &[u8; 16]) -> (Choice, u8) {
-    let pad = block[15];
-    let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&16);
-    for (byte, from_end) in block.iter().zip((1..=16u8).rev()) {
-        let in_padding = !from_end.ct_gt(&pad);
-        valid &= !in_padding | byte.ct_eq(&pad);
-    }
-    (valid, pad)
-}
-
-/// The content's length, `len` less the padding's `pad` bytes, once the
-/// padding checks; the check ran in constant time, and decryption shows its
-/// outcome by failing and the padding's length by the content's. The one
-/// place `cbc_open` releases what it found, named declassify in
-/// `scripts/ct-scans/cms.scan`; an `Option` comes back in registers, where
-/// the scan takes a declassified value as public.
+/// The content's length without its padding, `len`, once the padding
+/// checks; the check ran in constant time, and decryption shows its outcome
+/// by failing and the padding's length by the content's. The one place
+/// [`cbc_open`] and [`des_cbc_open`] release what they found, named
+/// declassify in `scripts/ct-scans/cms.scan`; an `Option` comes back in
+/// registers, where the scan takes a declassified value as public.
 #[inline(never)]
-fn release_padding(valid: Choice, pad: u8, len: usize) -> Option<usize> {
-    bool::from(valid).then(|| len - usize::from(pad))
-}
-
-/// Triple-DES CBC, as [`cbc_open`]. Not rooted in `cms.scan`: the scanner
-/// misreads the symbol of oxi-ssl-symm's 8-byte CBC core in the riscv64
-/// build (a crate hash that reads as a crate root), so the scan cannot
-/// reach it; the core is symm-ciphers' root.
-fn des_cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
-    let (Ok(key), Ok(iv)) = (<&[u8; 24]>::try_from(key), <&[u8; 8]>::try_from(iv)) else {
-        return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() });
-    };
-    cbc_decrypt(DesEde3::new(key), iv, ciphertext, Padding::Pkcs7)
+fn release_padding(valid: Choice, len: usize) -> Option<usize> {
+    bool::from(valid).then_some(len)
 }
 
 /// The authenticated content cipher of `mode` under `key`: checks `tag`
@@ -926,7 +929,8 @@ fn des_check(cek_icv: &[u8]) -> Choice {
 
 /// CBC without padding under `cipher`, a CBC content cipher, for the
 /// password recipient's key wrap: encrypts, or decrypts when `decrypt` is
-/// set, into a buffer wiped on drop.
+/// set, in place in a copy of `data` that is wiped on drop, over
+/// oxi-ssl-symm's CBC core.
 fn cbc_raw(
     cipher: ContentCipher,
     key: &[u8],
@@ -934,24 +938,35 @@ fn cbc_raw(
     data: &[u8],
     decrypt: bool,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
-    let out = if cipher.cbc_block() == Some(8) {
-        let iv: &[u8; 8] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+    if cipher.cbc_block() == Some(8) {
         let des = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
-        if decrypt {
-            cbc_decrypt(des, iv, data, Padding::None)
-        } else {
-            cbc_encrypt(des, iv, data, Padding::None)
-        }
+        cbc_whole(&des, iv, data, decrypt)
     } else {
-        let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
         let aes = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
-        if decrypt {
-            cbc_decrypt(aes, iv, data, Padding::None)
-        } else {
-            cbc_encrypt(aes, iv, data, Padding::None)
-        }
+        cbc_whole(&aes, iv, data, decrypt)
+    }
+}
+
+/// [`cbc_raw`] over `cipher`'s `N`-byte blocks.
+fn cbc_whole<const N: usize, C: BlockCipher<N>>(
+    cipher: &C,
+    iv: &[u8],
+    data: &[u8],
+    decrypt: bool,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut chain: [u8; N] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+    let mut out = Zeroizing::new(data.to_vec());
+    let (blocks, []) = out.as_chunks_mut::<N>() else {
+        return Err(Error::Symm(oxi_ssl_symm::Error::PartialBlock {
+            len: data.len(),
+        }));
     };
-    out.map(Zeroizing::new).map_err(Error::Symm)
+    if decrypt {
+        cbc_decrypt_in_place(cipher, &mut chain, blocks);
+    } else {
+        cbc_encrypt_in_place(cipher, &mut chain, blocks);
+    }
+    Ok(out)
 }
 
 /// RFC 3211 section 2.3.1: formats `key` (its length, the complement of its
@@ -1283,27 +1298,52 @@ mod tests {
         }
     }
 
-    /// RFC 5652 section 6.3: k - (l mod k) octets, each of that value.
+    /// RFC 5652 section 6.3: content padded with k - (l mod k) octets, each
+    /// of that value, decrypts to the content without them, and every other
+    /// ending of the last block is refused as a bad decryption, under AES
+    /// and Triple-DES alike: each last byte from 0 to 255, and each padding
+    /// byte but the last changed in turn.
     #[test]
-    fn the_padding_check_takes_exactly_the_pkcs7_endings() {
-        for pad in 0..=255u8 {
-            let mut block = [0x5a; 16];
-            let n = usize::from(pad).min(16);
-            block[16 - n.max(1)..].fill(pad);
-            let (valid, len) = padding_of(&block);
-            assert_eq!(bool::from(valid), (1..=16).contains(&pad), "{pad}");
-            assert_eq!(len, pad);
-            if (1..=16).contains(&pad) {
-                for at in 16 - n..16 {
-                    let mut changed = block;
-                    changed[at] ^= 0x01;
-                    assert!(!bool::from(padding_of(&changed).0), "{pad} {at}");
+    fn cbc_content_decrypts_exactly_the_pkcs7_endings() {
+        for cipher in [ContentCipher::Aes192Cbc, ContentCipher::DesEde3Cbc] {
+            let block = cipher.iv_len();
+            let key = vec![7; cipher.key_len()];
+            let iv = vec![3; block];
+            let parameters = cipher
+                .parameters(&cipher.identifier(&iv))
+                .expect("parameters");
+            let open = |plain: &[u8]| {
+                let ciphertext = cbc_raw(cipher, &key, &iv, plain, false).expect("encrypts");
+                cipher
+                    .decrypt(&key, &parameters, b"", &ciphertext, b"")
+                    .map(|content| content.to_vec())
+            };
+            for pad in 0..=255u8 {
+                let n = usize::from(pad).clamp(1, block);
+                let mut plain = vec![0x5a; 2 * block];
+                plain[2 * block - n..].fill(pad);
+                if (1..=block).contains(&usize::from(pad)) {
+                    let content = plain[..2 * block - usize::from(pad)].to_vec();
+                    assert_eq!(open(&plain), Ok(content), "{} {pad}", cipher.name());
+                    for at in 2 * block - n..2 * block - 1 {
+                        let mut changed = plain.clone();
+                        changed[at] ^= 0x01;
+                        assert_eq!(open(&changed), Err(Error::BadDecrypt), "{pad} {at}");
+                    }
+                } else {
+                    assert_eq!(open(&plain), Err(Error::BadDecrypt), "{pad}");
+                    // Every byte holding the value, so only the block size
+                    // rules it out.
+                    assert_eq!(open(&vec![pad; 2 * block]), Err(Error::BadDecrypt), "{pad}");
                 }
-                if n < 16 {
-                    let mut before = block;
-                    before[15 - n] = pad;
-                    assert!(bool::from(padding_of(&before).0), "{pad}");
-                }
+            }
+            for len in [0, 1, block - 1, block + 1] {
+                assert_eq!(
+                    cipher.decrypt(&key, &parameters, b"", &vec![0; len], b""),
+                    Err(Error::BadDecrypt),
+                    "{} bytes",
+                    len
+                );
             }
         }
     }
