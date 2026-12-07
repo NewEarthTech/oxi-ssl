@@ -76,3 +76,5 @@
 {"name": "crl-verify-then-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "kdf-out-dir-no-keylen", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "pkcs12-read-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "x509-extfile-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "x509-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
