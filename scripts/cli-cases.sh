@@ -1420,6 +1420,35 @@ EOF2
   : >"$dir/empty.p12"
 }
 
+# ocsp_fixtures DIR: the files the ocsp cases read, copied from the OCSP
+# fixtures of scripts/ocsp-fixtures.sh as the 4.1.1 folder holds them, so
+# recording again makes the same files: the Ed25519 root (ca), a second
+# root (ca2) and ca-bundle.pem, the intermediate (int), the leaves 16 to
+# 18, delegated responders and their keys, index.txt, requests, responses
+# signed by -index runs, and crafted ones. Every response either has no
+# nextUpdate or one in 2036, so the cases verify alike until then.
+ocsp_fixtures() {
+  local dir=$1 src=crates/oxi-ssl-conformance/vectors/oracle/4.1.1/ocsp file
+  mkdir -p "$dir/certs" "$dir/keys" "$dir/requests" "$dir/responses/status" "$dir/responses/family" "$dir/crafted"
+  for file in ca ca2 ca-bundle int leaf16 leaf17 leaf18 resp-ED25519 resp-RSA resp-P-256 noeku anyeku nocheck other; do
+    cp "$src/certs/$file.pem" "$dir/certs/"
+  done
+  for file in ca resp-ED25519 resp-RSA resp-P-256; do
+    cp "$src/keys/$file.pem" "$dir/keys/"
+  done
+  for file in plain no-nonce signed signed-other three sha512; do
+    cp "$src/requests/$file.der" "$dir/requests/"
+  done
+  for file in ca ca-nonce ca-no-nonce ndays all deleg deleg-key deleg-nocerts noeku anyeku nocheck other rcid256 \
+    sha256 status/00 status/01 status/04 family/ED25519 family/ML-DSA-44; do
+    cp "$src/responses/$file.der" "$dir/responses/$file.der"
+  done
+  for file in bad-signature revoked-reason-7 certid-no-params critical-false-signed-der; do
+    cp "$src/crafted/$file.der" "$dir/crafted/"
+  done
+  cp "$src/inputs/index.txt" "$dir/index.txt"
+}
+
 # session_fixtures DIR: the session files the sess_id cases read, written
 # once by each oracle's `s_client -sess_out` and kept as written, as they
 # hold random session IDs, secrets, tickets, and start times. For each
@@ -1622,6 +1651,7 @@ if [ -n "$fixtures" ]; then
   session_fixtures "$fixtures/sessions"
   cms_fixtures "$fixtures/cms" </dev/null
   pkcs12_fixtures "$fixtures/pkcs12" </dev/null
+  ocsp_fixtures "$fixtures/ocsp"
   exit 0
 fi
 
@@ -1635,6 +1665,7 @@ x509_fixtures "$work/x509" "$work/keys" </dev/null
 session_fixtures "$work/sessions"
 cms_fixtures "$work/cms" </dev/null
 pkcs12_fixtures "$work/pkcs12" </dev/null
+ocsp_fixtures "$work/ocsp"
 "$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
   -sigfile "$work/keys/P-256.sig" >/dev/null
 rust-anything app record "$work" --no-traps \
@@ -1646,6 +1677,7 @@ rust-anything app record "$work" --no-traps \
   --fresh sessions \
   --fresh cms \
   --fresh pkcs12 \
+  --fresh ocsp \
   --normalize "rand=$rand_regex" \
   --normalize "stack=$stack_regex" \
   --normalize "stack-inner=$stack_inner_regex" \

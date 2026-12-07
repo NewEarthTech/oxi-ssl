@@ -24,6 +24,7 @@ pub mod certtext;
 pub mod commands;
 pub mod config;
 pub mod dn;
+pub mod http;
 pub mod keys;
 pub mod mime;
 pub mod net;

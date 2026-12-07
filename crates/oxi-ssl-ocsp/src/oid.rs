@@ -25,6 +25,9 @@ pub const SERVICE_LOCATOR: ObjectIdentifier = ObjectIdentifier::from_dotted("1.3
 pub const OCSP_SIGNING: ObjectIdentifier = ObjectIdentifier::from_dotted("1.3.6.1.5.5.7.3.9");
 /// id-ce-invalidityDate, a SingleResponse extension (section 4.4.7).
 pub const INVALIDITY_DATE: ObjectIdentifier = ObjectIdentifier::from_dotted("2.5.29.24");
+/// id-ce-holdInstructionCode (RFC 5280 section 5.3.2), which `openssl
+/// ocsp -index` adds to a certificate on hold.
+pub const HOLD_INSTRUCTION: ObjectIdentifier = ObjectIdentifier::from_dotted("2.5.29.23");
 
 /// The digests a CertID names, by object identifier.
 const DIGESTS: [(Digest, ObjectIdentifier, &str); 11] = [

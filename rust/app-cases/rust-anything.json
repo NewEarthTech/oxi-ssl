@@ -2197,6 +2197,96 @@
     "mac-unknown-name": [
       "stderr"
     ],
+    "ocsp-index-rmd-eddsa": [
+      "stderr"
+    ],
+    "ocsp-index-rsigopt-bogus": [
+      "stderr"
+    ],
+    "ocsp-index-rsigopt-eddsa": [
+      "stderr"
+    ],
+    "ocsp-index-wrong-key": [
+      "stderr"
+    ],
+    "ocsp-refuse-cafile-missing": [
+      "stderr"
+    ],
+    "ocsp-refuse-issuer-key": [
+      "stderr"
+    ],
+    "ocsp-refuse-rcid": [
+      "stderr"
+    ],
+    "ocsp-refuse-reqin-garbage": [
+      "stderr"
+    ],
+    "ocsp-refuse-reqin-missing": [
+      "stderr"
+    ],
+    "ocsp-refuse-respin-garbage": [
+      "stderr"
+    ],
+    "ocsp-refuse-respin-missing": [
+      "stderr"
+    ],
+    "ocsp-refuse-rmd": [
+      "stderr"
+    ],
+    "ocsp-refuse-serial-abc": [
+      "stderr"
+    ],
+    "ocsp-refuse-shake": [
+      "stderr"
+    ],
+    "ocsp-refuse-signer-wrong-key": [
+      "stderr"
+    ],
+    "ocsp-refuse-unknown": [
+      "stderr"
+    ],
+    "ocsp-refuse-url-case": [
+      "stderr"
+    ],
+    "ocsp-refuse-url-port": [
+      "stderr"
+    ],
+    "ocsp-refuse-url-scheme": [
+      "stderr"
+    ],
+    "ocsp-verify-anyeku": [
+      "stderr"
+    ],
+    "ocsp-verify-bad-signature": [
+      "stderr"
+    ],
+    "ocsp-verify-ca-attime": [
+      "stderr"
+    ],
+    "ocsp-verify-ca-other-root": [
+      "stderr"
+    ],
+    "ocsp-verify-deleg-nocerts": [
+      "stderr"
+    ],
+    "ocsp-verify-noeku": [
+      "stderr"
+    ],
+    "ocsp-verify-other": [
+      "stderr"
+    ],
+    "ocsp-verify-other-trusted": [
+      "stderr"
+    ],
+    "ocsp-verify-purpose": [
+      "stderr"
+    ],
+    "ocsp-verify-status-00": [
+      "stderr"
+    ],
+    "ocsp-verify-status-01-ignore-err": [
+      "stderr"
+    ],
     "pkcs12-export-caname-outside-bmp": [
       "stderr"
     ],
@@ -4009,7 +4099,8 @@
     "x509",
     "sessions",
     "cms",
-    "pkcs12"
+    "pkcs12",
+    "ocsp"
   ],
   "recorded": [
     "dgst-sha1",
@@ -9790,6 +9881,110 @@
     "kdf-srtpkdf-properties-cipher",
     "kdf-srtpkdf-srtcp-salt",
     "kdf-srtpkdf-srtcp-auth",
-    "kdf-srtpkdf-aria-ctr"
+    "kdf-srtpkdf-aria-ctr",
+    "ocsp-verify-ca",
+    "ocsp-verify-ca-other-root",
+    "ocsp-verify-ca-noverify",
+    "ocsp-verify-ca-attime",
+    "ocsp-verify-ca-no-intern",
+    "ocsp-verify-ca-nonce-missing",
+    "ocsp-verify-ndays",
+    "ocsp-verify-all",
+    "ocsp-verify-deleg",
+    "ocsp-verify-deleg-key",
+    "ocsp-verify-deleg-nocerts",
+    "ocsp-verify-deleg-nocerts-verify-other",
+    "ocsp-verify-deleg-nocerts-vafile",
+    "ocsp-verify-noeku",
+    "ocsp-verify-noeku-no-cert-checks",
+    "ocsp-verify-anyeku",
+    "ocsp-verify-nocheck",
+    "ocsp-verify-other",
+    "ocsp-verify-other-trusted",
+    "ocsp-verify-rcid256",
+    "ocsp-verify-sha256",
+    "ocsp-verify-family-ed25519",
+    "ocsp-verify-family-ml-dsa-44",
+    "ocsp-verify-bad-signature",
+    "ocsp-verify-bad-signature-no-signature-verify",
+    "ocsp-verify-reason-7",
+    "ocsp-verify-certid-no-params",
+    "ocsp-verify-critical-false",
+    "ocsp-verify-purpose",
+    "ocsp-verify-no-cert-verify",
+    "ocsp-verify-trust-other",
+    "ocsp-verify-nonce-mismatch",
+    "ocsp-verify-nonce-warning",
+    "ocsp-verify-status-01",
+    "ocsp-verify-status-04",
+    "ocsp-verify-status-00",
+    "ocsp-verify-status-01-ignore-err",
+    "ocsp-verify-out",
+    "ocsp-text-response",
+    "ocsp-text-response-all",
+    "ocsp-text-both",
+    "ocsp-text-request-signed",
+    "ocsp-text-request-signed-other",
+    "ocsp-text-request-sha512",
+    "ocsp-respout-copy",
+    "ocsp-reqout-copy",
+    "ocsp-build-serial",
+    "ocsp-build-cert-digests",
+    "ocsp-build-two-issuers",
+    "ocsp-build-signed",
+    "ocsp-build-signed-other",
+    "ocsp-build-signed-no-certs",
+    "ocsp-build-resign-reqin",
+    "ocsp-refuse-no-work",
+    "ocsp-refuse-issuer-only",
+    "ocsp-refuse-cert-before-issuer",
+    "ocsp-refuse-serial-before-issuer",
+    "ocsp-refuse-serial-abc",
+    "ocsp-refuse-serial-empty",
+    "ocsp-refuse-issuer-key",
+    "ocsp-refuse-issuer-missing",
+    "ocsp-refuse-cert-missing",
+    "ocsp-refuse-shake",
+    "ocsp-refuse-unknown",
+    "ocsp-refuse-signer-missing",
+    "ocsp-refuse-signer-no-key",
+    "ocsp-refuse-signer-wrong-key",
+    "ocsp-refuse-reqin-missing",
+    "ocsp-refuse-reqin-garbage",
+    "ocsp-refuse-respin-missing",
+    "ocsp-refuse-respin-garbage",
+    "ocsp-refuse-cafile-missing",
+    "ocsp-refuse-vafile-missing",
+    "ocsp-refuse-url-scheme",
+    "ocsp-refuse-url-case",
+    "ocsp-refuse-url-port",
+    "ocsp-refuse-url-alone",
+    "ocsp-refuse-host-alone",
+    "ocsp-refuse-port-alone",
+    "ocsp-refuse-header",
+    "ocsp-refuse-validity-period",
+    "ocsp-refuse-status-age",
+    "ocsp-refuse-status-age-range",
+    "ocsp-refuse-timeout",
+    "ocsp-refuse-rcid",
+    "ocsp-refuse-rmd",
+    "ocsp-refuse-extra",
+    "ocsp-refuse-flag-value",
+    "ocsp-index-no-ca",
+    "ocsp-index-ca-missing",
+    "ocsp-index-rsigner-missing",
+    "ocsp-index-rother-missing",
+    "ocsp-index-rkey-missing",
+    "ocsp-index-no-rkey",
+    "ocsp-index-no-request",
+    "ocsp-index-wrong-key",
+    "ocsp-index-rmd-eddsa",
+    "ocsp-index-rsigopt-eddsa",
+    "ocsp-index-rsigopt-bogus",
+    "ocsp-index-bad-date",
+    "ocsp-index-bad-line",
+    "ocsp-index-twice",
+    "ocsp-index-name-twice",
+    "ocsp-index-blank-line"
   ]
 }

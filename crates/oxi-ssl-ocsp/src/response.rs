@@ -173,6 +173,27 @@ impl RevocationReason {
         }
     }
 
+    /// The name OpenSSL prints for the reason: `keyCompromise`,
+    /// `cACompromise`, `removeFromCRL`, and the rest, or `(UNKNOWN)` for a
+    /// code RFC 5280 does not name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Named(reason) => match reason {
+                CrlReason::Unspecified => "unspecified",
+                CrlReason::KeyCompromise => "keyCompromise",
+                CrlReason::CaCompromise => "cACompromise",
+                CrlReason::AffiliationChanged => "affiliationChanged",
+                CrlReason::Superseded => "superseded",
+                CrlReason::CessationOfOperation => "cessationOfOperation",
+                CrlReason::CertificateHold => "certificateHold",
+                CrlReason::RemoveFromCrl => "removeFromCRL",
+                CrlReason::PrivilegeWithdrawn => "privilegeWithdrawn",
+                CrlReason::AaCompromise => "aACompromise",
+            },
+            Self::Unnamed(_) => "(UNKNOWN)",
+        }
+    }
+
     fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         Ok(Self::from_code(read_enumerated(reader)?))
     }

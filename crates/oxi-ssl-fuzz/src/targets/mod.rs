@@ -12,6 +12,7 @@ mod handshake12;
 mod keys;
 mod mime;
 mod ocsp;
+mod ocsp_responder;
 mod pem;
 mod pkcs12;
 mod request;
@@ -372,6 +373,19 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: ocsp::run,
+    },
+    Target {
+        name: "ocsp-responder",
+        about: "what ocsp -port reads from a client: the HTTP request under the server's bounds, the OCSP request in it written back, and its answer from the fixtures' CA read back with one status per CertID and the nonce copied",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/ocsp-responder/*"],
+        generate: ocsp_responder::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: ocsp_responder::run,
     },
     Target {
         name: "request",

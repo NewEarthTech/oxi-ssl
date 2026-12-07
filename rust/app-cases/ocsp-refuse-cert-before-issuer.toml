@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-cert", "ocsp/certs/leaf16.pem"]
+status.code = 1
+fs.sandbox = true

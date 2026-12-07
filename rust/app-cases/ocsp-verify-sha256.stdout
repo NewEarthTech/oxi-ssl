@@ -1,0 +1,8 @@
+ocsp/certs/leaf16.pem: good
+	This Update: Dec  7 01:02:23 2026 GMT
+ocsp/certs/leaf17.pem: revoked
+	This Update: Dec  7 01:02:23 2026 GMT
+	Reason: keyCompromise
+	Revocation Time: Mar  1 00:00:00 2026 GMT
+ocsp/certs/leaf18.pem: ERROR: No Status found.
+[..]

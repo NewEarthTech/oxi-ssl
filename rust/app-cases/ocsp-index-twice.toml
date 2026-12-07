@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["ocsp", "-index", "bad.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"]
+status.code = 1
+fs.sandbox = true
+fs.base = "ocsp-index-twice.in"

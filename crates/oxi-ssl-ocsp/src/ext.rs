@@ -3,32 +3,18 @@
 
 use alloc::vec::Vec;
 
-use oxi_ssl_asn1::{ObjectIdentifier, OctetString, Reader, Tag, Writer};
-use oxi_ssl_x509::Extension;
+use oxi_ssl_asn1::{ObjectIdentifier, Reader, Tag, Writer};
+use oxi_ssl_x509::{Extension, Extensions};
 
 use crate::{Error, oid};
 
-/// Reads `Extensions ::= SEQUENCE OF Extension` inside its explicit tag.
-///
-/// OpenSSL reads an extension list as a plain sequence: an extension may
-/// appear twice and its critical flag may be written out as FALSE, so
-/// this reads both, and an empty list, which RFC 5280's `SIZE (1..MAX)`
+/// Reads `Extensions ::= SEQUENCE OF Extension` inside its explicit tag,
+/// as OpenSSL reads an OCSP extension list ([`Extensions::decode_list`]):
+/// an extension may appear twice and its critical flag may be written out
+/// as FALSE, and the list may be empty, which RFC 5280's `SIZE (1..MAX)`
 /// forbids.
 pub(crate) fn decode(reader: &mut Reader<'_>, max: usize) -> Result<Vec<Extension>, Error> {
-    let mut sequence = reader.read_sequence()?;
-    let mut list = Vec::new();
-    while !sequence.is_empty() {
-        if list.len() == max {
-            return Err(Error::TooManyExtensions);
-        }
-        let mut fields = sequence.read_sequence()?;
-        let oid: ObjectIdentifier = fields.read()?;
-        let critical = fields.read_optional::<bool>()?.unwrap_or(false);
-        let value: OctetString<'_> = fields.read()?;
-        fields.finish()?;
-        list.push(Extension::new(oid, critical, value.as_bytes().to_vec())?);
-    }
-    Ok(list)
+    Ok(Extensions::decode_list(reader, max)?)
 }
 
 /// Writes a list inside `[number] EXPLICIT`, or nothing for an empty one.
@@ -36,19 +22,7 @@ pub(crate) fn encode(writer: &mut Writer, number: u32, list: &[Extension]) {
     if list.is_empty() {
         return;
     }
-    writer.explicit(number, |w| {
-        w.sequence(|w| {
-            for extension in list {
-                w.sequence(|w| {
-                    w.write(extension.oid());
-                    if extension.critical() {
-                        w.write(&true);
-                    }
-                    w.write(&OctetString::new(extension.value()));
-                });
-            }
-        });
-    });
+    writer.explicit(number, |w| Extensions::encode_list(w, list));
 }
 
 /// The first extension with `oid` in `list`, as OpenSSL looks one up.

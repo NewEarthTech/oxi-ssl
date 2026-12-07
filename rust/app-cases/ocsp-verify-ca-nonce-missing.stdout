@@ -1,0 +1,5 @@
+ocsp/certs/leaf16.pem: good
+	This Update: Dec  7 01:02:22 2026 GMT
+ocsp/certs/leaf17.pem: ERROR: No Status found.
+ocsp/certs/leaf18.pem: ERROR: No Status found.
+[..]

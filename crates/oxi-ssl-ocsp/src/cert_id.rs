@@ -22,7 +22,7 @@ pub struct CertId {
     hash_parameters: Option<Vec<u8>>,
     issuer_name_hash: Vec<u8>,
     issuer_key_hash: Vec<u8>,
-    serial_number: Vec<u8>,
+    serial_number: SerialNumber,
 }
 
 /// The hash of `data` under a CertID digest.
@@ -62,10 +62,14 @@ impl CertId {
     /// for, such as SHAKE256, and [`Error::Der`] when the issuer's key
     /// does not read.
     pub fn new(digest: Digest, issuer: &Certificate, serial: &SerialNumber) -> Result<Self, Error> {
-        Self::with_serial(digest, issuer, serial.as_bytes().to_vec())
+        Self::with_serial(digest, issuer, serial.clone())
     }
 
-    fn with_serial(digest: Digest, issuer: &Certificate, serial: Vec<u8>) -> Result<Self, Error> {
+    fn with_serial(
+        digest: Digest,
+        issuer: &Certificate,
+        serial: SerialNumber,
+    ) -> Result<Self, Error> {
         let oid = oid::digest_oid(digest).ok_or(Error::UnsupportedDigest)?;
         let mut writer = Writer::new();
         writer.write(&Null);
@@ -118,9 +122,9 @@ impl CertId {
         &self.issuer_key_hash
     }
 
-    /// The serial number's INTEGER contents octets: big-endian two's
-    /// complement, as read.
-    pub fn serial_number(&self) -> &[u8] {
+    /// The serial number, as read: zero, negative, and long ones
+    /// included.
+    pub fn serial_number(&self) -> &SerialNumber {
         &self.serial_number
     }
 
@@ -179,7 +183,7 @@ impl CertId {
             hash_parameters,
             issuer_name_hash: issuer_name_hash.as_bytes().to_vec(),
             issuer_key_hash: issuer_key_hash.as_bytes().to_vec(),
-            serial_number: serial.as_bytes().to_vec(),
+            serial_number: SerialNumber::from_integer(serial),
         })
     }
 
@@ -194,7 +198,7 @@ impl CertId {
             });
             w.write(&OctetString::new(&self.issuer_name_hash));
             w.write(&OctetString::new(&self.issuer_key_hash));
-            w.element(Tag::INTEGER, &self.serial_number);
+            w.element(Tag::INTEGER, self.serial_number.as_bytes());
         });
     }
 }

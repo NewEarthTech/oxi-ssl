@@ -1,0 +1,653 @@
+//! `oxi-ssl ocsp` against every oracle: the offline forms run by both
+//! binaries over OCSP part 1's fixtures, and the live pairings over
+//! loopback, oxi-ssl's client against the oracle's responder and the
+//! oracle's client against oxi-ssl's.
+//!
+//! Offline, each command line runs under the oracle and under oxi-ssl in
+//! the fixture folder, and the exit code, stdout and stderr must match
+//! once the oracle's error-stack lines are dropped (oxi-ssl prints none).
+//! A responder's output holds the time it ran, so its dates are masked,
+//! and so are signature dumps, which 3.5.10 lays out 18 octets to a line
+//! and which change with the time signed. 3.5.10 also words two things
+//! otherwise than 4.1.1, the parity target: "Could not find" where 4.1.1
+//! says "Could not find or decode", and an EC key's size without its
+//! security level; against it those lines are compared in its words.
+//! Every verdict of
+//! `verdicts.tsv` (part 1's 254 `-respin` runs) is among the lines.
+//!
+//! Live, each scenario runs three ways per oracle: the oracle on both
+//! sides (the reference), oxi-ssl's client against the oracle's
+//! responder, and the oracle's client against oxi-ssl's responder. Each
+//! server listens on a port of its own choosing (`-port 0`), which its
+//! `ACCEPT` line names, and serves `-nrequest` requests. The clients'
+//! output, dates masked, and the servers' stderr and exit codes must
+//! match the reference. Every process runs under a deadline and is
+//! stopped by its handle.
+//!
+//! [`DIFFERENCES`] lists what oxi-ssl prints otherwise, with its rule
+//! (docs/research/cli-ocsp.md); the test fails when one no longer
+//! differs. The binary is built as in cli_dgst.rs.
+
+#![forbid(unsafe_code)]
+
+use std::ffi::OsStr;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::OnceLock;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use oxi_ssl_conformance::{kat::vectors_dir, oracles};
+
+/// How long any process may run.
+const DEADLINE: Duration = Duration::from_secs(90);
+
+/// A place oxi-ssl prints otherwise than the oracles, by a rule.
+struct Difference {
+    /// The command line, as in [`OFFLINE`].
+    args: &'static str,
+    rule: &'static str,
+}
+
+const DIFFERENCES: &[Difference] = &[Difference {
+    args: "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -resp_text -rcid sha256",
+    rule: "-rcid: the oracles write serial number 0 in each CertID they hash again; oxi-ssl keeps the request's (RFC 6960 section 4.1.1)",
+}];
+
+/// Command lines beyond the verdicts: printing, building, refusals, and the
+/// index responder offline.
+const OFFLINE: &[&str] = &[
+    "-respin responses/ca.der -text -noverify",
+    "-respin responses/all.der -resp_text -noverify",
+    "-respin responses/family/ML-DSA-44.der -resp_text -noverify",
+    "-respin crafted/revoked-reason-7.der -resp_text -noverify",
+    "-respin crafted/single-extension.der -resp_text -noverify",
+    "-reqin requests/signed.der -req_text",
+    "-reqin requests/signed-other.der -req_text",
+    "-reqin requests/plain.der -req_text",
+    "-reqin requests/sha512.der -req_text",
+    "-issuer certs/ca.pem -serial 0x10 -no_nonce -req_text",
+    "-issuer certs/ca.pem -serial -5 -no_nonce -req_text",
+    "-issuer certs/ca.pem -sha256 -serial 16 -cert certs/leaf17.pem -sha512 -serial 18 -no_nonce -req_text",
+    "-issuer certs/ca.pem -serial 16 -no_nonce -signer certs/resp-ED25519.pem -signkey keys/resp-ED25519.pem -req_text",
+    "-issuer certs/ca.pem -serial 16 -no_nonce -signer certs/resp-ED25519.pem -signkey keys/resp-ED25519.pem -sign_other certs/int.pem -req_text",
+    "-issuer certs/ca.pem -serial 16 -no_nonce -signer certs/resp-ED25519.pem -signkey keys/resp-ED25519.pem -no_certs -req_text",
+    "-reqin requests/no-nonce.der -signer certs/resp-ED25519.pem -signkey keys/resp-ED25519.pem -req_text",
+    "-issuer certs/ca.pem -serial abc",
+    "-issuer certs/ca.pem -serial 1x",
+    "-cert certs/leaf16.pem",
+    "-serial 16",
+    "-issuer keys/ca.pem",
+    "-issuer nosuch.pem",
+    "-issuer certs/ca.pem -cert nosuch.pem",
+    "-issuer certs/ca.pem -shake256 -serial 16 -no_nonce",
+    "-issuer certs/ca.pem -nosuch -serial 1",
+    "-issuer certs/ca.pem -serial 16 -signer certs/resp-RSA.pem -signkey keys/resp-P-256.pem -no_nonce",
+    "-issuer certs/ca.pem -serial 16 -no_nonce -signer nosuch.pem",
+    "-issuer certs/ca.pem -serial 16 -no_nonce -signer certs/resp-RSA.pem",
+    "-respin crafted/stale.der -CAfile certs/ca.pem -issuer certs/ca.pem -cert certs/leaf16.pem -cert certs/leaf17.pem",
+    "-respin crafted/stale.der -CAfile certs/ca.pem -issuer certs/ca.pem -cert certs/leaf16.pem -validity_period 0x7fffffff -no_nonce",
+    "-respin responses/ndays.der -CAfile certs/ca.pem -issuer certs/ca.pem -cert certs/leaf16.pem -status_age 1 -no_nonce",
+    "-respin responses/status/01.der -resp_text -respout /dev/null",
+    "-respin responses/status/01.der -ignore_err -noverify",
+    "-respin responses/status/00.der -resp_text -noverify",
+    "-reqin requests/plain.der -respin responses/ca.der -CAfile certs/ca.pem",
+    "-reqin requests/plain.der -respin responses/ca-no-nonce.der -CAfile certs/ca.pem -issuer certs/ca.pem -cert certs/leaf16.pem",
+    "-reqin nosuch.der",
+    "-reqin certs/ca.pem",
+    "-respin nosuch.der",
+    "-respin certs/ca.pem",
+    "-respin responses/ca.der -noverify -respout /nonexistent/r",
+    "-out /nonexistent/x -respin responses/ca.der",
+    "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile x10 -respin responses/ca.der -noverify",
+    "-issuer certs/ca.pem -serial 16 -no_nonce -VAfile x8 -respin responses/ca.der",
+    "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile x10 -reqout /dev/null",
+    "-url ftp://x/",
+    "-url HTTP://x/",
+    "-url http://x:70000/",
+    "-issuer certs/ca.pem -serial 16 -header foo -url http://127.0.0.1:1/",
+    "-url http://127.0.0.1:1/",
+    "-host 127.0.0.1:1",
+    "-port 1",
+    "-validity_period abc -respin responses/ca.der -noverify",
+    "-validity_period -1 -respin responses/ca.der -noverify",
+    "-status_age 0 -respin responses/ca.der -noverify",
+    "-status_age 2147483648 -respin responses/ca.der -noverify",
+    "-timeout 0 -respin responses/ca.der -noverify",
+    "-rcid nosuch -respin responses/ca.der -noverify",
+    "-respin responses/ca.der -noverify extra",
+    "",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/plain.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/all.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/three.der -text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/mixed.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -serial 17 -serial 99 -no_nonce -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -resp_text -resp_key_id",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -resp_text -resp_no_certs",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-ED25519.pem -rkey keys/resp-ED25519.pem -rother certs/int.pem -issuer certs/ca.pem -serial 16 -no_nonce -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -resp_text -nmin 5",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -resp_text -ndays 1 -nmin 30",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -resp_text -rcid sha256",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -rmd sha256 -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-P-256.pem -rkey keys/resp-P-256.pem -issuer certs/ca.pem -serial 16 -no_nonce -rmd sha384 -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-P-256.pem -rkey keys/resp-P-256.pem -issuer certs/ca.pem -serial 16 -no_nonce -rmd shake256 -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-P-256.pem -rkey keys/resp-P-256.pem -issuer certs/ca.pem -serial 16 -no_nonce -rsigopt nonce-type:1 -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-RSA.pem -rkey keys/resp-RSA.pem -issuer certs/ca.pem -serial 16 -no_nonce -rsigopt rsa_padding_mode:pss -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-ED25519.pem -rkey keys/resp-ED25519.pem -issuer certs/ca.pem -serial 16 -no_nonce -rsigopt nonce-type:1 -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-ML-DSA-44.pem -rkey keys/resp-ML-DSA-44.pem -issuer certs/ca.pem -serial 16 -no_nonce -rsigopt deterministic:1 -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-P-256.pem -rkey keys/resp-P-256.pem -issuer certs/ca.pem -serial 16 -no_nonce -rsigopt bogus:1 -resp_text",
+    "-index inputs/index.txt -CA certs/ca2.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -resp_text",
+    "-index inputs/index.txt -CA certs/ca-bundle.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/resp-RSA.pem -issuer certs/ca.pem -serial 16 -no_nonce",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -issuer certs/ca.pem -serial 16",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner nosuch.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey nosuch.pem -rother nosuch2.pem -issuer certs/ca.pem -serial 16",
+    "-index inputs/index.txt -CA nosuch.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16",
+    "-index inputs/index.txt -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16",
+    "-index nosuch.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -badsig -respout /dev/null",
+];
+
+/// The `oxi-ssl` binary, built on first use as cli_dgst.rs builds it.
+fn oxi_ssl() -> &'static Path {
+    static BINARY: OnceLock<PathBuf> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .parent()
+            .unwrap_or_else(|| panic!("{}: no target folder", env!("CARGO_TARGET_TMPDIR")));
+        let exe = std::env::current_exe().unwrap_or_else(|err| panic!("current_exe: {err}"));
+        let dir = exe
+            .ancestors()
+            .find(|dir| dir.parent() == Some(target))
+            .unwrap_or_else(|| panic!("{} is not under {}", exe.display(), target.display()));
+        let profile = match dir.file_name().and_then(OsStr::to_str) {
+            Some("debug") | None => "test",
+            Some(other) => other,
+        };
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--quiet", "--profile", profile])
+            .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
+            .status()
+            .unwrap_or_else(|err| panic!("cargo build: {err}"));
+        assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
+        let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
+        assert!(binary.is_file(), "{} was not built", binary.display());
+        binary
+    })
+}
+
+/// OCSP part 1's fixture folder.
+fn fixtures() -> PathBuf {
+    vectors_dir().join("oracle").join("4.1.1").join("ocsp")
+}
+
+/// A command in the fixture folder, with no configuration and no proxy.
+fn command(program: &Path, args: &[String]) -> Command {
+    let mut command = Command::new(program);
+    command
+        .arg("ocsp")
+        .args(args)
+        .current_dir(fixtures())
+        .env("OPENSSL_CONF", "/dev/null")
+        .env("LC_ALL", "C")
+        .env("no_proxy", "127.0.0.1")
+        .env_remove("http_proxy")
+        .env_remove("HTTP_PROXY")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// Reads a pipe to its end on a thread of its own.
+fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        bytes
+    })
+}
+
+/// Waits for `child` to end, killing it past the deadline.
+fn wait(child: &mut Child) -> std::process::ExitStatus {
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().expect("wait") {
+            return status;
+        }
+        if started.elapsed() > DEADLINE {
+            let _ = child.kill();
+            return child.wait().expect("wait");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Runs `program ocsp args` to its end under the deadline.
+fn run(program: &Path, args: &[String]) -> Output {
+    let mut child = command(program, args).spawn().expect("spawns");
+    let stdout = drain(child.stdout.take().expect("stdout"));
+    let stderr = drain(child.stderr.take().expect("stderr"));
+    let status = wait(&mut child);
+    Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    }
+}
+
+/// Whether `line` is one of the oracle's error-stack lines.
+fn is_stack(line: &str) -> bool {
+    line.split_once(":error:")
+        .is_some_and(|(head, _)| !head.is_empty() && head.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Whether `line` is a line of a signature or key dump: hex pairs joined
+/// by colons, or the last pair alone.
+fn is_dump(line: &str) -> bool {
+    let trimmed = line.trim();
+    let pair = |text: &str| text.len() == 2 && text.bytes().all(|b| b.is_ascii_hexdigit());
+    pair(trimmed)
+        || (trimmed.contains(':') && trimmed.split(':').all(|part| part.is_empty() || pair(part)))
+}
+
+/// Text with the oracle's error-stack lines dropped and, when `mask`,
+/// dates and dumps replaced; `legacy` puts 4.1.1's wording in 3.5.10's.
+fn clean(bytes: &[u8], mask: bool, legacy: bool) -> String {
+    String::from_utf8_lossy(bytes)
+        .split_inclusive('\n')
+        .filter(|line| !is_stack(line) && !(mask && is_dump(line)))
+        .map(|line| {
+            let line = if mask {
+                mask_dates(line)
+            } else {
+                line.to_string()
+            };
+            if !legacy {
+                return line;
+            }
+            let line = line.replace("Could not find or decode ", "Could not find ");
+            match line.find(" bit field, ") {
+                Some(at) => format!("{} bit)\n", &line[..at]),
+                None => line,
+            }
+        })
+        .collect()
+}
+
+/// Each `Mmm dd hh:mm:ss yyyy GMT` replaced by `DATE`.
+fn mask_dates(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find(" GMT") {
+        let start = at.saturating_sub(20);
+        let candidate = rest.as_bytes().get(start..at).unwrap_or_default();
+        if candidate.len() == 20 && candidate[3] == b' ' && candidate[9] == b':' {
+            out.push_str(&rest[..start]);
+            out.push_str("DATE");
+        } else {
+            out.push_str(&rest[..at + 4]);
+        }
+        rest = &rest[at + 4..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn words(line: &str) -> Vec<String> {
+    line.split_whitespace().map(String::from).collect()
+}
+
+/// Every offline command line: the verdicts, then [`OFFLINE`].
+fn offline_lines() -> Vec<String> {
+    let verdicts = std::fs::read_to_string(fixtures().join("verdicts.tsv")).expect("verdicts");
+    verdicts
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            Some(format!("-respin {} {}", fields.next()?, fields.next()?))
+        })
+        .chain(OFFLINE.iter().map(|line| (*line).to_string()))
+        .collect()
+}
+
+#[test]
+fn offline_runs_match_both_oracles() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no oracle");
+        return;
+    }
+    let lines = offline_lines();
+    let mut failures = Vec::new();
+    let mut differing = std::collections::BTreeSet::new();
+    for oracle in &oracles {
+        let mut alike = 0;
+        for line in &lines {
+            let args = words(line);
+            let legacy = !oracle.at_least(4, 1);
+            let mask = line.contains("-index") || line.contains("text") || legacy;
+            let clean = |bytes: &[u8]| clean(bytes, mask, legacy);
+            let theirs = run(&oracle.path, &args);
+            let ours = run(oxi_ssl(), &args);
+            let same = theirs.status.code() == ours.status.code()
+                && clean(&theirs.stdout) == clean(&ours.stdout)
+                && clean(&theirs.stderr) == clean(&ours.stderr);
+            if same {
+                alike += 1;
+            } else if DIFFERENCES.iter().any(|difference| difference.args == line) {
+                differing.insert(line.clone());
+            } else {
+                failures.push(format!(
+                    "{} [{line}]\n  exit {:?} vs {:?}\n  oracle out {:?}\n  oxi out {:?}\n  oracle err {:?}\n  oxi err {:?}",
+                    oracle.version,
+                    theirs.status.code(),
+                    ours.status.code(),
+                    clean(&theirs.stdout),
+                    clean(&ours.stdout),
+                    clean(&theirs.stderr),
+                    clean(&ours.stderr),
+                ));
+            }
+        }
+        eprintln!(
+            "{}: {alike} of {} offline runs alike",
+            oracle.version,
+            lines.len()
+        );
+    }
+    for difference in DIFFERENCES {
+        assert!(
+            differing.contains(difference.args),
+            "no longer differs: {} ({})",
+            difference.args,
+            difference.rule
+        );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A server started with `-port 0`, and the port its `ACCEPT` line names.
+struct Server {
+    child: Child,
+    port: u16,
+    stdout: mpsc::Receiver<String>,
+}
+
+impl Server {
+    fn start(program: &Path, extra: &[&str]) -> Self {
+        let mut args = words(
+            "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -port 0",
+        );
+        args.extend(extra.iter().map(|arg| (*arg).to_string()));
+        let mut command = command(program, &args);
+        // A process group of its own, so the children an oracle's `-multi`
+        // starts are stopped with it.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command.spawn().expect("spawns");
+        let stdout = child.stdout.take().expect("stdout");
+        let (sender, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let Ok(accept) = lines.recv_timeout(Duration::from_secs(30)) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{} printed no ACCEPT line", program.display());
+        };
+        let port = accept
+            .strip_prefix("ACCEPT 0.0.0.0:")
+            .and_then(|rest| rest.split(' ').next())
+            .and_then(|port| port.parse().ok())
+            .unwrap_or_else(|| panic!("ACCEPT line {accept:?}"));
+        Self {
+            child,
+            port,
+            stdout: lines,
+        }
+    }
+
+    /// Waits for the server to end, and returns its exit code, its stdout
+    /// after the ACCEPT line, and its stderr.
+    fn finish(mut self) -> (Option<i32>, String, String) {
+        let stderr = drain(self.child.stderr.take().expect("stderr"));
+        let status = wait(&mut self.child);
+        let mut out = String::new();
+        while let Ok(line) = self.stdout.recv_timeout(Duration::from_secs(1)) {
+            out.push_str(&line);
+            out.push('\n');
+        }
+        let err = String::from_utf8_lossy(&stderr.join().unwrap_or_default()).into_owned();
+        (status.code(), out, err)
+    }
+
+    /// Stops a `-multi` server, which runs until stopped: its whole process
+    /// group, the oracle's children with it, which the group's id names
+    /// since the server leads it.
+    fn stop(mut self) {
+        #[cfg(unix)]
+        {
+            let group = format!("-{}", self.child.id());
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &group])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A request for the fixture CA's certificate 16, posted.
+fn good_request() -> Vec<u8> {
+    let request = std::fs::read(fixtures().join("requests").join("plain.der")).expect("request");
+    [
+        format!(
+            "POST / HTTP/1.0\r\nContent-Length: {}\r\n\r\n",
+            request.len()
+        )
+        .as_bytes(),
+        &request,
+    ]
+    .concat()
+}
+
+/// One live scenario: the server's options, then each client's. A
+/// `-multi` server runs until stopped, and its stderr is the oracle's
+/// children's, so only the clients are compared; the oracles take `-multi`
+/// on POSIX systems alone, so elsewhere the scenario is not run.
+struct Scenario {
+    name: &'static str,
+    server: &'static [&'static str],
+    clients: &'static [&'static str],
+    multi: bool,
+}
+
+const SCENARIOS: &[Scenario] = &[
+    Scenario {
+        name: "index with a nonce",
+        server: &["-nrequest", "1"],
+        clients: &[
+            "-issuer certs/ca.pem -cert certs/leaf16.pem -cert certs/leaf17.pem -cert certs/leaf18.pem -CAfile certs/ca.pem",
+        ],
+        multi: false,
+    },
+    Scenario {
+        name: "index without a nonce",
+        server: &["-nrequest", "1"],
+        clients: &[
+            "-issuer certs/ca.pem -serial 16 -serial 0x2C -serial 0x50 -serial 99 -no_nonce -CAfile certs/ca.pem",
+        ],
+        multi: false,
+    },
+    Scenario {
+        name: "by key",
+        server: &["-nrequest", "1", "-resp_key_id"],
+        clients: &["-issuer certs/ca.pem -serial 17 -no_nonce -CAfile certs/ca.pem -resp_text"],
+        multi: false,
+    },
+    Scenario {
+        name: "delegated signer",
+        server: &[
+            "-nrequest",
+            "1",
+            "-rsigner",
+            "certs/resp-ED25519.pem",
+            "-rkey",
+            "keys/resp-ED25519.pem",
+        ],
+        clients: &["-issuer certs/ca.pem -serial 16 -CAfile certs/ca.pem"],
+        multi: false,
+    },
+    Scenario {
+        name: "multi",
+        server: &["-nrequest", "3", "-multi", "2"],
+        clients: &[
+            "-issuer certs/ca.pem -serial 16 -CAfile certs/ca.pem",
+            "-issuer certs/ca.pem -serial 17 -CAfile certs/ca.pem -path /ocsp",
+            "-issuer certs/ca.pem -serial 18 -CAfile certs/ca.pem",
+        ],
+        multi: true,
+    },
+    Scenario {
+        name: "nrequest",
+        server: &["-nrequest", "3", "-ndays", "1"],
+        clients: &[
+            "-issuer certs/ca.pem -serial 16 -CAfile certs/ca.pem",
+            "-issuer certs/ca.pem -serial 17 -CAfile certs/ca.pem -header X-A=b",
+            "-issuer certs/ca.pem -sha256 -serial 18 -CAfile certs/ca.pem",
+        ],
+        multi: false,
+    },
+];
+
+/// The output of each client, then of the server, when `server` answers
+/// `client`; even-numbered clients reach it by `-url`, odd ones by
+/// `-host`.
+fn live(server: &Path, client: &Path, scenario: &Scenario) -> Vec<String> {
+    let started = Server::start(server, scenario.server);
+    let mut outputs = Vec::new();
+    for (index, options) in scenario.clients.iter().enumerate() {
+        let mut args = words(options);
+        if index % 2 == 0 {
+            args.extend([
+                "-url".to_string(),
+                format!("http://127.0.0.1:{}/", started.port),
+            ]);
+        } else {
+            args.extend(["-host".to_string(), format!("127.0.0.1:{}", started.port)]);
+        }
+        let output = run(client, &args);
+        outputs.push(format!(
+            "client {index}: exit {:?}\n{}{}",
+            output.status.code(),
+            clean(&output.stdout, true, true),
+            clean(&output.stderr, true, true)
+        ));
+    }
+    if scenario.multi {
+        started.stop();
+        return outputs;
+    }
+    let (code, out, err) = started.finish();
+    outputs.push(format!(
+        "server: exit {code:?}\n{}{}",
+        clean(out.as_bytes(), true, true),
+        clean(err.as_bytes(), true, true)
+    ));
+    outputs
+}
+
+#[test]
+fn live_pairings_match_the_oracles() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no oracle");
+        return;
+    }
+    let mut failures = Vec::new();
+    for oracle in &oracles {
+        let mut table = Vec::new();
+        for scenario in SCENARIOS
+            .iter()
+            .filter(|scenario| cfg!(unix) || !scenario.multi)
+        {
+            let reference = live(&oracle.path, &oracle.path, scenario);
+            let our_client = live(&oracle.path, oxi_ssl(), scenario);
+            let our_server = live(oxi_ssl(), &oracle.path, scenario);
+            let client_ok = our_client == reference;
+            let server_ok = our_server == reference;
+            table.push(format!(
+                "  {:<24} oxi-ssl client: {}  oxi-ssl server: {}",
+                scenario.name,
+                if client_ok { "alike" } else { "DIFFERS" },
+                if server_ok { "alike" } else { "DIFFERS" }
+            ));
+            if !client_ok {
+                failures.push(format!(
+                    "{} {} (oxi-ssl client)\n{reference:#?}\n{our_client:#?}",
+                    oracle.version, scenario.name
+                ));
+            }
+            if !server_ok {
+                failures.push(format!(
+                    "{} {} (oxi-ssl server)\n{reference:#?}\n{our_server:#?}",
+                    oracle.version, scenario.name
+                ));
+            }
+        }
+        eprintln!("{}:\n{}", oracle.version, table.join("\n"));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Sends `bytes` to `port` and reads the reply to its end.
+fn exchange(port: u16, bytes: &[u8]) -> Vec<u8> {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connects");
+    stream.set_read_timeout(Some(DEADLINE)).expect("timeout");
+    let _ = stream.write_all(bytes);
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let mut reply = Vec::new();
+    let _ = stream.read_to_end(&mut reply);
+    reply
+}
+
+/// Hostile clients against oxi-ssl's responder: a line past the limit, a
+/// DER length past the limit, fifty clients at once that send nothing, and
+/// one that sends half a line. Eight readers each drop a silent client
+/// after two seconds, so the good request after them is answered in about
+/// fourteen.
+#[test]
+fn the_responder_stands_up_to_hostile_clients() {
+    let server = Server::start(oxi_ssl(), &["-ignore_err", "-timeout", "2", "-multi", "8"]);
+    let good = good_request();
+    let long = [
+        b"POST /".as_slice(),
+        &vec![b'a'; 1 << 20],
+        b" HTTP/1.0\r\n\r\n",
+    ]
+    .concat();
+    assert!(exchange(server.port, &long).starts_with(b"HTTP/1.0 400 Bad Request\r\n"));
+    let huge = b"POST / HTTP/1.0\r\n\r\n\x30\x84\x40\x00\x00\x00";
+    assert!(exchange(server.port, huge).starts_with(b"HTTP/1.0 400 Bad Request\r\n"));
+    let idle: Vec<TcpStream> = (0..50)
+        .filter_map(|_| TcpStream::connect(("127.0.0.1", server.port)).ok())
+        .collect();
+    let mut partial = TcpStream::connect(("127.0.0.1", server.port)).expect("connects");
+    let _ = partial.write_all(b"POST / HTTP/1.0\r\n");
+    assert!(exchange(server.port, &good).starts_with(b"HTTP/1.0 200 OK\r\n"));
+    drop(idle);
+    drop(partial);
+    assert!(exchange(server.port, &good).starts_with(b"HTTP/1.0 200 OK\r\n"));
+    server.stop();
+}

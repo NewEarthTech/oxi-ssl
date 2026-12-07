@@ -12,6 +12,7 @@ mod help;
 mod kdf;
 mod list;
 mod mac;
+mod ocsp;
 mod params;
 mod pkcs12;
 mod pkcs7;
@@ -93,6 +94,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "mac",
         run: mac::run,
+    },
+    Command {
+        name: "ocsp",
+        run: ocsp::run,
     },
     Command {
         name: "pkcs12",

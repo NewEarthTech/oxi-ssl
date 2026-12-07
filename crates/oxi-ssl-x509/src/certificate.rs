@@ -10,7 +10,7 @@ use oxi_ssl_rand::Rng;
 
 use crate::algorithm::der_error;
 use crate::signed::{Envelope, encode_element, read_sequence_element};
-use crate::{Error, Extensions, Name, SignatureAlgorithm, Validity};
+use crate::{Error, Extensions, Name, SignatureAlgorithm, TrustSettings, Validity};
 
 /// The PEM label RFC 7468 gives a certificate.
 pub const PEM_LABEL: &str = "CERTIFICATE";
@@ -83,7 +83,21 @@ impl SerialNumber {
         }
     }
 
-    pub(crate) fn from_integer(integer: Integer<'_>) -> Self {
+    /// The serial number an INTEGER holds, whatever its value: zero,
+    /// negative, and longer than 20 octets included, as a certificate read
+    /// from input or an OCSP CertID may carry. [`Integer::new`] makes one
+    /// from contents octets, which it checks are minimal.
+    ///
+    /// ```
+    /// use oxi_ssl_asn1::Integer;
+    /// use oxi_ssl_x509::SerialNumber;
+    ///
+    /// let serial = SerialNumber::from_integer(Integer::new(&[0xfb])?);
+    /// assert_eq!(serial.as_bytes(), [0xfb]);
+    /// assert!(!serial.is_positive());
+    /// # Ok::<(), oxi_ssl_asn1::Error>(())
+    /// ```
+    pub fn from_integer(integer: Integer<'_>) -> Self {
         Self(integer.as_bytes().to_vec())
     }
 
@@ -250,14 +264,23 @@ impl Certificate {
             .collect()
     }
 
-    /// Every certificate block of PEM text, each with the trust settings
-    /// element a `TRUSTED CERTIFICATE` block carries after the
-    /// certificate (empty when it carries none).
-    pub(crate) fn from_pem_all_trusted(text: &[u8]) -> Result<Vec<(Self, Vec<u8>)>, Error> {
+    /// Every certificate block of PEM text, as `-CAfile` reads a bundle,
+    /// each with the trust settings a `TRUSTED CERTIFICATE` block carries
+    /// after its certificate: `None` for a `CERTIFICATE` block and for one
+    /// that lists no trusted or rejected use.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Certificate::from_pem_all`], and [`Error::Der`] for
+    /// trust settings that do not decode.
+    pub fn from_pem_all_trusted(text: &[u8]) -> Result<Vec<(Self, Option<TrustSettings>)>, Error> {
         oxi_ssl_pem::decode_all(text)?
             .iter()
             .filter(|block| PEM_LABELS.contains(&pem_label(block)))
-            .map(Self::from_block_trusted)
+            .map(|block| {
+                let (certificate, settings) = Self::from_block_trusted(block)?;
+                Ok((certificate, TrustSettings::from_der(&settings)?))
+            })
             .collect()
     }
 

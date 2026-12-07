@@ -194,9 +194,17 @@ impl Extensions {
         self.get(&T::OID).map(Extension::decode_value).transpose()
     }
 
-    /// Reads `[3] EXPLICIT Extensions`, where `Extensions ::= SEQUENCE SIZE
-    /// (1..MAX) OF Extension`.
-    pub(crate) fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+    /// Reads `Extensions ::= SEQUENCE SIZE (1..MAX) OF Extension` as a
+    /// certificate, request or CRL holds it (RFC 5280 section 4.2): at least
+    /// one, each identifier once, and no critical flag written out as FALSE.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] for DER that is not such a sequence,
+    /// [`Error::ExplicitDefault`] for a critical FALSE,
+    /// [`Error::DuplicateExtension`] for an identifier given twice, and
+    /// [`Error::InvalidValue`] for an empty list.
+    pub fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut sequence = reader.read_sequence()?;
         let mut list = Vec::new();
         while !sequence.is_empty() {
@@ -252,9 +260,48 @@ impl Extensions {
         Ok(())
     }
 
-    pub(crate) fn encode(&self, writer: &mut Writer) {
+    /// Writes the extensions as one DER `SEQUENCE OF Extension`, in order.
+    pub fn encode(&self, writer: &mut Writer) {
+        Self::encode_list(writer, &self.list);
+    }
+
+    /// Reads `SEQUENCE OF Extension` as OpenSSL reads the extension lists
+    /// of an OCSP request or response (RFC 6960 section 4.4): in order,
+    /// an identifier given twice kept twice, a critical flag written out as
+    /// FALSE read as not critical, and an empty list read as empty. Each
+    /// value's octets are kept unread, as [`Extensions::decode`] keeps them.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] for DER that is not such a sequence, and
+    /// [`Error::TooManyExtensions`] for more than `max` extensions.
+    pub fn decode_list(reader: &mut Reader<'_>, max: usize) -> Result<Vec<Extension>, Error> {
+        let mut sequence = reader.read_sequence()?;
+        let mut list = Vec::new();
+        while !sequence.is_empty() {
+            if list.len() == max {
+                return Err(Error::TooManyExtensions);
+            }
+            let mut fields = sequence.read_sequence()?;
+            let oid = fields.read()?;
+            let critical = fields.read_optional::<bool>()?.unwrap_or(false);
+            let value: OctetString = fields.read()?;
+            fields.finish()?;
+            list.push(Extension {
+                oid,
+                critical,
+                value: value.as_bytes().to_vec(),
+            });
+        }
+        Ok(list)
+    }
+
+    /// Writes `list` as one DER `SEQUENCE OF Extension`, in order, each
+    /// critical flag only when it is TRUE: what [`Extensions::decode_list`]
+    /// reads back.
+    pub fn encode_list(writer: &mut Writer, list: &[Extension]) {
         writer.sequence(|w| {
-            for extension in &self.list {
+            for extension in list {
                 extension.encode(w);
             }
         });
@@ -315,6 +362,37 @@ mod tests {
             Err(Error::DuplicateExtension),
             "the first repeated last"
         );
+    }
+
+    /// A list read as OpenSSL reads OCSP's keeps a second instance, reads a
+    /// critical FALSE as not critical, reads an empty list, and stops at
+    /// its limit; writing it back drops only the FALSE.
+    #[test]
+    fn a_list_keeps_what_a_certificate_refuses() {
+        let usage = "300b0603551d0f0404030201 86";
+        let usage_false = "300e0603551d0f0101000404030201 86";
+        let der = hex(&alloc::format!("301d {usage} {usage_false}"));
+        let mut reader = oxi_ssl_asn1::Reader::new(&der);
+        let list = Extensions::decode_list(&mut reader, 2).expect("reads");
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|extension| !extension.critical()));
+        assert_eq!(list[0], list[1]);
+        let mut reader = oxi_ssl_asn1::Reader::new(&der);
+        assert_eq!(
+            Extensions::decode_list(&mut reader, 1),
+            Err(Error::TooManyExtensions)
+        );
+        let mut reader = oxi_ssl_asn1::Reader::new(&der);
+        assert_eq!(Extensions::decode(&mut reader), Err(Error::ExplicitDefault));
+        let mut writer = oxi_ssl_asn1::Writer::new();
+        Extensions::encode_list(&mut writer, &list);
+        assert_eq!(
+            writer.into_vec(),
+            hex(&alloc::format!("301a {usage} {usage}"))
+        );
+        let empty = hex("3000");
+        let mut reader = oxi_ssl_asn1::Reader::new(&empty);
+        assert_eq!(Extensions::decode_list(&mut reader, 0), Ok(vec![]));
     }
 
     /// Duplicates are found with a set, so a hostile certificate with tens of

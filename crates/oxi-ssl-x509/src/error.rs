@@ -59,6 +59,8 @@ pub enum Error {
     /// Signing failed inside the algorithm, such as a random generator that
     /// gave no output.
     Signing,
+    /// An extension list holds more extensions than its reader takes.
+    TooManyExtensions,
 }
 
 impl fmt::Display for Error {
@@ -88,6 +90,7 @@ impl fmt::Display for Error {
                 f.write_str("serial number must be positive and at most 20 octets")
             }
             Self::Signing => f.write_str("signing failed"),
+            Self::TooManyExtensions => f.write_str("more extensions than the reader takes"),
         }
     }
 }
