@@ -2710,32 +2710,38 @@ impl StapleFiles {
         let key = oxi_ssl::pkcs::PrivateKey::from(oxi_ssl::pkey::ed25519::SigningKey::from_seed(
             &[0x51; 32],
         ));
-        let aia = AuthorityInfoAccess(vec![AccessDescription {
-            method: AuthorityInfoAccess::OCSP,
-            location: GeneralName::Uri("http://127.0.0.1:1/".into()),
-        }]);
-        let validity = Validity::new(
-            DateTime::new(2026, 1, 1, 0, 0, 0).expect("a time"),
-            DateTime::new(2036, 1, 1, 0, 0, 0).expect("a time"),
-        );
-        let name = oxi_ssl::x509::Name::from_attributes([(
-            oxi_ssl::x509::name::attribute::COMMON_NAME,
-            oxi_ssl::x509::AttributeValue::Utf8("leaf-aia".into()),
-        )]);
-        let with_aia = CertificateBuilder::new(
-            SerialNumber::from(0x61),
-            ca.subject().clone(),
-            validity,
-            name,
-            &key.public_key(),
-        )
-        .extension(Extension::from_value(false, &aia))
-        .sign_deterministic(
-            &ca_key,
-            Algorithm::for_key(ca_key.algorithm(), None).expect("an algorithm"),
-        )
-        .expect("signs");
-        write("aia.pem", with_aia.to_pem().as_bytes());
+        // And one whose URL no HTTP client takes.
+        for (file, uri, serial) in [
+            ("aia.pem", "http://127.0.0.1:1/", 0x61),
+            ("aia-ftp.pem", "ftp://127.0.0.1/x", 0x62),
+        ] {
+            let aia = AuthorityInfoAccess(vec![AccessDescription {
+                method: AuthorityInfoAccess::OCSP,
+                location: GeneralName::Uri(uri.into()),
+            }]);
+            let validity = Validity::new(
+                DateTime::new(2026, 1, 1, 0, 0, 0).expect("a time"),
+                DateTime::new(2036, 1, 1, 0, 0, 0).expect("a time"),
+            );
+            let name = oxi_ssl::x509::Name::from_attributes([(
+                oxi_ssl::x509::name::attribute::COMMON_NAME,
+                oxi_ssl::x509::AttributeValue::Utf8("leaf-aia".into()),
+            )]);
+            let with_aia = CertificateBuilder::new(
+                SerialNumber::from(serial),
+                ca.subject().clone(),
+                validity,
+                name,
+                &key.public_key(),
+            )
+            .extension(Extension::from_value(false, &aia))
+            .sign_deterministic(
+                &ca_key,
+                Algorithm::for_key(ca_key.algorithm(), None).expect("an algorithm"),
+            )
+            .expect("signs");
+            write(file, with_aia.to_pem().as_bytes());
+        }
         write("aia.key", key.to_pem().as_bytes());
         Self {
             dir: dir.to_path_buf(),
@@ -3013,20 +3019,22 @@ fn ocsp_stapling() {
                 PING,
             ));
         }
-        let mut aia = vec![
-            "-cert".to_string(),
-            files.path("aia.pem"),
-            "-key".into(),
-            files.path("aia.key"),
-        ];
-        aia.extend(staple_version(version));
-        aia.extend(strings(&["-status_verbose", "-CAfile", &ca]));
-        cases.push(Case::new(
-            &format!("staple/fetch-aia{version}"),
-            aia,
-            staple_client(version, &["-status"]),
-            PING,
-        ));
+        for (name, certificate) in [("fetch-aia", "aia.pem"), ("fetch-aia-ftp", "aia-ftp.pem")] {
+            let mut aia = vec![
+                "-cert".to_string(),
+                files.path(certificate),
+                "-key".into(),
+                files.path("aia.key"),
+            ];
+            aia.extend(staple_version(version));
+            aia.extend(strings(&["-status_verbose", "-CAfile", &ca]));
+            cases.push(Case::new(
+                &format!("staple/{name}{version}"),
+                aia,
+                staple_client(version, &["-status"]),
+                PING,
+            ));
+        }
     }
     matrix("ocsp_stapling", &cases);
     // Each server asked for leaf16's status by its SHA-1 CertID alone,

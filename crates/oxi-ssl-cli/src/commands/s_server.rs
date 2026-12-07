@@ -3246,6 +3246,42 @@ mod tests {
             let ran = session(&server, &client, b"");
             assert!(!ran.client_out.contains("OCSP response"), "{ran}");
         }
+        // A response for another certificate (serial 0x10 under `int`) is
+        // stapled to none; the one that names leaf16 is, in either order.
+        let other = ocsp_fixture("responses/int-resp.der");
+        for (files, stapled) in [
+            (vec![other.as_str()], false),
+            (vec![other.as_str(), response.as_str()], true),
+        ] {
+            let mut extra = Vec::new();
+            for file in &files {
+                extra.extend(["-status_file", file]);
+            }
+            let (server, mut client) = stapling("leaf16", "-tls1_3", &extra);
+            client.push("-status".into());
+            let ran = session(&server, &client, b"");
+            let line = if stapled {
+                "OCSP responses: number of responses: 1"
+            } else {
+                "OCSP responses: no responses sent"
+            };
+            assert!(ran.client_out.lines().any(|l| l == line), "{ran}");
+        }
+    }
+
+    #[test]
+    fn a_tls12_cache_miss_needs_an_offered_session() {
+        // A client of TLS 1.2 alone offers no session ID, which the oracle
+        // counts as no lookup; one of both offers a session ID.
+        for (client_version, misses) in [("-tls1_2", 0), ("-no_ssl3", 1)] {
+            let mut server = identity("ed25519");
+            server.push("-tls1_2".into());
+            let mut client = vec!["-CAfile".to_string(), fixture("self/ed25519.pem")];
+            client.push(client_version.into());
+            let ran = session(&server, &client, b"");
+            let line = format!("{misses:4} session cache misses");
+            assert!(ran.server_out.lines().any(|l| l == line), "{ran}");
+        }
     }
 
     #[test]
@@ -3487,11 +3523,23 @@ mod tests {
             }
             assert_eq!(ran.client_code, 0, "{ran}");
         }
-        // Under -verify_return_error the failure ends the handshake.
-        let (server, mut client) = stapling("leaf17", "-tls1_3", &["-status_file", &revoked]);
+        // -ocsp_check_all checks every certificate below the anchor: here
+        // leaf16 alone, under `ca`.
+        let (server, mut client) = stapling("leaf16", "-tls1_3", &["-status_file", &good]);
+        client.push("-ocsp_check_all".into());
+        let ran = session(&server, &client, b"");
+        assert!(!ran.client_err.contains(failed), "{ran}");
+        // Under -verify_return_error the failure ends the handshake with
+        // certificate_unknown, as the oracle's client ends it.
+        let (server, mut client) =
+            stapling("leaf17", "-tls1_3", &["-status_file", &revoked, "-msg"]);
         client.extend(strings(&["-ocsp_check_leaf", "-verify_return_error"]));
         let ran = session(&server, &client, b"");
         assert_eq!(ran.client_code, 1, "{ran}");
         assert!(ran.client_err.contains(failed), "{ran}");
+        assert!(
+            ran.server_out.contains("fatal certificate_unknown"),
+            "{ran}"
+        );
     }
 }

@@ -96,6 +96,12 @@ fn second_certificate() -> Certificate {
 /// A successful response that names `certificate`, self-issued, under
 /// `serial` (its own when `None`).
 fn naming(certificate: &Certificate, serial: Option<u64>) -> Vec<u8> {
+    naming_under(certificate, certificate, serial)
+}
+
+/// A successful response that names `certificate`'s serial number (or
+/// `serial`) under `issuer`'s name and key.
+fn naming_under(certificate: &Certificate, issuer: &Certificate, serial: Option<u64>) -> Vec<u8> {
     use oxi_ssl_ocsp::{
         BasicResponseBuilder, CertId, CertStatus, OcspResponse, ResponderId, SingleResponse,
         default_signature_algorithm,
@@ -104,7 +110,7 @@ fn naming(certificate: &Certificate, serial: Option<u64>) -> Vec<u8> {
         || certificate.serial_number().clone(),
         oxi_ssl_x509::SerialNumber::from,
     );
-    let id = CertId::new(oxi_ssl_hash::Algorithm::Sha1, certificate, &serial).expect("id");
+    let id = CertId::new(oxi_ssl_hash::Algorithm::Sha1, issuer, &serial).expect("id");
     let time = oxi_ssl_asn1::DateTime::new(2026, 6, 1, 0, 0, 0).expect("time");
     let key = ed25519_key(71);
     let builder = BasicResponseBuilder::new(ResponderId::ByKey(alloc::vec![7; 20]), time)
@@ -596,9 +602,12 @@ fn a_response_is_stapled_only_to_the_certificate_it_names() {
     let second = second_certificate();
     let names_second = naming(&second, None);
     let other_serial = naming(&second, Some(99));
+    // The second certificate's serial number under the first's name.
+    let other_issuer = naming_under(&second, &self_signed(&ed25519_key(72), 1), None);
     for (responses, stapled) in [
         (vec![Some(names_second.clone()), None], vec![]),
         (vec![None, Some(other_serial.clone())], vec![]),
+        (vec![None, Some(other_issuer.clone())], vec![]),
         (
             vec![Some(LEAF.to_vec()), Some(LEAF.to_vec())],
             vec![Some(LEAF.to_vec()), None],
@@ -620,5 +629,6 @@ fn a_response_is_stapled_only_to_the_certificate_it_names() {
     let chain = [second];
     assert!(crate::ocsp_response_fits(&names_second, &chain, 0));
     assert!(!crate::ocsp_response_fits(&other_serial, &chain, 0));
+    assert!(!crate::ocsp_response_fits(&other_issuer, &chain, 0));
     assert!(!crate::ocsp_response_fits(&names_second, &chain, 1));
 }

@@ -119,9 +119,8 @@ pub fn good_status(
 
 /// Where `s_server` takes the responses it staples from.
 pub enum Source {
-    /// `-status_file`: the DER responses, read anew for each handshake,
-    /// the first for the end-entity certificate, the next for the
-    /// certificate above it under `-status_all`.
+    /// `-status_file`: the files of DER responses, read anew for each
+    /// handshake, each response going with the certificate it names.
     Files(Vec<Vec<u8>>),
     /// `-status`: the responder each certificate's authority information
     /// access names, or `-status_url`'s, asked over HTTP within
@@ -240,14 +239,17 @@ impl Stapler {
     ) -> Option<Vec<u8>> {
         let certificate = chain.get(index)?;
         let named = responder_url(certificate);
-        if let Some(url) = &named
-            && self.verbose
+        let url = match named
+            .as_deref()
+            .map(|text| (text, Url::parse(text.as_bytes())))
         {
-            self.say(format!("cert_status: AIA URL: {url}"));
-        }
-        let url = match named.as_deref().map(|text| Url::parse(text.as_bytes())) {
-            Some(Some(url)) => url,
-            Some(None) => {
+            Some((text, Some(url))) => {
+                if self.verbose {
+                    self.say(format!("cert_status: AIA URL: {text}"));
+                }
+                url
+            }
+            Some((_, None)) => {
                 self.say("cert_status: can't parse AIA URL");
                 return None;
             }
