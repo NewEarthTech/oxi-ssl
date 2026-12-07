@@ -34,7 +34,10 @@ use crate::message::{
     encode_certificate, encode_certificate_request, encode_certificate_verify, encode_finished,
     encode_key_update, kind,
 };
-use crate::record::LEGACY_VERSION;
+use crate::message_log::{
+    Direction, Message, MessageCallback, MessageKind, MessageLog, message_ends,
+};
+use crate::record::{HEADER_LEN, LEGACY_VERSION};
 use crate::resumption::{MAX_TICKET_LIFETIME, Ticket};
 use crate::signature::{Signer, certificate_verify_content};
 use crate::tls12::record::{Opener12, Sealer12};
@@ -147,6 +150,11 @@ enum WriteSealer {
 }
 
 impl WriteSealer {
+    /// Whether records carry an inner content type: TLS 1.3's do.
+    fn has_inner_type(&self) -> bool {
+        matches!(self, Self::Tls13(_))
+    }
+
     fn seal(
         &mut self,
         content_type: ContentType,
@@ -174,9 +182,20 @@ pub(crate) struct RecordWriter {
     /// The most content in one protected record, when the peer's
     /// `record_size_limit` sets it below 2^14 (RFC 8449).
     max_content: Option<usize>,
+    /// What was written, for the message callback.
+    log: Option<MessageLog>,
 }
 
 impl RecordWriter {
+    /// A writer that logs what it writes for the message callback when
+    /// `observed`.
+    pub(crate) fn observed(observed: bool) -> Self {
+        Self {
+            log: observed.then(MessageLog::default),
+            ..Self::default()
+        }
+    }
+
     /// Writes a client's first ClientHello in the clear.
     pub(crate) fn first_client_hello(&mut self, message: &[u8]) -> Result<(), Error> {
         self.plaintext(FIRST_CLIENT_HELLO_VERSION, message)
@@ -191,8 +210,42 @@ impl RecordWriter {
     fn plaintext(&mut self, version: u16, message: &[u8]) -> Result<(), Error> {
         self.flush()?;
         for fragment in message.chunks(MAX_PLAINTEXT_LEN) {
+            let start = self.out.len();
             write_plaintext(ContentType::Handshake, version, fragment, &mut self.out)?;
+            self.log_record(start, None);
         }
+        self.log_message(MessageKind::Handshake, message);
+        Ok(())
+    }
+
+    /// Logs the header of the record written at `start` of the output,
+    /// and its inner content type if it has one.
+    fn log_record(&mut self, start: usize, inner_type: Option<ContentType>) {
+        if let Some(log) = &mut self.log {
+            log.header(Direction::Sent, &self.out[start..start + HEADER_LEN]);
+            if let Some(inner_type) = inner_type {
+                log.inner_content_type(Direction::Sent, inner_type.code());
+            }
+        }
+    }
+
+    fn log_message(&mut self, kind: MessageKind, bytes: &[u8]) {
+        if let Some(log) = &mut self.log {
+            log.message(Direction::Sent, kind, bytes);
+        }
+    }
+
+    /// Writes a `change_cipher_spec` record in the clear.
+    fn write_change_cipher_spec(&mut self) -> Result<(), Error> {
+        let start = self.out.len();
+        write_plaintext(
+            ContentType::ChangeCipherSpec,
+            LEGACY_VERSION,
+            &[1],
+            &mut self.out,
+        )?;
+        self.log_record(start, None);
+        self.log_message(MessageKind::ChangeCipherSpec, &[1]);
         Ok(())
     }
 
@@ -205,12 +258,7 @@ impl RecordWriter {
             return Err(Error::InvalidRecord);
         }
         self.change_cipher_spec_sent = true;
-        write_plaintext(
-            ContentType::ChangeCipherSpec,
-            LEGACY_VERSION,
-            &[1],
-            &mut self.out,
-        )?;
+        self.write_change_cipher_spec()?;
         self.sealer = Some(WriteSealer::Tls12(sealer));
         Ok(())
     }
@@ -223,12 +271,7 @@ impl RecordWriter {
         }
         self.flush()?;
         self.change_cipher_spec_sent = true;
-        write_plaintext(
-            ContentType::ChangeCipherSpec,
-            LEGACY_VERSION,
-            &[1],
-            &mut self.out,
-        )
+        self.write_change_cipher_spec()
     }
 
     /// Queues a handshake message under the current write key.
@@ -255,21 +298,47 @@ impl RecordWriter {
         self.sealer = None;
     }
 
-    /// Seals every queued handshake message.
+    /// Seals every queued handshake message, into as few records as they
+    /// fit: a record holds the end of one message and the start of the
+    /// next. With a log, each record is logged, then each message it ends.
     pub(crate) fn flush(&mut self) -> Result<(), Error> {
         if self.pending.is_empty() {
             return Ok(());
         }
         let mut pending = core::mem::take(&mut self.pending);
-        let max_content = self.max_content();
-        let sealer = self.sealer.as_mut().ok_or(Error::InvalidRecord)?;
-        let sealed = pending.chunks(max_content).try_for_each(|fragment| {
-            sealer
-                .seal(ContentType::Handshake, fragment, &mut self.out)
-                .map(drop)
-        });
+        let sealed = self.seal_queue(&pending);
         pending.zeroize();
         sealed
+    }
+
+    fn seal_queue(&mut self, queue: &[u8]) -> Result<(), Error> {
+        let max_content = self.max_content();
+        let sealer = self.sealer.as_mut().ok_or(Error::InvalidRecord)?;
+        let inner_type = sealer.has_inner_type().then_some(ContentType::Handshake);
+        let mut ends = message_ends(queue).peekable();
+        let (mut sealed_to, mut message_start) = (0, 0);
+        for fragment in queue.chunks(max_content) {
+            let start = self.out.len();
+            sealer
+                .seal(ContentType::Handshake, fragment, &mut self.out)
+                .map(drop)?;
+            sealed_to += fragment.len();
+            if let Some(log) = &mut self.log {
+                log.header(Direction::Sent, &self.out[start..start + HEADER_LEN]);
+                if let Some(inner_type) = inner_type {
+                    log.inner_content_type(Direction::Sent, inner_type.code());
+                }
+                while let Some(end) = ends.next_if(|&end| end <= sealed_to) {
+                    log.message(
+                        Direction::Sent,
+                        MessageKind::Handshake,
+                        &queue[message_start..end],
+                    );
+                    message_start = end;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Seals what is queued under the old key, then protects every record
@@ -282,22 +351,34 @@ impl RecordWriter {
 
     pub(crate) fn application_data(&mut self, data: &[u8]) -> Result<SealStatus, Error> {
         let sealer = self.sealer.as_mut().ok_or(Error::HandshakeIncomplete)?;
-        sealer.seal(ContentType::ApplicationData, data, &mut self.out)
+        let inner_type = sealer
+            .has_inner_type()
+            .then_some(ContentType::ApplicationData);
+        let start = self.out.len();
+        let status = sealer.seal(ContentType::ApplicationData, data, &mut self.out)?;
+        self.log_record(start, inner_type);
+        Ok(status)
     }
 
     /// Writes an alert, protected once a write key is in place.
     pub(crate) fn alert(&mut self, alert: Alert) -> Result<(), Error> {
-        match &mut self.sealer {
-            Some(sealer) => sealer
-                .seal(ContentType::Alert, &alert.encode(), &mut self.out)
-                .map(drop),
-            None => write_plaintext(
-                ContentType::Alert,
-                LEGACY_VERSION,
-                &alert.encode(),
-                &mut self.out,
-            ),
-        }
+        let bytes = alert.encode();
+        let start = self.out.len();
+        let inner_type = match &mut self.sealer {
+            Some(sealer) => {
+                sealer
+                    .seal(ContentType::Alert, &bytes, &mut self.out)
+                    .map(drop)?;
+                sealer.has_inner_type().then_some(ContentType::Alert)
+            }
+            None => {
+                write_plaintext(ContentType::Alert, LEGACY_VERSION, &bytes, &mut self.out)?;
+                None
+            }
+        };
+        self.log_record(start, inner_type);
+        self.log_message(MessageKind::Alert, &bytes);
+        Ok(())
     }
 }
 
@@ -459,6 +540,25 @@ impl Role {
             key_log.log(label, &session.client_random, secret);
         }
     }
+
+    fn message_callback(&self) -> Option<&dyn MessageCallback> {
+        match self {
+            Self::Client(config) => config.message_callback(),
+            Self::Server(config) => config.message_callback(),
+        }
+    }
+
+    /// The version the message callback reports messages under, as
+    /// OpenSSL does: the version settled on; before that, a client's
+    /// highest, and a server's 0x0304, or the `legacy_version` of a
+    /// ClientHello it could not agree a version with (`hello_version`).
+    fn message_version(&self, session: &Session, hello_version: Option<u16>) -> u16 {
+        match (session.version, self) {
+            (Some(version), _) => version.code(),
+            (None, Self::Client(config)) => config.highest_version().code(),
+            (None, Self::Server(_)) => hello_version.unwrap_or(ProtocolVersion::Tls13.code()),
+        }
+    }
 }
 
 /// One TLS 1.3 or TLS 1.2 connection, client or server, with no I/O of
@@ -511,16 +611,21 @@ pub struct Connection {
     write_epoch: u64,
     /// A server's unanswered CertificateRequest after the handshake.
     pending_auth: Option<Box<PendingAuth>>,
+    /// What was received, for the message callback.
+    read_log: Option<MessageLog>,
+    /// On a server, the `legacy_version` of the ClientHello it read.
+    hello_version: Option<u16>,
 }
 
 impl Connection {
     fn new(role: Role, rng: BoxedRng, phase: Phase) -> Self {
+        let observed = role.message_callback().is_some();
         Self {
             role,
             phase,
             rng,
             reader: MessageReader::new(MAX_HANDSHAKE_MESSAGE_LEN),
-            writer: RecordWriter::default(),
+            writer: RecordWriter::observed(observed),
             session: Session::default(),
             received: Vec::new(),
             received_start: 0,
@@ -532,6 +637,8 @@ impl Connection {
             warnings: 0,
             write_epoch: 3,
             pending_auth: None,
+            read_log: observed.then(MessageLog::default),
+            hello_version: None,
         }
     }
 
@@ -549,7 +656,7 @@ impl Connection {
         mut rng: BoxedRng,
         now: UnixTime,
     ) -> Result<Self, Error> {
-        let mut writer = RecordWriter::default();
+        let mut writer = RecordWriter::observed(config.message_callback().is_some());
         let mut session = Session::default();
         let mut cx = Context {
             rng: &mut *rng,
@@ -567,6 +674,7 @@ impl Connection {
         connection.writer = writer;
         connection.session = session;
         connection.reader.allow_change_cipher_spec(true);
+        connection.report_sent();
         Ok(connection)
     }
 
@@ -1007,23 +1115,51 @@ impl Connection {
 
     /// Ends the connection on `error`, writing its alert unless the peer
     /// sent one.
+    /// Reports what was written to the message callback.
     fn settle(&mut self, result: Result<(), Error>) -> Result<(), Error> {
-        let Err(error) = result else {
-            return Ok(());
-        };
-        self.writer.pending.clear();
-        if !matches!(error, Error::PeerAlert(_)) {
-            // A writer that cannot seal the alert leaves the transport to
-            // end the connection.
-            let _ = self.writer.alert(Alert::new(error.alert()));
+        if let Err(error) = result {
+            self.writer.pending.zeroize();
+            if !matches!(error, Error::PeerAlert(_)) {
+                // A writer that cannot seal the alert leaves the transport to
+                // end the connection.
+                let _ = self.writer.alert(Alert::new(error.alert()));
+            }
+            self.phase = Phase::Failed(error);
         }
-        self.phase = Phase::Failed(error);
-        Err(error)
+        self.report_sent();
+        result
+    }
+
+    /// Passes what the writer logged to the message callback.
+    fn report_sent(&mut self) {
+        let version = self.role.message_version(&self.session, self.hello_version);
+        if let (Some(log), Some(callback)) = (&mut self.writer.log, self.role.message_callback()) {
+            log.report(version, callback);
+        }
+    }
+
+    /// Passes one message received to the message callback, before the
+    /// connection acts on it.
+    fn report_received(&self, kind: MessageKind, bytes: &[u8]) {
+        if let Some(callback) = self.role.message_callback() {
+            callback.message(&Message {
+                direction: Direction::Received,
+                version: self.role.message_version(&self.session, self.hello_version),
+                kind,
+                bytes,
+            });
+        }
     }
 
     fn process(&mut self, now: UnixTime) -> Result<(), Error> {
         while !self.peer_closed {
-            let Some(received) = self.reader.next_received()? else {
+            let next = self.reader.next_received_logged(self.read_log.as_mut());
+            let version = self.role.message_version(&self.session, self.hello_version);
+            if let (Some(log), Some(callback)) = (&mut self.read_log, self.role.message_callback())
+            {
+                log.report(version, callback);
+            }
+            let Some(received) = next? else {
                 break;
             };
             match received {
@@ -1032,6 +1168,12 @@ impl Connection {
                     // message leaves the reader's buffer first.
                     let encoded = message.encoded.to_vec();
                     let (msg_type, body) = (encoded[0], &encoded[4..]);
+                    self.report_received(MessageKind::Handshake, &encoded);
+                    if msg_type == kind::CLIENT_HELLO
+                        && let (Role::Server(_), Some(version)) = (&self.role, encoded.get(4..6))
+                    {
+                        self.hello_version = Some(u16::from_be_bytes([version[0], version[1]]));
+                    }
                     match self.phase {
                         Phase::Connected(_) => {
                             self.post_handshake(msg_type, body, &encoded, now)?
@@ -1046,6 +1188,7 @@ impl Connection {
                     self.step(now, |phase, cx| phase.change_cipher_spec(cx))?;
                 }
                 Received::Alert(alert) => {
+                    self.report_received(MessageKind::Alert, &alert.encode());
                     self.on_alert(alert)?;
                     continue;
                 }
@@ -1080,6 +1223,7 @@ impl Connection {
                     _ => return Err(Error::UnexpectedMessage),
                 },
             }
+            self.report_sent();
             self.warnings = 0;
         }
         self.writer.flush()

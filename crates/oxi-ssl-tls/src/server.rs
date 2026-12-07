@@ -196,7 +196,9 @@ pub(crate) struct WaitClientHello {
 impl WaitClientHello {
     fn handle(self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
         let hello = ClientHello::decode(body)?;
-        if negotiate_version(&self.config, &hello)? == ProtocolVersion::Tls12 {
+        let version = negotiate_version(&self.config, &hello)?;
+        cx.session.version = Some(version);
+        if version == ProtocolVersion::Tls12 {
             // A second ClientHello answers a HelloRetryRequest, which only
             // TLS 1.3 sends.
             if self.retry.is_some() {
