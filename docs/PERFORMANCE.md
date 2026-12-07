@@ -9,7 +9,7 @@ A gap is noticeable (ADR 0011) when OpenSSL is more than 1.5 times as fast at so
 - **Handshakes.** oxi-ssl spends less CPU per handshake than OpenSSL's `s_server` and `s_time` in 9 of the 12 role and configuration rows, post-quantum and classical, TLS 1.3 and 1.2, and the same (1.03 times) as a client with X25519MLKEM768 and an ML-DSA-65 certificate. A server with an RSA-2048 certificate, the one noticeable gap, took 1.52 and 1.98 times OpenSSL's CPU per handshake (TLS 1.3 and 1.2); after the RSA kernel work (rank 1, landed) it takes 1.34 and 1.42 over TCP at load 41 to 48, about 1.2 and 1.4 by the in-process speedup, so no handshake row is noticeably slower now. RSA-2048 signing is still 88 to 90% of that server's instructions, and TLS 1.2's figure sits close to the line.
 - **Bulk transfer.** This is the gap users feel most. Without AES-NI, which needs `unsafe`, AES-GCM records go 18 to 49 times slower than OpenSSL's; a 64 MiB download over TLS 1.3 with AES-256-GCM costs our client 20.7 CPU seconds per GiB where `openssl s_client` spends 2.2. ChaCha20-Poly1305, whose gap safe code can close, ran 8 to 23 times slower; since work item 4 it seals a 16 KiB record 2.7 to 3.5 times slower than OpenSSL in the default build and 1.5 to 1.8 times in the x86-64-v3 build (load 15 to 50), and sending 64 MiB over TLS costs our server 1.84 CPU seconds per GiB (1.26 in the x86-64-v3 build) against `openssl s_server`'s 1.48. The default build is limited to SSE2, and OpenSSL limited to SSE2 seals slower than it does (487 MB/s against 684). The two bulk prototypes below cut the download's CPU 3.9 times.
 - **Keys and signatures.** ML-KEM, ML-DSA, Ed25519, P-384, P-521, and scrypt are faster than OpenSSL. RSA (1.5 to 2.3 times since the kernel work, key generation aside), finite-field DH (2.2 to 2.5), P-256 (2.4 to 2.7), Ed448 (2.0 to 2.3), SLH-DSA's SHA2 sets (1.6 to 2.7, from SHA-NI), and X25519 agreement (1.6) are noticeably slower.
-- **Command lines.** Short commands run faster, because our startup costs half of OpenSSL's. Three are noticeably slower: `enc -aes-256-cbc` of 64 MiB (2.9 s against 0.11 s), `dgst -sha256` of 64 MiB (0.72 s against 0.11 s), and signing with SLH-DSA-SHA2-128s (0.58 s against 0.26 s). `enc -chacha20` of 64 MiB was a fourth (0.26 s against 0.06 s) until work item 4 took it to 0.11 s.
+- **Command lines.** Short commands run faster, because our startup costs half of OpenSSL's. `dhparam 2048` now takes half of OpenSSL's time on average (10.5 s of CPU against 23.5 s), where it took 1.6 times. Three are noticeably slower: `enc -aes-256-cbc` of 64 MiB (2.9 s against 0.11 s), `dgst -sha256` of 64 MiB (0.72 s against 0.11 s), and signing with SLH-DSA-SHA2-128s (0.58 s against 0.26 s). `enc -chacha20` of 64 MiB was a fourth (0.26 s against 0.06 s) until work item 4 took it to 0.11 s.
 - **The x86-64-v3 build** is faster almost everywhere, by up to 1.5 times (SLH-DSA's SHA2 sets by 1.4 to 1.5, ML-KEM encapsulation by 1.4, SHA-256 by 1.2), and passes every test.
 
 ## Handshakes
@@ -100,6 +100,20 @@ Wall time, minimum of seven alternating runs, at load 26 to 30. A command's slow
 | `dgst -sha256 -sign` RSA-2048 | 6.1 ms | 6.1 ms | 15.9 ms | 0.38 | no |
 
 `oxi-ssl dgst -sha256 -sign` with a P-256 key fails ("Error setting context") where OpenSSL signs, so that row uses `pkeyutl -sign -rawin -digest sha256`. That is a CLI bug, not a speed gap.
+
+### DH parameter generation
+
+`dhparam -quiet -G 2048`: wall time per run, nine rounds for each generator, oxi-ssl and both oracles in a fresh random order each round, at load 18 to 26. A safe-prime search ends at a random candidate, so one command's runs spread by a factor of up to 200, and a median of nine moved by a factor of two or more between two sessions of the same binary; the pooled rows over 27 runs are the steadier figures. Before is `pqc-slice` at 6a3dff6a. The before and after sessions each timed the oracles beside them, and the oracle columns give the first session's figure, then the second's.
+
+| Generator | Before | After | OpenSSL 4.1.1 | OpenSSL 3.5.10 | After / 4.1.1 | Noticeable |
+|---|---|---|---|---|---|---|
+| `-2` | 38.6 s (0.9–137) | 7.7 s (0.8–27) | 13.3 s, then 23.2 s | 15.2 s, then 15.9 s | 0.33 | no |
+| `-3` | 14.0 s (1.8–63) | 7.0 s (1.3–34) | 17.2 s, then 12.8 s | 24.8 s, then 23.2 s | 0.55 | no |
+| `-5` | 17.4 s (4.9–135) | 6.5 s (1.3–60) | 27.2 s, then 19.1 s | 10.4 s, then 46.2 s | 0.34 | no |
+| All 27, median | 19.9 s | 7.0 s | 14.3 s, then 14.7 s | 16.6 s, then 33.1 s | 0.48 | no |
+| All 27, mean CPU | 35.1 s | 10.5 s | 21.5 s, then 23.5 s | 20.0 s, then 31.9 s | 0.45 | no |
+
+Before, the mean was 1.63 times 4.1.1's, over the line. What limited it, from callgrind over one 2048-bit search from a fixed seed, which finds the same prime both ways: Fermat tests to base 2 were 94% of its 118.6 billion instructions, and 38 of those points went to multiplying by the base 2; the sieve, to 2^15, was 3% and left 2,310 candidates to test; the last 64 Miller-Rabin rounds on `q` were 2%. Now the tests square and double (`Modulus::pow2_vartime`), and the sieve strikes out a window at a time, which lets it run to 2^22 and leave 1,052 candidates: 34.9 billion instructions, 3.4 times fewer, of which Montgomery squaring is 93%, the last Miller-Rabin rounds 7%, and the sieve 1.6%. What is left is the bignum limit below: a 32-word square takes 14,150 instructions.
 
 ## What limits each gap
 
