@@ -13,8 +13,6 @@
 //! the printing options ask before the request or certificate itself
 //! (docs/research/cli-req.md has the order and every message).
 
-use std::io::Read;
-
 use zeroize::Zeroizing;
 
 use oxi_ssl::hash::Algorithm as Digest;
@@ -36,7 +34,7 @@ use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{self, Access, KeySource};
 use crate::keys::pass::{self, Passphrase};
 use crate::opts::{self, FileFormat, ParseError, Token};
-use crate::x509v3::{self, Build, ExtError};
+use crate::x509v3::{self, Build, Signer};
 
 mod name;
 mod newkey;
@@ -193,18 +191,22 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             "Warning: Not generating key via given -newkey option since -key is given"
         );
     }
+    // `encrypt_rsa_key` wins over `encrypt_key` wherever each is set: the
+    // oracle looks the old name up first, in the section and then the
+    // default section, and the new one only when the old is absent.
     let encrypt = !request.noenc
-        && config_value(&settings, b"encrypt_key")
-            .or_else(|| config_value(&settings, b"encrypt_rsa_key"))
+        && config_value(&settings, b"encrypt_rsa_key")
+            .or_else(|| config_value(&settings, b"encrypt_key"))
             != Some(b"no");
+    let mut key_file = None;
     if request.makes_request() && key.is_none() {
         let made = newkey::generate(&request, &settings, &codecs, io)?;
-        newkey::write(&request, &settings, &made, encrypt, passout, &codecs, io)?;
+        key_file = newkey::write(&request, &settings, &made, encrypt, passout, &codecs, io)?;
         key = Some(made);
     } else if let Some(key) = key.as_ref()
         && request.keyout.is_some()
     {
-        newkey::write(&request, &settings, key, encrypt, passout, &codecs, io)?;
+        key_file = newkey::write(&request, &settings, key, encrypt, passout, &codecs, io)?;
     }
     if key.is_some() && !request.makes_request() {
         say!(
@@ -241,12 +243,6 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             "Must provide a signature key using -key or provide -CA / -CAkey"
         );
         return Err(Stop(1));
-    }
-    if request.makes_certificate() && request.input.is_some() && !request.copy_given {
-        say!(
-            io.stderr,
-            "Warning: No -copy_extensions given; ignoring any extensions in the request"
-        );
     }
     let mut certificate = None;
     let mut made_order: Vec<oxi_ssl::asn1::ObjectIdentifier> = Vec::new();
@@ -335,7 +331,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         (None, Some(csr)) => Made::Request(csr),
         (None, None) => return Err(Stop(1)),
     };
-    write_out(&request, &made, &made_order, io)
+    write_out(&request, &made, &made_order, key_file.as_deref(), io)
 }
 
 /// What the command made or read, to print and write.
@@ -347,15 +343,28 @@ enum Made<'a> {
 /// Opens the output, which a failure before leaves unmade, then prints
 /// `-pubkey`, `-text`, `-subject` and `-modulus` in that order, and the
 /// request or certificate unless `-noout`. Attributes of a request just
-/// made print in the order they were made in.
+/// made print in the order they were made in. An output named exactly as
+/// the key file just written, `key_file`, goes after the key, as the
+/// oracle writes both to one file when the two names are the same string.
 fn write_out(
     request: &Request<'_>,
     made: &Made<'_>,
     made_order: &[oxi_ssl::asn1::ObjectIdentifier],
+    key_file: Option<&[u8]>,
     io: &mut Io<'_>,
 ) -> Result<u8, Stop> {
-    let mut output =
-        file::create_output(request.out, Access::Public, None, io).map_err(|_| Stop(1))?;
+    let after_key = match request.out {
+        Some(out) if key_file == Some(out) => std::fs::OpenOptions::new()
+            .append(true)
+            .open(opts::path(out))
+            .ok()
+            .map(|file| file::Output::File(file, out)),
+        _ => None,
+    };
+    let mut output = match after_key {
+        Some(output) => output,
+        None => file::create_output(request.out, Access::Public, None, io).map_err(|_| Stop(1))?,
+    };
     let mut out = Vec::new();
     let (spki, subject) = match made {
         Made::Certificate(certificate) => {
@@ -708,7 +717,7 @@ fn settings(request: &Request<'_>, io: &mut Io<'_>) -> Result<Settings, Stop> {
         config_value(&settings, setting).map(<[u8]>::to_vec)
     });
     if let Some(section) = &named
-        && x509v3::build(&settings.config, section, Build::Check).is_err()
+        && x509v3::build(&settings.config, section, Build::Check, Vec::new()).is_err()
     {
         let kind = if certificate { "x509" } else { "request" };
         say!(
@@ -722,7 +731,13 @@ fn settings(request: &Request<'_>, io: &mut Io<'_>) -> Result<Settings, Stop> {
     }
     settings.extensions = named;
     if let Some(addext) = &settings.addext
-        && x509v3::build(addext, crate::config::DEFAULT_SECTION, Build::Check).is_err()
+        && x509v3::build(
+            addext,
+            crate::config::DEFAULT_SECTION,
+            Build::Check,
+            Vec::new(),
+        )
+        .is_err()
     {
         say!(
             io.stderr,
@@ -767,7 +782,9 @@ fn load_ca_key(
 
 /// The CA certificate of `-CA`, which opened when its key was read.
 fn load_ca(path: &[u8], io: &mut Io<'_>) -> Result<Certificate, Stop> {
-    let bytes = std::fs::read(opts::path(path)).unwrap_or_default();
+    let bytes = std::fs::File::open(opts::path(path))
+        .and_then(|file| file::read_input(file, 0))
+        .unwrap_or_default();
     match shared::certificates_in(&bytes, None).into_iter().next() {
         Some(loaded) => Ok(loaded.certificate),
         None => {
@@ -799,27 +816,25 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
         Stop(1)
     };
     let bytes = match request.input {
-        Some(path) if path != b"-" => match std::fs::read(opts::path(path)) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => {
-                return Err(unable(io));
+        Some(path) if path != b"-" => {
+            match std::fs::File::open(opts::path(path)).and_then(|file| file::read_input(file, 0)) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => {
+                    return Err(unable(io));
+                }
+                Err(error) => {
+                    say!(
+                        io.stderr,
+                        "Can't open \"",
+                        path,
+                        "\" for reading, ",
+                        super::strerror(&error)
+                    );
+                    return Err(unable(io));
+                }
             }
-            Err(error) => {
-                say!(
-                    io.stderr,
-                    "Can't open \"",
-                    path,
-                    "\" for reading, ",
-                    super::strerror(&error)
-                );
-                return Err(unable(io));
-            }
-        },
-        _ => {
-            let mut bytes = Vec::new();
-            let _ = io.stdin.read_to_end(&mut bytes);
-            bytes
         }
+        _ => file::read_input(&mut io.stdin, 0).unwrap_or_default(),
     };
     let pem = bytes.windows(11).any(|window| window == b"-----BEGIN ");
     let parsed = match request.inform {
@@ -829,11 +844,17 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
         None => CertificateRequest::from_der(&bytes),
     };
     let csr = parsed.map_err(|_| unable(io))?;
-    if csr.verify_self_signature().is_err() {
-        say!(
+    match csr.verify_self_signature() {
+        Ok(()) => {}
+        Err(oxi_ssl::x509::Error::InvalidSignature) => say!(
             io.stderr,
             "Warning: CSR self-signature does not match the contents"
-        );
+        ),
+        // A key or algorithm the signature cannot be checked with.
+        Err(_) => say!(
+            io.stderr,
+            "Warning: error while verifying CSR self-signature"
+        ),
     }
     Ok(csr)
 }
@@ -919,36 +940,45 @@ fn with_subject(csr: &CertificateRequest, subject: &Name) -> Option<CertificateR
     CertificateRequest::from_der(&writer.into_vec()).ok()
 }
 
-/// Builds the extensions of the extension section and `-addext` for
-/// `context`, the section's first and `-addext`'s replacing them.
+/// Builds the extension section's lines and then `-addext`'s for
+/// `context`, onto `built`, the request's extensions under
+/// `-copy_extensions`: each line replaces or removes what came before it.
 fn extensions(
+    request: &Request<'_>,
     settings: &Settings,
     context: &mut x509v3::Context,
+    mut built: Vec<Extension>,
     io: &mut Io<'_>,
 ) -> Result<Vec<Extension>, Stop> {
-    let mut built: Vec<Extension> = Vec::new();
+    let kind = if request.makes_certificate() {
+        "x509"
+    } else {
+        "request"
+    };
     if let Some(section) = &settings.extensions {
-        let added =
-            x509v3::build(&settings.config, section, Build::Add(context)).map_err(|error| {
-                let line = match error {
-                    ExtError::Check => "Error checking extension section ",
-                    ExtError::Add => "Error adding extensions from section ",
-                };
-                say!(io.stderr, line, section);
+        built =
+            x509v3::build(&settings.config, section, Build::Add(context), built).map_err(|_| {
+                say!(
+                    io.stderr,
+                    "Error adding ",
+                    kind,
+                    " extensions from section ",
+                    section
+                );
                 Stop(1)
             })?;
-        built.extend(added);
     }
     if let Some(addext) = &settings.addext {
-        let added = x509v3::build(addext, crate::config::DEFAULT_SECTION, Build::Add(context))
-            .map_err(|_| {
-                say!(io.stderr, "Error adding extensions defined via -addext");
-                Stop(1)
-            })?;
-        for extension in added {
-            built.retain(|other| other.oid() != extension.oid());
-            built.push(extension);
-        }
+        let section = crate::config::DEFAULT_SECTION;
+        built = x509v3::build(addext, section, Build::Add(context), built).map_err(|_| {
+            say!(
+                io.stderr,
+                "Error adding ",
+                kind,
+                " extensions defined via -addext"
+            );
+            Stop(1)
+        })?;
     }
     Ok(built)
 }
@@ -968,9 +998,9 @@ fn make_request(
         subject: subject.clone(),
         subject_key: key.public_key().to_der(),
         serial: Vec::new(),
-        issuer: None,
+        signer: Signer::Subject,
     };
-    let built = extensions(settings, &mut context, io)?;
+    let built = extensions(request, settings, &mut context, Vec::new(), io)?;
     let mut builder = CertificateRequestBuilder::new(context.subject);
     for attribute in attributes {
         builder = builder.attribute(attribute);
@@ -1021,16 +1051,12 @@ fn signing_algorithm(
         Chosen::Unknown if hashless => None,
         Chosen::Unknown => return Err(Stop(1)),
     };
-    if let Some(found) = shared::signature_algorithm(key, digest, sigopts) {
-        return Ok(found);
-    }
-    let bad = sigopts
-        .iter()
-        .find(|sigopt| shared::signature_algorithm(key, None, &[sigopt]).is_none());
-    if let Some(sigopt) = bad {
-        say!(io.stderr, "parameter error \"", sigopt, "\"");
-    }
-    Err(Stop(1))
+    shared::signature_algorithm(key, digest, sigopts).map_err(|unsigned| {
+        if let shared::Unsigned::Parameter(sigopt) = unsigned {
+            say!(io.stderr, "parameter error \"", sigopt, "\"");
+        }
+        Stop(1)
+    })
 }
 
 /// What a certificate is made from.
@@ -1087,13 +1113,21 @@ fn issue(
     }
     let serial = match request.set_serial {
         Some(text) => {
-            // RFC 5280 section 4.1.2.2: a serial number is positive. The
-            // oracle writes zero and negative numbers too.
-            let serial = shared::serial_value(text)
-                .filter(|(negative, magnitude)| !negative && !magnitude.is_empty())
-                .and_then(|(_, magnitude)| SerialNumber::from_unsigned(&magnitude).ok());
-            let Some(serial) = serial else {
+            // RFC 5280 section 4.1.2.2: a serial number is positive and at
+            // most 20 octets. The oracle writes zero, negative and longer
+            // numbers too.
+            let positive = shared::serial_value(text)
+                .filter(|(negative, magnitude)| !negative && !magnitude.is_empty());
+            let Some((_, magnitude)) = positive else {
                 say!(io.stderr, "req: Serial number must be positive: ", text);
+                return Err(Stop(1));
+            };
+            let Ok(serial) = SerialNumber::from_unsigned(&magnitude) else {
+                say!(
+                    io.stderr,
+                    "req: Serial number must be at most 20 octets: ",
+                    text
+                );
                 return Err(Stop(1));
             };
             serial
@@ -1124,24 +1158,45 @@ fn issue(
         Some(ca) => ca.subject().clone(),
         None => issue.issuer.clone(),
     };
-    let mut context = x509v3::Context {
-        subject: issue.subject.clone(),
-        subject_key: issue.public.to_der(),
-        serial: serial.as_bytes().to_vec(),
-        issuer: ca.as_ref().map(|ca| x509v3::Issuer {
+    let signer_key = signer.public_key();
+    let signed_by = match &ca {
+        Some(ca) => Signer::Issuer(x509v3::Issuer {
             issuer_name: ca.issuer().clone(),
             serial: ca.serial_number().as_bytes().to_vec(),
             key_id: shared::subject_key_id(ca),
             alt_names: shared::alt_names(ca),
         }),
+        None if signer_key == issue.public => Signer::Subject,
+        None => Signer::Key(signer_key.to_der()),
     };
-    let built = extensions(settings, &mut context, io)?;
-    if ca.is_none() && issue.public != signer.public_key() {
+    let mut context = x509v3::Context {
+        subject: issue.subject.clone(),
+        subject_key: issue.public.to_der(),
+        serial: serial.as_bytes().to_vec(),
+        signer: signed_by,
+    };
+    // The oracle copies the request's extensions first, so the
+    // configuration's lines replace or remove them.
+    let copied: Vec<Extension> = match (issue.csr, request.copy_extensions) {
+        (Some(csr), Some(_)) => csr
+            .requested_extensions()
+            .map(|requested| requested.iter().cloned().collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    if request.input.is_some() && !request.copy_given {
+        say!(
+            io.stderr,
+            "Warning: No -copy_extensions given; ignoring any extensions in the request"
+        );
+    }
+    if ca.is_none() && issue.public != signer_key {
         say!(
             io.stderr,
             "Warning: Signature key and public key of cert do not match"
         );
     }
+    let built = extensions(request, settings, &mut context, copied, io)?;
     let mut builder = CertificateBuilder::new(
         serial,
         issuer_name,
@@ -1160,9 +1215,6 @@ fn issue(
         )
         .map_err(|_| Stop(1))?;
         builder = builder.extension(poison);
-    }
-    if let (Some(csr), Some(mode)) = (issue.csr, request.copy_extensions) {
-        builder = builder.copy_request_extensions(csr, mode);
     }
     let (algorithm, deterministic) = signing_algorithm(signer, issue.digest, &request.sigopts, io)?;
     let signed = if deterministic {
@@ -1475,6 +1527,137 @@ mod tests {
             out.contains("            CT Precertificate Poison: critical\n                NULL\n"),
             "{out}"
         );
+    }
+
+    /// The DER of the encryption scheme a PBES2 key file names:
+    /// aes256-CBC (NIST CSOR, 2.16.840.1.101.3.4.1.42).
+    const AES_256_CBC: [u8; 11] = [
+        0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a,
+    ];
+
+    // The salt and IV are random, so the corpus cannot see which cipher a
+    // new key is encrypted with: the oracle's default is AES-256-CBC.
+    #[test]
+    fn a_new_key_is_encrypted_with_aes_256_cbc() {
+        let dir = scratch("cipher");
+        let key = dir.join("k.pem").display().to_string();
+        let (code, _, err) = run(
+            &[
+                "req",
+                "-newkey",
+                "ED25519",
+                "-passout",
+                "pass:abcd",
+                "-keyout",
+                &key,
+                "-subj",
+                "/CN=c",
+                "-noout",
+            ],
+            b"",
+        );
+        let text = std::fs::read(&key).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, 0, "{err}");
+        let der = oxi_ssl::pem::decode_all(&text)
+            .ok()
+            .and_then(|blocks| blocks.into_iter().next())
+            .map(|block| (block.label().to_string(), block.contents().to_vec()));
+        let Some((label, der)) = der else {
+            panic!("no PEM block: {}", String::from_utf8_lossy(&text));
+        };
+        assert_eq!(label, "ENCRYPTED PRIVATE KEY");
+        assert!(
+            der.windows(AES_256_CBC.len()).any(|w| w == AES_256_CBC),
+            "{der:02x?}"
+        );
+    }
+
+    // Windows reads the oracle's stdin as text, so a CRLF answer ends
+    // where an LF one does; elsewhere the CR is the answer's last byte.
+    #[test]
+    fn a_prompt_answer_ends_at_crlf_on_windows() {
+        let dir = scratch("crlf");
+        let config = dir.join("p.cnf");
+        let _ = std::fs::write(
+            &config,
+            "[req]\ndistinguished_name=dn\n[dn]\nCN=Common Name\n",
+        );
+        let key = file("keys", "ED25519.pem");
+        let config = config.display().to_string();
+        let (code, out, err) = run(
+            &[
+                "req", "-new", "-key", &key, "-config", &config, "-noout", "-subject",
+            ],
+            b"a\r\n",
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, 0, "{err}");
+        let expected = if cfg!(windows) {
+            "subject=CN=a\n"
+        } else {
+            "subject=CN=a\\0D\n"
+        };
+        assert_eq!(out, expected);
+    }
+
+    // The oracle signs with these, so they are pending lines, whose
+    // messages the corpus does not hold: each refusal names its option.
+    #[test]
+    fn a_sigopt_no_certificate_algorithm_names_is_refused_by_name() {
+        for (key, sigopts, named) in [
+            (
+                "ML-DSA-44.pem",
+                &["deterministic:1", "context-string:abc"][..],
+                "context-string:abc",
+            ),
+            (
+                "ED448.pem",
+                &["context-string:abc"][..],
+                "context-string:abc",
+            ),
+            (
+                "ED25519.pem",
+                &["instance:Ed25519ph"][..],
+                "instance:Ed25519ph",
+            ),
+            (
+                "SLH-DSA-SHA2-128f.pem",
+                &["message-encoding:0", "deterministic:1"][..],
+                "message-encoding:0",
+            ),
+        ] {
+            let key = file("keys", key);
+            let mut args = vec!["req", "-new", "-key", &key, "-subj", "/CN=a", "-noout"];
+            for sigopt in sigopts {
+                args.extend(["-sigopt", sigopt]);
+            }
+            let (code, out, err) = run(&args, b"");
+            assert_eq!(
+                (code, out, err),
+                (1, String::new(), format!("parameter error \"{named}\"\n")),
+                "{sigopts:?}"
+            );
+        }
+        // A later option that asks for a listed signature again clears it.
+        let key = file("keys", "ED448.pem");
+        let (code, _, err) = run(
+            &[
+                "req",
+                "-new",
+                "-key",
+                &key,
+                "-subj",
+                "/CN=a",
+                "-noout",
+                "-sigopt",
+                "context-string:abc",
+                "-sigopt",
+                "context-string:",
+            ],
+            b"",
+        );
+        assert_eq!(code, 0, "{err}");
     }
 
     #[test]

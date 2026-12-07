@@ -1,0 +1,4 @@
+Warning: Not placing -key in cert or request since request is used
+Warning: Not using -key or -newkey for signing since -CA option is given
+Warning: No -copy_extensions given; ignoring any extensions in the request
+[..]

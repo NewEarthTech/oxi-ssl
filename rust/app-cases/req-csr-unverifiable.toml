@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-in", "r.pem", "-noout", "-subject"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-csr-unverifiable.in"

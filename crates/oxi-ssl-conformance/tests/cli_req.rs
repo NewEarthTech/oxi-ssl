@@ -46,20 +46,26 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-req-subj-empty-x509", EMPTY_ISSUER),
     ("pending-req-cipher-des3", CIPHERS),
     ("pending-req-provider-bogus", PROVIDERS),
-    ("pending-req-challenge-ia5", CHALLENGE),
+    ("pending-req-challenge-*", CHALLENGE),
     ("pending-req-x509-precert-der", POISON),
     ("pending-req-precert-text", POISON),
     ("pending-req-vfyopt", VFYOPT),
     ("pending-req-writerand", RANDFILE),
     ("pending-req-newkey-dsa", DSA),
+    ("pending-req-crafted-*", CRAFTED),
+    ("pending-req-sigopt-*", PURE),
+    ("pending-req-md5", MD5),
 ];
 
 const X509_V1: &str = "the X.509 library writes version 3 certificates only";
-const SERIAL: &str = "RFC 5280 section 4.1.2.2: a serial number is positive, and the library refuses to sign a zero or negative one";
+const SERIAL: &str = "RFC 5280 section 4.1.2.2: a serial number is positive and at most 20 octets, and the library refuses to sign another";
 const EMPTY_ISSUER: &str = "RFC 5280 section 4.1.2.4: the issuer is not empty, and the library refuses to sign a certificate whose issuer is";
 const CIPHERS: &str = "key-file ciphers other than AES-CBC are not implemented";
 const PROVIDERS: &str = "oxi-ssl has no providers to fail to load";
-const CHALLENGE: &str = "RFC 2985 section 5.4.1: challengePassword is a DirectoryString, so oxi-ssl writes a TeletexString where the oracle writes an IA5String";
+const CHALLENGE: &str = "RFC 2985 section 5.4.1: challengePassword is a DirectoryString that SHOULD be a PrintableString and else a UTF8String, where the oracle writes an IA5String, no DirectoryString; under nombstr, which allows no UTF8String, oxi-ssl refuses the value";
+const CRAFTED: &str = "the request breaks a rule of RFC 2985, RFC 2986, RFC 5280, RFC 8410 or X.690's DER, the one its pending line names, and the X.509 library refuses to read it";
+const PURE: &str = "RFC 8410 section 1, RFC 9881 section 3 and RFC 9909 section 1 sign certificates and requests with pure EdDSA, ML-DSA and SLH-DSA and the empty context, so oxi-ssl refuses a -sigopt that asks for another signature";
+const MD5: &str = "RFC 6151 section 2: MD5 is no longer acceptable for digital signatures, and the X.509 library has no MD5 signature algorithm";
 const POISON: &str = "RFC 6962 section 3.1: the poison's extnValue is the DER of NULL, which the oracle leaves empty";
 const VFYOPT: &str = "the library verifies a request's signature with no parameters to set";
 const RANDFILE: &str = "oxi-ssl keeps no random state file";
@@ -452,8 +458,9 @@ fn case_files(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) {
     }
 }
 
-/// Every `req` case of the corpus that runs on this platform.
-fn corpus_runs() -> Vec<Run> {
+/// Every `req` case of the corpus that runs on this platform, and how many
+/// `platforms.jsonl` keeps to other platforms.
+fn corpus_runs() -> (Vec<Run>, usize) {
     let platforms = fs::read_to_string(corpus().join("platforms.jsonl")).unwrap_or_default();
     let mut names: Vec<PathBuf> = fs::read_dir(corpus())
         .unwrap_or_else(|err| panic!("{}: {err}", corpus().display()))
@@ -469,6 +476,7 @@ fn corpus_runs() -> Vec<Run> {
         .collect();
     names.sort();
     let mut runs = Vec::new();
+    let mut elsewhere = 0;
     for toml in names {
         let stem = toml.with_extension("");
         let label = stem
@@ -476,6 +484,7 @@ fn corpus_runs() -> Vec<Run> {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         if !cfg!(unix) && platforms.contains(&format!("\"name\": \"{label}\"")) {
+            elsewhere += 1;
             continue;
         }
         let text =
@@ -504,7 +513,7 @@ fn corpus_runs() -> Vec<Run> {
             env,
         });
     }
-    runs
+    (runs, elsewhere)
 }
 
 /// The value of `"key": "..."` in one JSON line of the corpus, unescaped.
@@ -577,8 +586,14 @@ fn pending_runs() -> Vec<Run> {
 
 #[test]
 fn every_req_corpus_case_matches_the_oracles() {
-    let runs = corpus_runs();
-    assert!(runs.len() > 250, "{} req cases", runs.len());
+    let (runs, elsewhere) = corpus_runs();
+    // The floor counts every case, so a platform that runs fewer of them
+    // still checks that the whole corpus is there.
+    assert!(
+        runs.len() + elsewhere > 250,
+        "{} req cases, {elsewhere} for other platforms",
+        runs.len()
+    );
     compare("req corpus cases", &runs);
 }
 
@@ -938,5 +953,181 @@ fn new_keys_round_trip() {
         }
     }
     println!("req new keys: {count} keys made and read across");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The cipher a new key is encrypted with when `-cipher` names none, as
+/// the oracle's `asn1parse` names the objects of each side's key file: the
+/// salt and IV are random, so the corpus cannot see it.
+#[test]
+fn a_new_key_is_encrypted_as_the_oracle_encrypts_one() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP req key cipher: no oracle (set OXI_SSL_ORACLES)");
+        return;
+    }
+    let mut failures = Vec::new();
+    for oracle in &oracles {
+        let dir = folder(&[]);
+        let objects = |maker: &Path, key: &str| {
+            let args = strings(&[
+                "req",
+                "-newkey",
+                "ED25519",
+                "-passout",
+                "pass:abcd",
+                "-keyout",
+                key,
+                "-subj",
+                "/CN=k",
+                "-noout",
+            ]);
+            let made = run_in(maker, &dir, &args, b"", &[]);
+            let parsed = run_in(
+                &oracle.path,
+                &dir,
+                &strings(&["asn1parse", "-in", key]),
+                b"",
+                &[],
+            );
+            let names: Vec<String> = String::from_utf8_lossy(&parsed.stdout)
+                .lines()
+                .filter_map(|line| line.split_once("OBJECT            :"))
+                .map(|(_, name)| name.trim().to_string())
+                .collect();
+            (made.status, names)
+        };
+        let ours = objects(oxi_ssl(), "ours.pem");
+        let theirs = objects(&oracle.path, "theirs.pem");
+        let _ = fs::remove_dir_all(&dir);
+        if ours != theirs || !theirs.1.iter().any(|name| name == "aes-256-cbc") {
+            failures.push(format!(
+                "{}: oxi-ssl {ours:?}, oracle {theirs:?}",
+                release(oracle)
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Where the oracle reads a device for as long as it gives bytes (`-key`,
+/// `-CA` and `-CAkey`), oxi-ssl stops at its input bound and says the
+/// file holds no key; the oracles run only where they stop too: `-in` and
+/// stdin, where they print their error stack before their own line, which
+/// the corpus cannot hold. Stdin is /dev/zero too; the third field marks
+/// the runs the oracles join.
+#[cfg(unix)]
+#[test]
+fn reading_dev_zero_ends() {
+    let runs: [(&[&str], &[u8], bool); 6] = [
+        (
+            &["req", "-in", "/dev/zero", "-noout"],
+            b"error: unable to load X509 request from file '/dev/zero'\n",
+            true,
+        ),
+        (
+            &[
+                "req",
+                "-new",
+                "-key",
+                "/dev/zero",
+                "-subj",
+                "/CN=a",
+                "-noout",
+            ],
+            b"Could not find or decode private key from /dev/zero\n",
+            false,
+        ),
+        (
+            &[
+                "req",
+                "-x509",
+                "-in",
+                "x509/leaf.csr",
+                "-CA",
+                "/dev/zero",
+                "-set_serial",
+                "1",
+                "-noout",
+            ],
+            b"Could not find or decode issuer private key from -CA arg from /dev/zero\n",
+            false,
+        ),
+        (
+            &[
+                "req",
+                "-x509",
+                "-in",
+                "x509/leaf.csr",
+                "-CA",
+                "x509/ca.pem",
+                "-CAkey",
+                "/dev/zero",
+                "-set_serial",
+                "1",
+                "-noout",
+            ],
+            b"Could not find or decode issuer private key from -CAkey arg from /dev/zero\n",
+            false,
+        ),
+        (
+            &["req", "-noout"],
+            b"error: unable to load X509 request from file '(null)'\n",
+            true,
+        ),
+        (
+            &["req", "-in", "-", "-noout"],
+            b"error: unable to load X509 request from file '-'\n",
+            true,
+        ),
+    ];
+    // Each binary, and whether its message must be the parity target's.
+    let mut binaries = vec![(oxi_ssl().to_path_buf(), true)];
+    let oracles = oracles();
+    binaries.extend(
+        oracles
+            .iter()
+            .map(|oracle| (oracle.path.clone(), oracle.at_least(4, 1))),
+    );
+    let mut failures = Vec::new();
+    for (args, message, oracles_stop) in runs {
+        for (binary, exact) in &binaries {
+            if !oracles_stop && binary != oxi_ssl() {
+                continue;
+            }
+            let dir = folder(&[]);
+            let zero = fs::File::open("/dev/zero").unwrap_or_else(|err| panic!("/dev/zero: {err}"));
+            let started = Instant::now();
+            let child = Command::new(binary)
+                .args(args)
+                .current_dir(&dir)
+                .env("OPENSSL_CONF", NO_CONFIG)
+                .stdin(Stdio::from(zero))
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
+            let args: Vec<String> = strings(args);
+            let output = finish(child, b"", binary, &args);
+            let _ = fs::remove_dir_all(&dir);
+            let warning =
+                b"Warning: No -copy_extensions given; ignoring any extensions in the request\n";
+            let stderr = without_stack(&output.stderr);
+            let stderr = stderr.strip_prefix(&warning[..]).unwrap_or(&stderr);
+            if output.status.code() != Some(1)
+                || (*exact && stderr != message)
+                || started.elapsed() > Duration::from_secs(60)
+            {
+                failures.push(format!(
+                    "{} {}: exit {:?} after {:?}, stderr {}",
+                    binary.display(),
+                    args.join(" "),
+                    output.status.code(),
+                    started.elapsed(),
+                    String::from_utf8_lossy(stderr)
+                ));
+            }
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

@@ -1,0 +1,5 @@
+Warning: Not placing -key in cert or request since request is used
+Warning: No -copy_extensions given; ignoring any extensions in the request
+Warning: Signature key and public key of cert do not match
+Error adding x509 extensions from section e
+[..]

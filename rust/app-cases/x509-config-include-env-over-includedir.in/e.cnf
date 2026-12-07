@@ -1,0 +1,3 @@
+.pragma includedir:p
+[e]
+.include i.cnf

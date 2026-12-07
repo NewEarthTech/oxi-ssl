@@ -1,0 +1,3 @@
+[req]
+default_keyfile = same.pem
+encrypt_key = no

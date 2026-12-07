@@ -30,8 +30,9 @@ use crate::dn::{self, Note};
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{self, Access, KeySource};
 use crate::keys::pass;
+use crate::keys::signature::{Certifying, SignatureParams};
 use crate::opts::{self, FileFormat, ParseError, Token};
-use crate::x509v3::{self, Build, ExtError};
+use crate::x509v3::{self, Build, ExtError, Signer};
 
 mod spec;
 
@@ -667,7 +668,7 @@ fn load_extfile(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<(Config
             None => DEFAULT_SECTION.to_vec(),
         },
     };
-    if x509v3::build(&config, &section, Build::Check).is_err() {
+    if x509v3::build(&config, &section, Build::Check, Vec::new()).is_err() {
         say!(io.stderr, "Error checking extension section ", section);
         return Err(Stop(1));
     }
@@ -1091,47 +1092,73 @@ fn increment(magnitude: &mut Vec<u8>) {
     magnitude.insert(0, 1);
 }
 
+/// Why `-sigopt` gives no signature.
+pub(super) enum Unsigned<'s> {
+    /// The oracle's `parameter error "OPT"`: an option this key does not
+    /// take, a value it refuses, or one that asks for a signature no
+    /// certificate algorithm names.
+    Parameter(&'s [u8]),
+    /// A digest or padding the key cannot sign with, which the oracle
+    /// reports with its error stack alone.
+    Silent,
+}
+
 /// The signature algorithm `key` signs with under `digest` and the
-/// `-sigopt` values, and whether it signs deterministically.
-pub(super) fn signature_algorithm(
+/// `-sigopt` values, and whether it signs deterministically. Each option
+/// is set as the oracle sets a signature parameter of the key's type
+/// (`keys::signature`), after the digest for the keys that sign one.
+pub(super) fn signature_algorithm<'s>(
     key: &PrivateKey,
     digest: Option<Digest>,
-    sigopts: &[&[u8]],
-) -> Option<(SignatureAlgorithm, bool)> {
+    sigopts: &[&'s [u8]],
+) -> Result<(SignatureAlgorithm, bool), Unsigned<'s>> {
     use oxi_ssl::pkcs::KeyAlgorithm;
-    let algorithm = key.algorithm();
-    let mut deterministic = false;
-    let mut pss = matches!(key, PrivateKey::RsaPss { .. });
-    let mut salt: Option<u64> = None;
-    let mut mgf1: Option<Digest> = None;
-    for sigopt in sigopts {
+    let public = key.public_key();
+    let algorithm = public.algorithm();
+    let mut params = SignatureParams::for_key(&public, false);
+    let signs_digest = matches!(
+        algorithm,
+        KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss | KeyAlgorithm::Ec
+    );
+    let digest = if signs_digest {
+        let digest = digest.unwrap_or_else(|| params.default_digest());
+        params.prehashed(digest).ok_or(Unsigned::Silent)?;
+        Some(digest)
+    } else {
+        None
+    };
+    // The option that last turned the parameters to a signature no
+    // certificate algorithm names, which the refusal names.
+    let mut unlisted = None;
+    for &sigopt in sigopts {
         let (name, value) = crate::keys::split_pkeyopt(sigopt);
-        let value = value.unwrap_or_default();
-        match name {
-            b"deterministic" | b"nonce-type" => deterministic = value == b"1",
-            b"rsa_padding_mode" => pss = value == b"pss",
-            b"rsa_pss_saltlen" => salt = std::str::from_utf8(value).ok()?.parse().ok(),
-            b"rsa_mgf1_md" => mgf1 = Digest::from_name(std::str::from_utf8(value).ok()?),
-            _ => return None,
-        }
-    }
-    let hashless = matches!(algorithm, KeyAlgorithm::Ed25519 | KeyAlgorithm::Ed448)
-        || matches!(key, PrivateKey::MlDsa(_) | PrivateKey::SlhDsa(_));
-    if hashless {
-        let row = oxi_ssl::x509::Algorithm::for_key(algorithm, None)?;
-        return Some((row.into(), deterministic));
-    }
-    let digest = digest.unwrap_or(Digest::Sha256);
-    if pss {
-        let parameters = oxi_ssl::x509::RsaPssParameters {
-            digest,
-            mgf1_digest: mgf1.unwrap_or(digest),
-            salt_length: salt.unwrap_or(digest.output_len() as u64),
+        value
+            .and_then(|value| params.set(algorithm, name, value))
+            .ok_or(Unsigned::Parameter(sigopt))?;
+        let now_unlisted = params.certifying(key) == Certifying::Unlisted;
+        unlisted = match (now_unlisted, unlisted) {
+            (false, _) => None,
+            (true, None) => Some(sigopt),
+            (true, earlier) => earlier,
         };
-        return Some((SignatureAlgorithm::RsaPss(parameters), false));
     }
-    let row = oxi_ssl::x509::Algorithm::for_key(algorithm, Some(digest))?;
-    Some((row.into(), deterministic))
+    match params.certifying(key) {
+        Certifying::Signs { deterministic } => {
+            let row =
+                oxi_ssl::x509::Algorithm::for_key(algorithm, digest).ok_or(Unsigned::Silent)?;
+            Ok((row.into(), deterministic))
+        }
+        Certifying::Pss { digest, mgf1, salt } => {
+            let parameters = oxi_ssl::x509::RsaPssParameters {
+                digest,
+                mgf1_digest: mgf1,
+                salt_length: u64::try_from(salt).map_err(|_| Unsigned::Silent)?,
+            };
+            Ok((SignatureAlgorithm::RsaPss(parameters), false))
+        }
+        Certifying::Fails => Err(Unsigned::Silent),
+        Certifying::Unlisted => Err(unlisted.map_or(Unsigned::Silent, Unsigned::Parameter)),
+    }
 }
 
 pub(super) fn subject_key_id(certificate: &Certificate) -> Option<Vec<u8>> {
@@ -1273,59 +1300,63 @@ fn issue(
         (None, None, None) => SerialNumber::generate(&mut SystemRng).map_err(|_| Stop(1))?,
     };
     let validity = validity(request, signing.input, io)?;
+    // The configuration's lines replace or remove what the certificate
+    // signed again, or the request under -copy_extensions, holds.
     let mut extensions: Vec<Extension> = Vec::new();
     if let Some(input) = signing.input
         && !request.clrext
     {
         extensions.extend(input.extensions().iter().cloned());
     }
+    if let (Some(csr), Some(_)) = (signing.csr, request.copy_extensions)
+        && let Some(requested) = csr.requested_extensions()
+    {
+        extensions.extend(requested.iter().cloned());
+    }
     if let Some((config, section)) = signing.config {
-        let issuer = signing.ca.map(|ca| x509v3::Issuer {
-            issuer_name: ca.issuer().clone(),
-            serial: ca.serial_number().as_bytes().to_vec(),
-            key_id: subject_key_id(ca),
-            alt_names: alt_names(ca),
-        });
+        let signer_key = signing.key.public_key();
+        let signer = match signing.ca {
+            Some(ca) => Signer::Issuer(x509v3::Issuer {
+                issuer_name: ca.issuer().clone(),
+                serial: ca.serial_number().as_bytes().to_vec(),
+                key_id: subject_key_id(ca),
+                alt_names: alt_names(ca),
+            }),
+            None if signer_key == public => Signer::Subject,
+            None => Signer::Key(signer_key.to_der()),
+        };
         let mut context = x509v3::Context {
             subject: subject.clone(),
             subject_key: public.to_der(),
             serial: serial.as_bytes().to_vec(),
-            issuer,
+            signer,
         };
-        let added = x509v3::build(config, section, Build::Add(&mut context)).map_err(|error| {
-            let line = match error {
-                ExtError::Check => "Error checking extension section ",
-                ExtError::Add => "Error adding extensions from section ",
-            };
-            say!(io.stderr, line, section);
-            Stop(1)
-        })?;
+        extensions = x509v3::build(config, section, Build::Add(&mut context), extensions).map_err(
+            |error| {
+                let line = match error {
+                    ExtError::Check => "Error checking extension section ",
+                    ExtError::Add => "Error adding extensions from section ",
+                };
+                say!(io.stderr, line, section);
+                Stop(1)
+            },
+        )?;
         subject = context.subject;
-        for extension in added {
-            extensions.retain(|other| other.oid() != extension.oid());
-            extensions.push(extension);
-        }
     }
     let mut builder = CertificateBuilder::new(serial, issuer_name, validity, subject, &public);
     for extension in extensions {
         builder = builder.extension(extension);
     }
-    if let (Some(csr), Some(mode)) = (signing.csr, request.copy_extensions) {
-        builder = builder.copy_request_extensions(csr, mode);
-    }
-    let Some((algorithm, deterministic)) =
-        signature_algorithm(signing.key, signing.digest, &request.sigopts)
-    else {
-        let bad = request
-            .sigopts
-            .iter()
-            .find(|sigopt| signature_algorithm(signing.key, None, &[sigopt]).is_none());
-        match bad {
-            Some(sigopt) => say!(io.stderr, "parameter error \"", sigopt, "\""),
-            None => say!(io.stderr, "Error setting signing parameters"),
-        }
-        return Err(Stop(1));
-    };
+    let (algorithm, deterministic) =
+        match signature_algorithm(signing.key, signing.digest, &request.sigopts) {
+            Ok(found) => found,
+            Err(Unsigned::Parameter(sigopt)) => {
+                say!(io.stderr, "parameter error \"", sigopt, "\"");
+                return Err(Stop(1));
+            }
+            // The oracle prints only its error stack.
+            Err(Unsigned::Silent) => return Err(Stop(1)),
+        };
     let signed = if deterministic {
         builder.sign_deterministic(signing.key, algorithm)
     } else {
@@ -1391,23 +1422,20 @@ fn to_request(
             subject: certificate.subject().clone(),
             subject_key: key.public_key().to_der(),
             serial: certificate.serial_number().as_bytes().to_vec(),
-            issuer: None,
+            signer: Signer::Subject,
         };
-        let added = x509v3::build(config, section, Build::Add(&mut context)).map_err(|_| {
-            say!(io.stderr, "Error adding extensions from section ", section);
-            Stop(1)
-        })?;
-        for extension in added {
-            extensions.retain(|other| other.oid() != extension.oid());
-            extensions.push(extension);
-        }
+        extensions =
+            x509v3::build(config, section, Build::Add(&mut context), extensions).map_err(|_| {
+                say!(io.stderr, "Error adding extensions from section ", section);
+                Stop(1)
+            })?;
     }
     let mut builder = CertificateRequestBuilder::new(certificate.subject().clone());
     if !extensions.is_empty() {
         builder = builder.extensions(extensions).map_err(|_| Stop(1))?;
     }
     let (algorithm, deterministic) =
-        signature_algorithm(key, digest, &request.sigopts).ok_or(Stop(1))?;
+        signature_algorithm(key, digest, &request.sigopts).map_err(|_| Stop(1))?;
     let signed = if deterministic {
         builder.sign_deterministic(key, algorithm)
     } else {

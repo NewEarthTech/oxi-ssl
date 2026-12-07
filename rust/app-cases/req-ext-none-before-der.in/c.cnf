@@ -1,0 +1,6 @@
+[req]
+x509_extensions = e
+req_extensions = e
+[e]
+subjectKeyIdentifier = none
+2.5.29.14 = DER:04020102

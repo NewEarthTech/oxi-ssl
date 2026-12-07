@@ -1,0 +1,5 @@
+[req]
+x509_extensions = e
+req_extensions = e
+[e]
+authorityKeyIdentifier = keyid:nonss

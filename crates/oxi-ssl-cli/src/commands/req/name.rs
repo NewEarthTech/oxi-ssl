@@ -203,22 +203,19 @@ fn fields(section: Option<&Section>) -> Vec<Field> {
     found
 }
 
-/// A number as C's `atoi` reads one: white space, a sign, then digits, and
-/// 0 when there are none.
-fn atoi(text: &[u8]) -> i64 {
+/// A `_min` or `_max` bound as the oracle reads one: white space, then
+/// decimal digits, with no sign, read into a C `long`, which stops at its
+/// largest, and kept in an `int`, which takes the low 32 bits. No digits
+/// read as 0, and a bound below 0 is none.
+fn bound(text: &[u8]) -> i64 {
     let text = super::trim(text);
-    let (negative, digits) = match text.first() {
-        Some(b'-') => (true, &text[1..]),
-        Some(b'+') => (false, &text[1..]),
-        _ => (false, text),
-    };
     let mut value: i64 = 0;
-    for &digit in digits.iter().take_while(|byte| byte.is_ascii_digit()) {
+    for &digit in text.iter().take_while(|byte| byte.is_ascii_digit()) {
         value = value
             .saturating_mul(10)
             .saturating_add(i64::from(digit - b'0'));
     }
-    if negative { -value } else { value }
+    i64::from(value as i32)
 }
 
 /// Asks for fields on stdin, or takes their defaults under `-batch`.
@@ -236,8 +233,8 @@ impl Asker<'_, '_> {
         };
         let default = setting(b"_default").unwrap_or_default();
         let fixed = setting(b"_value");
-        let least = setting(b"_min").map_or(-1, atoi);
-        let most = setting(b"_max").map_or(-1, atoi);
+        let least = setting(b"_min").map_or(-1, bound);
+        let most = setting(b"_max").map_or(-1, bound);
         loop {
             if !self.batch {
                 let _ = self.io.stderr.write_all(&field.prompt);
@@ -263,6 +260,13 @@ impl Asker<'_, '_> {
                     return Err(Failed::Making);
                 }
                 let typed = &line[..line.len() - 1];
+                // Windows reads stdin as text, where CRLF ends a line as LF
+                // does; elsewhere the CR is part of the answer.
+                let typed = if cfg!(windows) {
+                    typed.strip_suffix(b"\r").unwrap_or(typed)
+                } else {
+                    typed
+                };
                 if typed.is_empty() {
                     if default.is_empty() {
                         return Ok(None);
