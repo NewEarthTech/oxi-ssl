@@ -2566,10 +2566,12 @@ fn crafted_slow_files_are_refused_quickly() {
             pkcs8,
             Error::InvalidPrivateKey,
         ));
+        // Once decrypted, a key that is refused gives the error a wrong
+        // passphrase gives, so that it shows nothing of the plaintext.
         files.push((
             format!("{name}, as encrypted PKCS#8"),
             encrypted,
-            Error::InvalidPrivateKey,
+            Error::DecryptionFailed,
         ));
     }
     let prf256 = prf_identifier(Pbkdf2Prf::HMAC_SHA256);

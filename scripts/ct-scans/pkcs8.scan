@@ -2,21 +2,24 @@
 # and encryption (RFC 8018, section 6.2), the steps that hold a passphrase,
 # a derived key, or a key's plaintext. Pbes2Parameters::decrypt derives the
 # key by PBKDF2 through the generic Digest impls that hash.scan roots, keys
-# the cipher (symm-cores, symm-ciphers), runs oxi-ssl-symm's CBC core and
-# its PKCS #7 check over the ciphertext's copy (symm-aes-modes,
-# symm-ciphers), and passes the plaintext's length without its padding on
-# through release_len, as reading the plaintext shows it; seal derives the
+# the cipher (symm-cores, symm-ciphers), and runs oxi-ssl-symm's CBC core
+# and its PKCS #7 check over the ciphertext's copy (symm-aes-modes,
+# symm-ciphers), returning the plaintext whole with its Padding, the length
+# without the padding and whether it checks, both secret; seal derives the
 # key the same way and encrypts the padded plaintext in place. Both are
 # not generic and kept out of line. What can fail, the parameters' parsing,
 # the iteration limit, an IV that is not one block, and a ciphertext that
 # is not whole blocks, is checked before either runs (Pbes2Parameters::
 # check and encrypt), so no error comes back that a secret decides. The
-# padding's verdict comes back as a Choice for the caller to release:
-# EncryptedPrivateKeyInfo::decrypt fails on it, and PKCS #12's open_key
-# reads the key first (pkcs12.scan, whose roots call decrypt too).
+# caller reads the plaintext as far as its own encoding goes, outside the
+# roots, and Padding::ends_at folds whether the padding checks and ends it
+# there into one Choice for the caller to release: PrivateKey's encrypted
+# reader, and PKCS #12's key_from_plaintext and bags_from_plaintext, fail on
+# it after the same reading (pkcs12.scan roots the PKCS #12 steps that call
+# decrypt). The Triple DES schemes of PKCS #12 take their Padding here too.
 package oxi-ssl-pkcs
 scope oxi-ssl-pkcs/src/encrypted.rs
 strict-calls
-declassify release_len
 root 15Pbes2Parameters7decrypt:passphrase.0
 root 15Pbes2Parameters4seal:passphrase.0,buffer.0
+root 7Padding7ends_at:self.0,self.1
