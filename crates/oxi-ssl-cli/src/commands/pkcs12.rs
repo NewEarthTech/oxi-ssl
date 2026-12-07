@@ -5,8 +5,9 @@
 //! and `-certpbe` as they are read and on a cipher option once all are, as
 //! the oracle does. Then, in the oracle's order: a warning for each option
 //! the mode ignores, the `-twopass` checks, the passphrases, and the work
-//! of the mode, in `import` or `export`. Both write their output readable
-//! by its owner only, whatever it holds.
+//! of the mode, in `import` or `export`. Both create an output file with
+//! mode 0600 on Unix, readable by its owner only, whatever it holds; a file
+//! that already exists keeps its mode, as it does under the oracle.
 //!
 //! Not here (`docs/research/cli-pkcs12.md`): the legacy provider's RC2,
 //! RC4 and DES schemes, which `-legacy` writes certificates with; PBES2 and

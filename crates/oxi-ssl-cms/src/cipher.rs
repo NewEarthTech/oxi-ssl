@@ -868,10 +868,10 @@ fn des_wrap(kek: &[u8], key: &[u8], rng: &mut dyn Rng) -> Result<Vec<u8>, Error>
     cek_icv.extend_from_slice(&checksum[..8]);
     let mut iv = [0u8; 8];
     rng.fill_bytes(&mut iv).map_err(|_| Error::Random)?;
-    let temp1 = cbc_raw(ContentCipher::DesEde3Cbc, kek, &iv, &cek_icv, false)?;
+    let temp1 = cbc_raw(8, kek, &iv, &cek_icv, false)?;
     let mut temp3: Vec<u8> = iv.iter().chain(temp1.iter()).copied().collect();
     temp3.reverse();
-    Ok(cbc_raw(ContentCipher::DesEde3Cbc, kek, &DES_WRAP_IV, &temp3, false)?.to_vec())
+    Ok(cbc_raw(8, kek, &DES_WRAP_IV, &temp3, false)?.to_vec())
 }
 
 /// `byte` with its low bit set so it has an odd number of set bits, as a
@@ -891,15 +891,9 @@ fn des_unwrap(kek: &[u8], wrapped: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
     if wrapped.len() != 40 {
         return Err(Error::KeyUnwrap);
     }
-    let mut temp2 = cbc_raw(ContentCipher::DesEde3Cbc, kek, &DES_WRAP_IV, wrapped, true)?;
+    let mut temp2 = cbc_raw(8, kek, &DES_WRAP_IV, wrapped, true)?;
     temp2.reverse();
-    let cek_icv = cbc_raw(
-        ContentCipher::DesEde3Cbc,
-        kek,
-        &temp2[..8],
-        &temp2[8..],
-        true,
-    )?;
+    let cek_icv = cbc_raw(8, kek, &temp2[..8], &temp2[8..], true)?;
     if bool::from(des_check(&cek_icv)) {
         Ok(Zeroizing::new(cek_icv[..24].to_vec()))
     } else {
@@ -929,18 +923,19 @@ fn des_check(cek_icv: &[u8]) -> Choice {
     valid
 }
 
-/// CBC without padding under `cipher`, a CBC content cipher, for the
+/// CBC without padding under the CBC content cipher of `block`-byte blocks
+/// that `key`'s length picks, Triple DES for 8 and AES for 16, for the
 /// password recipient's key wrap: encrypts, or decrypts when `decrypt` is
 /// set, in place in a copy of `data` that is wiped on drop, over
 /// oxi-ssl-symm's CBC core.
 fn cbc_raw(
-    cipher: ContentCipher,
+    block: usize,
     key: &[u8],
     iv: &[u8],
     data: &[u8],
     decrypt: bool,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
-    if cipher.cbc_block() == Some(8) {
+    if block == 8 {
         let des = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
         cbc_whole(&des, iv, data, decrypt)
     } else {
@@ -974,7 +969,9 @@ fn cbc_whole<const N: usize, C: BlockCipher<N>>(
 /// RFC 3211 section 2.3.1: formats `key` (its length, the complement of its
 /// first three bytes, the key, random padding to at least two blocks of
 /// `cipher`) and encrypts it twice in CBC mode under `kek`, the second pass
-/// chained from the first's last block.
+/// chained from the first's last block. The cipher's block size and the
+/// padding are found here, before [`pwri_seal`] does the work that holds
+/// the key and the KEK.
 pub(crate) fn pwri_wrap(
     cipher: ContentCipher,
     kek: &[u8],
@@ -983,20 +980,36 @@ pub(crate) fn pwri_wrap(
     rng: &mut dyn Rng,
 ) -> Result<Vec<u8>, Error> {
     let block = cipher.cbc_block().ok_or(Error::UnsupportedAlgorithm)?;
+    let total = (4 + key.len()).next_multiple_of(block).max(2 * block);
+    let mut padding = Zeroizing::new(vec![0; total - 4 - key.len()]);
+    rng.fill_bytes(&mut padding).map_err(|_| Error::Random)?;
+    pwri_seal(block, kek, iv, key, &padding)
+}
+
+/// The formatting and the two encryptions of [`pwri_wrap`], under the
+/// cipher of `block`-byte blocks, with `padding` drawn. It takes the block
+/// size as a value, not the cipher, whose table row the scan cannot tell
+/// from secret memory. Not generic and kept out of line, so that
+/// `scripts/ct-scans/cms.scan` roots it with the KEK and the key secret.
+#[inline(never)]
+fn pwri_seal(
+    block: usize,
+    kek: &[u8],
+    iv: &[u8],
+    key: &[u8],
+    padding: &[u8],
+) -> Result<Vec<u8>, Error> {
     let (&[k0, k1, k2], len) = (
         key.first_chunk::<3>().ok_or(Error::InvalidKeyLength)?,
         u8::try_from(key.len()).map_err(|_| Error::InvalidKeyLength)?,
     );
-    let total = (4 + key.len()).next_multiple_of(block).max(2 * block);
-    let mut formatted = Zeroizing::new(Vec::with_capacity(total));
+    let mut formatted = Zeroizing::new(Vec::with_capacity(4 + key.len() + padding.len()));
     formatted.extend_from_slice(&[len, !k0, !k1, !k2]);
     formatted.extend_from_slice(key);
-    let mut padding = vec![0; total - formatted.len()];
-    rng.fill_bytes(&mut padding).map_err(|_| Error::Random)?;
-    formatted.extend_from_slice(&padding);
-    let inner = cbc_raw(cipher, kek, iv, &formatted, false)?;
+    formatted.extend_from_slice(padding);
+    let inner = cbc_raw(block, kek, iv, &formatted, false)?;
     let chain = &inner[inner.len() - block..];
-    Ok(cbc_raw(cipher, kek, chain, &inner, false)?.to_vec())
+    Ok(cbc_raw(block, kek, chain, &inner, false)?.to_vec())
 }
 
 /// RFC 3211 section 2.3.2: strips the two layers of `wrapped` under `kek`
@@ -1010,6 +1023,21 @@ pub(crate) fn pwri_unwrap(
     key_len: usize,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let block = cipher.cbc_block().ok_or(Error::UnsupportedAlgorithm)?;
+    pwri_open(block, kek, iv, wrapped, key_len)
+}
+
+/// The work of [`pwri_unwrap`] under the cipher of `block`-byte blocks,
+/// which it takes as a value, as [`pwri_seal`] does. Not generic and kept
+/// out of line, so that `scripts/ct-scans/cms.scan` roots it with the KEK
+/// secret.
+#[inline(never)]
+fn pwri_open(
+    block: usize,
+    kek: &[u8],
+    iv: &[u8],
+    wrapped: &[u8],
+    key_len: usize,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
     let len = wrapped.len();
     if len < 2 * block || !len.is_multiple_of(block) || 4 + key_len > len || key_len < 3 {
         return Err(Error::PasswordUnwrap);
@@ -1018,19 +1046,27 @@ pub(crate) fn pwri_unwrap(
     // as the IV. Step 2: the whole outer layer with that block as the IV.
     // Step 3: the inner layer under the message's IV.
     let last = cbc_raw(
-        cipher,
+        block,
         kek,
         &wrapped[len - 2 * block..len - block],
         &wrapped[len - block..],
         true,
     )?;
-    let inner = cbc_raw(cipher, kek, &last, wrapped, true)?;
-    let formatted = cbc_raw(cipher, kek, iv, &inner, true)?;
-    if bool::from(pwri_check(&formatted, key_len)) {
+    let inner = cbc_raw(block, kek, &last, wrapped, true)?;
+    let formatted = cbc_raw(block, kek, iv, &inner, true)?;
+    if release_check(pwri_check(&formatted, key_len)) {
         Ok(Zeroizing::new(formatted[4..4 + key_len].to_vec()))
     } else {
         Err(Error::PasswordUnwrap)
     }
+}
+
+/// [`pwri_check`]'s verdict, released as the outcome the unwrap shows by
+/// failing: the one place [`pwri_open`] releases what it found, named
+/// declassify in `scripts/ct-scans/cms.scan`.
+#[inline(never)]
+fn release_check(valid: Choice) -> bool {
+    bool::from(valid)
 }
 
 /// Whether `formatted`, an unwrapped RFC 3211 key block of at least
@@ -1320,7 +1356,7 @@ mod tests {
                 .parameters(&cipher.identifier(&iv))
                 .expect("parameters");
             let open = |plain: &[u8]| {
-                let ciphertext = cbc_raw(cipher, &key, &iv, plain, false).expect("encrypts");
+                let ciphertext = cbc_raw(block, &key, &iv, plain, false).expect("encrypts");
                 cipher
                     .decrypt(&key, &parameters, b"", &ciphertext, b"")
                     .map(|content| content.to_vec())

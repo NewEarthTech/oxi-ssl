@@ -15,13 +15,14 @@
 #
 # Public: the lengths of the password, the salt, and the output; the length
 # of the BMPString, which the characters decide and the derivation's work
-# shows, and of a plaintext without its padding, which its reading shows,
-# each passed on once through release_len; the legacy form's length, which
-# cut_bytes cuts to without reading a byte; and the reading of a decrypted
-# key's DER, by its tags and lengths as any reader of one goes, before the
-# padding's verdict decides (key_from_plaintext). A decrypted safe is read
-# outside the roots: the scan counts the heap as secret, so no DER reader
-# can be reached from one.
+# shows, passed on once through release_len; the legacy form's length,
+# which cut_bytes cuts to without reading a byte; and the reading of a
+# decrypted key's DER, by its tags and lengths as any reader of one goes,
+# as far as its own encoding goes, before the padding's verdict decides
+# (key_from_plaintext, which asks Padding::ends_at, a root of pkcs8.scan).
+# A plaintext's length without its padding is not public: the decryptions
+# return it inside Padding. A decrypted safe is read outside the roots: the
+# scan counts the heap as secret, so no DER reader can be reached from one.
 package oxi-ssl-pkcs
 scope oxi-ssl-pkcs/src/pkcs12/
 strict-calls
