@@ -128,9 +128,10 @@ impl<'e> Link<'e> {
         let _ = self.socket.write_all(bytes);
     }
 
-    /// Runs the handshake to its end, a record at a time, so the bytes it
-    /// read are counted as the oracle counts them. What came after its last
-    /// record waits for [`Link::next_record`].
+    /// Runs the handshake to its end, a record at a time as
+    /// [`Link::next_record`] takes them, so the bytes it read are counted
+    /// as the oracle counts them. What came after its last record waits
+    /// for [`Link::next_record`].
     ///
     /// # Errors
     ///
@@ -153,14 +154,13 @@ impl<'e> Link<'e> {
             };
             self.partial.extend_from_slice(&bytes);
             while connection.is_handshaking() {
-                let Some(len) = record_len(&self.partial) else {
+                let Some(record) = take_record(&mut self.partial) else {
                     break;
                 };
-                let record: Vec<u8> = self.partial.drain(..len).collect();
                 if let Some(capture) = &mut self.capture {
                     capture.record(&record);
                 }
-                self.handshake_read += len;
+                self.handshake_read += record.len();
                 let result = connection.receive(&record, now());
                 self.flush(connection)?;
                 result.map_err(Failure::Tls)?;
@@ -179,10 +179,12 @@ impl<'e> Link<'e> {
     /// the connection one record at a time, as the oracle reads them, and
     /// print what each gave before the next.
     ///
-    /// Bytes whose header starts no record (a type TLS does not define, or
-    /// a length over 2^14 + 2048) are handed over at once, so the
-    /// connection refuses them at their header, as the oracle does, rather
-    /// than waiting for a record that never ends.
+    /// A header that starts no record (a type TLS does not define, a
+    /// version that is not 3.x, such as the start of an HTTP request, or a
+    /// length over 2^14 + 2048) is handed over alone as soon as its five
+    /// bytes have come, so the connection refuses it at once, as the oracle
+    /// does after reading those five bytes, rather than waiting for a
+    /// record that never ends.
     pub fn next_record(&mut self) -> Option<Vec<u8>> {
         take_record(&mut self.partial)
     }
@@ -252,24 +254,18 @@ impl<'e> Link<'e> {
     }
 }
 
-/// The whole record at the start of `buffered`, taken out of it, or all of
-/// it when its header starts no record; see [`Link::next_record`].
+/// The whole record at the start of `buffered`, taken out of it, or its
+/// header alone when the header starts no record; see
+/// [`Link::next_record`].
 fn take_record(buffered: &mut Vec<u8>) -> Option<Vec<u8>> {
     let header = buffered.get(..HEADER)?;
     let claimed = usize::from(u16::from_be_bytes([header[3], header[4]]));
-    if !(20..=23).contains(&header[0]) || claimed > MAX_RECORD {
-        return Some(std::mem::take(buffered));
-    }
-    let len = record_len(buffered)?;
-    Some(buffered.drain(..len).collect())
-}
-
-/// The length of the whole record at the start of `bytes`, header
-/// included, once all of it has arrived.
-fn record_len(bytes: &[u8]) -> Option<usize> {
-    let header = bytes.get(..HEADER)?;
-    let len = HEADER + usize::from(u16::from_be_bytes([header[3], header[4]]));
-    (bytes.len() >= len).then_some(len)
+    let len = if !(20..=23).contains(&header[0]) || header[1] != 3 || claimed > MAX_RECORD {
+        HEADER
+    } else {
+        HEADER + claimed
+    };
+    (buffered.len() >= len).then(|| buffered.drain(..len).collect())
 }
 
 #[cfg(test)]
@@ -280,33 +276,36 @@ mod tests {
     use std::time::Duration;
 
     use super::super::input;
-    use super::{Link, record_len, take_record};
+    use super::{Link, take_record};
 
     #[test]
-    fn records_are_taken_one_at_a_time_and_bytes_that_start_none_at_once() {
+    fn records_are_taken_one_at_a_time_and_headers_that_start_none_at_once() {
         let mut buffered = vec![23, 3, 3, 0, 1, 7, 21, 3, 3, 0, 2, 1];
         assert_eq!(take_record(&mut buffered), Some(vec![23, 3, 3, 0, 1, 7]));
         assert_eq!(take_record(&mut buffered), None, "half a record waits");
         buffered.push(0);
         assert_eq!(take_record(&mut buffered), Some(vec![21, 3, 3, 0, 2, 1, 0]));
         assert_eq!(take_record(&mut buffered), None);
-        let mut text = b"Lets print some clear text\n".to_vec();
+        assert_eq!(take_record(&mut vec![22, 3, 1, 0]), None, "half a header");
         assert_eq!(
-            take_record(&mut text),
-            Some(b"Lets print some clear text\n".to_vec())
+            take_record(&mut vec![21, 3, 3, 0, 0]),
+            Some(vec![21, 3, 3, 0, 0])
         );
-        let mut long = vec![23, 3, 3, 0x48, 0x01, 0];
-        assert_eq!(
-            take_record(&mut long).map(|r| r.len()),
-            Some(6),
-            "over 2^14 + 2048"
-        );
-        let mut heartbeat = vec![24, 3, 3, 0, 9];
-        assert_eq!(
-            take_record(&mut heartbeat).map(|r| r.len()),
-            Some(5),
-            "type 24"
-        );
+        for (bytes, why) in [
+            (&b"GET / HTTP/1.1\r\n"[..], "an HTTP request"),
+            (b"Lets print some clear text\n", "text"),
+            (&[22, 4, 0, 0, 1, 1], "version 4.0"),
+            (&[23, 3, 3, 0x48, 0x01, 0], "over 2^14 + 2048"),
+            (&[24, 3, 3, 0, 9], "type 24"),
+        ] {
+            let mut buffered = bytes.to_vec();
+            assert_eq!(
+                take_record(&mut buffered).as_deref(),
+                Some(&bytes[..5]),
+                "{why}"
+            );
+            assert_eq!(buffered, bytes[5..], "{why}");
+        }
         let mut longest = vec![23, 3, 3, 0x48, 0x00, 0];
         assert_eq!(take_record(&mut longest), None, "2^14 + 2048 waits");
     }
@@ -345,13 +344,5 @@ mod tests {
             .expect("the link ends within 60 seconds");
         // The channel holds some 70 KiB, the sockets' buffers a few MiB.
         assert!(sent < 64 << 20, "{sent} bytes went in");
-    }
-
-    #[test]
-    fn records_are_whole_once_their_length_has_arrived() {
-        assert_eq!(record_len(&[22, 3, 3, 0]), None);
-        assert_eq!(record_len(&[22, 3, 3, 0, 2, 1]), None);
-        assert_eq!(record_len(&[22, 3, 3, 0, 2, 1, 2, 9]), Some(7));
-        assert_eq!(record_len(&[21, 3, 3, 0, 0]), Some(5));
     }
 }

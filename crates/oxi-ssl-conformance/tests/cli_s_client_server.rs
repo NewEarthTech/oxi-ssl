@@ -39,7 +39,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -159,6 +159,20 @@ const DIFFERENCES: &[Difference] = &[
     differs(UNPINNED, Role::Server, Part::Suite, None, SUITE_ORDER),
     differs("full-*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
     differs("early/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs(
+        "not-tls/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
+    differs(
+        "not-tls/oversized-header-to-client",
+        Role::Client,
+        Part::Answer,
+        Some(&[Mask::Line("sent [15030")]),
+        ALERT_VERSION,
+    ),
     differs(
         "full-*",
         Role::Client,
@@ -332,6 +346,10 @@ const SUITE_ORDER: &str = "the library prefers ChaCha20-Poly1305";
 /// record as the oracle counts, but the library's ClientHello differs from
 /// OpenSSL's (its groups, key shares, schemes and suites).
 const HANDSHAKE_BYTES: &str = "the library's ClientHello is another size";
+/// A client's alert before the ServerHello: the TLS library writes every
+/// record but the first ClientHello under 0x0303 (RFC 9846 §5.1), and the
+/// oracle's client writes it under 0x0301, as its ClientHello.
+const ALERT_VERSION: &str = "the library's records after the ClientHello carry 0x0303";
 /// The `-www` page the server sends describes the client's ClientHello:
 /// the suites, schemes and groups the TLS library offers.
 const PAGE: &str = "the server's page describes the library's ClientHello";
@@ -396,7 +414,9 @@ enum Role {
 /// `sess_id -text`. With `-msg`, its lines leave stdout for two parts of
 /// their own: `Msg`, the side oxi-ssl plays against the oracle's in the
 /// same role, and `Mirror`, each side's sent lines against what its peer
-/// printed receiving them.
+/// printed receiving them. Against a peer that does not speak TLS,
+/// `Answer` is what the side sent that peer and whether it closed the
+/// connection, with the byte count a client read in its handshake.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
     Code,
@@ -410,6 +430,7 @@ enum Part {
     SessId,
     Msg,
     Mirror,
+    Answer,
 }
 
 /// The `oxi-ssl` binary, built on first use.
@@ -676,6 +697,8 @@ struct Run {
     server_keylog: Vec<String>,
     /// A copy of each session file a client wrote.
     sessions: Vec<PathBuf>,
+    /// What the side sent a peer that does not speak TLS.
+    answer: String,
 }
 
 /// The lines of a key log, without comments, sorted.
@@ -2187,6 +2210,202 @@ fn refusals_alerts_and_a_failed_connect() {
     failed.listening = false;
     cases.push(failed);
     matrix("refusals_alerts_and_a_failed_connect", &cases);
+}
+
+/// How long a peer that does not speak TLS waits for the side under test
+/// to close the connection: the oracles close it at once.
+const NOT_TLS_WAIT: Duration = Duration::from_secs(10);
+
+/// The first bytes of an HTTP request.
+const HTTP_REQUEST: &[u8] = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+
+/// A handshake record header that claims 18,433 bytes, more than any
+/// record may hold (2^14 + 2048), and some bytes after it.
+const OVERSIZED_HEADER: &[u8] = &[
+    22, 3, 1, 0x48, 0x01, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+];
+
+/// Each binary's `s_server` sent an HTTP request and an oversized record
+/// header by a peer that does not speak TLS, and each binary's `s_client`
+/// sent them in answer to its ClientHello: both refuse at once, after the
+/// five bytes of a header, with the oracle's output, alert, and handshake
+/// byte count. The peer waits [`NOT_TLS_WAIT`] for the side to close, so a
+/// side that waits for a record that never ends shows in `Part::Answer`.
+#[test]
+fn a_peer_that_does_not_speak_tls() {
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP a_peer_that_does_not_speak_tls: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    let ours = oxi_ssl();
+    // The suite is pinned, as no handshake gets far enough to choose one.
+    let suite = strings(&["-ciphersuites", "TLS_AES_128_GCM_SHA256"]);
+    let mut server = identity("ecdsa_secp256r1_sha256");
+    server.extend(suite.clone());
+    let mut cases = Vec::new();
+    for (name, bytes) in [
+        ("http-request", HTTP_REQUEST),
+        ("oversized-header", OVERSIZED_HEADER),
+    ] {
+        for role in [Role::Client, Role::Server] {
+            let case = Case::new(
+                &format!("not-tls/{name}-to-{role:?}").to_lowercase(),
+                server.clone(),
+                suite.clone(),
+                PING,
+            );
+            cases.push((case, role, bytes));
+        }
+    }
+    for oracle in &found {
+        let dir = scratch("a_peer_that_does_not_speak_tls", oracle);
+        let mut tally = Tally {
+            cases: cases.iter().map(|(case, ..)| case.clone()).collect(),
+            ..Tally::default()
+        };
+        for (case, role, bytes) in &cases {
+            let reference = not_tls(case, *role, &oracle.path, bytes, &dir);
+            let run = not_tls(case, *role, ours, bytes, &dir);
+            tally.runs += 2;
+            tally.compare(case, *role, oracle, &reference, &run);
+            let pairing = Pairing {
+                case,
+                role: *role,
+                oracle,
+            };
+            tally.check(pairing, Part::Answer, &run.answer, &reference.answer);
+        }
+        tally.report("a_peer_that_does_not_speak_tls", oracle);
+    }
+}
+
+/// One run of `binary` in `role` against a peer that does not speak TLS,
+/// which sends `bytes` (after the client's first record, when `binary` is
+/// the client) and reads what comes back.
+fn not_tls(case: &Case, role: Role, binary: &Path, bytes: &[u8], dir: &Path) -> Run {
+    let mut result = Run::default();
+    match role {
+        Role::Server => {
+            let port = free_port();
+            let mut command = command(binary);
+            command
+                .current_dir(dir)
+                .args(["s_server", "-accept", &format!("127.0.0.1:{port}")])
+                .args(["-naccept", "1"])
+                .args(&case.server);
+            let process = Process::server(command);
+            let start = Instant::now();
+            let stream = loop {
+                match TcpStream::connect(("127.0.0.1", port)) {
+                    Ok(stream) => break Some(stream),
+                    Err(_) if start.elapsed() < START => thread::sleep(Duration::from_millis(100)),
+                    Err(_) => break None,
+                }
+            };
+            result.answer = stream.map_or_else(
+                || "no connection\n".to_string(),
+                |stream| answer(stream, bytes, false),
+            );
+            let (code, out, err) = process.finish();
+            result.server_code = code;
+            result.server_out = out;
+            result.server_err = readable(&err);
+        }
+        Role::Client => {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
+            let port = listener.local_addr().expect("address").port();
+            let owned = bytes.to_vec();
+            let peer = thread::spawn(move || {
+                listener.set_nonblocking(true).expect("non-blocking");
+                let start = Instant::now();
+                loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => {
+                            stream.set_nonblocking(false).expect("blocking");
+                            break answer(stream, &owned, true);
+                        }
+                        Err(_) if start.elapsed() < START => {
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                        Err(_) => break "no connection\n".to_string(),
+                    }
+                }
+            });
+            let client = &case.clients[0];
+            let mut command = command(binary);
+            command
+                .current_dir(dir)
+                .args(["s_client", "-connect", &format!("127.0.0.1:{port}")])
+                .args(&client.args);
+            let (code, out, err) =
+                Process::client(&mut command, client.stdin.clone(), None).finish();
+            result.answer = peer
+                .join()
+                .unwrap_or_else(|_| "peer panicked\n".to_string());
+            let text = String::from_utf8_lossy(&out);
+            if let Some(read) = text
+                .lines()
+                .find_map(|line| line.strip_prefix("SSL handshake has read "))
+                .and_then(|rest| rest.split(" and written").next())
+            {
+                result.answer.push_str(&format!("handshake read {read}\n"));
+            }
+            result.client_codes.push(code);
+            result.client_out = out;
+            result.client_err = readable(&err);
+        }
+    }
+    result
+}
+
+/// What the side at the other end of `stream` does with `bytes`, which
+/// follow its first record when `after_record`: the bytes it sends back,
+/// in hex, and whether it closes the connection within [`NOT_TLS_WAIT`].
+fn answer(mut stream: TcpStream, bytes: &[u8], after_record: bool) -> String {
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+    let start = Instant::now();
+    let mut buf = [0u8; 1 << 16];
+    let mut first = Vec::new();
+    while after_record && start.elapsed() < NOT_TLS_WAIT {
+        let whole = first.len() >= 5
+            && first.len() >= 5 + usize::from(u16::from_be_bytes([first[3], first[4]]));
+        if whole {
+            break;
+        }
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => first.extend_from_slice(&buf[..n]),
+            Err(_) => {}
+        }
+    }
+    let _ = stream.write_all(bytes);
+    let start = Instant::now();
+    let mut sent = Vec::new();
+    let ended = loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break "closed the connection",
+            Ok(n) => sent.extend_from_slice(&buf[..n]),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                if start.elapsed() > NOT_TLS_WAIT {
+                    break "kept the connection open";
+                }
+            }
+            Err(_) => break "closed the connection",
+        }
+    };
+    let hex: String = sent.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sent [{hex}]\n{ended}\n")
 }
 
 /// A mebibyte of text lines, ended with the `CLOSE` line `-rev` stops at.

@@ -1116,12 +1116,12 @@ impl Connection {
     }
 
     /// Ends the connection on `error`, writing its alert unless the peer
-    /// sent one.
+    /// sent one or does not speak TLS.
     /// Reports what was written to the message callback.
     fn settle(&mut self, result: Result<(), Error>) -> Result<(), Error> {
         if let Err(error) = result {
             self.writer.pending.zeroize();
-            if !matches!(error, Error::PeerAlert(_)) {
+            if !matches!(error, Error::PeerAlert(_) | Error::NotTls) {
                 // A writer that cannot seal the alert leaves the transport to
                 // end the connection.
                 let _ = self.writer.alert(Alert::new(error.alert()));

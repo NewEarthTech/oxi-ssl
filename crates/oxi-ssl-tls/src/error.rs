@@ -117,6 +117,12 @@ pub enum Error {
     /// plaintext handshake or alert record after it, or a protected record
     /// whose inner content type is unknown or `change_cipher_spec` (§5).
     UnexpectedRecord,
+    /// The peer's bytes start no TLS record: a record header whose version
+    /// does not start with 3, such as the start of an HTTP request (no TLS
+    /// record has a version below 0x0300, Appendix D.5). The peer does not
+    /// speak TLS, so no alert is sent, as both oracles send none; the
+    /// alert this names is protocol_version.
+    NotTls,
     /// A `change_cipher_spec` record arrived outside the handshake, or with
     /// content other than the single byte 1 (§5, Appendix E.4).
     InvalidChangeCipherSpec,
@@ -260,6 +266,7 @@ impl Error {
             | Self::KeyExchange
             | Self::HandshakeIncomplete
             | Self::ConnectionClosed => AlertDescription::InternalError,
+            Self::NotTls => AlertDescription::ProtocolVersion,
             Self::UnexpectedRecord
             | Self::InvalidChangeCipherSpec
             | Self::EmptyRecord
@@ -334,6 +341,7 @@ impl core::fmt::Display for Error {
             Self::HandshakeIncomplete => "handshake not complete",
             Self::ConnectionClosed => "connection closed",
             Self::UnexpectedRecord => "unexpected record type",
+            Self::NotTls => "peer does not speak TLS",
             Self::InvalidChangeCipherSpec => "invalid change_cipher_spec record",
             Self::EmptyRecord => "empty handshake or alert record",
             Self::MissingContentType => "protected record has no content type",
@@ -423,6 +431,7 @@ mod tests {
             (Error::HandshakeIncomplete, A::InternalError),
             (Error::ConnectionClosed, A::InternalError),
             (Error::UnexpectedRecord, A::UnexpectedMessage),
+            (Error::NotTls, A::ProtocolVersion),
             (Error::InvalidChangeCipherSpec, A::UnexpectedMessage),
             (Error::EmptyRecord, A::UnexpectedMessage),
             (Error::MissingContentType, A::UnexpectedMessage),
@@ -459,6 +468,6 @@ mod tests {
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 66, "a row per variant");
+        assert_eq!(table.len(), 67, "a row per variant");
     }
 }

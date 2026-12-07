@@ -90,6 +90,7 @@ impl Deframer {
     ///
     /// # Errors
     ///
+    /// [`Error::NotTls`] for a header whose version does not start with 3,
     /// [`Error::UnexpectedRecord`] for an unknown content type, and
     /// [`Error::RecordOverflow`] for a length over the limit of the type.
     pub fn next_record(&mut self) -> Result<Option<Record<'_>>, Error> {
@@ -129,6 +130,9 @@ impl Deframer {
         let Some(&header) = available.first_chunk::<HEADER_LEN>() else {
             return Ok(None);
         };
+        if header[1] != 3 {
+            return Err(Error::NotTls);
+        }
         let content_type = ContentType::from_code(header[0]).ok_or(Error::UnexpectedRecord)?;
         let length = usize::from(u16::from_be_bytes([header[3], header[4]]));
         let limit = match content_type {
@@ -694,6 +698,29 @@ mod tests {
                 Some(Error::UnexpectedRecord),
                 "type {content_type}"
             );
+        }
+    }
+
+    /// A header whose version does not start with 3 starts no TLS record,
+    /// whatever its type: an HTTP request, text, or an SSL 2 or unknown
+    /// version. Its first five bytes decide it.
+    #[test]
+    fn a_header_of_another_protocol_is_not_tls() {
+        for (bytes, why) in [
+            (&b"GET /"[..], "an HTTP request"),
+            (b"HTTP/1.1 200 OK", "an HTTP response"),
+            (&[22, 2, 0, 0, 1][..], "version 2.0"),
+            (&[23, 4, 0, 0, 1], "version 4.0"),
+            (&[0x80, 0x2e, 1, 3, 1], "an SSL 2 ClientHello"),
+        ] {
+            let mut deframer = Deframer::new();
+            deframer.push(bytes);
+            assert_eq!(deframer.next_record().err(), Some(Error::NotTls), "{why}");
+        }
+        for version in [[3, 0], [3, 1], [3, 3], [3, 4]] {
+            let mut deframer = Deframer::new();
+            deframer.push(&[22, version[0], version[1], 0, 1, 1]);
+            assert!(deframer.next_record().is_ok(), "{version:?}");
         }
     }
 

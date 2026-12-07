@@ -1183,3 +1183,18 @@ fn user_canceled_is_passed_over_four_times_in_a_row_in_tls_1_3() {
     pump(&mut client, &mut server).expect("handshake");
     assert!(server.hello_retried() && server.is_connected());
 }
+
+/// A peer of another protocol, such as an HTTP client sending its request
+/// to a server, or an HTTP server answering a client's ClientHello, is
+/// refused at its first five bytes with no alert, as both oracles send
+/// none: it would not read one.
+#[test]
+fn a_peer_that_does_not_speak_tls_gets_no_alert() {
+    let pair = pair_with(ml_dsa_key(40), |c| c, |s| s);
+    let (mut client, mut server, _) = connect(pair, 16);
+    assert_eq!(server.receive(b"GET /", NOW), Err(Error::NotTls));
+    assert!(server.take_output().is_empty());
+    assert!(!client.take_output().is_empty(), "a ClientHello");
+    assert_eq!(client.receive(b"HTTP/", NOW), Err(Error::NotTls));
+    assert!(client.take_output().is_empty());
+}
