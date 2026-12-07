@@ -15,7 +15,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::io::Write;
 use std::process::Stdio;
 
 use oxi_ssl::symm::{
@@ -87,9 +86,7 @@ impl Run<'_> {
             .stderr(Stdio::null())
             .spawn()
             .expect("start the oracle");
-        let mut stdin = child.stdin.take().expect("oracle stdin");
-        stdin.write_all(input).expect("write to the oracle");
-        drop(stdin);
+        oxi_ssl_conformance::send_input(&mut child, input);
         let output = child.wait_with_output().expect("wait for the oracle");
         Outcome {
             output: output.stdout,

@@ -11,7 +11,6 @@
 #![forbid(unsafe_code)]
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -221,12 +220,7 @@ fn run(oracle: &Oracle, args: &[&str], input: &[u8], dir: Option<&Path>) -> Stri
         command.current_dir(dir);
     }
     let mut child = command.spawn().expect("spawn oracle");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(input)
-        .expect("write stdin");
+    oxi_ssl_conformance::send_input(&mut child, input);
     let output = child.wait_with_output().expect("oracle output");
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));

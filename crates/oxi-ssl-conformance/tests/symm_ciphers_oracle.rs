@@ -18,7 +18,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::io::Write;
 use std::process::Stdio;
 
 use oxi_ssl::symm::{
@@ -113,9 +112,7 @@ fn run_oracle(oracle: &Oracle, args: &[String], input: &[u8]) -> Outcome {
         .stderr(Stdio::null())
         .spawn()
         .expect("start the oracle");
-    let mut stdin = child.stdin.take().expect("oracle stdin");
-    stdin.write_all(input).expect("write to the oracle");
-    drop(stdin);
+    oxi_ssl_conformance::send_input(&mut child, input);
     let output = child.wait_with_output().expect("wait for the oracle");
     Outcome {
         output: output.stdout,
@@ -388,7 +385,9 @@ fn compare<const N: usize>(
     }
 }
 
-/// The oracle refuses `name` in enc with "AEAD ciphers not supported".
+/// The oracle refuses `name` in enc with "AEAD ciphers not supported". The
+/// input is more than a pipe holds, so the oracle always exits before it
+/// has read it all.
 fn refuses_aead(name: &str) {
     for oracle in &oracles() {
         let args = vec![
@@ -397,7 +396,7 @@ fn refuses_aead(name: &str) {
             "00".repeat(32),
             "-nosalt".into(),
         ];
-        let outcome = run_oracle(oracle, &args, b"attack at dawn");
+        let outcome = run_oracle(oracle, &args, &[0; 1 << 20]);
         assert!(
             !outcome.succeeded && outcome.output.is_empty(),
             "{}: {name}",
