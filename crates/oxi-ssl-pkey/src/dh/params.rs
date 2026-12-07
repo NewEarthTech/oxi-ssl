@@ -321,14 +321,14 @@ pub(super) fn minimal(x: &Uint) -> Uint {
 }
 
 /// `x - 1`.
-fn minus_one(x: &Uint) -> Uint {
+pub(super) fn minus_one(x: &Uint) -> Uint {
     let mut out = x.clone();
     out.sub_assign(&Uint::one(1));
     out
 }
 
 /// `x / 2` for even `x`, in its fewest limbs.
-fn halve(x: &Uint) -> Uint {
+pub(super) fn halve(x: &Uint) -> Uint {
     let bytes = to_bytes(x, 8 * x.nlimbs());
     let mut shifted = alloc::vec![0u8; bytes.len()];
     let mut carry = 0u8;
