@@ -26,19 +26,19 @@ std = [
 ]
 
 [dependencies]
-oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", version = "=0.1.0-alpha.1", default-features = false }
-oxi-ssl-hash = { path = "../oxi-ssl-hash", version = "=0.1.0-alpha.1", default-features = false }
-oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", version = "=0.1.0-alpha.1", default-features = false }
-oxi-ssl-pkey = { path = "../oxi-ssl-pkey", version = "=0.1.0-alpha.1", default-features = false }
-oxi-ssl-pem = { path = "../oxi-ssl-pem", version = "=0.1.0-alpha.1", default-features = false }
-oxi-ssl-rand = { path = "../oxi-ssl-rand", version = "=0.1.0-alpha.1", default-features = false }
-oxi-ssl-symm = { path = "../oxi-ssl-symm", version = "=0.1.0-alpha.1", default-features = false }
-oxi-ssl-x509 = { path = "../oxi-ssl-x509", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", version = "=0.1.0-alpha.2", default-features = false }
+oxi-ssl-hash = { path = "../oxi-ssl-hash", version = "=0.1.0-alpha.2", default-features = false }
+oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", version = "=0.1.0-alpha.2", default-features = false }
+oxi-ssl-pkey = { path = "../oxi-ssl-pkey", version = "=0.1.0-alpha.2", default-features = false }
+oxi-ssl-pem = { path = "../oxi-ssl-pem", version = "=0.1.0-alpha.2", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", version = "=0.1.0-alpha.2", default-features = false }
+oxi-ssl-symm = { path = "../oxi-ssl-symm", version = "=0.1.0-alpha.2", default-features = false }
+oxi-ssl-x509 = { path = "../oxi-ssl-x509", version = "=0.1.0-alpha.2", default-features = false }
 subtle.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
-oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", version = "=0.1.0-alpha.1" }
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", version = "=0.1.0-alpha.2" }
 
 [lints]
 workspace = true

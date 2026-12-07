@@ -70,7 +70,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "oxi-ssl"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-bignum",
@@ -88,21 +88,21 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-asn1"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "zeroize",
 ]
 
 [[package]]
 name = "oxi-ssl-bench"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl",
 ]
 
 [[package]]
 name = "oxi-ssl-bignum"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-rand",
  "subtle",
@@ -111,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-cli"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl",
  "regex",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-cms"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-hash",
@@ -139,25 +139,25 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-conformance"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl",
 ]
 
 [[package]]
 name = "oxi-ssl-ct-farther"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 
 [[package]]
 name = "oxi-ssl-ct-outside"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-ct-farther",
 ]
 
 [[package]]
 name = "oxi-ssl-ct-probes"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-ct-farther",
  "oxi-ssl-ct-outside",
@@ -167,14 +167,14 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-examples"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl",
 ]
 
 [[package]]
 name = "oxi-ssl-fuzz"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-cli",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-hash"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-symm",
  "subtle",
@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-ocsp"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-hash",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-pem"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "subtle",
  "zeroize",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-pkcs"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-bignum",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-pkey"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-bignum",
  "oxi-ssl-hash",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-rand"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "getrandom",
  "oxi-ssl-symm",
@@ -257,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-symm"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "subtle",
  "zeroize",
@@ -265,7 +265,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-tls"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-hash",
@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-x509"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-hash",
