@@ -5003,6 +5003,14 @@ x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/a.crl.pem	DER or BER f
 x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/capath/dcaaf7f0.0	the certificate root
 x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/capath/82965258.0	the certificate x-xr
 x509-crl/revocation/capath-hash/crl-issuer-only-in-capath/capath/136a939d.0	the certificate xr
+x509-crl/inputs/ca-crit.cnf	the extension section of rp-int-a, a CA with an unknown critical extension, written by the script
+x509-crl/revocation/capath-hash/replay-from-its-start/untrusted.pem	cat of the certificates rp-int-a rp-int-b
+x509-crl/revocation/capath-hash/replay-from-its-start/leaf.pem	cat of the certificates rp-leaf
+x509-crl/revocation/capath-hash/replay-from-its-start/capath/67e97597.0	the certificate rp-root-a
+x509-crl/revocation/capath-hash/replay-from-its-start/capath/24d8a62b.0	the certificate rp-root-b
+x509-crl/revocation/capath-hash/replay-from-its-start/capath/8ee72526.r0	openssl ca -gencrl -cert <rp-int-a> -keyfile <rp-int-a's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-152.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 152
+x509-crl/revocation/capath-hash/replay-from-its-start/capath/67e97597.r0	openssl ca -gencrl -cert <rp-root-a> -keyfile <rp-root-a's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-150.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 150
+x509-crl/revocation/capath-hash/replay-from-its-start/capath/24d8a62b.r0	openssl ca -gencrl -cert <rp-root-b> -keyfile <rp-root-b's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-151.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 151; then openssl ca -gencrl -cert <rp-root-a> -keyfile <rp-root-a's key> -crl_lastupdate 20260201000000Z -crl_nextupdate 20360101000000Z; index entries: B; issuer key .tmp/keys/ED25519-150.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 150
 x509-crl/revocation/capath-hash/castore-int-capath-root/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/capath-hash/castore-int-capath-root/capath/dcaaf7f0.0	the certificate root
 x509-crl/revocation/capath-hash/castore-int-capath-root/store.pem	the certificate int

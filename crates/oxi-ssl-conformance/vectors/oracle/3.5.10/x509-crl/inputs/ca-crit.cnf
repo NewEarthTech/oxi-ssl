@@ -1,0 +1,6 @@
+[ca-crit]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+1.2.3.4=critical,DER:0500

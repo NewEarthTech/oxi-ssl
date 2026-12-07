@@ -1508,6 +1508,28 @@ rc r-xxr-clean x-xr $T1 "" "('$N',False,'020101'),('$P',True,'30038401ff')"
 mkcase capath-hash/crl-issuer-only-in-capath "" int leaf-x a="$tmp/r-xxr-clean.pem"
 capfiles capath-hash/crl-issuer-only-in-capath R.0="$RC" @x-xr.0="$tmp/certs/x-xr.pem" @xr.0="$tmp/certs/xr.pem"
 run1 capath-hash/crl-issuer-only-in-capath -crl_check -extended_crl $(crls a)
+# A path reported again starts from the files open when it was first
+# validated: int A, listed first and carrying an unknown critical
+# extension (34, which verify goes on past), fails before revocation, so
+# the search goes on to int B, of the same key and expired, under rootB,
+# whose CRL file holds rootA's newer CRL revoking int A; reported again,
+# int A's check does not see that file, which both oracles never open.
+printf '[ca-crit]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n1.2.3.4=critical,DER:0500\n' > "$tmp/ca-crit.cnf"
+cp "$tmp/ca-crit.cnf" "$top/inputs/ca-crit.cnf"
+log "$top/inputs/ca-crit.cnf" "the extension section of rp-int-a, a CA with an unknown critical extension, written by the script"
+cert rp-root-a ED25519:150 - root serial=1 subj=/CN=rpRootA
+cert rp-root-b ED25519:151 - root serial=1 subj=/CN=rpRootB
+cert rp-int-a ED25519:152 rp-root-a ca-crit serial=11 subj=/CN=rpInt cnf="$tmp/ca-crit.cnf"
+cert rp-int-b ED25519:152 rp-root-b ca serial=12 subj=/CN=rpInt nb=20250101000000Z na=20260201000000Z
+cert rp-leaf ED25519:30 rp-int-a leaf serial=4
+gencrl "$tmp/rp-int.pem" rp-int-a ""
+gencrl "$tmp/rp-root-a.pem" rp-root-a ""
+gencrl "$tmp/rp-root-a-newer-rev.pem" rp-root-a "B" 20260201000000Z "$na"
+gencrl "$tmp/rp-root-b.pem" rp-root-b ""
+mkcase capath-hash/replay-from-its-start "" "rp-int-a rp-int-b" rp-leaf
+capfiles capath-hash/replay-from-its-start @rp-root-a.0="$tmp/certs/rp-root-a.pem" @rp-root-b.0="$tmp/certs/rp-root-b.pem" \
+  @rp-int-a.r0="$tmp/rp-int.pem" @rp-root-a.r0="$tmp/rp-root-a.pem" @rp-root-b.r0="$tmp/rp-root-b.pem+$tmp/rp-root-a-newer-rev.pem"
+run1 capath-hash/replay-from-its-start -crl_check_all
 # -CAstore naming a file: int there, root in -CApath, which a lookup of
 # int's issuer opens.
 mkcase capath-hash/castore-int-capath-root "" "" leaf
