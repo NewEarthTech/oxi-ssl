@@ -60,9 +60,11 @@ const MAX_HANDSHAKE_MESSAGE_LEN: usize = 1 << 18;
 /// overhead when that is larger.
 pub(crate) const EARLY_DATA_SKIP: usize = (1 << 14) + 256 + 5;
 
-/// The most TLS 1.2 warning alerts passed over in a row, as OpenSSL
-/// counts them (inferred from its behavior: five).
-const MAX_WARNINGS: u8 = 5;
+/// The most warning alerts passed over in a row: TLS 1.2's warnings and
+/// user_canceled in either version. Both oracles pass over four and end
+/// the connection at the fifth with unexpected_message ("too many warn
+/// alerts"), as client and as server.
+const MAX_WARNINGS: u8 = 4;
 
 /// The last write epoch a sender may reach (§4.7.3): 2^48 − 1. Application
 /// data starts at epoch 3.
@@ -1230,6 +1232,11 @@ impl Connection {
     }
 
     fn on_alert(&mut self, alert: Alert) -> Result<(), Error> {
+        // A server takes a ClientHello first and nothing else: both oracles
+        // answer any alert there, of either level, with unexpected_message.
+        if matches!(&self.phase, Phase::Server(state) if state.awaits_first_hello()) {
+            return Err(Error::UnexpectedMessage);
+        }
         // Before its ServerHello, a client that offered TLS 1.2 does not
         // know the version yet, and reads an alert as TLS 1.2 does: a
         // server of TLS 1.2 may warn with unrecognized_name before its
@@ -1240,20 +1247,23 @@ impl Connection {
             Phase::Client(state) => state.may_be_tls12(),
             _ => false,
         };
+        // TLS 1.2 goes on after a warning (RFC 5246 §7.2), such as the
+        // unrecognized_name some servers send, and ends on a fatal alert,
+        // user_canceled included. In TLS 1.3 user_canceled is a closure
+        // alert whatever its level, and every other alert but close_notify
+        // is an error (RFC 9846 §6.1, §6.2). A run of the alerts passed over
+        // is refused, so a peer cannot keep the connection busy with them.
+        let passed_over = if tls12 {
+            alert.level == AlertLevel::Warning
+        } else {
+            alert.description == AlertDescription::UserCanceled
+        };
         match alert.description {
             AlertDescription::CloseNotify if self.is_connected() => {
                 self.peer_closed = true;
                 Ok(())
             }
-            AlertDescription::UserCanceled => Ok(()),
-            // TLS 1.2 goes on after a warning (RFC 5246 §7.2), such as the
-            // unrecognized_name some servers send; a run of them is refused,
-            // so a peer cannot keep the connection busy with them.
-            description
-                if tls12
-                    && alert.level == AlertLevel::Warning
-                    && description != AlertDescription::CloseNotify =>
-            {
+            description if passed_over && description != AlertDescription::CloseNotify => {
                 self.warnings += 1;
                 if self.warnings > MAX_WARNINGS {
                     return Err(Error::UnexpectedMessage);

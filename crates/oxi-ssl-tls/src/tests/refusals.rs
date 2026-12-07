@@ -1118,3 +1118,68 @@ fn a_pre_shared_key_before_another_extension_is_illegal_parameter() {
         (Error::IllegalParameter, AlertDescription::IllegalParameter)
     );
 }
+
+/// A server takes a ClientHello first: both oracles answer any alert
+/// before it, warning or fatal, user_canceled or another, with
+/// unexpected_message.
+#[test]
+fn an_alert_before_the_client_hello_is_unexpected_message() {
+    for alert in [[2, 90], [1, 90], [2, 40], [1, 0]] {
+        let pair = pair_with(ml_dsa_key(40), |c| c, |s| s);
+        let (mut client, mut server, _) = connect(pair, 10);
+        let mut bytes = record(21, &alert);
+        bytes.extend_from_slice(&client.take_output());
+        assert_eq!(
+            server.receive(&bytes, NOW),
+            Err(Error::UnexpectedMessage),
+            "{alert:?}"
+        );
+        assert_eq!(
+            records(&server.take_output()),
+            [(21, alloc::vec![2, 10])],
+            "{alert:?}"
+        );
+    }
+}
+
+/// In TLS 1.3 user_canceled is a closure alert, whatever its level (RFC
+/// 9846 §6.1), and the handshake goes on past it; both oracles pass over
+/// four in a row and refuse the fifth, as they count TLS 1.2's warnings.
+#[test]
+fn user_canceled_is_passed_over_four_times_in_a_row_in_tls_1_3() {
+    for (count, refused) in [(4, false), (5, true)] {
+        let pair = pair_with(ml_dsa_key(40), |c| c, |s| s);
+        let (mut client, mut server, _) = connect(pair, 12);
+        let mut bytes = client.take_output();
+        for level in [2, 1, 2, 1, 2].into_iter().take(count) {
+            bytes.extend(record(21, &[level, 90]));
+        }
+        let result = server.receive(&bytes, NOW);
+        if refused {
+            assert_eq!(result, Err(Error::UnexpectedMessage));
+        } else {
+            result.expect("passed over");
+            pump(&mut client, &mut server).expect("handshake");
+            assert!(server.is_connected());
+        }
+    }
+    // Between a HelloRetryRequest and the second ClientHello too, as both
+    // oracles pass it over there.
+    let pair = pair_with(
+        ml_dsa_key(40),
+        |c| c.key_shares(&[NamedGroup::X25519]),
+        |s| s.groups(&[NamedGroup::Secp256r1]),
+    );
+    let (mut client, mut server, _) = connect(pair, 14);
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("a HelloRetryRequest");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("a second ClientHello");
+    let mut bytes = record(21, &[2, 90]);
+    bytes.extend(client.take_output());
+    server.receive(&bytes, NOW).expect("passed over");
+    pump(&mut client, &mut server).expect("handshake");
+    assert!(server.hello_retried() && server.is_connected());
+}
