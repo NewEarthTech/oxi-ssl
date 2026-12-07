@@ -5,12 +5,20 @@
 //! comments, and lines continued with a backslash
 //! (docs/research/cli-x509.md, "The configuration file").
 //!
-//! A logical line is read in this order: the physical line, cut at a NUL
-//! byte and stripped of trailing `\r`, is joined to the next while it ends
-//! in a backslash that is not itself escaped; a `#` outside quotes and not
-//! escaped ends it. Then it is a section header, a directive, or a
-//! `name = value` assignment, whose value, like a directive's argument,
-//! loses its trailing white space before its quotes and escapes are read.
+//! A logical line is read as the oracle reads it, in pieces of at most
+//! [`PIECE`] bytes that each end after a newline. A piece is cut at its
+//! first NUL byte, and an empty piece ends the file unless a line is under
+//! way. A piece that ends in a newline or carriage return, which are
+//! stripped, or an empty one ends a line; any other joins the next piece to
+//! it, so a NUL also takes the newline after it. A line that ends in a
+//! backslash not itself escaped loses it and is joined to the next; a piece
+//! that ends in one without ending the line keeps it, to escape what the
+//! next piece starts with. Lines
+//! are counted across included files, as the oracle counts them for its
+//! messages. A `#` outside quotes and not escaped ends a line. Then it is
+//! a section header, a directive, or a `name = value` assignment, whose
+//! value, like a directive's argument, loses its trailing white space
+//! before its quotes and escapes are read.
 //!
 //! Every value is expanded when it is read, so expansion never recurses:
 //! its bound is the oracle's, a value that grows past 65,535 bytes through
@@ -20,7 +28,10 @@
 //! only when it runs out of file descriptors.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+use crate::stream::MAX_INPUT;
 
 /// The longest a value may grow through variable expansion.
 pub const MAX_EXPANDED: usize = 65_535;
@@ -38,6 +49,9 @@ pub const MAX_TOTAL: usize = 64 << 20;
 /// The default section's name, which `[default]` and `$default::x` name.
 pub const DEFAULT_SECTION: &[u8] = b"default";
 
+/// The UTF-8 encoding of U+FEFF, the byte-order mark.
+const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
+
 /// One section: its assignments in the order they were made. Assigning a
 /// name again replaces its value and moves it to the end, as the oracle
 /// orders the extensions of a section.
@@ -45,6 +59,8 @@ pub const DEFAULT_SECTION: &[u8] = b"default";
 pub struct Section {
     name: Vec<u8>,
     values: Vec<(Vec<u8>, Vec<u8>)>,
+    /// Where each name's assignment is in `values`.
+    index: HashMap<Vec<u8>, usize>,
 }
 
 impl Section {
@@ -60,15 +76,56 @@ impl Section {
 
     /// The value of `name` in this section alone.
     pub fn get(&self, name: &[u8]) -> Option<&[u8]> {
-        self.values
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.as_slice())
+        let &at = self.index.get(name)?;
+        self.values.get(at).map(|(_, value)| value.as_slice())
+    }
+}
+
+/// A section being read. An assignment made again leaves a hole where it
+/// stood rather than shifting the ones after it, so reading a file takes
+/// time in proportion to its size.
+#[derive(Default)]
+struct Draft {
+    name: Vec<u8>,
+    slots: Vec<Option<(Vec<u8>, Vec<u8>)>>,
+    index: HashMap<Vec<u8>, usize>,
+}
+
+impl Draft {
+    fn new(name: &[u8]) -> Self {
+        Self {
+            name: name.to_vec(),
+            ..Self::default()
+        }
+    }
+
+    fn get(&self, name: &[u8]) -> Option<&[u8]> {
+        let &at = self.index.get(name)?;
+        let (_, value) = self.slots.get(at)?.as_ref()?;
+        Some(value)
     }
 
     fn set(&mut self, name: Vec<u8>, value: Vec<u8>) {
-        self.values.retain(|(key, _)| *key != name);
-        self.values.push((name, value));
+        if let Some(old) = self.index.insert(name.clone(), self.slots.len())
+            && let Some(slot) = self.slots.get_mut(old)
+        {
+            *slot = None;
+        }
+        self.slots.push(Some((name, value)));
+    }
+
+    fn finish(self) -> Section {
+        let values: Vec<(Vec<u8>, Vec<u8>)> = self.slots.into_iter().flatten().collect();
+        let index = values
+            .iter()
+            .enumerate()
+            .map(|(at, (name, _))| (name.clone(), at))
+            .collect();
+        Section {
+            name: self.name,
+            values,
+            index,
+        }
     }
 }
 
@@ -77,15 +134,15 @@ impl Section {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     sections: Vec<Section>,
+    /// Where each section is in `sections`.
+    index: HashMap<Vec<u8>, usize>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            sections: vec![Section {
-                name: DEFAULT_SECTION.to_vec(),
-                values: Vec::new(),
-            }],
+            sections: vec![Draft::new(DEFAULT_SECTION).finish()],
+            index: HashMap::from([(DEFAULT_SECTION.to_vec(), 0)]),
         }
     }
 }
@@ -95,9 +152,9 @@ impl Default for Config {
 pub enum ConfigError {
     /// The file did not open.
     Open(std::io::Error),
-    /// A line the oracle refuses, with its number in the file it is in.
+    /// A line the oracle refuses, with its number as the oracle counts.
     Syntax {
-        /// The physical line, from 1.
+        /// The lines read up to it, in every file, from 1.
         line: usize,
         /// What is wrong with it.
         kind: SyntaxError,
@@ -122,6 +179,9 @@ pub enum SyntaxError {
     InvalidPragma,
     /// A relative `.include` under `.pragma abspath:true`.
     RelativePath,
+    /// A file longer than [`MAX_INPUT`] bytes that does not end before
+    /// them, which the oracle would read on.
+    TooLarge,
 }
 
 impl std::fmt::Display for SyntaxError {
@@ -134,6 +194,7 @@ impl std::fmt::Display for SyntaxError {
             Self::VariableExpansionTooLong => "variable expansion too long",
             Self::InvalidPragma => "invalid pragma",
             Self::RelativePath => "relative path",
+            Self::TooLarge => "file too large",
         })
     }
 }
@@ -170,14 +231,21 @@ impl Environment for ProcessEnvironment {
     }
 }
 
-/// Characters of a name: letters, digits and `!%&*+,-./;?@\^_|~`.
+/// Characters of a name: letters, digits and `!%&*+,-./;?@\^_|~`, of
+/// which a section name reads the backslash as an escape.
 fn is_name_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"!%&*+,-./;?@\\^_|~".contains(&byte)
 }
 
-/// Characters of a section name: a name's but the backslash.
-fn is_section_byte(byte: u8) -> bool {
-    byte != b'\\' && is_name_byte(byte)
+/// The byte an escape `\c` stands for, in a value or a section name.
+fn unescape(byte: u8) -> u8 {
+    match byte {
+        b'n' => b'\n',
+        b'r' => b'\r',
+        b'b' => 0x08,
+        b't' => b'\t',
+        other => other,
+    }
 }
 
 /// Characters of a variable name: letters, digits and `_`.
@@ -185,9 +253,11 @@ fn is_variable_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// C's `isspace` in the C locale.
+/// The white space of a configuration line: space, tab, and the ends of
+/// lines. The oracle takes a vertical tab or form feed as part of a name or
+/// value, where C's `isspace` would skip it.
 fn is_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
 }
 
 fn skip_spaces(text: &[u8], mut at: usize) -> usize {
@@ -229,59 +299,80 @@ fn without_comment(line: &[u8]) -> &[u8] {
     line
 }
 
-/// The physical lines of a file, each cut at a NUL and stripped of
-/// trailing carriage returns, with the number of the line each starts on.
+/// The most bytes the oracle reads of a line at once.
+const PIECE: usize = 510;
+
+/// The pieces of a file as the oracle reads them.
 struct Lines<'a> {
-    rest: Option<&'a [u8]>,
-    number: usize,
+    rest: &'a [u8],
+    /// A piece that opens with a NUL ended the file before its last byte.
+    cut: bool,
 }
 
 impl<'a> Lines<'a> {
     fn new(text: &'a [u8]) -> Self {
         Self {
-            rest: Some(text),
-            number: 0,
+            rest: text,
+            cut: false,
         }
     }
 
-    fn next_physical(&mut self) -> Option<&'a [u8]> {
-        let text = self.rest?;
-        let (line, rest) = match text.iter().position(|&byte| byte == b'\n') {
-            Some(end) => (&text[..end], Some(&text[end + 1..])),
-            None if text.is_empty() => (text, None),
-            None => (text, Some(&text[text.len()..])),
-        };
-        self.rest = rest;
-        if line.is_empty() && rest.is_none() {
-            return None;
-        }
-        self.number += 1;
-        let line = line.split(|&byte| byte == 0).next().unwrap_or_default();
-        let end = line
+    /// The next piece: at most [`PIECE`] bytes, through the first newline,
+    /// cut at its first NUL.
+    fn next_piece(&mut self) -> &'a [u8] {
+        let most = self.rest.len().min(PIECE);
+        let end = self.rest[..most]
             .iter()
-            .rposition(|&byte| byte != b'\r')
-            .map_or(0, |last| last + 1);
-        Some(&line[..end])
+            .position(|&byte| byte == b'\n')
+            .map_or(most, |newline| newline + 1);
+        let (piece, rest) = self.rest.split_at(end);
+        self.rest = rest;
+        piece.split(|&byte| byte == 0).next().unwrap_or_default()
     }
 
-    /// The next logical line: physical lines joined where one ends in a
-    /// backslash not preceded by another.
-    fn next_logical(&mut self) -> Option<Vec<u8>> {
-        let mut line = self.next_physical()?.to_vec();
-        while line.last() == Some(&b'\\') && line.iter().rev().nth(1) != Some(&b'\\') {
-            line.pop();
-            match self.next_physical() {
-                Some(next) => line.extend_from_slice(next),
-                None => break,
+    /// The next logical line, adding each line it ends to `count`, or
+    /// `None` at the end of the file.
+    fn next_logical(&mut self, count: &mut usize) -> Option<Vec<u8>> {
+        let mut line = Vec::new();
+        let mut under_way = false;
+        loop {
+            let at_end = self.rest.is_empty();
+            let piece = self.next_piece();
+            if piece.is_empty() && !under_way {
+                self.cut = !at_end;
+                return None;
+            }
+            let end = piece
+                .iter()
+                .rposition(|&byte| byte != b'\n' && byte != b'\r')
+                .map_or(0, |last| last + 1);
+            under_way = !piece.is_empty() && end == piece.len();
+            if !under_way {
+                *count += 1;
+            }
+            line.extend_from_slice(&piece[..end]);
+            // Only a line's end continues it; a backslash a piece ends
+            // with goes on to escape what the next piece starts with.
+            if !under_way && line.last() == Some(&b'\\') && line.iter().rev().nth(1) != Some(&b'\\')
+            {
+                line.pop();
+                under_way = true;
+            }
+            if !under_way {
+                return Some(line);
             }
         }
-        Some(line)
     }
 }
 
 /// The state one load carries across the files it includes.
 struct Loader<'e> {
-    config: Config,
+    /// The sections, the default one first.
+    sections: Vec<Draft>,
+    /// Where each section is in `sections`.
+    index: HashMap<Vec<u8>, usize>,
+    /// The lines read so far, in every file.
+    lines: usize,
     /// The index of the section assignments go to.
     current: usize,
     dollarid: bool,
@@ -319,12 +410,12 @@ impl Config {
     ///
     /// As [`Config::load`].
     pub fn load_with(path: &Path, env: &dyn Environment) -> Result<Self, ConfigError> {
-        let mut file = std::fs::File::open(path).map_err(ConfigError::Open)?;
-        let mut text = Vec::new();
-        if std::io::Read::read_to_end(&mut file, &mut text).is_err() {
-            text.clear();
-        }
-        Self::parse_with(&text, env)
+        let file = std::fs::File::open(path).map_err(ConfigError::Open)?;
+        let (text, more) = read_file(file);
+        // One UTF-8 byte-order mark, which Windows Notepad writes, opens
+        // the file the oracle is given; one in a file it includes is text.
+        let text = text.strip_prefix(UTF8_BOM).unwrap_or(&text);
+        Self::read_with(text, more, env)
     }
 
     /// Reads configuration text, looking variables up in `env`. Includes
@@ -334,8 +425,16 @@ impl Config {
     ///
     /// [`ConfigError::Syntax`] for a line the oracle refuses.
     pub fn parse_with(text: &[u8], env: &dyn Environment) -> Result<Self, ConfigError> {
+        Self::read_with(text, false, env)
+    }
+
+    /// Reads `text`, which `more` says is the first [`MAX_INPUT`] bytes of
+    /// a longer file.
+    fn read_with(text: &[u8], more: bool, env: &dyn Environment) -> Result<Self, ConfigError> {
         let mut loader = Loader {
-            config: Self::default(),
+            sections: vec![Draft::new(DEFAULT_SECTION)],
+            index: HashMap::from([(DEFAULT_SECTION.to_vec(), 0)]),
+            lines: 0,
             current: 0,
             dollarid: false,
             abspath: false,
@@ -346,12 +445,16 @@ impl Config {
         };
         loader.read(
             text,
+            more,
             Origin {
                 depth: 0,
                 from_folder: false,
             },
         )?;
-        Ok(loader.config)
+        Ok(Self {
+            sections: loader.sections.into_iter().map(Draft::finish).collect(),
+            index: loader.index,
+        })
     }
 
     /// Every section, the default one first.
@@ -361,7 +464,7 @@ impl Config {
 
     /// The section called `name`.
     pub fn section(&self, name: &[u8]) -> Option<&Section> {
-        self.sections.iter().find(|section| section.name == name)
+        self.sections.get(*self.index.get(name)?)
     }
 
     /// The value of `name` in `section`, or in the default section when
@@ -369,33 +472,30 @@ impl Config {
     pub fn value(&self, section: &[u8], name: &[u8]) -> Option<&[u8]> {
         self.section(section)
             .and_then(|found| found.get(name))
-            .or_else(|| self.sections[0].get(name))
-    }
-
-    fn index_of(&mut self, name: &[u8]) -> usize {
-        if let Some(index) = self.sections.iter().position(|s| s.name == name) {
-            return index;
-        }
-        self.sections.push(Section {
-            name: name.to_vec(),
-            values: Vec::new(),
-        });
-        self.sections.len() - 1
+            .or_else(|| self.sections.first()?.get(name))
     }
 }
 
 impl Loader<'_> {
-    fn read(&mut self, text: &[u8], origin: Origin) -> Result<(), ConfigError> {
+    /// Reads `text`, which `more` says is the first [`MAX_INPUT`] bytes of
+    /// a longer file: a file the oracle would read past them is refused.
+    fn read(&mut self, text: &[u8], more: bool, origin: Origin) -> Result<(), ConfigError> {
         let mut lines = Lines::new(text);
-        while let Some(line) = lines.next_logical() {
+        while let Some(line) = lines.next_logical(&mut self.lines) {
             let line = without_comment(&line);
             self.line(line, origin).map_err(|failure| match failure {
                 Failure::Here(kind) => ConfigError::Syntax {
-                    line: lines.number,
+                    line: self.lines,
                     kind,
                 },
                 Failure::Inside(error) => error,
             })?;
+        }
+        if more && !lines.cut {
+            return Err(ConfigError::Syntax {
+                line: self.lines,
+                kind: SyntaxError::TooLarge,
+            });
         }
         Ok(())
     }
@@ -406,14 +506,38 @@ impl Loader<'_> {
             return Ok(());
         };
         if first == b'[' {
-            let name_start = skip_spaces(line, start + 1);
-            let accept = |byte| is_section_byte(byte) || is_space(byte);
-            let name_end = scan(line, name_start, accept);
-            if line.get(name_end) != Some(&b']') {
+            // A section name takes the escapes a value does; white space
+            // inside it stays, and after it only when escaped.
+            let mut at = skip_spaces(line, start + 1);
+            let mut name = Vec::new();
+            let mut kept = 0;
+            loop {
+                match line.get(at) {
+                    Some(b'\\') => {
+                        let Some(&escaped) = line.get(at + 1) else {
+                            break;
+                        };
+                        name.push(unescape(escaped));
+                        kept = name.len();
+                        at += 2;
+                    }
+                    Some(&byte) if is_name_byte(byte) => {
+                        name.push(byte);
+                        kept = name.len();
+                        at += 1;
+                    }
+                    Some(&byte) if is_space(byte) => {
+                        name.push(byte);
+                        at += 1;
+                    }
+                    _ => break,
+                }
+            }
+            if line.get(at) != Some(&b']') {
                 return Err(SyntaxError::MissingCloseSquareBracket.into());
             }
-            let name = trim_end(&line[name_start..name_end]);
-            self.current = self.config.index_of(name);
+            name.truncate(kept);
+            self.current = self.index_of(&name);
             return Ok(());
         }
         let dollarid = self.dollarid;
@@ -443,7 +567,7 @@ impl Loader<'_> {
         }
         let raw = trim_end(&line[skip_spaces(line, after + 1)..]);
         let section = match target {
-            Some(section) => self.config.index_of(section),
+            Some(section) => self.index_of(section),
             None => self.current,
         };
         let value = self.expand(raw, section)?;
@@ -451,7 +575,9 @@ impl Loader<'_> {
         if self.total > MAX_TOTAL {
             return Err(SyntaxError::VariableExpansionTooLong.into());
         }
-        self.config.sections[section].set(name.to_vec(), value);
+        if let Some(draft) = self.sections.get_mut(section) {
+            draft.set(name.to_vec(), value);
+        }
         Ok(())
     }
 
@@ -482,13 +608,7 @@ impl Loader<'_> {
                 b'\\' => {
                     let Some(&escaped) = raw.get(at) else { break };
                     at += 1;
-                    out.push(match escaped {
-                        b'n' => b'\n',
-                        b'r' => b'\r',
-                        b'b' => 0x08,
-                        b't' => b'\t',
-                        other => other,
-                    });
+                    out.push(unescape(escaped));
                 }
                 b'$' if !self.dollarid || matches!(raw.get(at), Some(b'{' | b'(')) => {
                     let (value, next) = self.variable(raw, at, section)?;
@@ -538,9 +658,11 @@ impl Loader<'_> {
         }
         let value = match scope {
             Some(scope) => self.lookup(scope, name),
-            None => self.config.sections[section]
-                .get(name)
-                .or_else(|| self.config.sections[0].get(name))
+            None => self
+                .sections
+                .get(section)
+                .and_then(|draft| draft.get(name))
+                .or_else(|| self.default_value(name))
                 .map(Cow::Borrowed),
         };
         value
@@ -551,7 +673,11 @@ impl Loader<'_> {
     /// `$section::name`: the section's value, the environment's for `ENV`
     /// when the file sets none, then the default section's.
     fn lookup(&self, scope: &[u8], name: &[u8]) -> Option<Cow<'_, [u8]>> {
-        if let Some(value) = self.config.section(scope).and_then(|s| s.get(name)) {
+        if let Some(value) = self
+            .index
+            .get(scope)
+            .and_then(|&at| self.sections.get(at)?.get(name))
+        {
             return Some(Cow::Borrowed(value));
         }
         if scope == b"ENV"
@@ -559,7 +685,21 @@ impl Loader<'_> {
         {
             return Some(Cow::Owned(value));
         }
-        self.config.sections[0].get(name).map(Cow::Borrowed)
+        self.default_value(name).map(Cow::Borrowed)
+    }
+
+    fn default_value(&self, name: &[u8]) -> Option<&[u8]> {
+        self.sections.first()?.get(name)
+    }
+
+    /// The index of section `name`, which is made empty when new.
+    fn index_of(&mut self, name: &[u8]) -> usize {
+        if let Some(&at) = self.index.get(name) {
+            return at;
+        }
+        self.index.insert(name.to_vec(), self.sections.len());
+        self.sections.push(Draft::new(name));
+        self.sections.len() - 1
     }
 
     fn pragma(&mut self, text: &[u8]) -> Result<(), SyntaxError> {
@@ -650,11 +790,26 @@ impl Loader<'_> {
             return Ok(());
         }
         self.files += 1;
-        let Ok(text) = std::fs::read(path) else {
+        let Ok(file) = std::fs::File::open(path) else {
             return Ok(());
         };
-        self.read(&text, origin).map_err(Failure::Inside)
+        let (text, more) = read_file(file);
+        self.read(&text, more, origin).map_err(Failure::Inside)
     }
+}
+
+/// The first [`MAX_INPUT`] bytes of `file`, and whether it holds more. A
+/// file that opens but does not read, such as a folder on Unix, is empty.
+fn read_file(file: std::fs::File) -> (Vec<u8>, bool) {
+    let limit = usize::try_from(MAX_INPUT).unwrap_or(usize::MAX);
+    let mut text = Vec::new();
+    if std::io::Read::read_to_end(&mut std::io::Read::take(file, MAX_INPUT + 1), &mut text).is_err()
+    {
+        text.clear();
+    }
+    let more = text.len() > limit;
+    text.truncate(limit);
+    (text, more)
 }
 
 /// A directive's argument: what follows its name, an optional `=`, and
@@ -736,6 +891,32 @@ mod tests {
         // The top file and 64 nested copies each add one.
         assert_eq!(MAX_INCLUDE_DEPTH, 64);
         assert_eq!(count, Some(65));
+    }
+
+    // A file the oracle would read past MAX_INPUT bytes is refused; one a
+    // NUL ends before them reads as the oracle reads it.
+    #[test]
+    fn a_file_past_the_input_bound_is_refused_unless_a_nul_ends_it() {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-config-big-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let limit = usize::try_from(super::MAX_INPUT).unwrap_or(usize::MAX);
+        let mut text = b"[e]\nv = 1\n".to_vec();
+        text.resize(limit + 1, b'\n');
+        let long = dir.join("long.cnf");
+        let written = std::fs::write(&long, &text);
+        assert!(written.is_ok(), "{written:?}");
+        let refused = kind(Config::load_with(&long, &NoEnvironment));
+        text[11] = 0;
+        let written = std::fs::write(&long, &text);
+        assert!(written.is_ok(), "{written:?}");
+        let read = Config::load_with(&long, &NoEnvironment);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(refused, Some(SyntaxError::TooLarge));
+        assert_eq!(
+            read.ok()
+                .and_then(|c| c.value(b"e", b"v").map(<[u8]>::to_vec)),
+            Some(b"1".to_vec())
+        );
     }
 
     #[test]

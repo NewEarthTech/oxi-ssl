@@ -17,6 +17,12 @@ use zeroize::Zeroizing;
 /// which a read at least that large bypasses.
 pub const MIN_READ: usize = 8 * 1024;
 
+/// The most bytes a command reads of an input it takes whole: a key, a
+/// request, a certificate, a parameter file, or a configuration file. The
+/// oracle reads some of them for as long as they last, so that `/dev/zero`
+/// never ends; no real one comes near 16 MiB.
+pub const MAX_INPUT: u64 = 16 << 20;
+
 /// A stream and the bytes read from it that no one has taken yet, held in
 /// a buffer wiped on drop.
 pub struct Held<R> {
