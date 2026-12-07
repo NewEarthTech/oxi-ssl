@@ -50,6 +50,24 @@ for folder in \
   trim "$out/$folder.kat"
 done
 
+# cSHAKE: the functional tests, whose function names are the four cSHAKE
+# takes, trimmed as above. The Monte Carlo group is left out: it changes the
+# customization string each round in a way only the ACVP specification
+# defines. A customization string can start or end with a space, which the
+# .kat reader trims, so it is written as hex, `customizationHex`.
+for folder in cSHAKE-128-1.0 cSHAKE-256-1.0; do
+  python3 -I scripts/acvp2kat.py "$folder" "$out/$folder.kat" --group testType=AFT
+  trim "$out/$folder.kat"
+  python3 -I -c '
+import sys
+path = sys.argv[1]
+lines = open(path, encoding="utf-8").read().split("\n")
+prefix = "customization = "
+lines = [("customizationHex = " + line[len(prefix):].encode().hex().upper()) if line.startswith(prefix) else line for line in lines]
+open(path, "w", encoding="utf-8").write("\n".join(lines))
+' "$out/$folder.kat"
+done
+
 for folder in \
   HMAC-SHA-1-2.0 HMAC-SHA2-224-2.0 HMAC-SHA2-256-2.0 HMAC-SHA2-384-2.0 HMAC-SHA2-512-2.0 \
   HMAC-SHA2-512-224-2.0 HMAC-SHA2-512-256-2.0 \
@@ -89,4 +107,4 @@ sha1=$out/SHA1-LegacyCavs.kat
 } > "$sha1"
 echo "$sha1: $(grep -c '^testType' "$sha1") records, $(wc -c < "$sha1") bytes"
 
-du -cb "$out"/SHA* "$out"/HMAC-* | tail -1
+du -cb "$out"/SHA* "$out"/cSHAKE-* "$out"/HMAC-* | tail -1

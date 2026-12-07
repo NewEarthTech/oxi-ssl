@@ -1,5 +1,6 @@
 //! Message digests: SHA-1, SHA-2 (FIPS 180-4), SHA-3 and SHAKE (FIPS 202),
-//! the original Keccak, MD5 (RFC 1321), RIPEMD-160, and BLAKE2 (RFC 7693);
+//! cSHAKE (NIST SP 800-185), the original Keccak, MD5 (RFC 1321),
+//! RIPEMD-160, BLAKE2 (RFC 7693), and ML-DSA's external μ (FIPS 204);
 //! HMAC (FIPS 198-1), KMAC (NIST SP 800-185), the BLAKE2 MACs, and SipHash;
 //! and the key derivation functions OpenSSL's default provider offers:
 //! HKDF, PBKDF2, scrypt, Argon2, SSKDF, the X9.63 and X9.42 KDFs, the TLS
@@ -53,6 +54,7 @@ mod blake2;
 mod block;
 pub mod bytes_to_key;
 mod counter;
+pub mod cshake;
 pub mod hkdf;
 mod hmac;
 pub mod hmac_drbg;
@@ -62,6 +64,7 @@ mod keccak;
 pub mod kmac;
 pub mod krb5kdf;
 mod md5;
+pub mod ml_dsa_mu;
 pub mod pbkdf2;
 mod registry;
 mod ripemd160;
@@ -85,17 +88,19 @@ use zeroize::Zeroize;
 
 pub use algorithm::{Algorithm, Error, Hasher};
 pub use blake2::{Blake2b, Blake2b512, Blake2bMac, Blake2s, Blake2s256, Blake2sMac};
+pub use cshake::{CShake128, CShake256};
 pub use hmac::Hmac;
 pub use keccak::keccak_f1600;
 pub use kmac::{Kmac128, Kmac256};
 pub use md5::{Md5, Md5Sha1};
-pub use registry::{Kdf, Mac};
+pub use ml_dsa_mu::MlDsaMu;
+pub use registry::{Kdf, Mac, MessageDigest};
 pub use ripemd160::Ripemd160;
 pub use sha1::Sha1;
 pub use sha2::{Sha224, Sha256, Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256};
 pub use sha3::{
-    Keccak224, Keccak256, Keccak384, Keccak512, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128,
-    Shake256,
+    Keccak224, Keccak256, Keccak384, Keccak512, KeccakKmac128, KeccakKmac256, Sha3_224, Sha3_256,
+    Sha3_384, Sha3_512, Shake128, Shake256,
 };
 pub use siphash::SipHash;
 
@@ -151,8 +156,9 @@ pub trait Xof: Clone + Default {
 
     /// Pads the message in place and returns a reader over the output
     /// stream. The reader borrows this state and squeezes from it; dropping
-    /// the reader wipes the state and resets it to [`Default`], ready for a
-    /// new message.
+    /// the reader wipes the state and resets it for a new message: to
+    /// [`Default`], or for cSHAKE to the function name and customization
+    /// string it was made with.
     fn reader(&mut self) -> impl XofReader;
 }
 

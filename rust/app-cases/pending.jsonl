@@ -18,6 +18,7 @@
 {"name": "list-options-dgst", "args": ["list", "-options", "dgst"], "why": "the option table lists options oxi-ssl does not implement yet"}
 {"name": "list-options-rand", "args": ["list", "-options", "rand"], "why": "the option table lists options oxi-ssl does not implement yet"}
 {"name": "dgst-mac-cmac", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f"], "why": "CMAC is not implemented"}
+{"name": "dgst-ml-dsa-mu-sign-ec", "args": ["dgst", "-ML-DSA-MU", "-sign", "keys/P-256.pem", "keys/msg.txt"], "why": "oxi-ssl refuses ML-DSA-MU as an ECDSA digest when it sets up the signature (Error setting context), as it refuses NULL and the XOFs; the oracle takes it there and then fails reading the input, which ML-DSA-MU with no key cannot digest"}
 {"name": "dgst-provider-default", "args": ["dgst", "-provider", "default", "-sha256"], "why": "provider options are not implemented"}
 {"name": "rand-provider-default", "args": ["rand", "-provider", "default", "-hex", "4"], "why": "provider options are not implemented"}
 {"name": "genpkey-help", "args": ["genpkey", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}

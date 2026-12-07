@@ -12,7 +12,7 @@ use crate::Io;
 use crate::keys::file::Output;
 use crate::keys::table::{KEY_TYPES, KeyType, Operation};
 use crate::opts::{Entry, ParseError, Spec, Value};
-use oxi_ssl::hash::Algorithm;
+use oxi_ssl::hash::{Algorithm, MessageDigest};
 use oxi_ssl::pkcs::KeyAlgorithm;
 
 const SPEC: Spec = Spec {
@@ -44,66 +44,96 @@ const SPEC: Spec = Spec {
 /// The `-digest-algorithms` entries, in the order the oracle prints them:
 /// each digest's object identifier, then its names in ASCII order. The
 /// oracle braces a list of several names and prints a lone name bare.
-const PROVIDED: &[(Algorithm, &str)] = &[
-    (Algorithm::Sha3_512, "2.16.840.1.101.3.4.2.10, SHA3-512"),
+const PROVIDED: &[(MessageDigest, &str)] = &[
     (
-        Algorithm::Sha512_256,
+        MessageDigest::Hash(Algorithm::Sha3_512),
+        "2.16.840.1.101.3.4.2.10, SHA3-512",
+    ),
+    (
+        MessageDigest::Hash(Algorithm::Sha512_256),
         "2.16.840.1.101.3.4.2.6, SHA-512/256, SHA2-512/256, SHA512-256",
     ),
     (
-        Algorithm::Sha224,
+        MessageDigest::Hash(Algorithm::Sha224),
         "2.16.840.1.101.3.4.2.4, SHA-224, SHA2-224, SHA224",
     ),
-    (Algorithm::Sha1, "1.3.14.3.2.26, SHA-1, SHA1, SSL3-SHA1"),
-    (Algorithm::Sha3_224, "2.16.840.1.101.3.4.2.7, SHA3-224"),
-    (Algorithm::Sha3_384, "2.16.840.1.101.3.4.2.9, SHA3-384"),
     (
-        Algorithm::Ripemd160,
+        MessageDigest::Hash(Algorithm::Sha1),
+        "1.3.14.3.2.26, SHA-1, SHA1, SSL3-SHA1",
+    ),
+    (
+        MessageDigest::Hash(Algorithm::Sha3_224),
+        "2.16.840.1.101.3.4.2.7, SHA3-224",
+    ),
+    (
+        MessageDigest::Hash(Algorithm::Sha3_384),
+        "2.16.840.1.101.3.4.2.9, SHA3-384",
+    ),
+    (
+        MessageDigest::Hash(Algorithm::Ripemd160),
         "1.3.36.3.2.1, RIPEMD, RIPEMD-160, RIPEMD160, RMD160",
     ),
     (
-        Algorithm::Sha512,
+        MessageDigest::Hash(Algorithm::Sha512),
         "2.16.840.1.101.3.4.2.3, SHA-512, SHA2-512, SHA512",
     ),
     (
-        Algorithm::Sha512_224,
+        MessageDigest::Hash(Algorithm::Sha512_224),
         "2.16.840.1.101.3.4.2.5, SHA-512/224, SHA2-512/224, SHA512-224",
     ),
     (
-        Algorithm::Shake256,
+        MessageDigest::Hash(Algorithm::Shake256),
         "2.16.840.1.101.3.4.2.12, SHAKE-256, SHAKE256",
     ),
     (
-        Algorithm::Sha384,
+        MessageDigest::Hash(Algorithm::Sha384),
         "2.16.840.1.101.3.4.2.2, SHA-384, SHA2-384, SHA384",
     ),
-    (Algorithm::Sha3_256, "2.16.840.1.101.3.4.2.8, SHA3-256"),
-    (Algorithm::Md5, "1.2.840.113549.2.5, MD5, SSL3-MD5"),
     (
-        Algorithm::Blake2s256,
+        MessageDigest::Hash(Algorithm::Sha3_256),
+        "2.16.840.1.101.3.4.2.8, SHA3-256",
+    ),
+    (
+        MessageDigest::Hash(Algorithm::Md5),
+        "1.2.840.113549.2.5, MD5, SSL3-MD5",
+    ),
+    (
+        MessageDigest::Hash(Algorithm::Blake2s256),
         "1.3.6.1.4.1.1722.12.2.2.8, BLAKE2S-256, BLAKE2s256",
     ),
     (
-        Algorithm::Sha256,
+        MessageDigest::Hash(Algorithm::Sha256),
         "2.16.840.1.101.3.4.2.1, SHA-256, SHA2-256, SHA256",
     ),
     (
-        Algorithm::Blake2b512,
+        MessageDigest::Hash(Algorithm::Blake2b512),
         "1.3.6.1.4.1.1722.12.2.1.16, BLAKE2B-512, BLAKE2b512",
     ),
-    (Algorithm::Md5Sha1, "MD5-SHA1"),
+    (MessageDigest::Hash(Algorithm::Md5Sha1), "MD5-SHA1"),
     (
-        Algorithm::Shake128,
+        MessageDigest::Hash(Algorithm::Shake128),
         "2.16.840.1.101.3.4.2.11, SHAKE-128, SHAKE128",
     ),
     (
-        Algorithm::Sha256_192,
+        MessageDigest::Hash(Algorithm::Sha256_192),
         "SHA-256/192, SHA2-256/192, SHA256-192",
     ),
-    (Algorithm::Keccak224, "KECCAK-224"),
-    (Algorithm::Keccak256, "KECCAK-256"),
-    (Algorithm::Keccak384, "KECCAK-384"),
-    (Algorithm::Keccak512, "KECCAK-512"),
+    (MessageDigest::Hash(Algorithm::Keccak224), "KECCAK-224"),
+    (MessageDigest::Hash(Algorithm::Keccak256), "KECCAK-256"),
+    (MessageDigest::Hash(Algorithm::Keccak384), "KECCAK-384"),
+    (MessageDigest::Hash(Algorithm::Keccak512), "KECCAK-512"),
+    (
+        MessageDigest::KeccakKmac128,
+        "CSHAKE-KECCAK-128, KECCAK-KMAC-128, KECCAK-KMAC128",
+    ),
+    (
+        MessageDigest::KeccakKmac256,
+        "CSHAKE-KECCAK-256, KECCAK-KMAC-256, KECCAK-KMAC256",
+    ),
+    (MessageDigest::CShake128, "CSHAKE-128, CSHAKE128"),
+    (MessageDigest::CShake256, "CSHAKE-256, CSHAKE256"),
+    (MessageDigest::Null, "NULL"),
+    (MessageDigest::MlDsaMu, "ML-DSA-MU"),
 ];
 
 /// The `-cipher-algorithms` legacy entries for the ciphers `enc` runs, in
@@ -304,7 +334,7 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
 /// The `Provided:` section, holding only the digest `select` names when it
 /// is given. Names and object identifiers match without regard to case.
 fn digest_algorithms(select: Option<&str>) -> String {
-    let selected = select.map(Algorithm::from_name);
+    let selected = select.map(MessageDigest::from_name);
     let mut out = String::from("Provided:\n");
     for (algorithm, names) in PROVIDED {
         if selected.is_none_or(|selected| selected == Some(*algorithm)) {
@@ -409,7 +439,7 @@ fn key_managers(select: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use oxi_ssl::hash::Algorithm;
+    use oxi_ssl::hash::MessageDigest;
 
     use super::{LEGACY_CIPHERS, PROVIDED, PROVIDED_CIPHERS};
     use crate::commands::testing::run;
@@ -421,7 +451,7 @@ mod tests {
             .flat_map(|(algorithm, names)| {
                 names
                     .split(", ")
-                    .filter(move |name| Algorithm::from_name(name) != Some(*algorithm))
+                    .filter(move |name| MessageDigest::from_name(name) != Some(*algorithm))
             })
             .collect();
         assert!(wrong.is_empty(), "{wrong:?}");
@@ -431,7 +461,7 @@ mod tests {
     fn the_table_holds_every_digest_once() {
         let mut listed: Vec<&str> = PROVIDED.iter().map(|(a, _)| a.name()).collect();
         listed.sort_unstable();
-        let mut all: Vec<&str> = Algorithm::ALL.iter().map(|a| a.name()).collect();
+        let mut all: Vec<&str> = MessageDigest::all().map(MessageDigest::name).collect();
         all.sort_unstable();
         assert_eq!(listed, all);
     }
