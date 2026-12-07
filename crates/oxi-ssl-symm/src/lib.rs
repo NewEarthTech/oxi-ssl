@@ -174,12 +174,14 @@ pub use cbc::{
 pub use ccm::{Aes128Ccm, Aes192Ccm, Aes256Ccm, AesCcm, Aria128Ccm, Aria192Ccm, Aria256Ccm};
 pub use cfb::{Cfb, Cfb1, Cfb8, Cfb64, Cfb128};
 pub use chacha20::{ChaCha20, chacha20_block};
-pub use chacha20poly1305::ChaCha20Poly1305;
+pub use chacha20poly1305::{ChaCha20Poly1305, ChaCha20Poly1305Sealer};
 pub use cmac::{Cmac, Cmac64};
 pub use ctr::Ctr;
 pub use cts::{CtsMode, cbc_cts_decrypt, cbc_cts_encrypt};
 pub use des::{DesEde, DesEde3};
-pub use gcm::{Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm, Aria128Gcm, Aria192Gcm, Aria256Gcm};
+pub use gcm::{
+    Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm, Aria128Gcm, Aria192Gcm, Aria256Gcm, GcmSealer,
+};
 pub use gcm_siv::{Aes128GcmSiv, Aes192GcmSiv, Aes256GcmSiv, AesGcmSiv};
 pub use ghash::Ghash;
 pub use kw::{AesKw, AesKwp, KW_DEFAULT_IV, KWP_DEFAULT_IV};
@@ -284,6 +286,20 @@ pub(crate) mod testing {
             let mut out = alloc::vec![0u8; len];
             self.fill(&mut out);
             out
+        }
+
+        /// The lengths of `len` bytes cut at random points: empty pieces,
+        /// pieces inside one block, and pieces of many blocks.
+        pub(crate) fn pieces(&mut self, len: usize) -> Vec<usize> {
+            let mut pieces = Vec::new();
+            let mut left = len;
+            while left > 0 {
+                let most = [1, 17, 65, 600, 5000][(self.next_u64() % 5) as usize];
+                let piece = (self.next_u64() as usize % (most + 1)).min(left);
+                pieces.push(piece);
+                left -= piece;
+            }
+            pieces
         }
     }
 }

@@ -104,6 +104,10 @@ S5	symm-aes-modes	symm	oxi-ssl-symm/src/ctr.rs	after	1	cipher.encrypt_blocks(blo
 S6	symm-cores	symm	oxi-ssl-symm/src/aes.rs	after	1	expand_key(key, &mut words[..4 * N]);	words[0][0]	hits: 2
 A1	symm-ciphers	symm	oxi-ssl-symm/src/gcm.rs	after	1	self.cipher.encrypt_blocks(&mut blocks[..count]);	blocks[1][0]
 A2	symm-ciphers	symm	oxi-ssl-symm/src/ccm.rs	after	1	check_lengths(nonce.len(), tag.len(), buffer.len())?;	buffer.first().copied().unwrap_or(0)	in: encrypt_in_place_detached
+A3	symm-aes-gcm	symm	oxi-ssl-symm/src/gcm.rs	after	1	cipher.encrypt_blocks(&mut blocks[..count]);	blocks[0][0]	in: seal_update
+A4	symm-aes-gcm	symm	oxi-ssl-symm/src/gcm.rs	after	1	cipher.encrypt_blocks(core::slice::from_mut(&mut secrets.mask));	secrets.mask[0]
+A5	symm-aes-gcm	symm	oxi-ssl-symm/src/gcm.rs	after	1	*kept = *byte;	*kept
+A6	symm-aes-gcm	symm	oxi-ssl-symm/src/gcm.rs	after	1	ghash.finish_into(tag);	tag[0]
 K1	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let mut key = Zeroizing::new([0u8; N]);	passphrase.first().copied().unwrap_or(0)
 K2	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	self.cbc(passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
 K3	-	pkcs	oxi-ssl-pkcs/src/ec_der.rs	after	1	out.extend_from_slice(tail);	tail.first().copied().unwrap_or(0)
@@ -191,6 +195,9 @@ Q4	symm-cores	symm	oxi-ssl-symm/src/chacha20.rs	after	1	xor_batches(input, self.
 Q5	symm-cores	symm	oxi-ssl-symm/src/poly1305.rs	after	1	let d2 = h2 * r0 + (d1 >> 64) as u64;	d2
 Q6	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/poly1305.rs	after	1	let g2 = h2 + u64::from(carry);	g2
 Q7	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	xor_keystream_at(input, 0, &mut key);	key[0]
+Q8	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	input.set(key, nonce);	key[0]
+Q9	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	self.mac.absorb(chunk);	chunk[0]
+Q10	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	finish_mac(&mut self.mac, self.aad_len, self.text_len, tag);	tag[0]
 T3K1	kdfs	hash	oxi-ssl-hash/src/tls13_kdf.rs	after	1	hmac_extract::<D>(salt, ikm.unwrap_or((*zeros).as_ref()), prk);	prk.as_ref()[0]
 T3K2	kdfs	hash	oxi-ssl-hash/src/ikev2kdf.rs	after	1	mac.finish_into(out);	out.as_ref()[0]
 T3K3	kdfs	hash	oxi-ssl-hash/src/ikev2kdf.rs	after	1	mac.absorb(&[counter]);	key.first().copied().unwrap_or(0)

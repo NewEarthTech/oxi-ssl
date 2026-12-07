@@ -213,18 +213,27 @@ impl Ghash {
     /// Y = (Y ⊕ X)·H for each block X of `data`; a final partial block is
     /// padded with zeros.
     pub fn update_padded(&mut self, data: &[u8]) {
+        wiping_stack::<STACK_WORDS, _>(|| self.absorb_padded(data));
+    }
+
+    /// [`Ghash::update_padded`] without the stack wipe, for GCM's sealer,
+    /// which runs under its own.
+    pub(crate) fn absorb_padded(&mut self, data: &[u8]) {
         let Secrets { key, y } = &mut *self.secrets;
-        wiping_stack::<STACK_WORDS, _>(|| update_padded(key, y, data));
+        update_padded(key, y, data);
     }
 
     /// Write the final value Y to `out`, and start again from Y = 0 under
     /// the same H.
     pub fn finalize_into(&mut self, out: &mut [u8; BLOCK_LEN]) {
+        wiping_stack::<STACK_WORDS, _>(|| self.finish_into(out));
+    }
+
+    /// [`Ghash::finalize_into`] without the stack wipe.
+    pub(crate) fn finish_into(&mut self, out: &mut [u8; BLOCK_LEN]) {
         let y = &mut self.secrets.y;
-        wiping_stack::<STACK_WORDS, _>(|| {
-            *out = y.reverse_bits().to_be_bytes();
-            y.zeroize();
-        });
+        *out = y.reverse_bits().to_be_bytes();
+        y.zeroize();
     }
 
     /// GHASH under the key that makes it compute POLYVAL(H, ·) of RFC 8452
