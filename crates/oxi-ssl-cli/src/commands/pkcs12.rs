@@ -586,9 +586,10 @@ fn warn_ignored(request: &Request<'_>, io: &mut Io<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use super::Pbe;
+    #[cfg(unix)]
     use crate::commands::testing::run;
     use oxi_ssl::pkcs::Pbes2Cipher;
     use oxi_ssl::pkcs::pkcs12::Pkcs12PbeCipher;
@@ -609,7 +610,8 @@ mod tests {
             .to_string()
     }
 
-    fn scratch(name: &str) -> PathBuf {
+    #[cfg(unix)]
+    fn scratch(name: &str) -> std::path::PathBuf {
         let dir =
             std::env::temp_dir().join(format!("oxi-ssl-pkcs12-{name}-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
