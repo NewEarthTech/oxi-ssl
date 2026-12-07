@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "oxi-ssl-ocsp"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-hash",
