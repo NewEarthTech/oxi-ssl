@@ -3037,6 +3037,9 @@ fn ocsp_stapling() {
         }
     }
     matrix("ocsp_stapling", &cases);
+    if oracles().is_empty() {
+        return;
+    }
     // Each server asked for leaf16's status by its SHA-1 CertID alone,
     // with no nonce and no extension, so the requests are the same bytes.
     let requests = responder.requests();
