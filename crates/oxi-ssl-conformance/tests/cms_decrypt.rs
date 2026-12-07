@@ -23,6 +23,7 @@ use oxi_ssl::hash::{Digest, Sha256};
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::rand::Rng;
 use oxi_ssl::x509::Certificate;
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{hex, oracles};
 
@@ -516,7 +517,7 @@ fn ask_oracles(name: &str, message: &[u8], args: &[OsString]) -> Vec<Result<Vec<
                 .args(args)
                 .env("OPENSSL_CONF", &config)
                 .stdin(Stdio::null())
-                .output()
+                .output_in_time()
                 .expect("oracle runs");
             if run.status.success() {
                 Ok(fs::read(&output).unwrap_or_default())

@@ -11,6 +11,7 @@
 use std::process::Stdio;
 
 use oxi_ssl::symm::{Aes, BLOCK_SIZE, Ctr};
+use oxi_ssl_conformance::ChildDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 /// The longest input, in bytes.
@@ -56,7 +57,9 @@ fn oracle_ctr(
         .spawn()
         .expect("start the oracle");
     oxi_ssl_conformance::send_input(&mut child, input);
-    let output = child.wait_with_output().expect("wait for the oracle");
+    let output = child
+        .wait_with_output_in_time()
+        .expect("wait for the oracle");
     assert!(
         output.status.success(),
         "{}: {}",

@@ -18,6 +18,7 @@ use oxi_ssl::pkey::rsa::{
     Error, F4, KeyProblem, PssParams, RsaPrivateKey, RsaPublicKey, SaltLength,
 };
 use oxi_ssl::rand::{self, Rng};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles};
 
 /// rsaEncryption, 1.2.840.113549.1.1.1.
@@ -246,7 +247,7 @@ fn output(oracle: &Oracle, args: &[&str]) -> Result<Vec<u8>, String> {
         .command()
         .args(args)
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     if out.status.success() {
         Ok(out.stdout)
@@ -1400,7 +1401,7 @@ fn rsa_check(oracle: &Oracle, parts: &Parts) -> String {
             path_str(&der),
         ])
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     format!(
         "{}{}",

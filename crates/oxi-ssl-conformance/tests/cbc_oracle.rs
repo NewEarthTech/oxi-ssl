@@ -20,6 +20,7 @@ use std::process::Stdio;
 use oxi_ssl::symm::{
     Aes, BLOCK_SIZE, CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt,
 };
+use oxi_ssl_conformance::ChildDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 /// The longest input of the every-length range, in bytes.
@@ -87,7 +88,9 @@ impl Run<'_> {
             .spawn()
             .expect("start the oracle");
         oxi_ssl_conformance::send_input(&mut child, input);
-        let output = child.wait_with_output().expect("wait for the oracle");
+        let output = child
+            .wait_with_output_in_time()
+            .expect("wait for the oracle");
         Outcome {
             output: output.stdout,
             succeeded: output.status.success(),

@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use oxi_ssl::hash::{Digest, Sha256};
 use oxi_ssl::pkey::{ed25519, x25519};
+use oxi_ssl_conformance::CommandDeadline;
 
 const SECONDS: u64 = 3;
 
@@ -126,7 +127,7 @@ fn curve25519_speed_next_to_openssl_speed() {
         .args(["speed", "-elapsed", "-seconds", &SECONDS.to_string()])
         .args(["ecdhx25519", "ed25519"])
         .stdin(std::process::Stdio::null())
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     let stdout = String::from_utf8_lossy(&out.stdout);
     println!("openssl  {}", oracle.version);

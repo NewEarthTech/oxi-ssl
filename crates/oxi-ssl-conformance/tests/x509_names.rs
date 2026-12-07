@@ -46,6 +46,7 @@ use oxi_ssl::x509::{
     Algorithm, Any, AttributeTypeAndValue, AttributeValue, Certificate, CertificateBuilder, Name,
     RelativeDistinguishedName, Validity,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::{self, vectors_dir};
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -546,7 +547,7 @@ fn x509_context(oracle: &Oracle, names: &[(String, Name)], tally: &mut Tally) {
             .current_dir(&dir)
             .env("OPENSSL_CONF", "/dev/null")
             .stdin(std::process::Stdio::null())
-            .output()
+            .output_in_time()
             .expect("x509")
     });
     for (job, output) in outputs.into_iter().enumerate() {
@@ -616,7 +617,7 @@ fn verify_context(
             .current_dir(&dir)
             .env("OPENSSL_CONF", "/dev/null")
             .stdin(std::process::Stdio::null())
-            .output()
+            .output_in_time()
             .expect("verify")
     });
     for (job, output) in outputs.into_iter().enumerate() {
@@ -846,7 +847,7 @@ fn object_names_match_the_oracle() {
         .args(["list", "-objects"])
         .env("OPENSSL_CONF", "/dev/null")
         .stdin(std::process::Stdio::null())
-        .output()
+        .output_in_time()
         .expect("list");
     let text = String::from_utf8(output.stdout).expect("text");
     let mut checked = 0;
@@ -868,4 +869,263 @@ fn object_names_match_the_oracle() {
     }
     println!("{checked} object identifiers checked");
     assert!(checked > 1300, "{checked}");
+}
+
+/// A DER element: one identifier octet or a high-number form, then the
+/// length.
+fn tlv(tag: &[u8], contents: &[u8]) -> Vec<u8> {
+    let mut out = tag.to_vec();
+    let len = u16::try_from(contents.len()).expect("short");
+    match u8::try_from(len) {
+        Ok(len) if len < 0x80 => out.push(len),
+        Ok(len) => out.extend([0x81, len]),
+        Err(_) => {
+            out.push(0x82);
+            out.extend(len.to_be_bytes());
+        }
+    }
+    out.extend_from_slice(contents);
+    out
+}
+
+/// One attribute value of each universal type, in DER, with contents
+/// valid for the type, then forms of other classes and numbers, some of
+/// them the numbers of universal types that are read: the label and the
+/// element. UNIVERSAL 8, 11, 16, 17 and 29 are constructed (X.690
+/// 8.18 to 8.21); the rest are primitive.
+fn value_types() -> Vec<(&'static str, Vec<u8>)> {
+    let integer = tlv(&[0x02], &[0x01]);
+    vec![
+        ("end-of-contents", tlv(&[0x00], b"ab")),
+        ("BOOLEAN", tlv(&[0x01], &[0xff])),
+        ("INTEGER", integer.clone()),
+        ("BIT STRING", tlv(&[0x03], &[0x00, b'a'])),
+        ("OCTET STRING", tlv(&[0x04], b"ab")),
+        ("empty OCTET STRING", tlv(&[0x04], b"")),
+        ("NULL", tlv(&[0x05], b"")),
+        ("OBJECT IDENTIFIER", tlv(&[0x06], &[0x2a, 0x03])),
+        ("ObjectDescriptor", tlv(&[0x07], b"ab")),
+        ("EXTERNAL", tlv(&[0x28], &integer)),
+        ("REAL", tlv(&[0x09], b"")),
+        ("ENUMERATED", tlv(&[0x0a], &[0x01])),
+        ("EMBEDDED PDV", tlv(&[0x2b], &integer)),
+        ("UTF8String", tlv(&[0x0c], b"ab")),
+        ("RELATIVE-OID", tlv(&[0x0d], &[0x03])),
+        ("TIME", tlv(&[0x0e], b"2026")),
+        ("UNIVERSAL 15", tlv(&[0x0f], b"ab")),
+        ("SEQUENCE", tlv(&[0x30], &tlv(&[0x05], b""))),
+        ("SET", tlv(&[0x31], &tlv(&[0x05], b""))),
+        ("NumericString", tlv(&[0x12], b"12")),
+        ("PrintableString", tlv(&[0x13], b"ab")),
+        ("TeletexString", tlv(&[0x14], b"ab")),
+        ("VideotexString", tlv(&[0x15], b"ab")),
+        ("IA5String", tlv(&[0x16], b"ab")),
+        ("UTCTime", tlv(&[0x17], b"260101000000Z")),
+        ("GeneralizedTime", tlv(&[0x18], b"20260101000000Z")),
+        ("GraphicString", tlv(&[0x19], b"ab")),
+        ("VisibleString", tlv(&[0x1a], b"ab")),
+        ("GeneralString", tlv(&[0x1b], b"ab")),
+        ("UniversalString", tlv(&[0x1c], &[0, 0, 0, b'a'])),
+        ("CHARACTER STRING", tlv(&[0x3d], &integer)),
+        ("BMPString", tlv(&[0x1e], &[0, b'a'])),
+        ("UNIVERSAL 31", tlv(&[0x1f, 0x1f], b"ab")),
+        ("UNIVERSAL 40", tlv(&[0x1f, 0x28], b"ab")),
+        ("[0]", tlv(&[0x80], b"ab")),
+        ("[0] constructed", tlv(&[0xa0], &tlv(&[0x0c], b"ab"))),
+        ("[APPLICATION 0]", tlv(&[0x40], b"ab")),
+        ("[PRIVATE 0]", tlv(&[0xc0], b"ab")),
+        ("[12]", tlv(&[0x8c], b"ab")),
+        ("[16] constructed", tlv(&[0xb0], &tlv(&[0x05], b""))),
+        ("[APPLICATION 19]", tlv(&[0x53], b"ab")),
+        ("[PRIVATE 30]", tlv(&[0xde], &[0, b'a'])),
+    ]
+}
+
+/// Values oxi-ssl refuses where both oracles read them, with the rule.
+const STRICTER: &[(&str, &str)] = &[(
+    "UNIVERSAL 15",
+    "X.680 8.6 reserves UNIVERSAL 15, and X.690's DER reader refuses it",
+)];
+
+/// A certificate, a CRL and a request, each holding `name` (the
+/// certificate as subject, then as issuer), with an Ed25519 key and a
+/// signature of zeros, which reading does not check: the label, the
+/// oracle command that reads it, and the DER.
+fn name_holders(name: &[u8]) -> Vec<(&'static str, &'static [&'static str], Vec<u8>)> {
+    let ed25519 = tlv(&[0x30], &tlv(&[0x06], &[0x2b, 0x65, 0x70]));
+    let plain = tlv(
+        &[0x30],
+        &tlv(
+            &[0x31],
+            &tlv(
+                &[0x30],
+                &[tlv(&[0x06], &[0x55, 0x04, 0x03]), tlv(&[0x0c], b"ok")].concat(),
+            ),
+        ),
+    );
+    let utc = |text: &[u8]| tlv(&[0x17], text);
+    // The Ed25519 base point, a key that decodes.
+    let mut key = vec![0, 0x58];
+    key.extend([0x66; 31]);
+    let spki = tlv(&[0x30], &[ed25519.clone(), tlv(&[0x03], &key)].concat());
+    let signature = tlv(&[0x03], &[0; 65]);
+    let signed = |tbs: Vec<Vec<u8>>| {
+        tlv(
+            &[0x30],
+            &[
+                tlv(&[0x30], &tbs.concat()),
+                ed25519.clone(),
+                signature.clone(),
+            ]
+            .concat(),
+        )
+    };
+    let certificate = |issuer: &[u8], subject: &[u8]| {
+        signed(vec![
+            tlv(&[0xa0], &tlv(&[0x02], &[0x02])),
+            tlv(&[0x02], &[0x01]),
+            ed25519.clone(),
+            issuer.to_vec(),
+            tlv(
+                &[0x30],
+                &[utc(b"260101000000Z"), utc(b"360101000000Z")].concat(),
+            ),
+            subject.to_vec(),
+            spki.clone(),
+        ])
+    };
+    const X509: &[&str] = &["x509", "-noout", "-subject", "-issuer"];
+    vec![
+        ("subject", X509, certificate(&plain, name)),
+        ("issuer", X509, certificate(name, &plain)),
+        (
+            "CRL",
+            &["crl", "-noout", "-issuer"],
+            signed(vec![
+                tlv(&[0x02], &[0x01]),
+                ed25519.clone(),
+                name.to_vec(),
+                utc(b"260101000000Z"),
+            ]),
+        ),
+        (
+            "request",
+            &["req", "-noout", "-subject"],
+            signed(vec![
+                tlv(&[0x02], &[0x00]),
+                name.to_vec(),
+                spki.clone(),
+                tlv(&[0xa0], b""),
+            ]),
+        ),
+    ]
+}
+
+/// Whether oxi-ssl reads the certificate, CRL or request `der`.
+fn oxi_reads(holder: &str, der: &[u8]) -> bool {
+    match holder {
+        "CRL" => oxi_ssl::x509::CertificateRevocationList::from_der(der).is_ok(),
+        "request" => oxi_ssl::x509::CertificateRequest::from_der(der).is_ok(),
+        _ => Certificate::from_der(der).is_ok(),
+    }
+}
+
+/// Both oracles refuse a certificate, CRL or request whose name holds a
+/// value of some types, under a known attribute type or an unknown one,
+/// and read the rest; oxi-ssl reads and refuses the same, but for
+/// [`STRICTER`]. A `-CAfile` holding a CRL that does not read is refused
+/// whole by both, so a chain it would anchor does not verify.
+#[test]
+fn value_types_read_as_the_oracles_read_them() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP x509_names: no oracle");
+        return;
+    }
+    let attributes: [(&str, &[u8]); 2] = [
+        ("commonName", &[0x55, 0x04, 0x03]),
+        ("1.2.3.4", &[0x2a, 0x03, 0x04]),
+    ];
+    let mut runs = Vec::new();
+    for (value_label, value) in value_types() {
+        for (attribute_label, attribute) in attributes {
+            let name = tlv(
+                &[0x30],
+                &tlv(
+                    &[0x31],
+                    &tlv(&[0x30], &[tlv(&[0x06], attribute), value.clone()].concat()),
+                ),
+            );
+            for (holder, args, der) in name_holders(&name) {
+                let label = format!("{value_label} as {attribute_label} in a {holder}");
+                runs.push((value_label, label, holder, args, der));
+            }
+        }
+    }
+    for oracle in &oracles {
+        let dir = scratch(oracle, "value-types");
+        for (index, (.., der)) in runs.iter().enumerate() {
+            write(&dir.join(format!("{index}.der")), der);
+        }
+        let loaded = parallel(runs.len(), |index| {
+            let (_, _, _, args, _) = &runs[index];
+            oracle
+                .command()
+                .args(args.iter())
+                .args(["-inform", "DER", "-in", &format!("{index}.der")])
+                .env("OPENSSL_CONF", "/dev/null")
+                .current_dir(&dir)
+                .stdin(std::process::Stdio::null())
+                .output_in_time()
+                .expect("oracle")
+                .status
+                .success()
+        });
+        let mut differ = Vec::new();
+        for ((value_label, label, holder, _, der), theirs) in runs.iter().zip(loaded) {
+            let ours = oxi_reads(holder, der);
+            let stricter = STRICTER.iter().any(|(stricter, _)| stricter == value_label);
+            let expected = theirs && !stricter;
+            if ours != expected || (stricter && !theirs) {
+                differ.push(format!("{label}: oracle {theirs}, oxi-ssl {ours}"));
+            }
+        }
+        assert!(differ.is_empty(), "{}: {differ:#?}", oracle.version);
+        eprintln!("{}: {} name values read alike", oracle.version, runs.len());
+
+        let key = signing_key();
+        let root_name = Name::from_attributes([(attribute::COMMON_NAME, utf8("root"))]);
+        let root = certificate(&root_name, &root_name, &key);
+        let octets_name = tlv(
+            &[0x30],
+            &tlv(
+                &[0x31],
+                &tlv(
+                    &[0x30],
+                    &[tlv(&[0x06], &[0x55, 0x04, 0x03]), tlv(&[0x04], b"ab")].concat(),
+                ),
+            ),
+        );
+        let (_, _, crl) = name_holders(&octets_name).remove(2);
+        let crl_pem = oxi_ssl::pem::encode("X509 CRL", &crl);
+        let bundle = [root.to_pem().as_bytes(), crl_pem.as_bytes()].concat();
+        write(&dir.join("bundle.pem"), &bundle);
+        write(&dir.join("root.pem"), root.to_pem().as_bytes());
+        let output = oracle
+            .command()
+            .args(["verify", "-CAfile", "bundle.pem", "root.pem"])
+            .env("OPENSSL_CONF", "/dev/null")
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::null())
+            .output_in_time()
+            .expect("oracle");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && said.contains("Error loading file bundle.pem"),
+            "{}: {said}",
+            oracle.version
+        );
+        let mut store = oxi_ssl::x509::TrustStore::new();
+        assert!(store.add_pem(&bundle).is_err(), "oxi-ssl read the bundle");
+    }
 }

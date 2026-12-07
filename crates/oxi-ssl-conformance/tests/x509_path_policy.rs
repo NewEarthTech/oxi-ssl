@@ -25,6 +25,7 @@ use oxi_ssl::x509::{
     CertificatePolicies, Extension, Name, PolicyInformation, PolicyMapping, PolicyMappings,
     TrustStore, Validity, VerifyOptions, verify,
 };
+use oxi_ssl_conformance::ChildDeadline;
 use oxi_ssl_conformance::oracles;
 
 /// Policies per certificate.
@@ -144,7 +145,7 @@ fn oracle_run(oracle: &oxi_ssl_conformance::Oracle, dir: &Path) -> (String, Dura
         }
         thread::sleep(Duration::from_millis(20));
     }
-    let output = child.wait_with_output().expect("output");
+    let output = child.wait_with_output_in_time().expect("output");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     let verdict = text

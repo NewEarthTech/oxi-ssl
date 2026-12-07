@@ -26,6 +26,7 @@ use oxi_ssl::asn1::{Error as DerError, Tag};
 use oxi_ssl::pem::{self, Error as PemError};
 use oxi_ssl::pkcs::{EncryptOptions, Error, PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::oracles;
 
@@ -283,7 +284,7 @@ fn oracles_read_pem_files_as_recorded() {
                 command.arg("-pubin");
             }
             let output = command
-                .output()
+                .output_in_time()
                 .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
             let loaded = output
                 .status

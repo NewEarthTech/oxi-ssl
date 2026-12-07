@@ -28,6 +28,7 @@ use std::process::Output;
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkey::slh_dsa::{Error, ParameterSet, SigningKey, VerifyingKey};
 use oxi_ssl::rand::{Error as RandError, Rng, SystemRng};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, hex, oracles, to_hex};
 
@@ -285,7 +286,7 @@ impl<'o> Work<'o> {
             .env("OPENSSL_CONF", "/dev/null")
             .current_dir(&self.dir)
             .args(args)
-            .output()
+            .output_in_time()
             .unwrap_or_else(|err| panic!("{}: {}: {err}", self.tag, self.oracle.path.display()))
     }
 

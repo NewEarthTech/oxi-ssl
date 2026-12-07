@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use oxi_ssl::pem;
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -39,7 +40,13 @@ fn to_pem(stem: &str) -> (&'static [&'static str], &'static str) {
 fn difference(oracle: &Oracle, stem: &str, der: &[u8]) -> Option<String> {
     let (args, label) = to_pem(stem);
     let path = vectors_dir().join("oracle-der").join(format!("{stem}.der"));
-    let output = match oracle.command().args(args).arg("-in").arg(&path).output() {
+    let output = match oracle
+        .command()
+        .args(args)
+        .arg("-in")
+        .arg(&path)
+        .output_in_time()
+    {
         Ok(output) if output.status.success() => output.stdout,
         Ok(output) => {
             let stderr = String::from_utf8_lossy(&output.stderr);

@@ -32,6 +32,7 @@ use oxi_ssl::pkcs::pkcs12::{
 use oxi_ssl::pkcs::{EncryptOptions, Pbes2Cipher, Pbkdf2Prf, PrivateKey};
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl_conformance::kat::vectors_dir;
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 use oxi_ssl_conformance::{Oracle, hex, oracles, to_hex};
 
 const PASSWORD: &[u8] = b"oxi-ssl test password";
@@ -69,7 +70,7 @@ fn run(oracle: &Oracle, args: &[OsString]) -> Output {
         .args(args)
         .env("OPENSSL_CONF", "/dev/null")
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("runs")
 }
 
@@ -1339,7 +1340,7 @@ fn run_on_a_terminal(oracle: &Oracle, args: &[String], answers: &[&str]) -> Opti
     while let Ok(chunk) = receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         seen.push_str(&String::from_utf8_lossy(&chunk));
     }
-    let status = child.wait().expect("exits");
+    let status = child.wait_in_time().expect("exits");
     let _ = reader.join();
     Some((status.success(), seen.replace('\r', "")))
 }

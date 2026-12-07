@@ -162,6 +162,13 @@ impl<'e> Link<'e> {
                 }
                 self.handshake_read += record.len();
                 let result = connection.receive(&record, now());
+                // A record of a type the connection takes nowhere here, such
+                // as an alert in the clear once records are protected, is
+                // refused at its header, as the oracle refuses it, so its
+                // body is not counted.
+                if matches!(result, Err(Error::UnexpectedRecord)) {
+                    self.handshake_read -= record.len().saturating_sub(HEADER);
+                }
                 self.flush(connection)?;
                 result.map_err(Failure::Tls)?;
             }

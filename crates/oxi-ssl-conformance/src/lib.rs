@@ -8,9 +8,11 @@
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;
-use std::io::{ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// The OpenSSL release line conformance is measured against.
 pub const PARITY_TARGET: &str = "4.1";
@@ -80,8 +82,191 @@ pub fn send_input(child: &mut Child, input: &[u8]) {
     }
 }
 
+/// How long one process a test starts may run before the test kills it
+/// and fails: five minutes, so the slowest ML-DSA and SLH-DSA runs finish
+/// on a loaded machine. The `_within` methods of [`CommandDeadline`] and
+/// [`ChildDeadline`] take another.
+pub const DEADLINE: Duration = Duration::from_secs(300);
+
+/// How long the `cargo build` of the `oxi-ssl` binary a CLI test starts
+/// may run: half an hour, for a cold release build on a loaded machine.
+pub const BUILD_DEADLINE: Duration = Duration::from_secs(1800);
+
+/// [`Command::output`] and [`Command::status`] with a deadline: a child
+/// still running at it is killed, and the test fails, naming the program.
+pub trait CommandDeadline {
+    /// [`Command::output`] within [`DEADLINE`]: stdin closed, stdout and
+    /// stderr read on threads of their own, so a full pipe holds nothing
+    /// up.
+    ///
+    /// # Errors
+    ///
+    /// When the program does not start.
+    ///
+    /// # Panics
+    ///
+    /// When it runs past the deadline.
+    fn output_in_time(&mut self) -> io::Result<Output> {
+        self.output_within(DEADLINE)
+    }
+
+    /// [`CommandDeadline::output_in_time`] within `deadline`.
+    ///
+    /// # Errors
+    ///
+    /// When the program does not start.
+    ///
+    /// # Panics
+    ///
+    /// When it runs past `deadline`.
+    fn output_within(&mut self, deadline: Duration) -> io::Result<Output>;
+
+    /// [`Command::status`] within [`DEADLINE`]: the standard streams as
+    /// set, else inherited.
+    ///
+    /// # Errors
+    ///
+    /// When the program does not start.
+    ///
+    /// # Panics
+    ///
+    /// When it runs past the deadline.
+    fn status_in_time(&mut self) -> io::Result<ExitStatus> {
+        self.status_within(DEADLINE)
+    }
+
+    /// [`CommandDeadline::status_in_time`] within `deadline`.
+    ///
+    /// # Errors
+    ///
+    /// When the program does not start.
+    ///
+    /// # Panics
+    ///
+    /// When it runs past `deadline`.
+    fn status_within(&mut self, deadline: Duration) -> io::Result<ExitStatus>;
+}
+
+impl CommandDeadline for Command {
+    fn output_within(&mut self, deadline: Duration) -> io::Result<Output> {
+        let child = self
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        Ok(finish(
+            child,
+            deadline,
+            &self.get_program().to_string_lossy(),
+        ))
+    }
+
+    fn status_within(&mut self, deadline: Duration) -> io::Result<ExitStatus> {
+        let mut child = self.spawn()?;
+        Ok(wait(
+            &mut child,
+            deadline,
+            &self.get_program().to_string_lossy(),
+        ))
+    }
+}
+
+/// [`Child::wait_with_output`] with a deadline: a child still running at
+/// it is killed, and the test fails.
+pub trait ChildDeadline {
+    /// [`Child::wait_with_output`] within [`DEADLINE`]: stdin closed, as
+    /// [`send_input`] leaves it, then stdout and stderr read on threads of
+    /// their own while the child runs.
+    ///
+    /// # Errors
+    ///
+    /// None; the `Result` is [`Child::wait_with_output`]'s.
+    ///
+    /// # Panics
+    ///
+    /// When the child runs past the deadline.
+    fn wait_with_output_in_time(self) -> io::Result<Output>;
+
+    /// [`Child::wait`] within [`DEADLINE`], its streams left as they are.
+    ///
+    /// # Errors
+    ///
+    /// None; the `Result` is [`Child::wait`]'s.
+    ///
+    /// # Panics
+    ///
+    /// When the child runs past the deadline.
+    fn wait_in_time(&mut self) -> io::Result<ExitStatus>;
+}
+
+impl ChildDeadline for Child {
+    fn wait_with_output_in_time(self) -> io::Result<Output> {
+        let label = format!("process {}", self.id());
+        Ok(finish(self, DEADLINE, &label))
+    }
+
+    fn wait_in_time(&mut self) -> io::Result<ExitStatus> {
+        let label = format!("process {}", self.id());
+        Ok(wait(self, DEADLINE, &label))
+    }
+}
+
+/// Closes `child`'s stdin, reads its stdout and stderr to their ends on
+/// threads of their own, and waits for it within `deadline`.
+fn finish(mut child: Child, deadline: Duration, label: &str) -> Output {
+    drop(child.stdin.take());
+    let drain = |stream: Option<Box<dyn Read + Send>>| {
+        thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut stream) = stream {
+                let _ = stream.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = drain(
+        child
+            .stdout
+            .take()
+            .map(|stream| Box::new(stream) as Box<dyn Read + Send>),
+    );
+    let stderr = drain(
+        child
+            .stderr
+            .take()
+            .map(|stream| Box::new(stream) as Box<dyn Read + Send>),
+    );
+    let status = wait(&mut child, deadline, label);
+    Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    }
+}
+
+/// Waits for `child` within `deadline`, polling; one still running then
+/// is killed and reaped, and the test fails.
+fn wait(child: &mut Child, deadline: Duration, label: &str) -> ExitStatus {
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status,
+            Ok(None) if started.elapsed() < deadline => thread::sleep(POLL),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("{label} ran past {deadline:?}");
+            }
+            Err(error) => panic!("{label}: waiting failed: {error}"),
+        }
+    }
+}
+
+/// How often [`wait`] looks at a child.
+const POLL: Duration = Duration::from_millis(5);
+
 fn probe(path: PathBuf) -> Option<Oracle> {
-    let out = Command::new(&path).arg("version").output().ok()?;
+    let out = Command::new(&path).arg("version").output_in_time().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -249,6 +434,32 @@ pub mod kat {
 #[cfg(test)]
 mod tests {
     use super::{hex, kat, parse_release, to_hex};
+
+    /// A child still running at its deadline is killed and the test
+    /// fails; one that ends in time gives its output.
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_ends_at_its_deadline() {
+        use super::CommandDeadline;
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+        let started = Instant::now();
+        let late = std::panic::catch_unwind(|| {
+            Command::new("sleep")
+                .arg("30")
+                .output_within(Duration::from_millis(300))
+        });
+        assert!(late.is_err(), "the wait did not end at its deadline");
+        assert!(started.elapsed() < Duration::from_secs(20));
+        let output = Command::new("sh")
+            .args(["-c", "echo out; echo err >&2; exit 3"])
+            .output_in_time()
+            .expect("runs");
+        assert_eq!(
+            (output.status.code(), &output.stdout[..], &output.stderr[..]),
+            (Some(3), &b"out\n"[..], &b"err\n"[..])
+        );
+    }
 
     #[test]
     fn parse_release_reads_three_part_version() {
