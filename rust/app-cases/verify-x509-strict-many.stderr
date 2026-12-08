@@ -1,0 +1,14 @@
+
+error 81 at 0 depth lookup: Path length given without key usage keyCertSign
+
+error 92 at 0 depth lookup: CA cert does not include key usage extension
+
+error 84 at 0 depth lookup: Subject name empty
+
+error 87 at 0 depth lookup: Empty Subject Alternative Name extension
+
+error 85 at 0 depth lookup: Missing Authority Key Identifier
+
+error 86 at 0 depth lookup: Missing Subject Key Identifier
+error verify/strict-many.pem: verification failed
+[..]

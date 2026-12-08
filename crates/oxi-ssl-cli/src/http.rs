@@ -535,6 +535,130 @@ pub fn read_response(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
     Ok(der)
 }
 
+/// The most DER `verify -crl_download` takes in a CRL, as
+/// X509_CRL_load_http(3) gives it for both oracles: 32 MiB.
+pub const MAX_CRL: usize = 32 << 20;
+/// How many redirections a CRL download follows, as both oracles: the
+/// fiftieth fails it.
+pub const MAX_REDIRECTS: usize = 49;
+/// How long one CRL download may take, connecting included. Both oracles
+/// wait for ever, retrying a refused connection, so an unreachable
+/// distribution point stops them; oxi-ssl gives up.
+pub const CRL_TIME: Duration = Duration::from_secs(30);
+
+/// Fetches the DER at `url` with HTTP/1.0 GET, as `verify -crl_download`
+/// fetches a CRL in both oracles: `GET PATH HTTP/1.0` with a `Host`
+/// header of the host alone; a `200` answer whose `Content-Type`, if any,
+/// is not `text/...` and whose `Content-Length`, if any, matches the one
+/// DER element that follows, of at most `max` bytes; a `301` or `302`
+/// followed to the `http://` URL its `Location` names, at most
+/// [`MAX_REDIRECTS`] times. Everything ends by `deadline`.
+///
+/// # Errors
+///
+/// [`ClientError`] when no connection opens, an exchange fails or runs
+/// past `deadline`, or an answer breaks those rules.
+pub fn fetch(url: &Url, max: usize, deadline: Instant) -> Result<Vec<u8>, ClientError> {
+    let mut url = url.clone();
+    for _ in 0..=MAX_REDIRECTS {
+        if url.tls {
+            return Err(ClientError::Malformed("scheme"));
+        }
+        let mut stream = connect(&url.host, url.port, Some(deadline))?;
+        let mut timed = Timed {
+            stream: &mut stream,
+            deadline: Some(deadline),
+        };
+        let head = format!(
+            "GET {} HTTP/1.0\r\nHost: {}\r\n\r\n",
+            url.path,
+            url.host_header()
+        );
+        timed.write_all(head.as_bytes())?;
+        match read_answer(&mut timed, max)? {
+            Answer::Body(der) => return Ok(der),
+            Answer::Moved(location) => {
+                url = Url::parse(&location).ok_or(ClientError::Malformed("location"))?;
+                if !location.starts_with(b"http://") && !location.starts_with(b"https://") {
+                    return Err(ClientError::Malformed("location"));
+                }
+            }
+        }
+    }
+    Err(ClientError::Malformed("redirections"))
+}
+
+/// What a GET answer holds.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// The DER of a `200`.
+    Body(Vec<u8>),
+    /// The `Location` of a `301` or `302`.
+    Moved(Vec<u8>),
+}
+
+/// Reads one answer to a GET under [`fetch`]'s rules: the DER of a `200`,
+/// or the `Location` of a `301` or `302`.
+///
+/// # Errors
+///
+/// [`ClientError::Malformed`] for an answer those rules refuse, and
+/// [`ClientError::Io`] for a failed or timed-out read.
+pub fn read_answer(stream: &mut impl Read, max: usize) -> Result<Answer, ClientError> {
+    let mut lines = Lines::new(stream);
+    let Line::Text(status) = lines.line(MAX_RESPONSE_LINE)? else {
+        return Err(ClientError::Malformed("status line"));
+    };
+    let mut words = status.splitn(3, |&byte| byte == b' ');
+    let version = words.next().unwrap_or_default();
+    let code = words.next().unwrap_or_default();
+    if !version.starts_with(b"HTTP/1.") || !matches!(code, b"200" | b"301" | b"302") {
+        return Err(ClientError::Malformed("status"));
+    }
+    let mut length: Option<usize> = None;
+    let mut location = None;
+    loop {
+        let line = match lines.line(MAX_RESPONSE_LINE)? {
+            Line::Text(line) if line.is_empty() => break,
+            Line::Text(line) => line,
+            Line::TooLong(_) | Line::End(_) => return Err(ClientError::Malformed("header line")),
+        };
+        let Some(colon) = line.iter().position(|&byte| byte == b':') else {
+            continue;
+        };
+        let (name, value) = line.split_at(colon);
+        let value = value[1..].trim_ascii();
+        if name.eq_ignore_ascii_case(b"content-type")
+            && value
+                .get(..5)
+                .is_some_and(|media| media.eq_ignore_ascii_case(b"text/"))
+        {
+            return Err(ClientError::Malformed("content type"));
+        } else if name.eq_ignore_ascii_case(b"content-length") {
+            let given = std::str::from_utf8(value)
+                .ok()
+                .and_then(|text| text.parse().ok());
+            if given.is_none() || (length.is_some() && length != given) {
+                return Err(ClientError::Malformed("content length"));
+            }
+            length = given;
+        } else if name.eq_ignore_ascii_case(b"location") {
+            location = Some(value.to_vec());
+        }
+    }
+    if code != b"200" {
+        return location
+            .filter(|location: &Vec<u8>| !location.is_empty())
+            .map(Answer::Moved)
+            .ok_or(ClientError::Malformed("location"));
+    }
+    let der = lines.der(max)?.ok_or(ClientError::Malformed("DER"))?;
+    if length.is_some_and(|length| length != der.len()) {
+        return Err(ClientError::Malformed("content length"));
+    }
+    Ok(Answer::Body(der))
+}
+
 /// What a client sent the server.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Received {

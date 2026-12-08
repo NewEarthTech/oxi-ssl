@@ -10,7 +10,7 @@ The command is a thin layer over the X.509 library: `verify_report` under `Conti
    - `-untrusted F` and `-trusted F` load F: `Could not open file or uri for loading untrusted certificates from F: REASON` (`trusted certificates` for `-trusted`), or `Could not find or decode untrusted certificates from F` for a file with no certificate, an empty one, or a folder; exit 1.
    - `-CRLfile F` loads F the same way, as `other CRLs`: `Could not open file or uri for loading other CRLs from F: REASON`, or `Could not find or decode other CRLs from F` for a file with no CRL, a certificate file included; a PEM file of CRLs or one DER CRL loads (`verify-crl-file-loads-where-it-stands`, `verify-crl-file-der`).
    - `-CApath D` must name a folder: `verify: Not a directory: D`, then the usage hint, exit 1.
-   - `-purpose X`: `verify: Invalid purpose X`; `-policy X`: `verify: Invalid Policy X`; `-verify_name X`: `verify: Invalid verify name X`; each exit 1 with no usage hint.
+   - `-purpose X`: `verify: Invalid purpose X`; `-policy X`: `verify: Invalid Policy X`; `-verify_name X`: `verify: Invalid verify name X`; each exit 1 with no usage hint. `-policy` takes dotted digits or any object name of 4.1.1's table, short or long, case significant (`anyPolicy`, `X509v3 Any Policy`, even `commonName`; `cn` is refused), which `object_by_name` holds (`verify-policy-by-*`). 4.1.1 also reads dotted digits OpenSSL's parser bends (`1.2.3.` as 1.2.3, `1..2` as 1.0.2, `1.2.03`), which oxi-ssl's `ObjectIdentifier` refuses; no case records them.
    - `-nameopt`, `-verify_hostname`, `-verify_email` and `-verify_ip` refuse a value they cannot use with exit 1 and nothing on stderr at all.
    - Numbers: `-verify_depth` and `-auth_level` take `nonneg`, a 32-bit integer from 0 (`verify: Negative number "-1" for option -verify_depth`, `Value "2147483648" outside integer range`); `-attime` takes `intmax`, any 64-bit integer. All read as C's `strtol` in base 0, so `0x10` is 16, `010` is 8, `08` is `Can't parse "08" as an octal number`, a leading space or sign is taken and a trailing space is not, and 2^63 is `Can't parse` rather than out of range.
    - An option the table does not list is `verify: Unknown option: -X` and the usage hint, so is a lone `-`. The first argument that does not start with `-`, or `--`, ends the options; what follows are files, `-show_chain` included (`verify-options-after-a-file-are-files`).
@@ -64,6 +64,41 @@ A policy prints by its long name when OpenSSL knows one (`X509v3 Any Policy`), `
 
 When the CRL's signer is not the issuer and its own path fails (`revocation/issuer/alternate-key-unvalidated`, `revocation/path/first-54-crl-path`, with `-extended_crl`), OpenSSL validates that path through the verify callback, so `verify` prints that path's errors, each error line prefixed `[CRL path] `, before the 54 the certificate gets. The library's report gives those errors (`VerifyReport::crl_paths`, with the place of the 54 each comes before), but the command prints only the 54 (in the differences below).
 
+## `-x509_strict`
+
+openssl-verification-options(1) lists some of the checks `-x509_strict` adds; running 4.1.1 on one certificate per defect (the `verify-x509-strict-*` cases, made by `verify_fixtures`) found these, each a rule of RFC 5280, checked for every certificate of the path, the trust anchor included, after its CA mark (79) and before its purpose (26):
+
+| Error | When |
+|---|---|
+| 79 invalid CA certificate | keyCertSign without basicConstraints, the target included |
+| 80 Path length invalid for non-CA cert | a pathLenConstraint without cA |
+| 81 Path length given without key usage keyCertSign | a pathLenConstraint without keyUsage keyCertSign |
+| 82 Key usage keyCertSign invalid for non-CA cert | keyCertSign without cA |
+| 92 CA cert does not include key usage extension | cA without keyUsage |
+| 83 Issuer name empty | an empty issuer |
+| 84 Subject name empty | an empty subject in a CA, a certificate with cRLSign, or one without subjectAltName |
+| 87 Empty Subject Alternative Name extension | a subjectAltName with no name |
+| 78 cert info signature and signature algorithm mismatch | the two signature fields differ (error 7 follows at the signature) |
+| 85 Missing Authority Key Identifier | a version 3 certificate below the top of the path, not apparently self-signed, without an authorityKeyIdentifier or with an empty one |
+| 103 Authority Key Identifier issuer and serial number must be paired | an issuer or a serial number alone, the top included |
+| 86 Missing Subject Key Identifier | a version 3 CA without a subjectKeyIdentifier, or with an empty one |
+
+The table's order is the order 4.1.1 reports them for one certificate, from the target up; `verify` goes on past every one but 103 (`verify-x509-strict-goes-on-past-85`, `verify-x509-strict-stops-at-103`, `verify-x509-strict-many-expired`). 3.5.10's further checks, basicConstraints critical in a CA (89), a critical key identifier (90, 91) and a subject alternative name that must be critical beside an empty subject (88), are gone from 4.1.1; a critical key identifier is error 34 in both. No CRL check changes: a CRL without an authorityKeyIdentifier, a cRLNumber or a nextUpdate verifies in both modes. `VerifyOptions::x509_strict` holds the checks (`crates/oxi-ssl-x509/src/verify/strict.rs`), and `verify`, `cms` and `smime -verify`, `ocsp`, `s_client` and `s_server` take it; an `s_client -verify 5` against both oracles' servers prints the same callbacks for an unfinished path, an intermediate without an authorityKeyIdentifier, and a leaf with six of the defects. The extension views refuse three of the defects whatever the mode (a pathLenConstraint without cA, an empty subjectAltName, and an issuer or serial number alone in an authorityKeyIdentifier, error 41 without `-x509_strict`, where 4.1.1 accepts the certificate); under `-x509_strict` the check reports the defect in place of 41, as 4.1.1 does (pending, `verify-x509-strict-*-without`).
+
+## `-crl_download`
+
+With `-crl_check` or `-crl_check_all`, when revocation checking searches the store for a certificate's CRLs and the store holds none of its issuer's, both oracles fetch one over HTTP, and oxi-ssl does the same through `Revocation::crls` (`Download` in `verify.rs`, `http::fetch`). Found against a local responder that served 64 kinds of answer to both oracles; `crates/oxi-ssl-conformance/tests/cli_crl_download.rs` runs nine of them against both oracles (a clean, a revoking and a stale CRL, PEM, past the cap, a redirection to HTTP and to HTTPS, a missing one, text) and the unreachable one against oxi-ssl alone, and `verify-crl-download-*` record the runs that make no request:
+
+- The URL is the first `http://` URI among the full names of the certificate's CRL distribution points; `ldap://` and `https://` URIs are skipped, and the points after that URI are not tried when it fails. A `-CRLfile` CRL in scope means no search of the store and so no download; a stale one still lets the download happen, and ranks as both oracles rank a `-CRLfile` CRL against the store's. Each target fetches again.
+- The request is `GET PATH HTTP/1.0`, then `Host:` with the host alone, no port, then an empty line; the query stays in the path and the fragment and user information go.
+- A `200` answer is taken when its `Content-Type`, if any, does not start with `text/` (case ignored), its `Content-Length`, if any, matches, and it holds one DER CRL of at most 32 MiB (X509_CRL_load_http(3)); a 2.2 MB CRL loads in both. A `301` or `302` is followed to its `http://` `Location`, another host included, 49 times at most; an `https://` one, a `303`, `307` or `308`, any other status, PEM, or trailing bytes after the DER fail.
+- A download that fails prints `Unable to load CRL via CDP from URI` before the target's errors, and the certificate has no CRL (3). A CRL that loads counts as one of the store's: stale, it is error 12; another issuer's, error 3 with no message.
+- Both oracles wait for ever on a distribution point that refuses the connection, retrying it (still trying after 15 minutes); oxi-ssl gives each download 30 seconds, connecting included, then fails it as above. No case records the wait.
+
+## `-vfyopt`
+
+4.1.1 takes no `-vfyopt` name but the SM2 identifiers `distid` and `hexdistid`; every other, with or without a value, makes each target that loads fail with `parameter error "OPT"` and nothing more, the first such option named (`verify-vfyopt`, `verify-vfyopt-each-target`). oxi-ssl's verifiers take no signature parameters, so it refuses every `-vfyopt` the same way, the SM2 ones included: with an identifier set, 4.1.1 fails the target's signature in any other algorithm (error 7), and SM2 is tier 4 (pending, `verify-vfyopt-distid`).
+
 ## Options that change nothing here
 
 `-verbose` prints nothing more for any case tried; `-trusted_first` is how paths are always built; `-issuer_checks` and `-no_alt_chains` are deprecated and change nothing (`verify-deprecated-flags`, `verify-verbose`).
@@ -88,16 +123,16 @@ The library's validation time is a date of the years 0 to 9999, so oxi-ssl holds
 
 `cli_verify.rs`, against 4.1.1 and 3.5.10, every x509-path fixture run in three variants, every CRL fixture run, and one limbo case in 20 (`OXI_SSL_ORACLES` naming both). A run counts as agreeing when the exit status, stdout and stderr, the oracle's error-stack lines dropped, are the same; "Differs, with its rule" runs differ from both oracles where they agree with each other, each listed below; "Oracles differ" runs are those where 4.1.1 and 3.5.10 print differently, with how many of them oxi-ssl prints as 4.1.1 does.
 
-| Runs | Total | Skipped | Oracles agree | oxi-ssl agrees | Differs, with its rule | Oracles differ | oxi-ssl as 4.1.1 |
-|---|---|---|---|---|---|---|---|
-| x509-path fixtures, as recorded, `-show_chain` | 1111 | 6 | 1080 | 1033 | 47 | 25 | 19 |
-| x509-path fixtures, all expired (`-attime 4102444800`) | 1111 | 6 | 1087 | 1041 | 46 | 18 | 12 |
-| x509-path fixtures, unmet `-explicit_policy -policy 1.2.3.999 -policy_print` | 1111 | 6 | 1080 | 1044 | 36 | 25 | 19 |
-| CRL fixtures, as recorded, `-show_chain` | 489 | 0 | 465 | 449 | 16 | 24 | 20 |
-| x509-limbo, one case in 20 | 490 | 0 | 473 | 466 | 7 | 17 | 17 |
-| All | 4312 | 18 | 4185 | 4033 | 152 | 109 | 87 |
+| Runs | Total | Oracles agree | oxi-ssl agrees | Differs, with its rule | Oracles differ | oxi-ssl as 4.1.1 |
+|---|---|---|---|---|---|---|
+| x509-path fixtures, as recorded, `-show_chain` | 1111 | 1085 | 1037 | 48 | 26 | 19 |
+| x509-path fixtures, all expired (`-attime 4102444800`) | 1111 | 1092 | 1045 | 47 | 19 | 12 |
+| x509-path fixtures, unmet `-explicit_policy -policy 1.2.3.999 -policy_print` | 1111 | 1085 | 1048 | 37 | 26 | 19 |
+| CRL fixtures, as recorded, `-show_chain` | 549 | 525 | 509 | 16 | 24 | 24 |
+| x509-limbo, one case in 20 | 490 | 473 | 466 | 7 | 17 | 17 |
+| All | 4372 | 4260 | 4105 | 155 | 112 | 91 |
 
-The skipped runs use `-x509_strict`, which is pending. Every run that differs from agreeing oracles is in `DIFFERENCES` with its rule; all but two are the X.509 library's verdicts, and those two are the command's (the `[CRL path]` lines and one `(untrusted)` mark):
+The `-x509_strict` runs of the fixtures are no longer skipped. Every run that differs from agreeing oracles is in `DIFFERENCES` with its rule; all but one are the X.509 library's verdicts, and that one is the command's (the `[CRL path]` lines):
 
 | Runs | Rule |
 |---|---|
@@ -118,7 +153,6 @@ The skipped runs use `-x509_strict`, which is pending. Every run that differs fr
 | `review/ns-trailing` | RFC 5280 4.2 and X.690 10: a Netscape certificate type with an octet after its BIT STRING is malformed, so the certificate does not chain (20); both oracles read the BIT STRING |
 | `errors/duplicate-subject-alt-name` | RFC 5280 4.2: no extension twice, so the library refuses to read the certificate and the command says it cannot decode the file; both oracles read it and find no issuer (20) |
 | `revocation/issuer/alternate-key-unvalidated`, `revocation/path/first-54-crl-path` | OpenSSL validates a CRL issuer's own path through the verify callback and prints its errors with `[CRL path] ` before the 54; the library's report gives them (`VerifyReport::crl_paths`), but the command prints only the 54; a finding for the command |
-| `revocation/issuer/leaf-anchor-issuer-clean` with `-partial_chain` | with `-partial_chain` a target the store holds is the trust anchor, and the chain built on above it is marked `(untrusted)` nowhere, as both oracles print it and `ChainCertificate::untrusted` says; the command marks its issuer from `-untrusted` by origin; a finding for the command |
 | `revocation/indirect/malformed`, `revocation/indirect/newer-ci-undecodable` | RFC 5280 5.3: a certificateIssuer that does not decode leaves its entry's issuer unknown, so the indirect CRL is unusable (36), ranked where both oracles rank it so an older CRL never stands in for it; both oracles let that entry belong to no issuer and use the CRL |
 | `revocation/capath/revoking-then-undecodable-block-in-one-file`, `clean-then-undecodable`, `undecodable-then-revoking` | a `-CApath` CRL file that does not read might hold the CRL that revokes, so the library uses no CRL for an issuer whose lookup opens it (3); both oracles use the blocks before the one that does not decode and go on to the next file |
 | `revocation/capath/der-clean-then-null-params-both-clean` | RFC 8410 section 3: an Ed25519 AlgorithmIdentifier has no parameters, so the library fails the CRL's signature (8); both oracles verify it whatever its parameters when the identifiers in and outside the TBSCertList match |
@@ -128,11 +162,11 @@ The command itself prints as both oracles wherever the library's verdict agrees:
 
 ## Deliberate differences and what is left out
 
-- `-partial_chain` with a target the store holds (`verify -CAfile verify/chain.pem -partial_chain -show_chain verify/int.pem`): the library builds on to the self-signed root, as both oracles do, and all three say OK, but both oracles print `int (untrusted)` and `root` and the command prints `int` unmarked: it marks a certificate by its origin, where both oracles mark the target below a stored issuer whatever its origin, as `ChainCertificate::untrusted` says. Pending (`verify-partial-chain-target-in-store`), a finding for the command, with `revocation/issuer/leaf-anchor-issuer-clean` above.
 - The authority set when the target asserts anyPolicy beside other policies under an intermediate with anyPolicy: OpenSSL prints only `X509v3 Any Policy`, the library each policy. Seen while probing, not recorded.
 - Identities the two refuse differently: 4.1.1 refuses `-verify_email a@b` and `-verify_hostname b` (a one-letter last label) and accepts `-verify_email @b.example` and `-verify_hostname .a.b`; the library does the opposite. Not recorded; the fixture runs record the host names (`docs/research/x509-oracle.md`).
 - A target, `-untrusted` or `-trusted` file the process may not read: the message has no reason after the name, as for the key commands (`docs/research/cli-keys.md`); not recorded, since it depends on who runs it.
-- Pending, each with its reason in `pending.jsonl`: `-help` (its table lists options oxi-ssl does not implement); `-crl_download`, which fetches CRLs over HTTP and needs a client oxi-ssl does not have; `-x509_strict`, which the library has no setting for; `-allow_proxy_certs`; the Suite B modes; `-vfyopt`; `-policy` by object name (`anyPolicy`), since the library has no public table from names to identifiers; and the provider options. oxi-ssl refuses each as an unknown option.
+- Pending, each with its reason in `pending.jsonl`: `-help` (its table lists options oxi-ssl does not implement); `-allow_proxy_certs` and the Suite B modes, which ADR 0012 places out; `-vfyopt` with an SM2 identifier; the three `-x509_strict` defects the extension views refuse without it; and the provider options. oxi-ssl refuses each option as an unknown option.
+- `-show_chain` marks a certificate `(untrusted)` as `ChainCertificate::untrusted` says, below the first certificate the store supplied, the target included even when the store holds it; under `-partial_chain` a target the store holds is the trust anchor and nothing is marked (`verify-partial-chain-target-in-store`, `verify-partial-chain-untrusted-below-store`).
 
 ## Mutations
 

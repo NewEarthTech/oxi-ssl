@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 92 at 0 depth lookup: CA cert does not include key usage extension
+error verify/strict-ca-no-ku.pem: verification failed
+[..]

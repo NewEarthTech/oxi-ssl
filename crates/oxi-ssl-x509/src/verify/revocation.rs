@@ -46,6 +46,7 @@
 //! every reason is covered, and 3 when they cannot be.
 
 use alloc::vec::Vec;
+use core::cell::OnceCell;
 
 use oxi_ssl_asn1::DateTime;
 
@@ -55,7 +56,7 @@ use crate::verify::names::canonical;
 use crate::verify::store::{CrlInteger, CrlKind, Lookups, StoredCrl};
 use crate::verify::validate::Sink;
 use crate::verify::work::Budget;
-use crate::verify::{Facts, TrustStore, VerifyOptions, akid_allows};
+use crate::verify::{Facts, Revocation, TrustStore, VerifyOptions, akid_allows};
 use crate::{
     Certificate, CrlDistributionPoints, CrlReason, CrlScope, DistributionPointName, ExtensionValue,
     FreshestCrl, GeneralName, KeyUsage, Name, ReasonFlags,
@@ -84,6 +85,8 @@ pub(crate) struct Sources<'s, 'a> {
     pub(crate) store: &'a TrustStore,
     pub(crate) nodes: &'s [Facts<'a>],
     pub(crate) intermediates: &'a [Certificate],
+    /// Where CRLs the store does not hold come from ([`Revocation::crls`]).
+    pub(crate) hook: &'s dyn Revocation,
 }
 
 /// Gives the error `kind` at `depth` to `sink`.
@@ -121,6 +124,7 @@ pub(crate) fn check(
         0
     };
     let crls = sources.store.stored_crls();
+    let fetched = OnceCell::new();
     let mut covered = 0u16;
     loop {
         let context = Context {
@@ -129,7 +133,7 @@ pub(crate) fn check(
             sources,
             options,
         };
-        let chosen = match select(&context, &certificate, crls, ledger, covered) {
+        let chosen = match select(&context, &certificate, (crls, &fetched), ledger, covered) {
             Ok(Some(chosen)) => chosen,
             Ok(None) => return fail(sink, VerifyErrorKind::UnableToGetCrl, depth),
             Err(()) => return Err(out_of_work(sink, depth)),
@@ -389,13 +393,15 @@ struct Chosen<'c, 'a> {
 /// check against when it is in scope, and otherwise, the store searched for
 /// the issuer's CRLs (which opens the hashed-directory files of its name
 /// hash, recorded in the ledger's [`Lookups`]), the better of that and the
-/// store's best. `None` when there is none, or when the store is searched
-/// and one of those files did not read, since it might hold the CRL that
-/// revokes.
+/// store's best. When the store holds none of the issuer's, the CRLs the
+/// [`Revocation`] source fetches for the certificate, kept in `fetched`
+/// with the number of the first, stand in for the store's. `None` when
+/// there is none, or when the store is searched and one of those files did
+/// not read, since it might hold the CRL that revokes.
 fn select<'c, 'a>(
     context: &Context<'_, '_, '_, 'a>,
     certificate: &CertificateFacts<'_, '_>,
-    crls: &'c [StoredCrl],
+    (crls, fetched): (&'c [StoredCrl], &'c OnceCell<(usize, Vec<StoredCrl>)>),
     ledger: &mut Ledger,
     covered: u16,
 ) -> Result<Option<Chosen<'c, 'a>>, ()> {
@@ -407,10 +413,18 @@ fn select<'c, 'a>(
         covered,
         &|crl| crl.found.listed.then_some(0),
     )?;
-    if listed.as_ref().is_some_and(|ranked| ranked.chosen.in_scope) {
+    let issuer = certificate.facts.certificate.issuer();
+    if let Some(ranked) = listed.as_ref().filter(|ranked| ranked.chosen.in_scope) {
+        // A CRL given to check against that is not current sends both
+        // oracles to the store, where a source fetches; they keep it all
+        // the same.
+        if current(ranked.chosen.crl, context.options).is_some()
+            && !holds(crls, &ledger.lookups, issuer)
+        {
+            fetch(context, certificate, crls.len(), fetched, ledger);
+        }
         return Ok(listed.map(|ranked| ranked.chosen));
     }
-    let issuer = certificate.facts.certificate.issuer();
     if context.sources.store.crls_unreadable_for(issuer) {
         return Ok(None);
     }
@@ -426,6 +440,24 @@ fn select<'c, 'a>(
         covered,
         &|crl| crl.found.store_order(lookups),
     )?;
+    let stored = match stored {
+        None if !holds(crls, lookups, issuer) => {
+            let (first, fetched) = fetch(context, certificate, crls.len(), fetched, ledger);
+            choose(
+                context,
+                certificate,
+                fetched,
+                (&mut ledger.budget, &ledger.lookups),
+                covered,
+                &|_| Some(0),
+            )?
+            .map(|mut ranked| {
+                ranked.chosen.index = ranked.chosen.index.saturating_add(*first);
+                ranked
+            })
+        }
+        stored => stored,
+    };
     let best = match (listed, stored) {
         (Some(listed), Some(stored)) if !stored.ranks_above(&listed) => Some(listed),
         (listed, None) => listed,
@@ -435,6 +467,37 @@ fn select<'c, 'a>(
         }
     };
     Ok(best.map(|ranked| ranked.chosen))
+}
+
+/// Whether the store holds a CRL of `issuer` that a search of it finds.
+fn holds(crls: &[StoredCrl], lookups: &Lookups, issuer: &Name) -> bool {
+    let name = canonical(issuer);
+    crls.iter()
+        .any(|crl| crl.issuer == name && crl.found.store_order(lookups).is_some())
+}
+
+/// The CRLs the [`Revocation`] source gives for `certificate`, fetched
+/// once into `fetched` with the number of the first, after the store's
+/// `stored` and those fetched before.
+fn fetch<'c>(
+    context: &Context<'_, '_, '_, '_>,
+    certificate: &CertificateFacts<'_, '_>,
+    stored: usize,
+    fetched: &'c OnceCell<(usize, Vec<StoredCrl>)>,
+    ledger: &mut Ledger,
+) -> &'c (usize, Vec<StoredCrl>) {
+    fetched.get_or_init(|| {
+        let found: Vec<StoredCrl> = context
+            .sources
+            .hook
+            .crls(certificate.facts.certificate)
+            .into_iter()
+            .map(StoredCrl::new)
+            .collect();
+        let first = stored.saturating_add(ledger.fetched);
+        ledger.fetched = ledger.fetched.saturating_add(found.len());
+        (first, found)
+    })
 }
 
 /// The best candidate CRL that covers a reason outside `covered`, among

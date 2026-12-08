@@ -85,6 +85,10 @@ struct Request<'a> {
     newkey: Option<&'a [u8]>,
     pkeyopts: Vec<&'a [u8]>,
     sigopts: Vec<&'a [u8]>,
+    /// The first `-vfyopt`. oxi-ssl's verifiers take no signature
+    /// parameters, so every one is refused, as 4.1.1 refuses every name
+    /// but the SM2 identifiers (docs/research/cli-req.md).
+    vfyopt: Option<&'a [u8]>,
     digest: Option<&'a [u8]>,
     out: Option<&'a [u8]>,
     outform_der: bool,
@@ -309,6 +313,10 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         }
     }
     if request.verify {
+        if let Some(vfyopt) = request.vfyopt {
+            say!(io.stderr, "parameter error \"", vfyopt, "\"");
+            return Err(Stop(1));
+        }
         let verified = match (&csr, &certificate) {
             (Some(csr), None) => verify(csr, key.as_ref()),
             (Some(csr), Some(_)) if !request.makes_request() => verify(csr, key.as_ref()),
@@ -574,6 +582,9 @@ fn option<'a>(
         "newkey" => request.newkey = Some(value),
         "pkeyopt" => request.pkeyopts.push(value),
         "sigopt" => request.sigopts.push(value),
+        "vfyopt" => {
+            request.vfyopt.get_or_insert(value);
+        }
         "out" => request.out = Some(value),
         "outform" => request.outform_der = format() == Some(FileFormat::Der),
         "batch" => request.batch = true,
@@ -583,8 +594,8 @@ fn option<'a>(
         "noout" => request.noout = true,
         "newhdr" => request.newhdr = true,
         "modulus" => request.modulus = true,
-        // -multivalue-rdn, -vfyopt, the random state and provider options
-        // change nothing oxi-ssl does.
+        // -multivalue-rdn, the random state and provider options change
+        // nothing oxi-ssl does.
         _ => {}
     }
     Ok(())
@@ -844,6 +855,14 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
         None => CertificateRequest::from_der(&bytes),
     };
     let csr = parsed.map_err(|_| unable(io))?;
+    if let Some(vfyopt) = request.vfyopt {
+        say!(io.stderr, "parameter error \"", vfyopt, "\"");
+        say!(
+            io.stderr,
+            "Warning: error while verifying CSR self-signature"
+        );
+        return Ok(csr);
+    }
     match csr.verify_self_signature() {
         Ok(()) => {}
         Err(oxi_ssl::x509::Error::InvalidSignature) => say!(

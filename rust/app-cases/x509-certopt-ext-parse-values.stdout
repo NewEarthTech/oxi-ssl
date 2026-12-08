@@ -1,0 +1,84 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 1 (0x1)
+        Signature Algorithm: ED25519
+        Issuer: CN=x
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=x
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    0d:7e:f2:5b:d1:9b:ba:2e:e0:c0:29:ea:93:2f:7d:20:
+                    78:dc:c2:31:de:ae:28:7f:fa:8b:99:d7:81:9a:64:e7
+        X509v3 extensions:
+            1.2.3.1: 
+    0:d=0  hl=2 l=   1 prim: BOOLEAN           :255
+
+            1.2.3.2: 
+    0:d=0  hl=2 l=   1 prim: INTEGER           :-80
+
+            1.2.3.3: 
+    0:d=0  hl=2 l=   1 prim: ENUMERATED        :02
+
+            1.2.3.4: 
+    0:d=0  hl=2 l=   1 prim: cont [ 0 ]        
+
+            1.2.3.5: 
+    0:d=0  hl=2 l=   5 prim: IA5STRING         :hello
+
+            1.2.3.6: 
+    0:d=0  hl=2 l=   3 prim: NUMERICSTRING     :123
+Error in encoding
+                ..1234
+            1.2.3.7: 
+    0:d=0  hl=2 l=  15 prim: GENERALIZEDTIME   :20260101000000Z
+
+            1.2.3.8: 
+    0:d=0  hl=2 l=   0 prim: OCTET STRING      
+
+            1.2.3.9: 
+    0:d=0  hl=2 l=   5 prim: OCTET STRING      :hello
+
+            1.2.3.10: 
+Error in encoding
+                ..0123456789abcdefghi
+            1.2.3.11: 
+    0:d=0  hl=3 l=   1 prim: appl [ 31 ]       
+
+            1.2.3.12: 
+    0:d=0  hl=2 l=   1 prim: appl [ 0 ]        
+
+            1.2.3.13: 
+    0:d=0  hl=2 l=   1 prim: priv [ 0 ]        
+
+            1.2.3.14: 
+    0:d=0  hl=2 l=   1 prim: INTEGER           :-01
+
+            1.2.3.15: 
+    0:d=0  hl=2 l=   2 prim: BOOLEAN           :BAD BOOLEAN:255:[FFFF]
+
+            1.2.3.16: 
+    0:d=0  hl=2 l=   3 prim: T61STRING         :abc
+
+            1.2.3.17: 
+    0:d=0  hl=2 l=   3 prim: VISIBLESTRING     :abc
+
+            1.2.3.18: 
+    0:d=0  hl=2 l=   0 cons: SET               
+
+            1.2.3.19: 
+    0:d=0  hl=2 l=   9 prim: INTEGER           :0100000000000000FF
+
+            1.2.3.20: 
+    0:d=0  hl=2 l=   3 prim: OBJECT            :commonName
+
+    Signature Algorithm: ED25519
+    Signature Value:
+        b7:33:fd:5a:e9:93:69:bc:69:f7:11:a8:00:bc:e2:36:bb:25:c3:4f:0f:9b:ca:ab:
+        07:22:78:a9:9e:be:88:78:b8:37:5f:b8:72:8b:16:56:8b:81:67:52:69:be:b2:78:
+        8c:39:7e:35:af:26:65:d6:5c:71:57:b8:6a:e1:4e:0a
+[..]

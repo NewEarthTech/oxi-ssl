@@ -1,0 +1,6 @@
+C=US, O=oxi-ssl, CN=leaf
+error 80 at 0 depth lookup: Path length invalid for non-CA cert
+C=US, O=oxi-ssl, CN=leaf
+error 81 at 0 depth lookup: Path length given without key usage keyCertSign
+error verify/strict-ee-pathlen.pem: verification failed
+[..]

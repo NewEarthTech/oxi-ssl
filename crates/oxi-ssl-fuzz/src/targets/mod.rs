@@ -6,6 +6,7 @@ mod cli_commands;
 mod cms;
 mod config;
 mod crl;
+mod crl_answer;
 mod der;
 mod dh;
 mod handshake;
@@ -407,6 +408,19 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: http_response::run,
+    },
+    Target {
+        name: "crl-answer",
+        about: "what verify -crl_download reads from a distribution point: the status line and headers under the client's line limit, Content-Type and Content-Length checked, and one DER element under the cap, which reads the same again and is read as a CRL, or a redirection's Location",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/crl-answer/*"],
+        generate: crl_answer::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: crl_answer::run,
     },
     Target {
         name: "ocsp-index",

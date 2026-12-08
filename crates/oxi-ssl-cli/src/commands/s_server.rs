@@ -297,7 +297,7 @@ const HEAD: [Entry; 84] = [
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 109] = join(&[&HEAD, &VALIDATION]);
+const ENTRIES: [Entry; 110] = join(&[&HEAD, &VALIDATION]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

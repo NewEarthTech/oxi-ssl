@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use oxi_ssl::asn1::{DateTime, ObjectIdentifier};
+use oxi_ssl::asn1::DateTime;
 use oxi_ssl::x509::{
     CRL_PEM_LABEL, Certificate, CrlCheck, DEFAULT_MAX_DEPTH, HashedDirectory, Name, Purpose,
     ReferenceIdentity, TrustStore, VerifyOptions, date_time_from_unix, subject_hash,
@@ -23,9 +23,9 @@ use crate::commands::strerror;
 use crate::opts::{self, Entry, Value};
 
 /// The validation options, in the order every command's `-help` lists
-/// them, without the ones oxi-ssl does not take (`-x509_strict`, the
-/// Suite B modes and `-allow_proxy_certs`).
-pub const VALIDATION: [Entry; 25] = [
+/// them, without the ones oxi-ssl does not take (the Suite B modes and
+/// `-allow_proxy_certs`, which ADR 0012 places out).
+pub const VALIDATION: [Entry; 26] = [
     Entry::opt(
         "policy",
         Value::Str,
@@ -54,6 +54,10 @@ pub const VALIDATION: [Entry; 25] = [
     ),
     Entry::flag("inhibit_any", "set policy variable inhibit-any-policy"),
     Entry::flag("inhibit_map", "set policy variable inhibit-policy-mapping"),
+    Entry::flag(
+        "x509_strict",
+        "disable certificate compatibility work-arounds",
+    ),
     Entry::flag("extended_crl", "enable extended CRL features"),
     Entry::flag("use_deltas", "use delta CRLs"),
     Entry::flag("policy_print", "print policy processing diagnostics"),
@@ -163,7 +167,7 @@ impl Validation {
         let options = &mut self.options;
         match name {
             "policy" => {
-                let Some(oid) = text.and_then(|text| text.parse::<ObjectIdentifier>().ok()) else {
+                let Some(oid) = crate::x509v3::object(value) else {
                     say!(io.stderr, command, ": Invalid Policy ", value);
                     return Err(Stop(1));
                 };
@@ -232,6 +236,7 @@ impl Validation {
             }
             "policy_print" => self.policy_print = true,
             "check_ss_sig" => options.check_self_signature = true,
+            "x509_strict" => options.x509_strict = true,
             "partial_chain" => options.partial_chain = true,
             // Trusted-first is how paths are always built, and the
             // deprecated flags do nothing.
@@ -1030,7 +1035,7 @@ mod tests {
     #[test]
     fn joined_tables_keep_every_entry_in_order() {
         const HEAD: [Entry; 1] = [Entry::Section("General options")];
-        const ALL: [Entry; 26] = join(&[&HEAD, &VALIDATION]);
+        const ALL: [Entry; 27] = join(&[&HEAD, &VALIDATION]);
         let names: Vec<String> = ALL
             .iter()
             .map(|entry| match entry {

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["x509", "-in", "ep.pem", "-noout", "-text", "-certopt", "ext_parse"]
+status.code = 0
+fs.sandbox = true
+fs.base = "x509-certopt-ext-parse-errors.in"

@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 103 at 0 depth lookup: Authority Key Identifier issuer and serial number must be paired
+error verify/strict-akid-serial.pem: verification failed
+[..]

@@ -99,6 +99,42 @@ pub enum VerifyErrorKind {
     /// The signatureAlgorithm field differs from the TBSCertificate's
     /// signature field (RFC 5280 section 4.1.1.2).
     SignatureAlgorithmInconsistency,
+    /// With `x509_strict`, the signatureAlgorithm field differs from the
+    /// TBSCertificate's signature field (RFC 5280 section 4.1.1.2),
+    /// reported with the certificate's own fields, before its signature
+    /// fails.
+    SignatureFieldsDiffer,
+    /// With `x509_strict`, a pathLenConstraint in a certificate whose
+    /// basicConstraints does not assert cA (RFC 5280 section 4.2.1.9).
+    PathLengthWithoutCa,
+    /// With `x509_strict`, a pathLenConstraint without a keyUsage that
+    /// asserts keyCertSign (RFC 5280 section 4.2.1.9).
+    PathLengthWithoutCertSign,
+    /// With `x509_strict`, keyCertSign in a certificate whose
+    /// basicConstraints does not assert cA (RFC 5280 section 4.2.1.3).
+    CertSignWithoutCa,
+    /// With `x509_strict`, an empty issuer name (RFC 5280 section 4.1.2.4).
+    EmptyIssuerName,
+    /// With `x509_strict`, an empty subject name in a CA, a CRL issuer, or
+    /// a certificate without a subjectAltName (RFC 5280 section 4.1.2.6).
+    EmptySubjectName,
+    /// With `x509_strict`, a version 3 certificate below the top of the
+    /// path without an authorityKeyIdentifier, or with an empty one, that
+    /// is not apparently self-signed (RFC 5280 section 4.2.1.1).
+    MissingAuthorityKeyId,
+    /// With `x509_strict`, a version 3 CA without a subjectKeyIdentifier,
+    /// or with an empty one (RFC 5280 section 4.2.1.2).
+    MissingSubjectKeyId,
+    /// With `x509_strict`, a subjectAltName that holds no name (RFC 5280
+    /// section 4.2.1.6: `GeneralNames` has at least one).
+    EmptySubjectAltName,
+    /// With `x509_strict`, a CA without a keyUsage extension (RFC 5280
+    /// section 4.2.1.3).
+    CaWithoutKeyUsage,
+    /// With `x509_strict`, an authorityKeyIdentifier with an issuer and no
+    /// serial number, or a serial number and no issuer (X.509 section
+    /// 9.2.2.1, which RFC 5280 section 4.2.1.1 follows).
+    UnpairedAuthorityKeyId,
     /// Revocation checking found no CRL it could use for the certificate:
     /// none from its issuer, none whose issuer could be found, or none
     /// covering every reason (RFC 5280 section 6.3.3 (k)).
@@ -168,6 +204,24 @@ impl VerifyErrorKind {
             Self::HostnameMismatch => (62, "hostname mismatch"),
             Self::EmailMismatch => (63, "email address mismatch"),
             Self::IpAddressMismatch => (64, "IP address mismatch"),
+            Self::SignatureFieldsDiffer => {
+                (78, "cert info signature and signature algorithm mismatch")
+            }
+            Self::PathLengthWithoutCa => (80, "Path length invalid for non-CA cert"),
+            Self::PathLengthWithoutCertSign => {
+                (81, "Path length given without key usage keyCertSign")
+            }
+            Self::CertSignWithoutCa => (82, "Key usage keyCertSign invalid for non-CA cert"),
+            Self::EmptyIssuerName => (83, "Issuer name empty"),
+            Self::EmptySubjectName => (84, "Subject name empty"),
+            Self::MissingAuthorityKeyId => (85, "Missing Authority Key Identifier"),
+            Self::MissingSubjectKeyId => (86, "Missing Subject Key Identifier"),
+            Self::EmptySubjectAltName => (87, "Empty Subject Alternative Name extension"),
+            Self::CaWithoutKeyUsage => (92, "CA cert does not include key usage extension"),
+            Self::UnpairedAuthorityKeyId => (
+                103,
+                "Authority Key Identifier issuer and serial number must be paired",
+            ),
             Self::EeKeyTooSmall => (66, "EE certificate key too weak"),
             Self::CaKeyTooSmall => (67, "CA certificate key too weak"),
             Self::CaMdTooWeak => (68, "CA signature digest algorithm too weak"),

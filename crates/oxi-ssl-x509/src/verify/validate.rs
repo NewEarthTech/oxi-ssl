@@ -7,7 +7,8 @@
 //!
 //! 1. Each certificate's own fields: the target's key strength (66) first,
 //!    then the anchor's trust settings (28), then extensions, CA marks,
-//!    path length and purpose (41, 34, 79, 25, 26) from the target up, then
+//!    the `x509_strict` checks ([`strict`]), path length and purpose (41,
+//!    34, 79, 25, 26) from the target up, then
 //!    key and signature-digest strength (67, 68) from the target up, then
 //!    the reference identities (62, 64, 63). The first in that order is
 //!    reported.
@@ -46,6 +47,7 @@ use crate::verify::level::{required_bits, signature_bits, spki_bits};
 use crate::verify::policy::PolicyGraph;
 use crate::verify::report::{Continuation, PolicySets, VerifyEvent};
 use crate::verify::revocation::{self, CrlCheck};
+use crate::verify::strict;
 use crate::verify::{Facts, Purpose, Revocation, VerifyOptions};
 use crate::{Certificate, CertificatePolicies, Error, KeyUsage};
 
@@ -203,7 +205,12 @@ fn check_extensions(
     options: &VerifyOptions,
     failures: &mut Failures,
 ) {
-    if facts.malformed || facts.invalid == Some(VerifyErrorKind::InvalidExtension) {
+    let invalid = if options.x509_strict {
+        facts.invalid_strict
+    } else {
+        facts.invalid
+    };
+    if facts.malformed || invalid == Some(VerifyErrorKind::InvalidExtension) {
         failures.note(VerifyErrorKind::InvalidExtension, depth);
     }
     if facts.unhandled_critical && !options.ignore_critical {
@@ -293,6 +300,7 @@ pub(crate) fn validate(
             store,
             nodes,
             intermediates,
+            hook,
         };
         revocations(&facts, anchor, &sources, options, hook, ledger, sink)?;
         signatures(&facts, path, key_class, options, ledger, top, sink)?;
@@ -393,17 +401,24 @@ fn own_fields(
         failures.note(VerifyErrorKind::CertRejected, anchor_index);
     }
 
+    // After each certificate's CA mark, the `x509_strict` checks.
+    let strict_checks = |facts: &Facts<'_>, depth: usize, failures: &mut Failures| {
+        if options.x509_strict {
+            strict::check(facts, depth == n, |kind| failures.note(kind, depth));
+        }
+    };
+
     // The trust anchor.
     check_extensions(anchor, n, options, &mut failures);
-    if n > 0 {
-        if anchor.ca_mark().is_none() {
-            failures.note(VerifyErrorKind::InvalidCa, n);
-        }
-        if let Some(purpose) = options.purpose
-            && !purpose.ca_allows(anchor)
-        {
-            failures.note(VerifyErrorKind::InvalidPurpose, n);
-        }
+    if n > 0 && anchor.ca_mark().is_none() {
+        failures.note(VerifyErrorKind::InvalidCa, n);
+    }
+    strict_checks(anchor, n, &mut failures);
+    if n > 0
+        && let Some(purpose) = options.purpose
+        && !purpose.ca_allows(anchor)
+    {
+        failures.note(VerifyErrorKind::InvalidPurpose, n);
     }
     let mut max_path_length = anchor
         .basic_constraints
@@ -420,12 +435,14 @@ fn own_fields(
         };
         check_extensions(facts, depth, options, &mut failures);
         if depth == 0 {
+            strict_checks(facts, depth, &mut failures);
             break;
         }
         // Section 6.1.4 (k) to (n), and the purpose's CA checks.
         if !facts.basic_constraints.is_some_and(|bc| bc.ca) || lacks_cert_sign(facts) {
             failures.note(VerifyErrorKind::InvalidCa, depth);
         }
+        strict_checks(facts, depth, &mut failures);
         if !facts.self_issued() {
             if max_path_length == 0 {
                 failures.note(VerifyErrorKind::PathLengthExceeded, path_length_set_at);

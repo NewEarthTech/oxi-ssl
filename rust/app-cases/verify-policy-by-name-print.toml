@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int-anypol.pem", "-attime", "1780272000", "-explicit_policy", "-policy", "ms-app-policies", "-policy_print", "verify/leaf-named-policy.pem"]
+status.code = 0
+fs.sandbox = true
