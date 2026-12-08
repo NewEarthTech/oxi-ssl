@@ -451,7 +451,7 @@ fn client_checks(
 ) -> Result<u8, Stop> {
     let (store, anchors) = settings.trust_store(io)?;
     let others = match settings.verify_other {
-        Some(file) => verification::load_certificates(file, "validator certificates", io)?,
+        Some(file) => super::pkcs12::store::certificates(file, "validator certificates", io)?,
         None => Vec::new(),
     };
     let now = verification::now();
@@ -562,7 +562,7 @@ impl<'a> Settings<'a> {
             say!(io.stderr, "Error loading signer certificate");
         })?;
         let others = match self.sign_other {
-            Some(file) => verification::load_certificates(file, "signer certificates", io)?,
+            Some(file) => super::pkcs12::store::certificates(file, "signer certificates", io)?,
             None => Vec::new(),
         };
         let key = self.private_key(self.signkey.unwrap_or(file), "signer private key", io)?;
@@ -659,12 +659,8 @@ impl<'a> Settings<'a> {
 
     /// Where a client sends its request, if `-url` or `-host` says.
     fn post(&self, io: &mut Io<'_>) -> Result<Option<Exchange>, Stop> {
+        let tls = self.url.as_ref().is_some_and(|url| url.tls);
         let (host, port, path, host_header) = if let Some(url) = &self.url {
-            if url.tls {
-                // The responder speaks TLS; this command has none.
-                say!(io.stderr, "Error querying OCSP responder");
-                return Err(Stop(1));
-            }
             (
                 url.host.clone(),
                 url.port,
@@ -685,8 +681,9 @@ impl<'a> Settings<'a> {
         } else {
             return Ok(None);
         };
-        let proxy = self.proxy_for(&host);
+        let proxy = self.proxy_for(&host, tls);
         Ok(Some(Exchange {
+            tls,
             host,
             port,
             path,
@@ -698,8 +695,9 @@ impl<'a> Settings<'a> {
     }
 
     /// The proxy for `host`: `-proxy`, else `http_proxy` or `HTTP_PROXY`,
+    /// or for an `https` responder (`tls`) `https_proxy` or `HTTPS_PROXY`,
     /// unless `-no_proxy` (else `no_proxy` or `NO_PROXY`) lists the host.
-    fn proxy_for(&self, host: &str) -> Option<(String, u16)> {
+    fn proxy_for(&self, host: &str, tls: bool) -> Option<(String, u16)> {
         let from_env = |names: [&str; 2]| {
             names
                 .iter()
@@ -707,6 +705,7 @@ impl<'a> Settings<'a> {
         };
         let proxy = match self.proxy {
             Some(value) => String::from_utf8_lossy(value).into_owned(),
+            None if tls => from_env(["https_proxy", "HTTPS_PROXY"])?,
             None => from_env(["http_proxy", "HTTP_PROXY"])?,
         };
         let excluded = match self.no_proxy {
@@ -775,6 +774,8 @@ impl<'a> Settings<'a> {
 /// Where and how a client posts its request: a [`Post`] that owns its
 /// parts.
 struct Exchange {
+    /// Whether the responder speaks TLS: an `https` URL.
+    tls: bool,
     host: String,
     port: u16,
     path: String,
@@ -786,7 +787,7 @@ struct Exchange {
 
 impl Exchange {
     fn send(&self, body: &[u8]) -> Result<Vec<u8>, crate::http::ClientError> {
-        Post {
+        let post = Post {
             host: &self.host,
             port: self.port,
             path: &self.path,
@@ -794,8 +795,12 @@ impl Exchange {
             headers: &self.headers,
             proxy: self.proxy.clone(),
             timeout: self.timeout,
+        };
+        if self.tls {
+            post.send_tls(body)
+        } else {
+            post.send(body)
         }
-        .send(body)
     }
 }
 
@@ -848,7 +853,7 @@ impl ResponderFiles {
         })?;
         let others = match settings.rother {
             Some(file) => {
-                verification::load_certificates(file, "responder other certificates", io)?
+                super::pkcs12::store::certificates(file, "responder other certificates", io)?
             }
             None => Vec::new(),
         };
@@ -864,7 +869,7 @@ impl ResponderFiles {
             );
             return Err(Stop(1));
         };
-        let cas = verification::load_certificates(ca, "CA certificates", io)?;
+        let cas = super::pkcs12::store::certificates(ca, "CA certificates", io)?;
         let index = load_index(index_file, io)?;
         let algorithm = settings.signature_algorithm(&key);
         // The oracle fails to sign with a key that is not the signer's,
@@ -1028,7 +1033,7 @@ fn load_index(file: &[u8], io: &mut Io<'_>) -> Result<Index, Stop> {
 
 /// The first certificate of `file`, named `what` in the messages.
 fn first_certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certificate, Stop> {
-    verification::load_certificates(file, what, io).map(|mut found| found.swap_remove(0))
+    super::pkcs12::store::certificates(file, what, io).map(|mut found| found.swap_remove(0))
 }
 
 /// The bytes of a `-reqin` or `-respin` file.
