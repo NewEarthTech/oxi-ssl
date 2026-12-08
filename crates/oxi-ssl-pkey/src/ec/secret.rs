@@ -45,7 +45,10 @@ impl<C: Params<N>, const N: usize> SecretScalar<C, N> {
 
     /// Parses a big-endian value of exactly the order's length into `self`,
     /// and says whether the length was right and the value is in
-    /// `[1, n - 1]`, which the caller reports ([`reveal`]).
+    /// `[1, n - 1]`, which the caller reports ([`reveal`]). Kept out of line
+    /// so that the constant-time scan (`scripts/ct-scans/ec.scan`) can start
+    /// at it with `bytes` secret for every curve.
+    #[inline(never)]
     pub(crate) fn assign_be_bytes(&mut self, bytes: &[u8]) -> bool {
         if bytes.len() != C::CURVE.order_len() {
             return false;
