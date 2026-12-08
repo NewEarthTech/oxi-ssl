@@ -352,14 +352,14 @@ impl Revocation for Download {
         Ok(())
     }
 
-    fn crls(&self, certificate: &Certificate) -> Vec<CertificateRevocationList> {
+    fn crls(&self, certificate: &Certificate) -> Option<Vec<CertificateRevocationList>> {
         let der = certificate.to_der();
         if let Some((_, crl)) = self.fetched.borrow().iter().find(|(seen, _)| seen == der) {
-            return crl.iter().cloned().collect();
+            return Some(crl.iter().cloned().collect());
         }
         let crl = self.fetch(certificate);
         self.fetched.borrow_mut().push((der.to_vec(), crl.clone()));
-        crl.into_iter().collect()
+        Some(crl.into_iter().collect())
     }
 }
 
@@ -377,7 +377,8 @@ impl Download {
 }
 
 /// The first `http://` URI among the full names of a certificate's CRL
-/// distribution points.
+/// distribution points, each read up to its first NUL, as both oracles
+/// read it, fetch it, and name it when it gives no CRL.
 fn first_http_uri(certificate: &Certificate) -> Option<String> {
     let points: CrlDistributionPoints = certificate.extensions().find().ok().flatten()?;
     points
@@ -389,7 +390,10 @@ fn first_http_uri(certificate: &Certificate) -> Option<String> {
         })
         .flatten()
         .find_map(|name| match name {
-            GeneralName::Uri(uri) if uri.starts_with("http://") => Some(uri),
+            GeneralName::Uri(uri) => {
+                let uri = uri.split('\0').next().unwrap_or_default();
+                uri.starts_with("http://").then(|| uri.to_string())
+            }
             _ => None,
         })
 }
