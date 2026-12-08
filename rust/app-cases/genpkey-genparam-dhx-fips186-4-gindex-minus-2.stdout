@@ -1,0 +1,37 @@
+-----BEGIN X9.42 DH PARAMETERS-----
+MIIBOgKBgQDEILemgxN7USDJAxm4RPIcY7+zoNa6PWVsXzcUzK2DtAFnKMpZLuL1
+XMVBL6XQZTrw6vUzBbAXfk9v8/CkP25rbQu6kamjpJ8KIK/sPaL1diY8cnQMxuoq
+9W4OnoMR9X9+2ZFtfv5GQhw2ThgJa8JytHpuxVoa3c1kal+GLyn0NQKBgG35xEwV
+a7n/RNpDNij1sxZeyYsV0EF6m7veTIKcJDFyI1CiwkeBWZ/PUilgbQKv7zjWDLN9
+1gx3n+H1S6qRoIREB6m0DtBxtF14qPnYCbnduF8FjDHr3SjfcBpvCR5Amacn/WjY
+b2I0N5jC46c6cFdxJWhrA+oi3qbFzSOhvrxtAhUAuZKkYUTQNJnvcpA3jBfJB3kK
+F4kwGgMVANZJcL3JpdWOiNtTRVr7D888IzFIAgEt
+-----END X9.42 DH PARAMETERS-----
+DH Parameters: (1024 bit)
+P:   
+    c4:20:b7:a6:83:13:7b:51:20:c9:03:19:b8:44:f2:1c:
+    63:bf:b3:a0:d6:ba:3d:65:6c:5f:37:14:cc:ad:83:b4:
+    01:67:28:ca:59:2e:e2:f5:5c:c5:41:2f:a5:d0:65:3a:
+    f0:ea:f5:33:05:b0:17:7e:4f:6f:f3:f0:a4:3f:6e:6b:
+    6d:0b:ba:91:a9:a3:a4:9f:0a:20:af:ec:3d:a2:f5:76:
+    26:3c:72:74:0c:c6:ea:2a:f5:6e:0e:9e:83:11:f5:7f:
+    7e:d9:91:6d:7e:fe:46:42:1c:36:4e:18:09:6b:c2:72:
+    b4:7a:6e:c5:5a:1a:dd:cd:64:6a:5f:86:2f:29:f4:35
+Q:   
+    b9:92:a4:61:44:d0:34:99:ef:72:90:37:8c:17:c9:07:
+    79:0a:17:89
+G:   
+    6d:f9:c4:4c:15:6b:b9:ff:44:da:43:36:28:f5:b3:16:
+    5e:c9:8b:15:d0:41:7a:9b:bb:de:4c:82:9c:24:31:72:
+    23:50:a2:c2:47:81:59:9f:cf:52:29:60:6d:02:af:ef:
+    38:d6:0c:b3:7d:d6:0c:77:9f:e1:f5:4b:aa:91:a0:84:
+    44:07:a9:b4:0e:d0:71:b4:5d:78:a8:f9:d8:09:b9:dd:
+    b8:5f:05:8c:31:eb:dd:28:df:70:1a:6f:09:1e:40:99:
+    a7:27:fd:68:d8:6f:62:34:37:98:c2:e3:a7:3a:70:57:
+    71:25:68:6b:03:ea:22:de:a6:c5:cd:23:a1:be:bc:6d
+SEED:
+    d6:49:70:bd:c9:a5:d5:8e:88:db:53:45:5a:fb:0f:cf:
+    3c:23:31:48
+gindex: -2
+pcounter: 45
+[..]

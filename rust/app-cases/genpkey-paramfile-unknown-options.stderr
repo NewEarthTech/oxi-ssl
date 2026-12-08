@@ -1,0 +1,3 @@
+genpkey: Multiple cipher or unknown options: -bogusopt and -other
+genpkey: Use -help for summary.
+[..]

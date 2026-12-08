@@ -1,0 +1,3 @@
+pkeyutl: -rev cannot be used with raw input
+pkeyutl: Use -help for summary.
+[..]

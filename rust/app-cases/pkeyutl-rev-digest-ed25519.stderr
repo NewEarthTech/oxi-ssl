@@ -1,0 +1,2 @@
+pkeyutl: -digest (prehash) is not supported with ED25519
+[..]
