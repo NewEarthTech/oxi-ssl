@@ -11,7 +11,7 @@
 
 use std::io::Read;
 
-use oxi_ssl::asn1::{DateTime, ObjectIdentifier, Reader, Tag};
+use oxi_ssl::asn1::{BitString, DateTime, ObjectIdentifier, Reader, Tag, Writer};
 use oxi_ssl::hash::{Algorithm as Digest, Hasher};
 use oxi_ssl::pkcs::{PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
@@ -104,6 +104,9 @@ struct Request<'a> {
     extfile: Option<&'a [u8]>,
     extensions: Option<&'a [u8]>,
     sigopts: Vec<&'a [u8]>,
+    /// The first `-vfyopt`, which oxi-ssl refuses: its verifiers take no
+    /// signature parameters (docs/research/cli-x509.md).
+    vfyopt: Option<&'a [u8]>,
     badsig: bool,
     digest: Option<&'a [u8]>,
     ca: Option<&'a [u8]>,
@@ -271,9 +274,24 @@ fn finish(
         None => None,
     };
     let key = loading.signing_key.or(ca_key.as_ref());
-    if let Some(key) = key
-        && !request.x509toreq
-    {
+    if let (Some(key), true) = (key, request.x509toreq) {
+        // The configuration's extensions go into the request.
+        for entry in &mut loaded {
+            let signing = Signing {
+                config: None,
+                csr: None,
+                input: Some(&entry.certificate),
+                key,
+                ca: None,
+                force_pubkey: loading.force_pubkey,
+                digest: loading.digest,
+                subject: loading.subject.clone(),
+                issuer: loading.issuer.clone(),
+            };
+            let ready = readied(request, &signing, &entry.certificate, io)?;
+            entry.certificate = ready;
+        }
+    } else if let Some(key) = key {
         let signing = Signing {
             config: loading.config,
             csr: loading.csr,
@@ -307,14 +325,7 @@ fn finish(
             .unwrap_or_default();
         edit_trust(request, &mut settings);
         let aux_bytes = (request.trust_marked() || entry.aux.is_some()).then(|| settings.encode());
-        code |= print(
-            request,
-            &entry.certificate,
-            aux_bytes.as_deref(),
-            loading.digest,
-            out,
-            io,
-        )?;
+        // The oracle writes the request before it prints.
         if request.x509toreq {
             let key = loading.signing_key.ok_or(Stop(1))?;
             let csr = to_request(
@@ -332,6 +343,16 @@ fn finish(
                     request.outform_der,
                 ));
             }
+        }
+        code |= print(
+            request,
+            &entry.certificate,
+            aux_bytes.as_deref(),
+            loading.digest,
+            out,
+            io,
+        )?;
+        if request.x509toreq {
             continue;
         }
         if !request.noout {
@@ -523,6 +544,9 @@ fn option<'a>(
         "extfile" => request.extfile = Some(value),
         "extensions" => request.extensions = Some(value),
         "sigopt" => request.sigopts.push(value),
+        "vfyopt" => {
+            request.vfyopt.get_or_insert(value);
+        }
         "badsig" => request.badsig = true,
         "CA" => request.ca = Some(value),
         "CAkey" => request.ca_key = Some(value),
@@ -554,8 +578,8 @@ fn option<'a>(
             }
             request.trust_edited = true;
         }
-        // -vfyopt, -CAform, the random state and provider options change
-        // nothing oxi-ssl does.
+        // -CAform, the random state and provider options change nothing
+        // oxi-ssl does.
         _ => {}
     }
     Ok(())
@@ -880,6 +904,21 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
         }
         Stop(1)
     })?;
+    // The oracle checks the self-signature as it loads the request, then
+    // again, and refuses the parameter each time.
+    if let Some(vfyopt) = request.vfyopt {
+        say!(io.stderr, "parameter error \"", vfyopt, "\"");
+        say!(
+            io.stderr,
+            "Warning: error while verifying CSR self-signature"
+        );
+        say!(io.stderr, "parameter error \"", vfyopt, "\"");
+        say!(
+            io.stderr,
+            "Error while verifying certificate request self-signature"
+        );
+        return Err(Stop(1));
+    }
     if csr.verify_self_signature().is_err() {
         say!(
             io.stderr,
@@ -1244,6 +1283,67 @@ fn issue(
     signing: Signing<'_>,
     io: &mut Io<'_>,
 ) -> Result<Certificate, Stop> {
+    let builder = prepare(request, &signing, io)?;
+    let (algorithm, deterministic) =
+        match signature_algorithm(signing.key, signing.digest, &request.sigopts) {
+            Ok(found) => found,
+            Err(Unsigned::Parameter(sigopt)) => {
+                say!(io.stderr, "parameter error \"", sigopt, "\"");
+                return Err(Stop(1));
+            }
+            // The oracle prints only its error stack.
+            Err(Unsigned::Silent) => return Err(Stop(1)),
+        };
+    let signed = if deterministic {
+        builder.sign_deterministic(signing.key, algorithm)
+    } else {
+        builder.sign(signing.key, algorithm, &mut SystemRng)
+    };
+    let mut certificate = signed.map_err(|_| {
+        say!(io.stderr, "x509: Error signing certificate");
+        Stop(1)
+    })?;
+    if request.badsig {
+        let mut der = certificate.to_der().to_vec();
+        if let Some(last) = der.last_mut() {
+            *last ^= 1;
+        }
+        certificate = Certificate::from_der(&der).map_err(|_| Stop(1))?;
+    }
+    Ok(certificate)
+}
+
+/// What `-x509toreq` prints and turns into a request: the input as the
+/// oracle readies it for a self-signature, with the subject, issuer,
+/// serial number, validity and public key that signing would give it,
+/// over the input's own signature, since the oracle signs the request in
+/// its place (docs/research/cli-x509.md).
+fn readied(
+    request: &Request<'_>,
+    signing: &Signing<'_>,
+    input: &Certificate,
+    io: &mut Io<'_>,
+) -> Result<Certificate, Stop> {
+    let tbs = prepare(request, signing, io)?
+        .tbs_der(input.tbs_signature())
+        .map_err(|_| Stop(1))?;
+    let mut signature = Writer::new();
+    signature.write(&BitString::new(0, input.signature_value()).map_err(|_| Stop(1))?);
+    let mut body = tbs;
+    body.extend(input.signature_algorithm().to_der());
+    body.extend(signature.into_vec());
+    let mut writer = Writer::new();
+    writer.element(Tag::SEQUENCE, &body);
+    Certificate::from_der(&writer.into_vec()).map_err(|_| Stop(1))
+}
+
+/// Everything a signature by `-key` or `-CA` covers, from the options and
+/// what was loaded.
+fn prepare(
+    request: &Request<'_>,
+    signing: &Signing<'_>,
+    io: &mut Io<'_>,
+) -> Result<CertificateBuilder, Stop> {
     for (value, which) in [(request.not_before, "start"), (request.not_after, "end")] {
         if let Some(value) = value
             && parse_time(value).is_none()
@@ -1355,33 +1455,7 @@ fn issue(
     for extension in extensions {
         builder = builder.extension(extension);
     }
-    let (algorithm, deterministic) =
-        match signature_algorithm(signing.key, signing.digest, &request.sigopts) {
-            Ok(found) => found,
-            Err(Unsigned::Parameter(sigopt)) => {
-                say!(io.stderr, "parameter error \"", sigopt, "\"");
-                return Err(Stop(1));
-            }
-            // The oracle prints only its error stack.
-            Err(Unsigned::Silent) => return Err(Stop(1)),
-        };
-    let signed = if deterministic {
-        builder.sign_deterministic(signing.key, algorithm)
-    } else {
-        builder.sign(signing.key, algorithm, &mut SystemRng)
-    };
-    let mut certificate = signed.map_err(|_| {
-        say!(io.stderr, "x509: Error signing certificate");
-        Stop(1)
-    })?;
-    if request.badsig {
-        let mut der = certificate.to_der().to_vec();
-        if let Some(last) = der.last_mut() {
-            *last ^= 1;
-        }
-        certificate = Certificate::from_der(&der).map_err(|_| Stop(1))?;
-    }
-    Ok(certificate)
+    Ok(builder)
 }
 
 pub(super) fn unix_of(time: &DateTime) -> i64 {

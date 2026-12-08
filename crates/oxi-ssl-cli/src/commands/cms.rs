@@ -678,7 +678,6 @@ fn option<'a>(
         | "receipt_request_print"
         | "originator"
         | "verify_partial"
-        | "x509_strict"
         | "suiteB_128_only"
         | "suiteB_128"
         | "suiteB_192"

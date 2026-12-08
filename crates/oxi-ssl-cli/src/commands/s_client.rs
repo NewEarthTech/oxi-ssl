@@ -256,7 +256,7 @@ const TAIL: [Entry; 5] = [
     Entry::Param("host:port", "Where to connect; same as -connect option"),
 ];
 
-const ENTRIES: [Entry; 103] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 104] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

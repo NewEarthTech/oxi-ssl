@@ -811,7 +811,8 @@ verify_fixtures() {
   for fixture in chain/ml-dsa-44 chain/ml-dsa-65 chain/ml-dsa-87 chain/slh-dsa-sha2-128f \
     chain/slh-dsa-shake-128f chain/ed448 chain/ecdsa-p384 chain/rsa chain/rsa-pss-padding chain/mixed \
     time/leaf-expired issuer/root-untrusted issuer/wrong-key host/exact-match \
-    nc/dns-domain-excluded-int-sub policy/mapping ca/root-ku-no-certsign; do
+    nc/dns-domain-excluded-int-sub policy/mapping ca/root-ku-no-certsign \
+    errors/outer-signature-algorithm-differs; do
     mkdir -p "$dir/xp/$fixture"
     cp "$vectors/oracle/4.1.1/x509-path/$fixture"/*.pem "$dir/xp/$fixture/"
   done
@@ -886,6 +887,34 @@ PEM
   issue int-evil other '/C=US/O=oxi-ssl/CN=int' self - "$CA" $NB $NA
   issue leaf-badsig leaf '/C=US/O=oxi-ssl/CN=leaf' int-evil other "$EEN" $NB $NA
   issue self self '/C=US/O=oxi-ssl/CN=self' self - "$EEN" $NB $NA
+  # -x509_strict: one certificate per check 4.1.1 adds, under int unless
+  # it says otherwise (docs/research/cli-verify.md, "-x509_strict").
+  local SAN='subjectAltName=DNS:leaf.example' IDS='subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid'
+  issue strict-ku-cert-sign leaf '/C=US/O=oxi-ssl/CN=leaf' int int "keyUsage=critical,keyCertSign\n$IDS\n$SAN" $NB $NA
+  issue strict-ee-pathlen leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,DER:3003020100\nkeyUsage=critical,digitalSignature\n$IDS\n$SAN" $NB $NA
+  issue strict-ca-pathlen int '/C=US/O=oxi-ssl/CN=int' root root "basicConstraints=critical,CA:TRUE,pathlen:1\n$IDS" $NB $NA
+  issue strict-ee-cert-sign leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyCertSign\n$IDS\n$SAN" $NB $NA
+  issue strict-int-no-name int / root root "$CAI" $NB $NA
+  issue strict-no-issuer leaf '/C=US/O=oxi-ssl/CN=leaf' strict-int-no-name int "$EE" $NB $NA
+  issue strict-no-subject leaf / int int "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n$IDS" $NB $NA
+  issue strict-no-akid leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\n$SAN" $NB $NA
+  issue strict-ca-no-skid leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nauthorityKeyIdentifier=keyid\n$SAN" $NB $NA
+  issue strict-empty-san leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n$IDS\nsubjectAltName=DER:3000" $NB $NA
+  issue strict-ca-no-ku leaf '/C=US/O=oxi-ssl/CN=leaf' int int "basicConstraints=critical,CA:TRUE\n$IDS\n$SAN" $NB $NA
+  issue strict-akid-serial leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=DER:3003820102\n$SAN" $NB $NA
+  # Every check at once but the CA marks, in the order 4.1.1 reports them.
+  issue strict-many leaf / int int \
+    "basicConstraints=critical,CA:TRUE,pathlen:0\nauthorityKeyIdentifier=DER:3000\nsubjectAltName=DER:3000" $NB $NA
+  printf 'A message for the -x509_strict cases.\n' >strict-msg.txt
+  "$oracle" cms -sign -signer strict-no-akid.pem -inkey leaf.key -in strict-msg.txt -nodetach -noattr \
+    -outform PEM -out strict-no-akid.cms
+  rm strict-msg.txt
   cat leaf.key leaf.pem >keyleaf.pem
   "$oracle" pkey -in leaf.key -pubout -out pubkey.pem
   rm -- *.key int-evil.pem

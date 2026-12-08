@@ -1,0 +1,4 @@
+HTTP/1.0 301 Moved
+Location: http://127.0.0.1/a.crl
+Content-Length: 0
+

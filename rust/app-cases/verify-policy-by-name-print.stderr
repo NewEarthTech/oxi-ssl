@@ -1,0 +1,10 @@
+Require explicit Policy: True
+Authority Policies:
+  Policy: Microsoft Application Policies Extension
+    Non Critical
+    No Qualifiers
+User Policies:
+  Policy: Microsoft Application Policies Extension
+    Non Critical
+    No Qualifiers
+[..]

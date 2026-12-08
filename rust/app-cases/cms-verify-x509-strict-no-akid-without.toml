@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify", "-in", "verify/strict-no-akid.cms", "-inform", "PEM", "-CAfile", "verify/root.pem", "-certfile", "verify/int.pem"]
+status.code = 4
+fs.sandbox = true

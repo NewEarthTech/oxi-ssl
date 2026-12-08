@@ -9,6 +9,8 @@
 //! outside space to tilde but a newline or carriage return as a dot
 //! (docs/research/cli-x509.md, "The text form").
 
+mod parse;
+
 use oxi_ssl::asn1::{Class, DateTime, Element, ObjectIdentifier, Reader, Tag};
 use oxi_ssl::pkcs::PublicKey;
 use oxi_ssl::x509::name::{NameContext, NameFlags, object_name};
@@ -63,6 +65,9 @@ pub enum Unknown {
     Error,
     /// `ext_dump`: a hex dump.
     Dump,
+    /// `ext_parse`: an ASN.1 parse, or the text form when it does not
+    /// parse.
+    Parse,
 }
 
 impl CertOpt {
@@ -96,6 +101,7 @@ impl CertOpt {
                 "no_attributes" => set.no_attributes = true,
                 "ext_error" => set.unknown = Unknown::Error,
                 "ext_dump" => set.unknown = Unknown::Dump,
+                "ext_parse" => set.unknown = Unknown::Parse,
                 "ca_default" => {
                     set.no_issuer = true;
                     set.no_pubkey = true;
@@ -1046,6 +1052,11 @@ fn unknown_value(out: &mut Vec<u8>, value: &[u8], width: usize, unknown: Unknown
             push_str(out, "<Not Supported>");
         }
         Unknown::Dump => hex_dump(out, value, width),
+        Unknown::Parse => {
+            if !parse::parse(out, value) {
+                unknown_value(out, value, width, Unknown::Text);
+            }
+        }
     }
 }
 
