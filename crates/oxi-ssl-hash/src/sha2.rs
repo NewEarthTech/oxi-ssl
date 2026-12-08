@@ -283,8 +283,8 @@ const LANES512_STACK_WORDS: usize = 602;
 /// compression spills, so no word of a block stays behind on the stack.
 /// With [`sha256::LANES`] blocks or more and more than one lane, the
 /// schedules of that many blocks are computed at once, and the wipe covers
-/// them. Out of line, so the
-/// constant-time scan (scripts/ct-scans/hash-cores.scan) roots it.
+/// them. Out of line, so the constant-time scan
+/// (scripts/ct-scans/hash-cores.scan) roots it.
 #[inline(never)]
 fn compress256(h: &mut [u32; 8], blocks: &[[u8; 64]]) {
     if sha256::LANES == 1 || blocks.len() < sha256::LANES {
@@ -304,7 +304,8 @@ fn compress256(h: &mut [u32; 8], blocks: &[[u8; 64]]) {
 /// 64-bit lane of an AVX2 register, where the build has AVX2, and one
 /// otherwise. Without AVX2 the vectors are SSE2's, two lanes wide with no
 /// rotate, and computing the schedule in the rounds that read it, one block
-/// at a time, took 1.07 to 1.13 times less time than two or four lanes.
+/// at a time, ran 1.07 to 1.12 times as fast as scheduling four or eight
+/// blocks at once.
 const LANES512: usize = if cfg!(target_feature = "avx2") { 4 } else { 1 };
 
 /// The SHA-512 blocks of one message, in order, under a stack wipe: the
@@ -322,12 +323,17 @@ fn compress512(h: &mut [u64; 8], blocks: &[[u8; 128]]) {
             blocks.iter().for_each(|block| compress_block512(h, block));
         });
     } else {
-        wiping_stack::<LANES512_STACK_WORDS, _>(|| {
-            let (groups, rest) = blocks.as_chunks::<LANES512>();
-            groups.iter().for_each(|group| lanes512(h, group));
-            rest.iter().for_each(|block| compress_block512(h, block));
-        });
+        wiping_stack::<LANES512_STACK_WORDS, _>(|| compress_blocks512::<LANES512>(h, blocks));
     }
+}
+
+/// The SHA-512 blocks of one message, in order: each `L` blocks through
+/// [`lanes512`], and the blocks that do not fill a group through
+/// [`compress_block512`]. The digests take `L` = [`LANES512`].
+fn compress_blocks512<const L: usize>(h: &mut [u64; 8], blocks: &[[u8; 128]]) {
+    let (groups, rest) = blocks.as_chunks::<L>();
+    groups.iter().for_each(|group| lanes512(h, group));
+    rest.iter().for_each(|block| compress_block512(h, block));
 }
 
 /// One SHA-512 block (FIPS 180-4 section 6.4.2), with the message schedule
@@ -559,7 +565,7 @@ mod tests {
     use super::{
         SHA224_IV, SHA256_IV, SHA384_IV, SHA512_224_IV, SHA512_256_IV, SHA512_IV, Sha224, Sha256,
         Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256, State256, State512, compress_block512,
-        compress256, compress512, lanes512,
+        compress_blocks512, compress256, compress512,
     };
     use crate::Digest;
     use crate::block::write_words;
@@ -689,24 +695,30 @@ mod tests {
         check_many_blocks::<Sha512>(4, |m| reference_512(SHA512_IV, m, 64));
     }
 
-    /// The four-lane SHA-512 schedule, which only an AVX2 build takes for
-    /// the digests, against one block at a time, from a state that is not
-    /// the initial value.
+    /// One message's blocks through the four-lane SHA-512 schedule, which
+    /// only an AVX2 build takes for the digests, with a group's worth and a
+    /// few blocks more, against one block at a time, from a state that is
+    /// not the initial value.
     #[test]
-    fn four_sha512_blocks_scheduled_at_once_compress_as_one_at_a_time() {
-        let message: Vec<u8> = (0..4 * 128).map(|i| (i * 167 + 5) as u8).collect();
-        let blocks: &[[u8; 128]; 4] = message.as_chunks::<128>().0.try_into().expect("four");
+    fn sha512_blocks_scheduled_four_at_once_compress_as_one_at_a_time() {
+        let message: Vec<u8> = (0..11 * 128).map(|i| (i * 167 + 5) as u8).collect();
+        let blocks = message.as_chunks::<128>().0;
         let start = SHA512_IV.map(|word| word.rotate_left(17) ^ 0x0123_4567_89ab_cdef);
-        let mut expected = start;
-        blocks
-            .iter()
-            .for_each(|block| compress_block512(&mut expected, block));
-        let mut got = start;
-        lanes512(&mut got, blocks);
-        assert_eq!(got, expected);
-        let mut through_entry = start;
-        compress512(&mut through_entry, blocks);
-        assert_eq!(through_entry, expected);
+        for count in [0, 1, 3, 4, 5, 7, 8, 11] {
+            let mut expected = start;
+            blocks[..count]
+                .iter()
+                .for_each(|block| compress_block512(&mut expected, block));
+            let mut four = start;
+            compress_blocks512::<4>(&mut four, &blocks[..count]);
+            let mut through_entry = start;
+            compress512(&mut through_entry, &blocks[..count]);
+            assert_eq!(
+                (four, through_entry),
+                (expected, expected),
+                "{count} blocks"
+            );
+        }
     }
 
     #[test]
