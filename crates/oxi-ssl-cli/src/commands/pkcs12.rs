@@ -11,18 +11,18 @@
 //!
 //! Not here (`docs/research/cli-pkcs12.md`): the legacy provider's RC2,
 //! RC4 and DES schemes, which `-legacy` writes certificates with; PBES2 and
-//! output encryption over ciphers other than AES-CBC; certificate files
-//! that are themselves PKCS #12, which the oracle opens with `-passcerts`;
-//! and the provider options other than `-provider default`, `-propquery`
-//! and `-provparam`.
+//! output encryption over modes other than CBC and ECB; and the provider
+//! options other than `-provider default`, `-propquery` and `-provparam`.
 
 mod export;
 mod import;
+pub(super) mod store;
 mod text;
 
 use oxi_ssl::pkcs::Pbes2Cipher;
 use oxi_ssl::pkcs::pkcs12::{KeyUsage, Pkcs12PbeCipher};
 
+use super::enc::cipher::Lookup;
 use super::params::Providers;
 use super::random::{self, RandomState};
 use super::usage_error;
@@ -231,6 +231,19 @@ impl Pbe {
     }
 }
 
+/// The cipher option keys are written with when the file is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OutputCipher {
+    /// PBES2 under this cipher.
+    Pbes2(Pbes2Cipher),
+    /// A cipher the oracle takes here and oxi-ssl writes no key under: an
+    /// authenticated or XTS cipher, a key wrap, ciphertext stealing, and
+    /// the other modes PBES2 does not run here. The oracle fails as it
+    /// writes the first key, after the key's attributes, and so does
+    /// oxi-ssl.
+    Unwritable,
+}
+
 /// The MAC's iteration count as the options leave it: `-iter` sets it,
 /// `-nomaciter` makes it 1, and `-nomac` drops the MAC; the last one wins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,7 +277,7 @@ struct Request<'a> {
     /// The one option the table does not list, which names the cipher
     /// keys are written with.
     cipher_name: Option<&'a [u8]>,
-    cipher: Option<Pbes2Cipher>,
+    cipher: Option<OutputCipher>,
     // Writing.
     export: bool,
     inkey: Option<&'a [u8]>,
@@ -315,6 +328,8 @@ struct Passwords {
     input: Option<Passphrase>,
     /// Reading, what keys are written under; writing, the file's.
     output: Option<Passphrase>,
+    /// Writing, `-passcerts`: what opens a `-certfile` that is PKCS #12.
+    certs: Option<Passphrase>,
 }
 
 /// Runs `pkcs12`.
@@ -339,7 +354,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, u8> {
             Ok(Token::Opt(opt, value)) => (opt.name, value),
             Ok(Token::Unlisted(name)) => match request.cipher_name.take() {
                 None => {
+                    // The last of -noenc and a cipher option wins.
                     request.cipher_name = Some(name);
+                    request.noenc = false;
                     continue;
                 }
                 Some(first) => {
@@ -443,10 +460,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, u8> {
     // The -rand files load before the cipher is looked up.
     request.random.load(io)?;
     if let Some(name) = request.cipher_name {
-        let Some(cipher) = write::cipher(name) else {
-            return Err(fail(&ParseError::UnknownCipher(name.to_vec()), io));
-        };
-        request.cipher = Some(cipher);
+        request.cipher = Some(match write::cipher(name) {
+            Some(cipher) => OutputCipher::Pbes2(cipher),
+            None if Lookup::find(name) != Lookup::Unknown => OutputCipher::Unwritable,
+            None => return Err(fail(&ParseError::UnknownCipher(name.to_vec()), io)),
+        });
     }
     Ok(request)
 }
@@ -481,21 +499,21 @@ fn start(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     };
     let fetched =
         pass::fetch(SPEC.command, passin, passout, pass::PASSWORDS_FAILURE, io).map_err(|_| 1u8)?;
-    let passwords = Passwords {
+    let mut passwords = Passwords {
         input: fetched.input,
         output: fetched.output,
+        certs: None,
     };
     if request.export {
-        // The certificate files' passphrase opens PKCS #12 certificate
-        // files, which oxi-ssl does not read; it is checked all the same.
-        pass::fetch(
+        passwords.certs = pass::fetch(
             SPEC.command,
             request.passcerts,
             None,
             "Error getting certificate file password",
             io,
         )
-        .map_err(|_| 1u8)?;
+        .map_err(|_| 1u8)?
+        .input;
         Ok(export::run(request, passwords, io))
     } else {
         Ok(import::run(request, passwords, io))

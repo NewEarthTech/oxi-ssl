@@ -12,7 +12,8 @@
 use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::pkcs12::{
-    Encryption, Export, ExportOptions, KeyBag, MacOptions, Pkcs12PbeCipher, write_twopass,
+    CaCertificate, Encryption, Export, ExportOptions, KeyBag, MacOptions, Pkcs12PbeCipher,
+    write_twopass,
 };
 use oxi_ssl::pkcs::{EncryptOptions, Pbkdf2Prf, PrivateKey};
 use oxi_ssl::rand::SystemRng;
@@ -20,7 +21,7 @@ use oxi_ssl::x509::{Certificate, verify};
 use std::num::NonZeroU32;
 use zeroize::Zeroizing;
 
-use super::{MacIterations, Passwords, Pbe, Request, SPEC, fail};
+use super::{MacIterations, Passwords, Pbe, Request, SPEC, fail, store};
 use crate::Io;
 use crate::keys::file::{Access, KeySource, create_output, read_secret};
 use crate::keys::pass::{self, Passphrase};
@@ -115,9 +116,10 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
             others.push(certificate);
         }
     }
-    if let Some(name) = request.certfile {
-        others.extend(load(name, "extra certificates from -certfile", io)?);
-    }
+    let extra = match request.certfile {
+        Some(name) => certfile(name, passwords.certs.as_deref().map(Vec::as_slice), io)?,
+        None => Vec::new(),
+    };
     let (mac_password, password) = file_passwords(request, passwords.output, io)?;
     let digest = match request.macalg {
         Some(name) => {
@@ -135,7 +137,11 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
     let mut contents = Export::default();
     contents.key = key.as_ref().map(KeyBag::from_key);
     contents.certificate = own.map(Certificate::into_der);
-    contents.ca_certificates = others.into_iter().map(Certificate::into_der).collect();
+    contents.ca_certificates = others
+        .into_iter()
+        .map(|certificate| CaCertificate::from(certificate.into_der()))
+        .chain(extra)
+        .collect();
     contents.csp_name = request.csp.map(<[u8]>::to_vec);
     contents.local_machine_keyset = request.lmk;
     contents.key_usage = request.key_usage;
@@ -201,6 +207,27 @@ fn mac_failed(io: &mut Io<'_>) -> Failed {
 /// A file of certificates, as [`load_certificates`] reads one.
 fn load(name: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Certificate>, Failed> {
     load_certificates(name, what, io).map_err(|stop| Failed(stop.0))
+}
+
+/// `-certfile`'s certificates as the oracle's store reads the file
+/// ([`store`]), a PKCS #12 file's with the friendly name and local key
+/// identifier of their bags, which they keep.
+fn certfile(
+    name: &[u8],
+    passcerts: Option<&[u8]>,
+    io: &mut Io<'_>,
+) -> Result<Vec<CaCertificate>, Failed> {
+    let found = store::load(name, "extra certificates from -certfile", passcerts, io)
+        .map_err(|stop| Failed(stop.0))?;
+    Ok(found
+        .into_iter()
+        .map(|stored| {
+            let mut certificate = CaCertificate::from(stored.certificate.into_der());
+            certificate.friendly_name = stored.friendly_name;
+            certificate.local_key_id = stored.local_key_id;
+            certificate
+        })
+        .collect())
 }
 
 /// The key, from `-inkey`, else `-in`, else stdin, in PEM only, as the
@@ -350,7 +377,9 @@ fn mac_options(request: &Request<'_>, digest: Option<Algorithm>) -> Result<Optio
                 .ok()
                 .and_then(Algorithm::from_name)
                 .ok_or(())?,
-            None => Algorithm::Sha256,
+            // As the oracle does, PBKDF2 runs over the MAC's digest unless
+            // -pbmac1_pbkdf2_md names another.
+            None => digest.unwrap_or(Algorithm::Sha256),
         };
         let prf = Pbkdf2Prf::new(prf_digest).ok_or(())?;
         let hmac = Pbkdf2Prf::new(digest.unwrap_or(Algorithm::Sha256)).ok_or(())?;

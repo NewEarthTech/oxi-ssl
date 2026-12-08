@@ -25,7 +25,7 @@ use std::process::{Output, Stdio};
 use oxi_ssl::asn1::{ObjectIdentifier, OctetString, Writer};
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::pkcs12::{
-    self, Attributes, BagValue, CertBag, Encryption, EncryptionScheme, Error, Export,
+    self, Attributes, BagValue, CaCertificate, CertBag, Encryption, EncryptionScheme, Error, Export,
     ExportOptions, KeyBag, KeyUsage, Limits, MacAlgorithm, MacOptions, OtherBag, Pfx,
     Pkcs12PbeCipher, SafeBag, SafeContent, SafeContents, SecretBag,
 };
@@ -461,7 +461,7 @@ fn written() -> Vec<Written> {
         let mut export = Export::default();
         export.key = Some(KeyBag::from_key(&key));
         export.certificate = Some(certificate);
-        export.ca_certificates = chain();
+        export.ca_certificates = chain().into_iter().map(CaCertificate::from).collect();
         export.name = Some(format!("{name} key"));
         export.ca_names = vec!["intermediate CA".into(), "root CA".into()];
         out.push(Written {
@@ -545,7 +545,7 @@ fn written() -> Vec<Written> {
         });
     }
     let mut export = base();
-    export.ca_certificates = chain();
+    export.ca_certificates = chain().into_iter().map(CaCertificate::from).collect();
     export.name = Some("clé ✓ ключ".into());
     export.ca_names = vec!["intermédiaire".into()];
     export.csp_name = Some(b"Microsoft Enhanced Cryptographic Provider v1.0".to_vec());
@@ -567,7 +567,7 @@ fn written() -> Vec<Written> {
     });
     let mut export = Export::default();
     export.certificate = Some(certificate.clone());
-    export.ca_certificates = chain();
+    export.ca_certificates = chain().into_iter().map(CaCertificate::from).collect();
     export.trusted_key_usage = vec![ObjectIdentifier::from_dotted("2.5.29.37.0")];
     out.push(Written {
         name: "jdktrust".into(),
@@ -1078,7 +1078,7 @@ fn ber_reads_as_its_der() {
     let mut export = Export::default();
     export.key = Some(KeyBag::from_key(&key));
     export.certificate = Some(certificate);
-    export.ca_certificates = chain();
+    export.ca_certificates = chain().into_iter().map(CaCertificate::from).collect();
     export.name = Some("BER".into());
     let des3 = Encryption::Pkcs12Pbe {
         cipher: Pkcs12PbeCipher::DesEde3Cbc,

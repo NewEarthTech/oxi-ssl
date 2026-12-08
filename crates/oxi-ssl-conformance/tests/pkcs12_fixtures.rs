@@ -464,8 +464,8 @@ impl oxi_ssl::rand::Rng for Fixed {
 #[test]
 fn every_salt_and_iv_comes_from_the_generator() {
     use oxi_ssl::pkcs::pkcs12::{
-        Encryption, EncryptionScheme, Export, ExportOptions, KeyBag, MacAlgorithm, MacOptions,
-        Pkcs12PbeCipher,
+        CaCertificate, Encryption, EncryptionScheme, Export, ExportOptions, KeyBag, MacAlgorithm,
+        MacOptions, Pkcs12PbeCipher,
     };
     use oxi_ssl::pkcs::{EncryptOptions, Pbkdf2Prf};
     use std::num::NonZeroU32;
@@ -482,7 +482,7 @@ fn every_salt_and_iv_comes_from_the_generator() {
     let mut export = Export::default();
     export.key = Some(KeyBag::from_key(&key));
     export.certificate = Some(vec![0x30, 0x03, 0x02, 0x01, 0x00]);
-    export.ca_certificates = vec![vec![0x30, 0x03, 0x02, 0x01, 0x01]];
+    export.ca_certificates = vec![CaCertificate::from(vec![0x30, 0x03, 0x02, 0x01, 0x01])];
     let three = NonZeroU32::new(3).expect("nonzero");
     let des = Encryption::Pkcs12Pbe {
         cipher: Pkcs12PbeCipher::DesEde3Cbc,

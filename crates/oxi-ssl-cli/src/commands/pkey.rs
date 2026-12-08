@@ -16,6 +16,7 @@
 use oxi_ssl::pkcs::{PemCipher, PointFormat, PrivateKey, PublicKey};
 use zeroize::Zeroizing;
 
+use super::key_cipher::{self, Refusal};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::{EncoptError, KeyCodecs};
@@ -257,7 +258,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8
     }
     if let Some(name) = request.cipher_name.take() {
         let Some(cipher) = write::cipher(name) else {
-            return Err(fail(&ParseError::UnknownCipher(name.to_vec()), io));
+            // The oracle refuses an authenticated or XTS cipher by its kind
+            // as it reads the command line, and oxi-ssl any other it does
+            // not write as unknown.
+            let refusal = key_cipher::lookup(name).err().unwrap_or(Refusal::Unknown);
+            return Err(key_cipher::refuse("pkey", &SPEC, name, refusal, true, io));
         };
         request.cipher = Some(cipher);
     }

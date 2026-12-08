@@ -1,8 +1,9 @@
 //! Encrypted private keys: EncryptedPrivateKeyInfo (RFC 5958, section 3)
 //! under PBES2 (RFC 8018, section 6.2) with PBKDF2 (section 5.2) and AES,
-//! Triple DES, Camellia, or ARIA in CBC mode, as `openssl pkcs8 -topk8 -v2`
-//! and `genpkey -<cipher>` write them, or with scrypt (RFC 7914, section 7)
-//! in place of PBKDF2, as `pkcs8 -topk8 -scrypt` writes them.
+//! Triple DES, Camellia, or ARIA in CBC mode, or AES, Camellia, or ARIA in
+//! ECB mode, as `openssl pkcs8 -topk8 -v2` and `genpkey -<cipher>` write
+//! them, or with scrypt (RFC 7914, section 7) in place of PBKDF2, as `pkcs8
+//! -topk8 -scrypt` writes them.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -46,9 +47,11 @@ const MAX_ITERATIONS: u32 = (1 << 31) - 1;
 /// Ryzen 7 6800H (`keys_encrypted.rs`, `pbkdf2_at_the_default_limit`).
 pub(crate) const DEFAULT_MAX_ITERATIONS: u32 = 500_000;
 
-/// A cipher PBES2 encrypts a key with, in CBC mode with the padding of RFC
-/// 8018, appendix B.2.5 (the PKCS#7 padding): AES, Triple DES, Camellia, or
-/// ARIA, the CBC ciphers of OpenSSL 4.1's default provider.
+/// A cipher PBES2 encrypts a key with, with the padding of RFC 8018,
+/// appendix B.2.5 (the PKCS#7 padding): AES, Triple DES, Camellia, or ARIA
+/// in CBC mode, the CBC ciphers of OpenSSL 4.1's default provider, or AES,
+/// Camellia, or ARIA in ECB mode, which OpenSSL writes with an empty IV
+/// (an OCTET STRING of no bytes) as the scheme's parameters.
 ///
 /// ```
 /// use oxi_ssl_pkcs::Pbes2Cipher;
@@ -83,6 +86,24 @@ pub enum Pbes2Cipher {
     Aria192Cbc,
     /// ARIA-256 in CBC mode, `aria256-cbc` (RFC 5794).
     Aria256Cbc,
+    /// AES-128 in ECB mode, `aes-128-ecb`.
+    Aes128Ecb,
+    /// AES-192 in ECB mode, `aes-192-ecb`.
+    Aes192Ecb,
+    /// AES-256 in ECB mode, `aes-256-ecb`.
+    Aes256Ecb,
+    /// Camellia-128 in ECB mode, `camellia-128-ecb`.
+    Camellia128Ecb,
+    /// Camellia-192 in ECB mode, `camellia-192-ecb`.
+    Camellia192Ecb,
+    /// Camellia-256 in ECB mode, `camellia-256-ecb`.
+    Camellia256Ecb,
+    /// ARIA-128 in ECB mode, `aria-128-ecb`.
+    Aria128Ecb,
+    /// ARIA-192 in ECB mode, `aria-192-ecb`.
+    Aria192Ecb,
+    /// ARIA-256 in ECB mode, `aria-256-ecb`.
+    Aria256Ecb,
 }
 
 /// One row of the cipher registry.
@@ -92,11 +113,12 @@ struct CipherRow {
     oid: ObjectIdentifier,
     key_len: usize,
     block_len: usize,
+    ecb: bool,
 }
 
 impl Pbes2Cipher {
-    /// Every cipher, AES first.
-    pub const ALL: [Self; 10] = [
+    /// Every cipher, AES first, the CBC ones before the ECB ones.
+    pub const ALL: [Self; 19] = [
         Self::Aes128Cbc,
         Self::Aes192Cbc,
         Self::Aes256Cbc,
@@ -107,12 +129,22 @@ impl Pbes2Cipher {
         Self::Aria128Cbc,
         Self::Aria192Cbc,
         Self::Aria256Cbc,
+        Self::Aes128Ecb,
+        Self::Aes192Ecb,
+        Self::Aes256Ecb,
+        Self::Camellia128Ecb,
+        Self::Camellia192Ecb,
+        Self::Camellia256Ecb,
+        Self::Aria128Ecb,
+        Self::Aria192Ecb,
+        Self::Aria256Ecb,
     ];
 
     /// The registry: OpenSSL's name, the aliases `-v2` accepts besides the
-    /// name, the identifier (RFC 3565 section 4.1 for AES, RFC 8018
-    /// appendix B.2.2 for Triple DES, RFC 3657 section 2.1 for Camellia,
-    /// and RFC 5794 for ARIA), and the key and block lengths.
+    /// name, the identifier (RFC 3565 section 4.1 and NIST's registry for
+    /// AES, RFC 8018 appendix B.2.2 for Triple DES, RFC 3657 section 2.1 and
+    /// NTT's arc for Camellia, and RFC 5794 for ARIA), and the key and
+    /// block lengths.
     fn row(self) -> CipherRow {
         let (name, aliases, oid, key_len): (_, &[&str], _, _) = match self {
             Self::Aes128Cbc => (
@@ -175,14 +207,81 @@ impl Pbes2Cipher {
                 const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.12") },
                 32,
             ),
+            Self::Aes128Ecb => (
+                "AES-128-ECB",
+                &[],
+                const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.1") },
+                16,
+            ),
+            Self::Aes192Ecb => (
+                "AES-192-ECB",
+                &[],
+                const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.21") },
+                24,
+            ),
+            Self::Aes256Ecb => (
+                "AES-256-ECB",
+                &[],
+                const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.41") },
+                32,
+            ),
+            Self::Camellia128Ecb => (
+                "CAMELLIA-128-ECB",
+                &[],
+                const { ObjectIdentifier::from_dotted("0.3.4401.5.3.1.9.1") },
+                16,
+            ),
+            Self::Camellia192Ecb => (
+                "CAMELLIA-192-ECB",
+                &[],
+                const { ObjectIdentifier::from_dotted("0.3.4401.5.3.1.9.21") },
+                24,
+            ),
+            Self::Camellia256Ecb => (
+                "CAMELLIA-256-ECB",
+                &[],
+                const { ObjectIdentifier::from_dotted("0.3.4401.5.3.1.9.41") },
+                32,
+            ),
+            Self::Aria128Ecb => (
+                "ARIA-128-ECB",
+                &[],
+                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.1") },
+                16,
+            ),
+            Self::Aria192Ecb => (
+                "ARIA-192-ECB",
+                &[],
+                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.6") },
+                24,
+            ),
+            Self::Aria256Ecb => (
+                "ARIA-256-ECB",
+                &[],
+                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.11") },
+                32,
+            ),
         };
         let block_len = if self == Self::DesEde3Cbc { 8 } else { 16 };
+        let ecb = matches!(
+            self,
+            Self::Aes128Ecb
+                | Self::Aes192Ecb
+                | Self::Aes256Ecb
+                | Self::Camellia128Ecb
+                | Self::Camellia192Ecb
+                | Self::Camellia256Ecb
+                | Self::Aria128Ecb
+                | Self::Aria192Ecb
+                | Self::Aria256Ecb
+        );
         CipherRow {
             name,
             aliases,
             oid,
             key_len,
             block_len,
+            ecb,
         }
     }
 
@@ -207,10 +306,14 @@ impl Pbes2Cipher {
         self.row().key_len
     }
 
-    /// The block length in bytes, which is the IV's: 8 for Triple DES and
-    /// 16 for the others.
+    /// The block length in bytes: 8 for Triple DES and 16 for the others.
     pub fn block_len(self) -> usize {
         self.row().block_len
+    }
+
+    /// The IV length in bytes: a block in CBC mode, and none in ECB mode.
+    pub fn iv_len(self) -> usize {
+        if self.row().ecb { 0 } else { self.row().block_len }
     }
 
     /// The cipher a name `openssl pkcs8 -v2` accepts for it names, in any
@@ -240,8 +343,8 @@ impl fmt::Display for Pbes2Cipher {
 
 /// The pseudorandom function of PBKDF2: HMAC over a hash.
 ///
-/// Every hash `openssl pkcs8 -v2prf` offers that oxi-ssl has: SHA-1, the
-/// six SHA-2 hashes, and the four SHA-3 hashes.
+/// Every hash `openssl pkcs8 -v2prf` offers that oxi-ssl has: MD5, SHA-1,
+/// the six SHA-2 hashes, and the four SHA-3 hashes.
 ///
 /// ```
 /// use oxi_ssl_hash::Algorithm;
@@ -278,7 +381,8 @@ const fn prf_row(
     }
 }
 
-const PRFS: [PrfRow; 11] = [
+const PRFS: [PrfRow; 12] = [
+    prf_row(Algorithm::Md5, "hmacWithMD5", &[], "1.2.840.113549.2.6"),
     prf_row(Algorithm::Sha1, "hmacWithSHA1", &[], "1.2.840.113549.2.7"),
     prf_row(
         Algorithm::Sha224,
@@ -368,10 +472,10 @@ impl Pbkdf2Prf {
 
     fn row(self) -> &'static PrfRow {
         // `new` and the registry are the only ways to make a PRF, so its
-        // hash has a row; the first row stands in for the impossible case.
+        // hash has a row; SHA-1's row stands in for the impossible case.
         PRFS.iter()
             .find(|row| row.digest == self.0)
-            .unwrap_or(&PRFS[0])
+            .unwrap_or(&PRFS[1])
     }
 
     /// OpenSSL's name, such as `hmacWithSHA256` or `hmac-sha3-256`.
@@ -467,7 +571,7 @@ impl Pbes2Parameters {
     /// [`Error::Rng`] when `rng` fails.
     pub fn generate(options: &EncryptOptions, rng: &mut impl Rng) -> Result<Self, Error> {
         let mut salt = vec![0; SALT_LEN];
-        let mut iv = vec![0; options.cipher.block_len()];
+        let mut iv = vec![0; options.cipher.iv_len()];
         rng.fill_bytes(&mut salt).map_err(Error::Rng)?;
         rng.fill_bytes(&mut iv).map_err(Error::Rng)?;
         Ok(Self {
@@ -551,7 +655,7 @@ impl Pbes2Parameters {
         let mut outer = depth.encapsulated(scheme.parameters().ok_or(Error::InvalidParameters)?)?;
         let iv = outer.read::<OctetString>()?.as_bytes().to_vec();
         outer.finish()?;
-        if iv.len() != cipher.block_len() {
+        if iv.len() != cipher.iv_len() {
             return Err(Error::InvalidParameters);
         }
         Ok(Self {
@@ -601,7 +705,7 @@ impl Pbes2Parameters {
             return Err(Error::TooManyIterations);
         }
         let block = self.cipher.block_len();
-        if self.iv.len() != block {
+        if self.iv.len() != self.cipher.iv_len() {
             return Err(Error::InvalidParameters);
         }
         if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(block) {
@@ -646,7 +750,7 @@ impl Pbes2Parameters {
     /// before anything is derived.
     pub(crate) fn encrypt(&self, plaintext: &[u8], passphrase: &[u8]) -> Result<Vec<u8>, Error> {
         let block = self.cipher.block_len();
-        if self.iterations.get() > MAX_ITERATIONS || self.iv.len() != block {
+        if self.iterations.get() > MAX_ITERATIONS || self.iv.len() != self.cipher.iv_len() {
             return Err(Error::InvalidParameters);
         }
         let pad = block - plaintext.len() % block;
@@ -696,10 +800,10 @@ impl Pbes2Parameters {
     }
 }
 
-/// CBC under `cipher` from `iv` over `buffer` in place, its key derived
-/// from `passphrase` by `derive` into a wiped buffer of its exact length
-/// and copied only into the cipher's key schedule; the CBC itself is
-/// oxi-ssl-symm's core.
+/// `cipher`'s mode, CBC from `iv` or ECB, over `buffer` in place, its key
+/// derived from `passphrase` by `derive` into a wiped buffer of its exact
+/// length and copied only into the cipher's key schedule; the blocks run
+/// through oxi-ssl-symm's cores.
 fn cbc_keyed(
     cipher: Pbes2Cipher,
     passphrase: &[u8],
@@ -708,46 +812,47 @@ fn cbc_keyed(
     direction: Direction,
     derive: impl FnOnce(&[u8], &mut [u8]),
 ) {
+    let ecb = cipher.row().ecb;
     match cipher {
-        Pbes2Cipher::Aes128Cbc => {
+        Pbes2Cipher::Aes128Cbc | Pbes2Cipher::Aes128Ecb => {
             let cipher = Aes128::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
-        Pbes2Cipher::Aes192Cbc => {
+        Pbes2Cipher::Aes192Cbc | Pbes2Cipher::Aes192Ecb => {
             let cipher = Aes192::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
-        Pbes2Cipher::Aes256Cbc => {
+        Pbes2Cipher::Aes256Cbc | Pbes2Cipher::Aes256Ecb => {
             let cipher = Aes256::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
         Pbes2Cipher::DesEde3Cbc => {
             let cipher = DesEde3::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
-        Pbes2Cipher::Camellia128Cbc => {
+        Pbes2Cipher::Camellia128Cbc | Pbes2Cipher::Camellia128Ecb => {
             let cipher = Camellia128::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
-        Pbes2Cipher::Camellia192Cbc => {
+        Pbes2Cipher::Camellia192Cbc | Pbes2Cipher::Camellia192Ecb => {
             let cipher = Camellia192::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
-        Pbes2Cipher::Camellia256Cbc => {
+        Pbes2Cipher::Camellia256Cbc | Pbes2Cipher::Camellia256Ecb => {
             let cipher = Camellia256::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
-        Pbes2Cipher::Aria128Cbc => {
+        Pbes2Cipher::Aria128Cbc | Pbes2Cipher::Aria128Ecb => {
             let cipher = Aria128::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
-        Pbes2Cipher::Aria192Cbc => {
+        Pbes2Cipher::Aria192Cbc | Pbes2Cipher::Aria192Ecb => {
             let cipher = Aria192::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
-        Pbes2Cipher::Aria256Cbc => {
+        Pbes2Cipher::Aria256Cbc | Pbes2Cipher::Aria256Ecb => {
             let cipher = Aria256::new(&keyed(passphrase, derive));
-            run(&cipher, iv, buffer, direction);
+            run(&cipher, ecb, iv, buffer, direction);
         }
     }
 }
@@ -828,7 +933,7 @@ impl ScryptParameters {
         let iv = outer.read::<OctetString>()?.as_bytes().to_vec();
         outer.finish()?;
         let params = scrypt::Params { n, r, p };
-        if iv.len() != cipher.block_len() || !valid_scrypt(&params) {
+        if iv.len() != cipher.iv_len() || !valid_scrypt(&params) {
             return Err(Error::InvalidParameters);
         }
         Ok(Self {
@@ -880,7 +985,7 @@ impl ScryptParameters {
     /// The checks of [`ScryptParameters::check`] that do not look at the
     /// ciphertext.
     fn check_cost(&self, limits: &scrypt::Limits) -> Result<(), Error> {
-        if !valid_scrypt(&self.params) || self.iv.len() != self.cipher.block_len() {
+        if !valid_scrypt(&self.params) || self.iv.len() != self.cipher.iv_len() {
             return Err(Error::InvalidParameters);
         }
         if self.params.memory() > u128::from(limits.max_memory)
@@ -980,25 +1085,35 @@ fn valid_scrypt(params: &scrypt::Params) -> bool {
         && u64::from(p) * u64::from(r) < 1 << 30
 }
 
-/// Which way CBC runs.
+/// Which way the cipher runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Direction {
     Encrypt,
     Decrypt,
 }
 
-/// CBC over `cipher`'s `N`-byte blocks in `buffer`, in place, from `iv`.
-/// [`Pbes2Parameters::check`] and [`Pbes2Parameters::encrypt`] have made
-/// the IV one block and the buffer whole blocks; anything else leaves the
-/// buffer as it is.
+/// `cipher`'s `N`-byte blocks over `buffer`, in place: each block alone
+/// in ECB mode, or chained in CBC mode from `iv`. [`Pbes2Parameters::check`]
+/// and [`Pbes2Parameters::encrypt`] have made the IV the mode's length and
+/// the buffer whole blocks; anything else leaves the buffer as it is.
 fn run<const N: usize, C: BlockCipher<N>>(
     cipher: &C,
+    ecb: bool,
     iv: &[u8],
     buffer: &mut [u8],
     direction: Direction,
 ) {
-    let (Ok(mut chain), (blocks, [])) = (<[u8; N]>::try_from(iv), buffer.as_chunks_mut::<N>())
-    else {
+    let (blocks, []) = buffer.as_chunks_mut::<N>() else {
+        return;
+    };
+    if ecb {
+        match direction {
+            Direction::Decrypt => cipher.decrypt_blocks(blocks),
+            Direction::Encrypt => cipher.encrypt_blocks(blocks),
+        }
+        return;
+    }
+    let Ok(mut chain) = <[u8; N]>::try_from(iv) else {
         return;
     };
     match direction {
@@ -1013,6 +1128,7 @@ fn run<const N: usize, C: BlockCipher<N>>(
 macro_rules! with_prf_digest {
     ($digest:expr, $d:ident => $body:expr) => {
         match $digest {
+            Algorithm::Md5 => with_prf_digest!(@run oxi_ssl_hash::Md5, $d, $body),
             Algorithm::Sha1 => with_prf_digest!(@run oxi_ssl_hash::Sha1, $d, $body),
             Algorithm::Sha224 => with_prf_digest!(@run oxi_ssl_hash::Sha224, $d, $body),
             Algorithm::Sha256 => with_prf_digest!(@run oxi_ssl_hash::Sha256, $d, $body),
@@ -1311,7 +1427,7 @@ mod tests {
             iterations: NonZeroU32::new(3).expect("nonzero"),
             prf,
             cipher,
-            iv: vec![2; cipher.block_len()],
+            iv: vec![2; cipher.iv_len()],
         }
     }
 
@@ -1360,7 +1476,7 @@ mod tests {
             assert_eq!(Pbkdf2Prf::from_name(&prf.oid().to_string()), Some(prf));
             assert_eq!(Pbkdf2Prf::new(prf.digest()), Some(prf));
         }
-        assert_eq!(Pbkdf2Prf::all().count(), 11);
+        assert_eq!(Pbkdf2Prf::all().count(), 12);
         assert_eq!(Pbkdf2Prf::new(Algorithm::Shake256), None);
     }
 
@@ -1457,6 +1573,9 @@ mod tests {
             (Pbes2Cipher::DesEde3Cbc, 16),
             (Pbes2Cipher::Aes256Cbc, 8),
             (Pbes2Cipher::Camellia128Cbc, 8),
+            (Pbes2Cipher::Aes128Cbc, 0),
+            (Pbes2Cipher::Aes128Ecb, 16),
+            (Pbes2Cipher::Aria256Ecb, 1),
         ] {
             let mut wrong = parameters(cipher, Pbkdf2Prf::HMAC_SHA256);
             wrong.iv = vec![2; iv_len];

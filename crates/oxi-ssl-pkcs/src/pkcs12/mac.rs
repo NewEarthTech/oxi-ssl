@@ -114,8 +114,9 @@ pub struct Pbmac1Parameters {
     pub salt: Vec<u8>,
     /// The PBKDF2 iteration count.
     pub iterations: NonZeroU32,
-    /// The PBKDF2 key length, which RFC 9579 makes the parameters state and
-    /// OpenSSL 4.1 reads only from 20 to 64 bytes.
+    /// The PBKDF2 key length, which RFC 9579 makes the parameters state: 0
+    /// when they leave it out. OpenSSL 4.1 writes the HMAC's output length,
+    /// 16 bytes for MD5 among them, and verifies only from 20 to 64 bytes.
     pub key_len: usize,
     /// The PBKDF2 pseudorandom function.
     pub prf: Pbkdf2Prf,
@@ -204,6 +205,9 @@ impl MacParameters {
                 with_mac_digest!(*digest, D => hmac::<D>(&key, data, &mut out))?;
             }
             MacAlgorithm::Pbmac1(parameters) => {
+                if parameters.key_len == 0 {
+                    return Err(Error::InvalidParameters);
+                }
                 let mut key = Zeroizing::new(vec![0u8; parameters.key_len]);
                 with_mac_digest!(parameters.prf.digest(), D => pbkdf2::derive::<D>(
                     password.unwrap_or_default(),
@@ -263,6 +267,10 @@ impl MacParameters {
     }
 }
 
+/// The PBMAC1 key lengths OpenSSL 4.1 verifies a MAC under.
+const MIN_PBMAC1_KEY_LEN: usize = 20;
+const MAX_PBMAC1_KEY_LEN: usize = 64;
+
 /// An iteration count read as OpenSSL reads one: 1 to 2^31 − 1.
 fn iteration_count(count: u64) -> Result<NonZeroU32, Error> {
     u32::try_from(count)
@@ -316,8 +324,16 @@ impl MacData {
     }
 
     /// Whether the MAC of `data` under `password` is the one stored,
-    /// compared in constant time.
+    /// compared in constant time. A PBMAC1 key length outside 20 to 64
+    /// bytes is refused first, as OpenSSL 4.1 refuses it, though it writes
+    /// a 16-byte one for HMAC-MD5 and RFC 9579 requires the length to be
+    /// given at all.
     pub(crate) fn verify(&self, password: Option<&[u8]>, data: &[u8]) -> Result<Choice, Error> {
+        if let MacAlgorithm::Pbmac1(parameters) = &self.parameters.algorithm
+            && !(MIN_PBMAC1_KEY_LEN..=MAX_PBMAC1_KEY_LEN).contains(&parameters.key_len)
+        {
+            return Err(Error::InvalidParameters);
+        }
         let computed = Zeroizing::new(self.parameters.compute(password, data)?);
         Ok(macs_equal(&computed, &self.mac))
     }
@@ -353,13 +369,15 @@ fn decode_pbmac1(algorithm: &AlgorithmIdentifier<'_>) -> Result<Pbmac1Parameters
             .map_err(|_| Error::InvalidParameters)?,
     )?;
     // RFC 9579, section 5: the key length must be given. OpenSSL 4.1 reads
-    // 20 to 64 bytes.
-    let key_len = kdf_fields
+    // a file without it, and prints it as 0, but verifies none
+    // ([`MacData::verify`]).
+    let key_len = match kdf_fields
         .read_optional::<u64>()
         .map_err(|_| Error::InvalidParameters)?
-        .and_then(|len| usize::try_from(len).ok())
-        .filter(|len| (20..=64).contains(len))
-        .ok_or(Error::InvalidParameters)?;
+    {
+        Some(len) => usize::try_from(len).map_err(|_| Error::InvalidParameters)?,
+        None => 0,
+    };
     let prf = if kdf_fields.is_empty() {
         Pbkdf2Prf::HMAC_SHA1
     } else {
