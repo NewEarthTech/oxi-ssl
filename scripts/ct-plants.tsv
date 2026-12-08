@@ -87,11 +87,11 @@ H4	kdfs	hash	oxi-ssl-hash/src/bytes_to_key.rs	after	1	let mut state = D::default
 H5	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	let states = &mut *self.states;	key.first().copied().unwrap_or(0)	in: rekey
 H6	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	states.running.finalize_into(out);	out.as_ref()[0]	in: finish_into
 H7	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	*state = D::default();	key.first().copied().unwrap_or(0)
-H8	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn compress256(h: &mut [[u32; 1]; 8], block: &[u8; 64]) {	block[0]
-H9	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn rounds512(h: &mut [u64; 8], w: &mut [u64; 16]) {	w[0] as u8
+H8	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn compress256(h: &mut [u32; 8], blocks: &[[u8; 64]]) {	blocks.first().map_or(0, |block| block[0])
+H9	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn compress_block512(h: &mut [u64; 8], block: &[u8; 128]) {	block[0]
 H10	hash-cores	hash	oxi-ssl-hash/src/sha1.rs	after	1	fn compress_block(h: &mut [u32; 5], block: &[u8; 64]) {	block[0]
 H11	hash-cores	hash	oxi-ssl-hash/src/keccak.rs	after	1	pub fn keccak_f1600(state: &mut [u64; 25]) {	state[0] as u8
-H12	hash-cores	hash	oxi-ssl-hash/src/sha256.rs	after	1	pub fn compress<const L: usize>(state: &mut [[u32; L]; 8], block: &mut [[u32; L]; 16]) {	block[0][0] as u8
+H12	slh-dsa	hash	oxi-ssl-hash/src/sha256.rs	after	1	pub fn compress<const L: usize>(state: &mut [[u32; L]; 8], block: &mut [[u32; L]; 16]) {	block[0][0] as u8
 H13	tls1-prf	hash	oxi-ssl-hash/src/tls1_prf.rs	after	1	mac.rekey(secret);	secret.first().copied().unwrap_or(0)
 H14	kdfs	hash	oxi-ssl-hash/src/sshkdf.rs	after	1	first.finalize_into(&mut block);	(*block).as_ref()[0]
 H15	argon2	hash	oxi-ssl-hash/src/argon2.rs	after	1	let mut hash = Blake2b::of_len(64);	password.first().copied().unwrap_or(0)
@@ -190,7 +190,9 @@ H21	hash	hash	oxi-ssl-hash/src/algorithm.rs	after	1	pub fn update(&mut self, dat
 H22	hash	hash	oxi-ssl-hash/src/algorithm.rs	after	1	state.finalize_into(output_mut::<D>(out)?);	out.first().copied().unwrap_or(0)
 H23	hash	hash	oxi-ssl-hash/src/algorithm.rs	after	1	pub fn finalize_xof_into(&mut self, out: &mut [u8]) -> Result<(), Error> {	out.first().copied().unwrap_or(0)
 H24	hash	hash	oxi-ssl-hash/src/pbkdf2.rs	after	1	mac.absorb(&index.to_be_bytes());	password.first().copied().unwrap_or(0)
+H25	hash-cores	hash	oxi-ssl-hash/src/sha256.rs	after	1	pub(crate) fn compress_block(state: &mut [u32; 8], block: &[u8; 64]) {	block[0]
 H26	ripemd160	hash	oxi-ssl-hash/src/ripemd160.rs	after	1	fn compress_block(h: &mut [u32; 5], block: &[u8; 64]) {	block[0]
+H27	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn compress512(h: &mut [u64; 8], blocks: &[[u8; 128]]) {	blocks.first().map_or(0, |block| block[0])
 H28	hash-cores	hash	oxi-ssl-hash/src/sha1.rs	after	1	fn compress(h: &mut [u32; 5], blocks: &[[u8; 64]]) {	blocks.first().map_or(0, |block| block[0])
 HM1	hmac-pkey	hash	oxi-ssl-hash/src/hmac.rs	after	1	pub(crate) fn absorb(&mut self, data: &[u8]) {	data.first().copied().unwrap_or(0)
 C5	clean	hash	oxi-ssl-hash/src/block.rs	rawafter	1	let filled = public_counter(&self.filled);	if filled == 0x5a { core::hint::black_box(()); }	in: update

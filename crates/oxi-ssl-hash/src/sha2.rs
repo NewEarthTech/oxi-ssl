@@ -148,10 +148,9 @@ const SHA512_256_IV: [u64; 8] = [
 ];
 
 /// The state SHA-224 and SHA-256 share: eight 32-bit words, 64-byte blocks,
-/// and a 64-bit message length in bits. The words are laid out as the one
-/// lane of [`sha256::compress`] reads them.
+/// and a 64-bit message length in bits.
 struct State256 {
-    h: Zeroizing<[[u32; 1]; 8]>,
+    h: Zeroizing<[u32; 8]>,
     buffer: BlockBuffer<64>,
     bits: u64,
 }
@@ -176,7 +175,7 @@ impl Clone for State256 {
 impl State256 {
     fn new(iv: [u32; 8]) -> Self {
         Self {
-            h: Zeroizing::new(iv.map(|word| [word])),
+            h: Zeroizing::new(iv),
             buffer: BlockBuffer::new(),
             bits: 0,
         }
@@ -185,20 +184,17 @@ impl State256 {
     fn update(&mut self, data: &[u8]) {
         self.bits = self.bits.wrapping_add((data.len() as u64).wrapping_mul(8));
         let h = &mut self.h;
-        self.buffer.update(data, |blocks| {
-            blocks.iter().for_each(|block| compress256(h, block))
-        });
+        self.buffer.update(data, |blocks| compress256(h, blocks));
     }
 
     /// Pads the message, writes the first `out.len()` bytes of the chaining
     /// value (at most 32), and starts over from `iv`.
     fn finish(&mut self, out: &mut [u8], iv: [u32; 8]) {
         let h = &mut self.h;
-        self.buffer.finish(&self.bits.to_be_bytes(), |blocks| {
-            blocks.iter().for_each(|block| compress256(h, block));
-        });
-        write_words(&self.h[..], out, |[word]: [u32; 1]| word.to_be_bytes());
-        *self.h = iv.map(|word| [word]);
+        self.buffer
+            .finish(&self.bits.to_be_bytes(), |blocks| compress256(h, blocks));
+        write_words(&self.h[..], out, u32::to_be_bytes);
+        *self.h = iv;
         self.bits = 0;
     }
 }
@@ -240,138 +236,215 @@ impl State512 {
     fn update(&mut self, data: &[u8]) {
         self.bits = self.bits.wrapping_add((data.len() as u128) * 8);
         let h = &mut self.h;
-        self.buffer.update(data, |blocks| {
-            blocks.iter().for_each(|block| compress512(h, block))
-        });
+        self.buffer.update(data, |blocks| compress512(h, blocks));
     }
 
     /// Pads the message, writes the first `out.len()` bytes of the chaining
     /// value (at most 64), and starts over from `iv`.
     fn finish(&mut self, out: &mut [u8], iv: [u64; 8]) {
         let h = &mut self.h;
-        self.buffer.finish(&self.bits.to_be_bytes(), |blocks| {
-            blocks.iter().for_each(|block| compress512(h, block));
-        });
+        self.buffer
+            .finish(&self.bits.to_be_bytes(), |blocks| compress512(h, blocks));
         write_words(&self.h[..], out, u64::to_be_bytes);
         *self.h = iv;
         self.bits = 0;
     }
 }
 
-/// The stack the one-lane compression uses below [`compress256`], in 64-bit
-/// words: one and a half times the 348 bytes a release build on x86-64
-/// reaches (return address, saved registers, frame, and the red zone below
-/// it).
-const COMPRESS256_STACK_WORDS: usize = 66;
+/// The stack [`compress256`] uses below it for blocks it compresses one at a
+/// time, in 64-bit words: one and a half times the 376 bytes a release build
+/// on x86-64 reaches (return addresses, saved registers, frames, and the red
+/// zone below them), and the 356 of an x86-64-v3 build.
+const COMPRESS256_STACK_WORDS: usize = 71;
 
-/// The stack [`rounds512`] uses below [`compress512`], in 64-bit words: one
-/// and a half times the 424 bytes a release build on x86-64 reaches (return
-/// address, saved registers, frame, and the red zone below it).
-const COMPRESS512_STACK_WORDS: usize = 80;
+/// The stack [`compress256`] uses below it when it schedules
+/// [`sha256::LANES`] blocks at once, in 64-bit words: one and a half times
+/// the 1,928 bytes a release build on x86-64 reaches with four lanes, and
+/// the 4,476 bytes an x86-64-v3 build reaches with eight.
+const LANES256_STACK_WORDS: usize = if cfg!(target_feature = "avx2") {
+    840
+} else {
+    362
+};
 
-/// One SHA-256 block, through the one-lane compression of [`sha256`],
-/// whose message schedule runs in place in the 16 block words. The words
-/// are wiped when they go out of scope, and the compression runs under a
-/// stack wipe, which clears the working variables and schedule words it
-/// spills, so no word of the block stays behind on the stack. Out of line,
-/// so the constant-time scan (scripts/ct-scans/hash-cores.scan) roots it.
+/// The stack [`compress512`] uses below it for blocks it compresses one at a
+/// time, in 64-bit words: one and a half times the 448 bytes an x86-64-v3
+/// release build reaches, and the 432 of the default build.
+const COMPRESS512_STACK_WORDS: usize = 84;
+
+/// The stack [`compress512`] uses below it when it schedules [`LANES512`]
+/// blocks at once, in 64-bit words: one and a half times the 3,208 bytes an
+/// x86-64-v3 build reaches with four lanes. Builds without AVX2 never take
+/// that path.
+const LANES512_STACK_WORDS: usize = 602;
+
+/// The SHA-256 blocks of one message, in order, through [`sha256`]: under a
+/// stack wipe, which clears the working variables and schedule words the
+/// compression spills, so no word of a block stays behind on the stack.
+/// With [`sha256::LANES`] blocks or more and more than one lane, the
+/// schedules of that many blocks are computed at once, and the wipe covers
+/// them. Out of line, so the
+/// constant-time scan (scripts/ct-scans/hash-cores.scan) roots it.
 #[inline(never)]
-fn compress256(h: &mut [[u32; 1]; 8], block: &[u8; 64]) {
-    let mut words = Zeroizing::new([[0u32; 1]; 16]);
-    for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
-        *word = [u32::from_be_bytes(*bytes)];
+fn compress256(h: &mut [u32; 8], blocks: &[[u8; 64]]) {
+    if sha256::LANES == 1 || blocks.len() < sha256::LANES {
+        wiping_stack::<COMPRESS256_STACK_WORDS, _>(|| {
+            blocks
+                .iter()
+                .for_each(|block| sha256::compress_block(h, block));
+        });
+    } else {
+        wiping_stack::<LANES256_STACK_WORDS, _>(|| {
+            sha256::compress_blocks::<{ sha256::LANES }>(h, blocks);
+        });
     }
-    wiping_stack::<COMPRESS256_STACK_WORDS, _>(|| sha256::compress(h, &mut words));
 }
 
-/// One SHA-512 block, through [`rounds512`] under a stack wipe. The
+/// How many blocks of one message SHA-512 schedules at once: four, one per
+/// 64-bit lane of an AVX2 register, where the build has AVX2, and one
+/// otherwise. Without AVX2 the vectors are SSE2's, two lanes wide with no
+/// rotate, and computing the schedule in the rounds that read it, one block
+/// at a time, took 1.07 to 1.13 times less time than two or four lanes.
+const LANES512: usize = if cfg!(target_feature = "avx2") { 4 } else { 1 };
+
+/// The SHA-512 blocks of one message, in order, under a stack wipe: the
 /// compression spills its working variables, among them the chaining value
 /// it starts from, which in HMAC and HKDF is a keyed state, and keeps the
-/// block's words in its frame; the wipe clears both, so no word of the block
-/// or the state stays behind on the stack. Out of line, so the constant-time
+/// block's words in its frame; the wipe clears both, so no word of a block
+/// or the state stays behind on the stack. With [`LANES512`] blocks or more
+/// and more than one lane, the schedules of that many blocks are computed
+/// at once, and the wipe covers them. Out of line, so the constant-time
 /// scan (scripts/ct-scans/hash-cores.scan) roots it.
 #[inline(never)]
-fn compress512(h: &mut [u64; 8], block: &[u8; 128]) {
-    wiping_stack::<COMPRESS512_STACK_WORDS, _>(|| {
-        let mut words = [0u64; 16];
-        for (word, bytes) in words.iter_mut().zip(block.as_chunks::<8>().0) {
-            *word = u64::from_be_bytes(*bytes);
+fn compress512(h: &mut [u64; 8], blocks: &[[u8; 128]]) {
+    if LANES512 == 1 || blocks.len() < LANES512 {
+        wiping_stack::<COMPRESS512_STACK_WORDS, _>(|| {
+            blocks.iter().for_each(|block| compress_block512(h, block));
+        });
+    } else {
+        wiping_stack::<LANES512_STACK_WORDS, _>(|| {
+            let (groups, rest) = blocks.as_chunks::<LANES512>();
+            groups.iter().for_each(|group| lanes512(h, group));
+            rest.iter().for_each(|block| compress_block512(h, block));
+        });
+    }
+}
+
+/// One SHA-512 block (FIPS 180-4 section 6.4.2), with the message schedule
+/// run in place in the block's 16 words, as [`sha256::compress`] runs
+/// SHA-256's: W_t replaces W_{t-16}, which no later round reads, in the
+/// round that reads it.
+fn compress_block512(h: &mut [u64; 8], block: &[u8; 128]) {
+    let mut w = [0u64; 16];
+    for (word, bytes) in w.iter_mut().zip(block.as_chunks::<8>().0) {
+        *word = u64::from_be_bytes(*bytes);
+    }
+    rounds512(h, |t| {
+        let j = t % 16;
+        if t >= 16 {
+            w[j] = w[j]
+                .wrapping_add(small_sigma0(w[(j + 1) % 16]))
+                .wrapping_add(w[(j + 9) % 16])
+                .wrapping_add(small_sigma1(w[(j + 14) % 16]));
         }
-        rounds512(h, &mut words);
+        w[j].wrapping_add(K512[t])
     });
 }
 
-/// The SHA-512 compression (FIPS 180-4 section 6.4.2) of the block whose
-/// 16 big-endian words are `w`, for [`compress512`] to run under its stack
-/// wipe. The message schedule runs in place in `w`, as [`sha256::compress`]
-/// runs SHA-256's, which keeps the frame, and so the wipe, small: word W_t
-/// replaces W_{t-16}, which no later round reads, so `w` is overwritten.
-fn rounds512(h: &mut [u64; 8], w: &mut [u64; 16]) {
+/// `L` consecutive SHA-512 blocks of one message: the schedules of all `L`
+/// first, lane `i` holding block `i`, so that each step is one operation on
+/// `L` lanes, which the compiler vectorizes; then each block's rounds, in
+/// order. The schedules do not depend on the chaining value, so they can
+/// run ahead of it.
+fn lanes512<const L: usize>(h: &mut [u64; 8], blocks: &[[u8; 128]; L]) {
+    let mut w = [[0u64; L]; 16];
+    for (lane, block) in blocks.iter().enumerate() {
+        for (row, bytes) in w.iter_mut().zip(block.as_chunks::<8>().0) {
+            row[lane] = u64::from_be_bytes(*bytes);
+        }
+    }
+    let mut wk = [[0u64; L]; 80];
+    // The loop over the lanes holds every step written out, so it is the
+    // innermost loop, the one the compiler vectorizes.
+    for lane in 0..L {
+        macro_rules! step {
+            ($t:expr) => {{
+                let j = $t % 16;
+                if $t >= 16 {
+                    w[j][lane] = w[j][lane]
+                        .wrapping_add(small_sigma0(w[(j + 1) % 16][lane]))
+                        .wrapping_add(w[(j + 9) % 16][lane])
+                        .wrapping_add(small_sigma1(w[(j + 14) % 16][lane]));
+                }
+                wk[$t][lane] = w[j][lane].wrapping_add(K512[$t]);
+            }};
+        }
+        macro_rules! sixteen_steps {
+            ($($t:expr),*) => {$(
+                step!($t); step!($t + 1); step!($t + 2); step!($t + 3);
+                step!($t + 4); step!($t + 5); step!($t + 6); step!($t + 7);
+                step!($t + 8); step!($t + 9); step!($t + 10); step!($t + 11);
+                step!($t + 12); step!($t + 13); step!($t + 14); step!($t + 15);
+            )*};
+        }
+        sixteen_steps!(0, 16, 32, 48, 64);
+    }
+    // Block `lane`'s rounds read its column of the schedules.
+    (0..L).for_each(|lane| rounds512(h, |t| wk[t][lane]));
+}
+
+/// sigma_0 of SHA-512's message schedule (FIPS 180-4 section 4.1.3).
+fn small_sigma0(x: u64) -> u64 {
+    x.rotate_right(1) ^ x.rotate_right(8) ^ (x >> 7)
+}
+
+/// sigma_1 of SHA-512's message schedule (FIPS 180-4 section 4.1.3).
+fn small_sigma1(x: u64) -> u64 {
+    x.rotate_right(19) ^ x.rotate_right(61) ^ (x >> 6)
+}
+
+/// The 80 rounds of FIPS 180-4 section 6.4.2 step 3 on `h`, and the
+/// chaining value's update of step 4, where `kw(t)` is W_t + K_t and is
+/// called once per round, in order.
+///
+/// Sigma_1(e) = ROTR^14(e) ^ ROTR^18(e) ^ ROTR^41(e) is computed as
+/// ROTR^14(ROTR^4(ROTR^23(e) ^ e) ^ e), and Sigma_0 the same way, which
+/// takes two copies of the word fewer on x86-64 without BMI2. Maj is
+/// ((a ^ b) & (b ^ c)) ^ b, the same value on every input as section 4.1.3's
+/// form, and the next round's b ^ c is this round's a ^ b.
+#[inline(always)]
+fn rounds512(h: &mut [u64; 8], mut kw: impl FnMut(usize) -> u64) {
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *h;
-    // Round t of section 6.4.2 step 3, with the variables named in their
-    // roles for that round: the eight rotate through the roles instead of
-    // moving, so eight rounds bring them back.
+    // Round t, with the variables named in their roles for that round: the
+    // eight rotate through the roles instead of moving, so eight rounds
+    // bring them back.
     macro_rules! round {
-        ($t:expr, $w:expr, $a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident) => {{
-            let big_s1 = $e.rotate_right(14) ^ $e.rotate_right(18) ^ $e.rotate_right(41);
-            let ch = ($e & $f) ^ (!$e & $g);
+        ($t:expr, $a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident) => {{
+            let big_s1 = (($e.rotate_right(23) ^ $e).rotate_right(4) ^ $e).rotate_right(14);
+            let ch = (($f ^ $g) & $e) ^ $g;
             let t1 = $h
-                .wrapping_add(big_s1)
+                .wrapping_add(kw($t))
                 .wrapping_add(ch)
-                .wrapping_add(K512[$t])
-                .wrapping_add($w);
-            let big_s0 = $a.rotate_right(28) ^ $a.rotate_right(34) ^ $a.rotate_right(39);
-            let maj = ($a & $b) ^ ($a & $c) ^ ($b & $c);
+                .wrapping_add(big_s1);
+            let big_s0 = (($a.rotate_right(5) ^ $a).rotate_right(6) ^ $a).rotate_right(28);
+            let maj = (($a ^ $b) & ($b ^ $c)) ^ $b;
             $d = $d.wrapping_add(t1);
             $h = t1.wrapping_add(big_s0).wrapping_add(maj);
         }};
     }
-    // W_t for t < 16: the block word itself.
-    macro_rules! word {
-        ($j:literal) => {
-            w[$j]
-        };
+    macro_rules! eight_rounds {
+        ($($t:expr),*) => {$(
+            round!($t, a b c d e f g hh);
+            round!($t + 1, hh a b c d e f g);
+            round!($t + 2, g hh a b c d e f);
+            round!($t + 3, f g hh a b c d e);
+            round!($t + 4, e f g hh a b c d);
+            round!($t + 5, d e f g hh a b c);
+            round!($t + 6, c d e f g hh a b);
+            round!($t + 7, b c d e f g hh a);
+        )*};
     }
-    // W_t for t >= 16 (step 1), written over W_{t-16} at index t mod 16.
-    macro_rules! schedule {
-        ($j:literal) => {{
-            let w15 = w[($j + 1) % 16];
-            let w2 = w[($j + 14) % 16];
-            let s0 = w15.rotate_right(1) ^ w15.rotate_right(8) ^ (w15 >> 7);
-            let s1 = w2.rotate_right(19) ^ w2.rotate_right(61) ^ (w2 >> 6);
-            let next = w[$j]
-                .wrapping_add(s0)
-                .wrapping_add(w[($j + 9) % 16])
-                .wrapping_add(s1);
-            w[$j] = next;
-            next
-        }};
-    }
-    macro_rules! sixteen_rounds {
-        ($first:expr, $w:ident) => {
-            round!($first, $w!(0), a b c d e f g hh);
-            round!($first + 1, $w!(1), hh a b c d e f g);
-            round!($first + 2, $w!(2), g hh a b c d e f);
-            round!($first + 3, $w!(3), f g hh a b c d e);
-            round!($first + 4, $w!(4), e f g hh a b c d);
-            round!($first + 5, $w!(5), d e f g hh a b c);
-            round!($first + 6, $w!(6), c d e f g hh a b);
-            round!($first + 7, $w!(7), b c d e f g hh a);
-            round!($first + 8, $w!(8), a b c d e f g hh);
-            round!($first + 9, $w!(9), hh a b c d e f g);
-            round!($first + 10, $w!(10), g hh a b c d e f);
-            round!($first + 11, $w!(11), f g hh a b c d e);
-            round!($first + 12, $w!(12), e f g hh a b c d);
-            round!($first + 13, $w!(13), d e f g hh a b c);
-            round!($first + 14, $w!(14), c d e f g hh a b);
-            round!($first + 15, $w!(15), b c d e f g hh a);
-        };
-    }
-    sixteen_rounds!(0, word);
-    sixteen_rounds!(16, schedule);
-    sixteen_rounds!(32, schedule);
-    sixteen_rounds!(48, schedule);
-    sixteen_rounds!(64, schedule);
+    eight_rounds!(0, 8, 16, 24, 32, 40, 48, 56, 64, 72);
     for (word, value) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
         *word = word.wrapping_add(value);
     }
@@ -395,6 +468,10 @@ macro_rules! sha2 {
         }
 
         impl Default for $name {
+            /// Out of line, so the constant-time scan
+            /// (scripts/ct-scans/hash.scan) roots it: SLH-DSA writes a fresh
+            /// state into secret memory with it.
+            #[inline(never)]
             fn default() -> Self {
                 Self($state::new($iv))
             }
@@ -481,11 +558,12 @@ mod tests {
 
     use super::{
         SHA224_IV, SHA256_IV, SHA384_IV, SHA512_224_IV, SHA512_256_IV, SHA512_IV, Sha224, Sha256,
-        Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256, State256, State512, compress256,
-        compress512,
+        Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256, State256, State512, compress_block512,
+        compress256, compress512, lanes512,
     };
     use crate::Digest;
     use crate::block::write_words;
+    use crate::sha256;
 
     /// The SHA-512/t initial value per FIPS 180-4 section 5.3.6: SHA-512 of
     /// the name "SHA-512/t", computed from SHA-512's initial value with each
@@ -526,20 +604,24 @@ mod tests {
         padded
     }
 
+    /// The digest of `message` from its padded blocks, compressed one at a
+    /// time by the one-block compression, [`sha256::compress_block`].
     fn reference_256(iv: [u32; 8], message: &[u8], out_len: usize) -> Vec<u8> {
-        let mut h = iv.map(|word| [word]);
+        let mut h = iv;
         for block in padded(message, 64, 8).as_chunks::<64>().0 {
-            compress256(&mut h, block);
+            sha256::compress_block(&mut h, block);
         }
         let mut out = alloc::vec![0u8; out_len];
-        write_words(&h, &mut out, |[word]: [u32; 1]| word.to_be_bytes());
+        write_words(&h, &mut out, u32::to_be_bytes);
         out
     }
 
+    /// The digest of `message` from its padded blocks, compressed one at a
+    /// time by [`compress_block512`].
     fn reference_512(iv: [u64; 8], message: &[u8], out_len: usize) -> Vec<u8> {
         let mut h = iv;
         for block in padded(message, 128, 16).as_chunks::<128>().0 {
-            compress512(&mut h, block);
+            compress_block512(&mut h, block);
         }
         let mut out = alloc::vec![0u8; out_len];
         write_words(&h, &mut out, u64::to_be_bytes);
@@ -579,6 +661,54 @@ mod tests {
         check_padding::<Sha512_256>(|m| reference_512(SHA512_256_IV, m, 32));
     }
 
+    /// Hashes messages of every whole number of blocks up to three groups of
+    /// lanes, with a few bytes more, in one update, so that the blocks reach
+    /// the compression together, and compares each with `reference`, which
+    /// compresses one block at a time.
+    fn check_many_blocks<D: Digest>(lanes: usize, reference: impl Fn(&[u8]) -> Vec<u8>) {
+        let message: Vec<u8> = (0..(3 * lanes + 1) * D::BLOCK_LEN + 7)
+            .map(|i| (i * 131 + 11) as u8)
+            .collect();
+        let mut out = D::ZEROED_OUTPUT;
+        for blocks in 0..=3 * lanes + 1 {
+            for extra in [0, 7] {
+                let len = blocks * D::BLOCK_LEN + extra;
+                let mut state = D::default();
+                state.update(&message[..len]);
+                state.finalize_into(&mut out);
+                assert_eq!(out.as_ref(), reference(&message[..len]), "{len} bytes");
+            }
+        }
+    }
+
+    #[test]
+    fn many_blocks_in_one_update_hash_as_one_block_at_a_time() {
+        check_many_blocks::<Sha224>(sha256::LANES, |m| reference_256(SHA224_IV, m, 28));
+        check_many_blocks::<Sha256>(sha256::LANES, |m| reference_256(SHA256_IV, m, 32));
+        check_many_blocks::<Sha384>(4, |m| reference_512(SHA384_IV, m, 48));
+        check_many_blocks::<Sha512>(4, |m| reference_512(SHA512_IV, m, 64));
+    }
+
+    /// The four-lane SHA-512 schedule, which only an AVX2 build takes for
+    /// the digests, against one block at a time, from a state that is not
+    /// the initial value.
+    #[test]
+    fn four_sha512_blocks_scheduled_at_once_compress_as_one_at_a_time() {
+        let message: Vec<u8> = (0..4 * 128).map(|i| (i * 167 + 5) as u8).collect();
+        let blocks: &[[u8; 128]; 4] = message.as_chunks::<128>().0.try_into().expect("four");
+        let start = SHA512_IV.map(|word| word.rotate_left(17) ^ 0x0123_4567_89ab_cdef);
+        let mut expected = start;
+        blocks
+            .iter()
+            .for_each(|block| compress_block512(&mut expected, block));
+        let mut got = start;
+        lanes512(&mut got, blocks);
+        assert_eq!(got, expected);
+        let mut through_entry = start;
+        compress512(&mut through_entry, blocks);
+        assert_eq!(through_entry, expected);
+    }
+
     #[test]
     fn sha256_length_counter_wraps_past_two_to_the_sixty_four_bits() {
         let mut state = State256::new(SHA256_IV);
@@ -595,10 +725,10 @@ mod tests {
         let mut block = [0u8; 64];
         block[0] = 0x80;
         block[56..].copy_from_slice(&largest.to_be_bytes());
-        let mut h = SHA256_IV.map(|word| [word]);
-        compress256(&mut h, &block);
+        let mut h = SHA256_IV;
+        compress256(&mut h, &[block]);
         let mut expected = [0u8; 32];
-        write_words(&h, &mut expected, |[word]: [u32; 1]| word.to_be_bytes());
+        write_words(&h, &mut expected, u32::to_be_bytes);
         let mut out = [0u8; 32];
         sha.finalize_into(&mut out);
         assert_eq!(out, expected);
@@ -629,7 +759,7 @@ mod tests {
         block[0] = 0x80;
         block[112..].copy_from_slice(&largest.to_be_bytes());
         let mut h = SHA512_IV;
-        compress512(&mut h, &block);
+        compress512(&mut h, &[block]);
         let mut expected = [0u8; 64];
         write_words(&h, &mut expected, u64::to_be_bytes);
         let mut out = [0u8; 64];
