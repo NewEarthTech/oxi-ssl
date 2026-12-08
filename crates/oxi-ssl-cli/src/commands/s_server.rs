@@ -808,8 +808,9 @@ fn prepare(
         )?);
     }
     drop(dpassphrase);
+    // The oracle loads no second certificate under -nocert.
     let mut second = None;
-    if request.servername.is_some() {
+    if request.servername.is_some() && !request.nocert {
         let cert = request.cert2.unwrap_or(b"server2.pem");
         let key = request.key2.unwrap_or(cert);
         second = Some(identity(

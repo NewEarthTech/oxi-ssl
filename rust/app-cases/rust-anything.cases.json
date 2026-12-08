@@ -23029,6 +23029,46 @@
       "digest": "6503d6b3789637f3dce571d434d39dbce0e56f2cc3a3109c99a56b08b576b075",
       "wild": []
     },
+    "s-client-option-fallback-scsv": {
+      "digest": "099c3ed9a8ffe49a7ab53e46b53e0ca471d7d9a23a2b8bf357841d396edcf98f",
+      "wild": []
+    },
+    "s-client-option-grease": {
+      "digest": "27bd17f79f519e85378ddbfd7b66b519148ecd8c11944683f026650f724819f0",
+      "wild": []
+    },
+    "s-client-option-keymatexport": {
+      "digest": "a431b7ef9bac9ae727798a9763c5437ff0b0bd53120681925e54d6a38b1e7d17",
+      "wild": []
+    },
+    "s-client-option-keymatexportlen": {
+      "digest": "0b0c8df23987bea580d201fd836b5f1e6895c91b674409d0a1290c82a700196d",
+      "wild": []
+    },
+    "s-client-option-max-pipelines": {
+      "digest": "3652bd8e28f50beee8523e5d53023a0863eb0df1d6f82dba8c2ced47b6ddc963",
+      "wild": []
+    },
+    "s-client-option-max-send-frag": {
+      "digest": "bd343aa1e01dea0ee4ae0de02d7739ef1c8b42f2871137a4b9323c4b8003e53d",
+      "wild": []
+    },
+    "s-client-option-maxfraglen": {
+      "digest": "e008c421f6d4d4a683f1a28aa3cb31a5f5ba389e432084fec94a94c86e930252",
+      "wild": []
+    },
+    "s-client-option-read-buf": {
+      "digest": "8972e61ae4ec977843c4a186cb1cbe7e87d528f65949cda1ed58aaa7d6326070",
+      "wild": []
+    },
+    "s-client-option-record-padding": {
+      "digest": "8a21228ec6f7f8df76ebf21c6962b1deacb5e509eaa5312a961e69893c8f65c1",
+      "wild": []
+    },
+    "s-client-option-split-send-frag": {
+      "digest": "c958f38d0dd41bf7f98ebed54974ab0bcb035917609fc418c471ece130c790e7",
+      "wild": []
+    },
     "s-client-pass-bad": {
       "digest": "7821c744d84e826656e79f239be74cc175b3be32d19ee5e2a3cadc1c956e8541",
       "wild": []
@@ -23249,6 +23289,58 @@
       "digest": "b61549ddc3a53621f0fb048b2284da2e6416ed924888ed70585020b4b833364b",
       "wild": []
     },
+    "s-server-option-dcert": {
+      "digest": "66700215b702626d86a97014d49ad88e51eda9fd5a3e9811cd0b54bf277e4c79",
+      "wild": []
+    },
+    "s-server-option-dcert-chain": {
+      "digest": "340ab6d74c9554be0c30d47a87804554310845fe61ec27d949e0488f32e7a254",
+      "wild": []
+    },
+    "s-server-option-dcertform": {
+      "digest": "a287fe5a44a57e712054709bcd7e7c166a226e820744cb7985780d448fdcedc7",
+      "wild": []
+    },
+    "s-server-option-dkey": {
+      "digest": "2bf008d4b029730cf21840c6c09e7e8603745d2a74a9983a01a20fd38087904d",
+      "wild": []
+    },
+    "s-server-option-dkeyform": {
+      "digest": "eb8365b22efd2ab9bdb9b92142e0e6983ec766d29be54d2ac090c7161774bbc5",
+      "wild": []
+    },
+    "s-server-option-dpass": {
+      "digest": "a54b4d3823a71ef91b1ed0fe7885938b42e99c7c69deb0504f90c29c70e47a3a",
+      "wild": []
+    },
+    "s-server-option-keymatexport": {
+      "digest": "fc422cddd978da4819c4780943fe786317582a1b88f224de0858e8b40c0027d8",
+      "wild": []
+    },
+    "s-server-option-keymatexportlen": {
+      "digest": "6c399ea3f65a87fa89770a8837e0d406cb80ad51e5635e30097d048aff0300fe",
+      "wild": []
+    },
+    "s-server-option-max-pipelines": {
+      "digest": "a6179fbf6d8ab48d2c57b8b89b152be5e22921e6a68c96fa6ff85d931f031f6d",
+      "wild": []
+    },
+    "s-server-option-max-send-frag": {
+      "digest": "a8922e0a9ac4c4c62003dc0139b8944b36f5b2a6e29c5741d492959df243abdc",
+      "wild": []
+    },
+    "s-server-option-read-buf": {
+      "digest": "0252d3a211334c4a2378d1e7c8c2340e525e9f1e9b8aa72d29cc0a5c60c7b527",
+      "wild": []
+    },
+    "s-server-option-record-padding": {
+      "digest": "7ee4758b32023271a82401070b965939f6daa599d9f422690e0f2d1fe95febe0",
+      "wild": []
+    },
+    "s-server-option-split-send-frag": {
+      "digest": "ca7777f5df361f501546856ef4dc5a850db24a431453d602a7fa5557b0e4ad24",
+      "wild": []
+    },
     "s-server-pass-bad": {
       "digest": "5930f9e648709527810666c3211d6ea9205a5ed3b2ff8e0654cd7c9c14be615a",
       "wild": []
@@ -23263,6 +23355,10 @@
     },
     "s-server-purpose-bad": {
       "digest": "14305ebb7ac03429d54b04446514b4b9776fb546b170b3c7e2abda1caf9593b2",
+      "wild": []
+    },
+    "s-server-servername-fatal": {
+      "digest": "e674d697f9726bfa47b51503b42bdefd72bb74e7a1321a39baee8287e3eb7a04",
       "wild": []
     },
     "s-server-sigalgs-bad": {

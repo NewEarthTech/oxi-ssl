@@ -1,0 +1,4 @@
+s_server: Bad format "XYZ"
+s_server: Invalid format "XYZ" for option -dcertform
+s_server: Use -help for summary.
+[..]
