@@ -223,7 +223,13 @@
     "cms-data-out-not-data": [
       "stderr"
     ],
+    "cms-decrypt-cofactor-wrong-key": [
+      "stderr"
+    ],
     "cms-decrypt-crafted-cipher": [
+      "stderr"
+    ],
+    "cms-decrypt-ecb-pwri-wrong": [
       "stderr"
     ],
     "cms-decrypt-kari-wrong-key": [
@@ -253,10 +259,34 @@
     "cms-decrypt-wrong-kind": [
       "stderr"
     ],
+    "cms-digest-bad-hex": [
+      "stderr"
+    ],
+    "cms-digest-before-signer": [
+      "stderr"
+    ],
+    "cms-digest-empty": [
+      "stderr"
+    ],
+    "cms-digest-noattr": [
+      "stderr"
+    ],
+    "cms-digest-odd": [
+      "stderr"
+    ],
     "cms-digest-verify-not-digested": [
       "stderr"
     ],
     "cms-econtent-type-bad": [
+      "stderr"
+    ],
+    "cms-encrypt-cofactor-mode-1-kem": [
+      "stderr"
+    ],
+    "cms-encrypt-cofactor-mode-1-rsa": [
+      "stderr"
+    ],
+    "cms-encrypt-cofactor-mode-1-x25519": [
       "stderr"
     ],
     "cms-encrypt-kdf-unknown": [
@@ -286,10 +316,37 @@
     "cms-md-unknown": [
       "stderr"
     ],
+    "cms-originator": [
+      "stderr"
+    ],
+    "cms-originator-own": [
+      "stderr"
+    ],
+    "cms-originator-p384": [
+      "stderr"
+    ],
+    "cms-originator-rsa": [
+      "stderr"
+    ],
     "cms-out-unwritable": [
       "stderr"
     ],
     "cms-rand-missing": [
+      "stderr"
+    ],
+    "cms-receipt-request-print-failed": [
+      "stderr"
+    ],
+    "cms-resign-enveloped": [
+      "stderr"
+    ],
+    "cms-resign-keyopt": [
+      "stderr"
+    ],
+    "cms-resign-no-matching-digest": [
+      "stderr"
+    ],
+    "cms-resign-two-second-refused": [
       "stderr"
     ],
     "cms-secretkey-bad-hex": [
@@ -305,6 +362,36 @@
       "stderr"
     ],
     "cms-sign-passin": [
+      "stderr"
+    ],
+    "cms-sign-pss-mgf1-bogus": [
+      "stderr"
+    ],
+    "cms-sign-pss-mgf1-md5": [
+      "stderr"
+    ],
+    "cms-sign-pss-saltlen-bad": [
+      "stderr"
+    ],
+    "cms-sign-pss-saltlen-before-pss": [
+      "stderr"
+    ],
+    "cms-sign-pss-saltlen-ec": [
+      "stderr"
+    ],
+    "cms-sign-pss-saltlen-too-long": [
+      "stderr"
+    ],
+    "cms-sign-pss-saltlen-without-pss": [
+      "stderr"
+    ],
+    "cms-sign-receipt": [
+      "stderr"
+    ],
+    "cms-sign-receipt-enveloped": [
+      "stderr"
+    ],
+    "cms-sign-receipt-first-signer-asks-nothing": [
       "stderr"
     ],
     "cms-sign-rsa-keyopt-bad": [
@@ -373,6 +460,12 @@
     "cms-verify-hostname": [
       "stderr"
     ],
+    "cms-verify-nochain": [
+      "stderr"
+    ],
+    "cms-verify-nochain-certfile": [
+      "stderr"
+    ],
     "cms-verify-not-der": [
       "stderr"
     ],
@@ -397,10 +490,64 @@
     "cms-verify-p256-tls": [
       "stderr"
     ],
+    "cms-verify-partial-all-fail": [
+      "stderr"
+    ],
+    "cms-verify-partial-bad-content": [
+      "stderr"
+    ],
+    "cms-verify-partial-cades": [
+      "stderr"
+    ],
+    "cms-verify-partial-not-found": [
+      "stderr"
+    ],
+    "cms-verify-partial-one-fails": [
+      "stderr"
+    ],
+    "cms-verify-partial-untrusted": [
+      "stderr"
+    ],
+    "cms-verify-pem-certificate": [
+      "stderr"
+    ],
+    "cms-verify-policy": [
+      "stderr"
+    ],
     "cms-verify-policy-bad": [
       "stderr"
     ],
+    "cms-verify-policy-explicit": [
+      "stderr"
+    ],
     "cms-verify-purpose-encrypt": [
+      "stderr"
+    ],
+    "cms-verify-receipt": [
+      "stderr"
+    ],
+    "cms-verify-receipt-ed25519": [
+      "stderr"
+    ],
+    "cms-verify-receipt-enveloped": [
+      "stderr"
+    ],
+    "cms-verify-receipt-no-content": [
+      "stderr"
+    ],
+    "cms-verify-receipt-not-receipt": [
+      "stderr"
+    ],
+    "cms-verify-receipt-other-message": [
+      "stderr"
+    ],
+    "cms-verify-receipt-unreadable": [
+      "stderr"
+    ],
+    "cms-verify-receipt-untrusted": [
+      "stderr"
+    ],
+    "cms-verify-receipt-wrong-form": [
       "stderr"
     ],
     "cms-verify-retcode-content": [
@@ -4019,6 +4166,9 @@
     "smime-encrypt-ec-refused": [
       "stderr"
     ],
+    "smime-pk7out-pem-cms-label": [
+      "stderr"
+    ],
     "smime-sign-ed25519-refused": [
       "stderr"
     ],
@@ -4037,7 +4187,19 @@
     "smime-verify-nocerts-certfile": [
       "stderr"
     ],
+    "smime-verify-nochain": [
+      "stderr"
+    ],
     "smime-verify-nointern": [
+      "stderr"
+    ],
+    "smime-verify-pem-cms-label": [
+      "stderr"
+    ],
+    "smime-verify-pem-not-pem": [
+      "stderr"
+    ],
+    "smime-verify-policy": [
       "stderr"
     ],
     "smime-verify-untrusted": [
@@ -10095,6 +10257,175 @@
     "cms-encrypt-recip-before-encrypt",
     "cms-verify-retcode-signer-not-found",
     "cms-verify-retcode-not-signed",
+    "cms-receipt-request-print",
+    "cms-receipt-request-print-all",
+    "cms-receipt-request-print-first",
+    "cms-receipt-request-print-from",
+    "cms-receipt-request-print-to",
+    "cms-receipt-request-print-detached",
+    "cms-receipt-request-print-two-signers",
+    "cms-receipt-request-print-failed",
+    "cms-receipt-request-no-to",
+    "cms-receipt-request-no-to-verify",
+    "cms-sign-receipt",
+    "cms-sign-receipt-rsa",
+    "cms-sign-receipt-smime",
+    "cms-sign-receipt-ed25519-pem",
+    "cms-sign-receipt-keyid-nosmimecap",
+    "cms-sign-receipt-cades-md",
+    "cms-sign-receipt-first-signer-asks-nothing",
+    "cms-sign-receipt-enveloped",
+    "cms-sign-receipt-no-signer",
+    "cms-sign-receipt-no-key",
+    "cms-sign-receipt-two-signers",
+    "cms-sign-receipt-nodetach",
+    "cms-verify-receipt",
+    "cms-verify-receipt-der",
+    "cms-verify-receipt-pem",
+    "cms-verify-receipt-smime",
+    "cms-verify-receipt-wrong-form",
+    "cms-verify-receipt-other-message",
+    "cms-verify-receipt-ed25519",
+    "cms-verify-receipt-untrusted",
+    "cms-verify-receipt-not-receipt",
+    "cms-verify-receipt-no-content",
+    "cms-verify-receipt-enveloped",
+    "cms-verify-receipt-unreadable",
+    "cms-rctform",
+    "cms-rctform-smime",
+    "cms-resign",
+    "cms-resign-multipart",
+    "cms-resign-multipart-der",
+    "cms-resign-detached-der",
+    "cms-resign-content",
+    "cms-resign-no-matching-digest",
+    "cms-resign-noattr",
+    "cms-resign-two",
+    "cms-resign-two-second-refused",
+    "cms-resign-keyopt",
+    "cms-resign-keyid-cades",
+    "cms-resign-nocerts",
+    "cms-resign-certfile-ignored",
+    "cms-resign-enveloped",
+    "cms-resign-no-signer",
+    "cms-resign-receipt-request",
+    "cms-digest-hex",
+    "cms-digest-short",
+    "cms-digest-noattr",
+    "cms-digest-with-in",
+    "cms-digest-nodetach",
+    "cms-digest-stream",
+    "cms-digest-bad-hex",
+    "cms-digest-empty",
+    "cms-digest-odd",
+    "cms-digest-rsa-pem",
+    "cms-digest-two-signers",
+    "cms-digest-p256",
+    "cms-digest-with-verify",
+    "cms-digest-before-signer",
+    "cms-digest-receipt-request",
+    "cms-verify-partial",
+    "cms-verify-partial-multi",
+    "cms-verify-partial-all-fail",
+    "cms-verify-partial-not-found",
+    "cms-verify-partial-cert",
+    "cms-verify-partial-retcode",
+    "cms-verify-partial-no-attr-verify",
+    "cms-verify-partial-nosigs",
+    "cms-verify-partial-no-content-verify",
+    "cms-verify-partial-bad-content",
+    "cms-verify-partial-purpose",
+    "cms-verify-partial-noverify",
+    "cms-verify-partial-signer",
+    "cms-verify-partial-badsig",
+    "cms-verify-partial-badsig-print",
+    "cms-verify-partial-one-fails",
+    "cms-verify-partial-untrusted",
+    "cms-verify-partial-cades",
+    "cms-originator",
+    "cms-originator-own",
+    "cms-originator-rsa",
+    "cms-originator-p384",
+    "cms-originator-ktri",
+    "cms-originator-missing",
+    "cms-originator-after-recip",
+    "cms-originator-encrypt",
+    "smime-verify-nochain",
+    "smime-verify-nochain-certfile",
+    "cms-verify-nochain",
+    "cms-verify-nochain-certfile",
+    "cms-print-nameopt",
+    "cms-print-nameopt-oneline",
+    "cms-print-nameopt-compat",
+    "cms-print-nameopt-rfc2253",
+    "cms-print-nameopt-oneline-esc-msb",
+    "cms-print-nameopt-sep-multiline-space-eq",
+    "cms-print-nameopt-lname-nofname",
+    "cms-print-nameopt-recipients",
+    "pkcs7-print",
+    "pkcs7-print-signed",
+    "pkcs7-print-detached",
+    "pkcs7-print-noattr",
+    "pkcs7-print-enveloped",
+    "pkcs7-print-data",
+    "pkcs7-print-digested",
+    "pkcs7-print-encrypted",
+    "pkcs7-print-crl",
+    "pkcs7-print-empty",
+    "pkcs7-print-print-certs",
+    "pkcs7-print-other-content",
+    "pkcs7-print-receipt",
+    "pkcs7-print-smime-enveloped",
+    "cms-decrypt-camellia128",
+    "cms-decrypt-camellia256",
+    "cms-decrypt-camellia128-ecb",
+    "cms-decrypt-aes128-ecb",
+    "cms-decrypt-camellia-kari",
+    "cms-decrypt-camellia-kek",
+    "cms-decrypt-camellia-pwri",
+    "cms-decrypt-ecb-pwri",
+    "cms-decrypt-ecb-pwri-wrong",
+    "cms-print-camellia",
+    "cms-print-ecb-pwri",
+    "cms-decrypt-cofactor",
+    "cms-decrypt-cofactor-sha256",
+    "cms-decrypt-cofactor-p384",
+    "cms-decrypt-cofactor-wrong-key",
+    "cms-encrypt-cofactor-mode-2",
+    "cms-encrypt-cofactor-mode-x",
+    "cms-encrypt-cofactor-mode-1-x25519",
+    "cms-encrypt-cofactor-mode-1-rsa",
+    "cms-encrypt-cofactor-mode-1-kem",
+    "cms-sign-pss-saltlen-0",
+    "cms-sign-pss-saltlen-0-mgf1",
+    "cms-sign-pss-saltlen-0-mgf1-sha1",
+    "cms-sign-pss-saltlen-0-sha384",
+    "cms-sign-pss-key-saltlen-0",
+    "cms-sign-pss-saltlen-too-long",
+    "cms-sign-pss-saltlen-bad",
+    "cms-sign-pss-mgf1-md5",
+    "cms-sign-pss-mgf1-bogus",
+    "cms-sign-pss-saltlen-without-pss",
+    "cms-sign-pss-saltlen-ec",
+    "cms-sign-pss-saltlen-before-pss",
+    "cms-verify-pss-20",
+    "cms-verify-pss-max",
+    "cms-verify-pss-digest",
+    "cms-verify-policy",
+    "cms-verify-policy-explicit",
+    "smime-verify-policy",
+    "cms-verify-nodetach",
+    "cms-cmsout-nodetach",
+    "smime-verify-nodetach",
+    "cms-sign-noout",
+    "cms-encrypt-noout",
+    "cms-resign-noout",
+    "cms-sign-receipt-noout",
+    "cms-data-create-noout",
+    "smime-verify-pem-cms-label",
+    "smime-pk7out-pem-cms-label",
+    "smime-verify-pem-not-pem",
+    "cms-verify-pem-certificate",
     "pkcs12-help",
     "pkcs12-unknown-option",
     "pkcs12-unknown-option-help",
@@ -11609,7 +11940,7 @@
     "asn1parse-der-empty",
     "asn1parse-inform-der",
     "asn1parse-inform-d",
-    "asn1parse-inform-der-6811",
+    "asn1parse-inform-der-6980",
     "asn1parse-inform-pem",
     "asn1parse-inform-p",
     "asn1parse-inform-b",

@@ -1,0 +1,50 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 0
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        keyEncryptionAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        encryptedKey: 
+          0000 - 92 d1 5a 06 1f 24 58 36-b0 11 3e 96 67 27 8f   ..Z..$X6..>.g'.
+          000f - 18 5d d1 0d de 1b 06 8c-71 82 1f 0d 30 c9 92   .]......q...0..
+          001e - 3b 07 d7 64 58 2c e7 22-2f 66 a6 17 5c d6 10   ;..dX,."/f..\..
+          002d - 03 4c b8 40 de 2d 07 a3-6c a5 57 70 0a 57 b2   .L.@.-..l.Wp.W.
+          003c - 12 52 31 2a 00 a8 c1 c5-0d d0 2c ee 63 7f 4c   .R1*......,.c.L
+          004b - 2b e5 7b 35 af a7 f3 33-1d 9b 24 04 00 65 92   +.{5...3..$..e.
+          005a - fa c2 54 22 6b 73 ad f4-41 45 a4 cf 25 66 36   ..T"ks..AE..%f6
+          0069 - a7 b9 80 51 9b 28 12 71-25 4b df d2 f4 75 e6   ...Q.(.q%K...u.
+          0078 - 74 63 4f be 44 98 3b 1a-40 cb 12 94 d8 a2 01   tcO.D.;.@......
+          0087 - c4 c8 50 22 a0 5d 31 24-e7 42 e1 0c e4 c2 9d   ..P".]1$.B.....
+          0096 - a4 31 df e0 72 87 11 e4-f1 d0 5c 72 6c 7d 50   .1..r.....\rl}P
+          00a5 - 88 0e c7 b9 b4 33 d3 f8-b3 83 02 ab 43 f6 83   .....3......C..
+          00b4 - 48 4b e8 c5 3e 39 f9 f6-56 f0 68 5c ce 46 65   HK..>9..V.h\.Fe
+          00c3 - 56 c9 0b 28 c2 82 93 85-e6 cf a2 49 2d ea 59   V..(.......I-.Y
+          00d2 - ea 2f 8c 1f 98 a6 88 04-c0 d1 76 52 fb 8b 70   ./........vR..p
+          00e1 - 83 f5 fc 7e 67 87 90 05-a0 35 0f 7f 33 79 8d   ...~g....5..3y.
+          00f0 - 14 21 a7 43 45 82 dd 51-e7 25 b0 59 0b 9a 5e   .!.CE..Q.%.Y..^
+          00ff - 53                                             S
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: camellia-128-cbc (1.2.392.200011.61.1.1.1.2)
+        parameter: OCTET STRING:
+          0000 - 0b d9 d1 91 a8 dc 94 65-55 86 47 e3 57 b4 6b   .......eU.G.W.k
+          000f - 39                                             9
+      encryptedContent: 
+        0000 - 0b 2c 9c c0 0e e9 1a e9-49 f1 60 39 ec 17 6b   .,......I.`9..k
+        000f - f0 c7 a6 24 db b0 a6 a1-69 ce d5 18 cd c6 ad   ...$....i......
+        001e - 8e c3 5f ac 72 3b 8f fc-d5 19 52 a0 4a 1f c3   .._.r;....R.J..
+        002d - 64 45 7b 1a 89 a5 60 21-c4 5f 26 3c 08 38 39   dE{...`!._&<.89
+        003c - 22 2e 4c 27 99 56 15 fd-7a a2 da 96 af d6 05   ".L'.V..z......
+        004b - 19 31 41 cd a4                                 .1A..
+    unprotectedAttrs:
+      <ABSENT>
+[..]

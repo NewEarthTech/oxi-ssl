@@ -1,0 +1,4 @@
+cms: Bad format "SMIME"; must be one of:  pem der
+cms: Invalid format "SMIME" for option -rctform
+cms: Use -help for summary.
+[..]

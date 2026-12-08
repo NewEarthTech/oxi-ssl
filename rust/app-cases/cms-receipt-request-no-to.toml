@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-sign", "-receipt_request_all"]
+status.code = 1
+fs.sandbox = true

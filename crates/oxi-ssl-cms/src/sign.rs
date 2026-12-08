@@ -11,7 +11,7 @@ use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::{Certificate, CertificateRevocationList};
 
-use crate::algorithm::{self, AlgorithmIdentifier, RsaPadding};
+use crate::algorithm::{self, AlgorithmIdentifier, PssSalt, PssSettings, RsaPadding};
 use crate::attribute::{self, AlgorithmProtection, Attribute, Attributes, SigningCertificate};
 use crate::signed_data::{
     CertificateChoice, CertificateIdentifier, EncapsulatedContentInfo, RevocationInfoChoice,
@@ -39,6 +39,7 @@ pub struct Signer<'a> {
     signing_certificate: bool,
     algorithm_protection: bool,
     padding: RsaPadding,
+    pss: PssSettings,
     signed: Vec<Attribute>,
     unsigned: Vec<Attribute>,
 }
@@ -65,6 +66,7 @@ impl<'a> Signer<'a> {
             signing_certificate: false,
             algorithm_protection: false,
             padding: RsaPadding::Pkcs1v15,
+            pss: PssSettings::default(),
             signed: Vec::new(),
             unsigned: Vec::new(),
         })
@@ -130,6 +132,23 @@ impl<'a> Signer<'a> {
         self
     }
 
+    /// Signs RSASSA-PSS with a salt of `salt` (`-keyopt rsa_pss_saltlen`)
+    /// rather than one as long as the digest. A salt of 0 makes the
+    /// signature deterministic.
+    #[must_use]
+    pub fn pss_salt_length(mut self, salt: PssSalt) -> Self {
+        self.pss.salt = Some(salt);
+        self
+    }
+
+    /// Signs RSASSA-PSS with MGF1 over `digest` (`-keyopt rsa_mgf1_md`)
+    /// rather than the signer's digest.
+    #[must_use]
+    pub fn mgf1_digest(mut self, digest: Digest) -> Self {
+        self.pss.mgf1 = Some(digest);
+        self
+    }
+
     /// Adds a signed attribute of the caller's.
     #[must_use]
     pub fn signed_attribute(mut self, attribute: Attribute) -> Self {
@@ -181,7 +200,8 @@ impl<'a> Signer<'a> {
     ) -> Result<SignerInfo, Error> {
         let digest = self.chosen_digest()?;
         let digest_algorithm = self.digest_algorithm(pkcs7)?;
-        let signature_algorithm = algorithm::signature_algorithm(self.key, digest, self.padding)?;
+        let signature_algorithm =
+            algorithm::signature_algorithm(self.key, digest, self.padding, self.pss)?;
         let sid = CertificateIdentifier::for_certificate(self.certificate, self.by_key_id)?;
         let signed = if self.attributes {
             Some(self.signed_attributes(
@@ -268,7 +288,8 @@ impl<'a> Signer<'a> {
 
 /// The content a signer signs: the content itself, or, for content that
 /// came in pieces, its digests and, when a signer signs without attributes,
-/// the pieces kept.
+/// the pieces kept; or a digest given in place of the content, which every
+/// signer takes as its message digest whatever its digest algorithm.
 #[derive(Clone, Copy)]
 enum Source<'c> {
     Content(&'c [u8]),
@@ -276,6 +297,7 @@ enum Source<'c> {
         digests: &'c [(Digest, Vec<u8>)],
         content: Option<&'c [u8]>,
     },
+    Given(&'c [u8]),
 }
 
 impl Source<'_> {
@@ -288,6 +310,7 @@ impl Source<'_> {
                 .find(|(algorithm, _)| *algorithm == digest)
                 .map(|(_, value)| value.clone())
                 .ok_or(Error::UnsupportedAlgorithm),
+            Self::Given(value) => Ok(value.to_vec()),
         }
     }
 
@@ -296,6 +319,7 @@ impl Source<'_> {
         match self {
             Self::Content(content) => Ok(content),
             Self::Streamed { content, .. } => content.ok_or(Error::NoContent),
+            Self::Given(_) => Err(Error::OperationUnsupported),
         }
     }
 }
@@ -346,6 +370,7 @@ pub struct SignedDataBuilder<'a> {
     crls: Vec<CertificateRevocationList>,
     signer_certificates: bool,
     pkcs7: bool,
+    given_digest: Option<&'a [u8]>,
 }
 
 /// The content is left out, as a builder that encrypts leaves it out.
@@ -360,6 +385,7 @@ impl core::fmt::Debug for SignedDataBuilder<'_> {
             .field("crls", &self.crls)
             .field("signer_certificates", &self.signer_certificates)
             .field("pkcs7", &self.pkcs7)
+            .field("given_digest", &self.given_digest)
             .finish()
     }
 }
@@ -377,6 +403,7 @@ impl<'a> SignedDataBuilder<'a> {
             crls: Vec::new(),
             signer_certificates: true,
             pkcs7: false,
+            given_digest: None,
         }
     }
 
@@ -431,6 +458,27 @@ impl<'a> SignedDataBuilder<'a> {
         self
     }
 
+    /// Signs `digest` in place of the content, as `openssl cms -sign
+    /// -digest` does: each signer's message-digest attribute holds it as
+    /// given, whatever its length and the signer's digest algorithm, and
+    /// the message is detached, since there is no content to carry. A
+    /// signer without attributes signs the content itself, so it fails
+    /// with [`Error::OperationUnsupported`].
+    #[must_use]
+    pub fn message_digest(mut self, digest: &'a [u8]) -> Self {
+        self.given_digest = Some(digest);
+        self.detached = true;
+        self
+    }
+
+    /// The content the signers sign: the builder's, or the digest given.
+    fn source(&self) -> Source<'a> {
+        match self.given_digest {
+            Some(digest) => Source::Given(digest),
+            None => Source::Content(self.content),
+        }
+    }
+
     /// Signs, drawing randomness from `rng`.
     ///
     /// # Errors
@@ -441,7 +489,7 @@ impl<'a> SignedDataBuilder<'a> {
     /// cannot sign under its algorithm, and [`Error::Signing`] when `rng`
     /// fails.
     pub fn sign(&self, rng: &mut dyn Rng) -> Result<ContentInfo, Error> {
-        let signer_infos = self.signer_infos(Source::Content(self.content), Some(rng))?;
+        let signer_infos = self.signer_infos(self.source(), Some(rng))?;
         self.assemble(signer_infos, (!self.detached).then_some(self.content))
     }
 
@@ -454,7 +502,7 @@ impl<'a> SignedDataBuilder<'a> {
     /// generator's, and [`Error::UnsupportedKey`] for an RSA signer, whose
     /// private operation needs a generator for blinding.
     pub fn sign_deterministic(&self) -> Result<ContentInfo, Error> {
-        let signer_infos = self.signer_infos(Source::Content(self.content), None)?;
+        let signer_infos = self.signer_infos(self.source(), None)?;
         self.assemble(signer_infos, (!self.detached).then_some(self.content))
     }
 
@@ -510,7 +558,7 @@ impl<'a> SignedDataBuilder<'a> {
             // What can stop a signer is found now, before any content goes
             // past: its identifier and its signature algorithm.
             CertificateIdentifier::for_certificate(signer.certificate, signer.by_key_id)?;
-            algorithm::signature_algorithm(signer.key, digest, signer.padding)?;
+            algorithm::signature_algorithm(signer.key, digest, signer.padding, signer.pss)?;
             if !digests.iter().any(|(algorithm, _)| *algorithm == digest) {
                 digests.push((digest, Hasher::new(digest)));
             }
@@ -731,6 +779,99 @@ impl ContentInfo {
             choices(certificates.to_vec()),
             crl_choices(crls.to_vec()),
             Vec::new(),
+            false,
+        );
+        finish(&signed)
+    }
+}
+
+impl SignedData {
+    /// The message with `signer` added, as `openssl cms -resign` adds one:
+    /// the SignerInfos already there are kept as they are, and the new one
+    /// copies the message digest of the first of them that signed
+    /// attributes under the same digest, so the content itself is not
+    /// needed. Its certificate is added unless `certificate` is unset
+    /// (`-nocerts`). A signer without attributes gets OpenSSL's empty
+    /// signature, which no verifier accepts.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoMatchingDigest`] when no SignerInfo signed attributes
+    /// under the signer's digest, and those of
+    /// [`SignedDataBuilder::sign`].
+    pub fn resign(
+        &self,
+        signer: &Signer<'_>,
+        certificate: bool,
+        rng: &mut dyn Rng,
+    ) -> Result<ContentInfo, Error> {
+        self.resign_with(signer, certificate, Randomness::Drawn(rng))
+    }
+
+    /// [`SignedData::resign`] with a deterministic signature, as
+    /// [`SignedDataBuilder::sign_deterministic`] signs.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`SignedData::resign`], and [`Error::UnsupportedKey`] for
+    /// an RSA signer.
+    pub fn resign_deterministic(
+        &self,
+        signer: &Signer<'_>,
+        certificate: bool,
+    ) -> Result<ContentInfo, Error> {
+        self.resign_with(signer, certificate, Randomness::Deterministic)
+    }
+
+    fn resign_with(
+        &self,
+        signer: &Signer<'_>,
+        certificate: bool,
+        randomness: Randomness<'_>,
+    ) -> Result<ContentInfo, Error> {
+        let content_type = self.encapsulated_content().content_type().clone();
+        let info = if signer.attributes {
+            let digest = signer.chosen_digest()?;
+            let copied = self
+                .signer_infos()
+                .iter()
+                .filter(|existing| existing.digest_algorithm().digest() == Some(digest))
+                .find_map(|existing| existing.signed_attributes()?.message_digest())
+                .ok_or(Error::NoMatchingDigest)?;
+            signer.sign(&content_type, Source::Given(copied), false, randomness)?
+        } else {
+            SignerInfo::new(
+                CertificateIdentifier::for_certificate(signer.certificate, signer.by_key_id)?,
+                signer.digest_algorithm(false)?,
+                None,
+                algorithm::signature_algorithm(
+                    signer.key,
+                    signer.chosen_digest()?,
+                    signer.padding,
+                    signer.pss,
+                )?,
+                Vec::new(),
+                None,
+            )
+        };
+        let mut digest_algorithms = self.digest_algorithms().to_vec();
+        digest_algorithms.push(info.digest_algorithm().clone());
+        let mut certificates = self.certificate_choices().map(<[_]>::to_vec);
+        if certificate && !self.certificates().any(|held| held == signer.certificate) {
+            certificates
+                .get_or_insert_with(Vec::new)
+                .push(CertificateChoice::Certificate(Box::new(
+                    signer.certificate.clone(),
+                )));
+        }
+        let mut signer_infos = self.signer_infos().to_vec();
+        signer_infos.push(info);
+        let signed = SignedData::assemble(
+            digest_algorithms,
+            self.encapsulated_content().clone(),
+            certificates,
+            self.crl_choices().map(<[_]>::to_vec),
+            signer_infos,
             false,
         );
         finish(&signed)

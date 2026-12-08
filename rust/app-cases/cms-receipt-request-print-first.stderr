@@ -1,0 +1,10 @@
+CMS Verification successful
+Signer 1:
+  Signed Content ID:
+    0000 - 68 85 94 9c e4 22 3b 59-59 f2 ca 15 97 a6 e5 89   h....";YY.......
+    0010 - 38 c0 c5 c1 03 a2 eb 1f-26 3d cf d4 4e 9a 84 7f   8.......&=..N...
+  Receipts From: First Tier
+  Receipts To:
+    email:a@example
+    email:b@example
+[..]

@@ -1,0 +1,10 @@
+CMS Verification successful
+Signer 0: CN = ED25519
+  Verification successful (cert: success, attrs: success, content: success)
+Signer 1: CN = P-256
+  Verification successful (cert: success, attrs: success, content: success)
+Signer 2: CN = RSA
+  Verification successful (cert: success, attrs: success, content: success)
+Signer 3: CN = ML-DSA-44
+  Verification successful (cert: success, attrs: success, content: success)
+[..]

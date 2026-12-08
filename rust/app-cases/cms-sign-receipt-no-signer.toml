@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/all.der", "-no_signing_time"]
+status.code = 2
+fs.sandbox = true
