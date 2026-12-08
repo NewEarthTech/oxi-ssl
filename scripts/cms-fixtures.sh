@@ -64,6 +64,8 @@
 #                    SignerInfos left empty
 #   sign-refused.tsv each signing run the oracle refuses: the file it would
 #                    have written, the arguments, and the first error reason
+#   receipt/,        the signed receipts and the messages of the cms options
+#   options/         that scripts/cms-option-fixtures.sh adds
 #   verdicts.tsv     one line per `openssl cms -verify` run, tab-separated:
 #                    the message, the arguments (paths relative to cms/),
 #                    the verdict (OK, or FAIL and the error reasons joined
@@ -93,6 +95,7 @@ out=$(cd "$out" && pwd)
 
 export OPENSSL_CONF=/dev/null
 export LC_ALL=C
+here=$(cd "$(dirname "$0")" && pwd)
 
 work=$(mktemp -d "$out/.cms-fixtures.XXXXXX")
 cleanup() { if [ -d "$work" ]; then rm -r -- "$work"; fi; }
@@ -1031,6 +1034,9 @@ for m in $(cd "$top" && find other -name 'enveloped-*.der' -o -name 'pkcs7-envel
   esac
 done
 decrypt enc/crafted/cbc-no-content.der -recip certs/RSA.pem -inkey keys/RSA.pem -content enc/crafted/cbc-no-content.bin
+
+# --- Receipts and the options' messages ------------------------------------------
+"$here/cms-option-fixtures.sh" "$oracle" "$top" >> manifest.tsv
 
 # --- Manifest -------------------------------------------------------------------
 log "$top/verdicts.tsv" "openssl cms -verify on every message, one line per run (format in scripts/cms-fixtures.sh)"

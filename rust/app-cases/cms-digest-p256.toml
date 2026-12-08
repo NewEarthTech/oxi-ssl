@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["cms", "-sign", "-signer", "cms/certs/P-256.pem", "-inkey", "cms/keys/P-256.pem", "-digest", "abababababababababababababababababababababababababababababababab", "-keyopt", "nonce-type:1", "-no_signing_time", "-outform", "DER"]
+status.code = 0
+fs.sandbox = true
+binary = true

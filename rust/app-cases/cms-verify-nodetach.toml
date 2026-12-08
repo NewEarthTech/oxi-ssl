@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify", "-nodetach", "-in", "cms/opaque.eml", "-noverify"]
+status.code = 0
+fs.sandbox = true

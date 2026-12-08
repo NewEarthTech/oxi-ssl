@@ -839,13 +839,12 @@ fn choose<'h>(
     )?
     .iter()
     .collect();
-    let groups: CodeSet = read_group_list(
+    let listed = read_group_list(
         extensions
             .get(SUPPORTED_GROUPS)
             .ok_or(Error::MissingExtension)?,
-    )?
-    .iter()
-    .collect();
+    )?;
+    let groups: CodeSet = listed.iter().collect();
     let shares = read_client_shares(extensions.get(KEY_SHARE).ok_or(Error::MissingExtension)?)?;
     check_shares(&shares, &groups)?;
     let share_for = |group: NamedGroup| {
@@ -854,20 +853,9 @@ fn choose<'h>(
             .find(|share| share.group == group.code())
             .map(|share| share.key_exchange)
     };
-    let mutual: Vec<NamedGroup> = config
-        .groups()
-        .iter()
-        .copied()
-        .filter(|group| groups.contains(group.code()))
-        .collect();
     let group = match retry {
         Some(retry) => retry.group,
-        None => mutual
-            .iter()
-            .copied()
-            .find(|&group| share_for(group).is_some())
-            .or_else(|| mutual.first().copied())
-            .ok_or(Error::NoCommonGroup)?,
+        None => choose_group(config, listed.iter(), &groups, &shares)?,
     };
     let alpn = match extensions.get(ALPN) {
         Some(data) if !config.alpn_protocols().is_empty() => {
@@ -928,6 +916,31 @@ fn choose<'h>(
         record_size_limit,
         status_request,
     })
+}
+
+/// The group to answer a first ClientHello with, as OpenSSL 4.1.1's server
+/// picks it by default (SSL_CTX_set1_groups_list(3)): the server's first
+/// tuple that holds a group the client `listed`, then within that tuple
+/// the client's first share, or, when it sent none there, the client's
+/// first listed group, which a HelloRetryRequest asks a share for. A share
+/// in a weaker tuple never wins over a stronger group the client lists.
+/// The client's shares are each for a listed group ([`check_shares`]).
+fn choose_group(
+    config: &ServerConfig,
+    listed: impl Iterator<Item = u16>,
+    groups: &CodeSet,
+    shares: &[KeyShareEntry<'_>],
+) -> Result<NamedGroup, Error> {
+    let tuple = config
+        .group_tuples()
+        .find(|tuple| tuple.iter().any(|group| groups.contains(group.code())))
+        .ok_or(Error::NoCommonGroup)?;
+    let in_tuple = |code: u16| tuple.iter().copied().find(|group| group.code() == code);
+    shares
+        .iter()
+        .find_map(|share| in_tuple(share.group))
+        .or_else(|| listed.into_iter().find_map(in_tuple))
+        .ok_or(Error::NoCommonGroup)
 }
 
 /// Checks a ClientHello's shares (§4.3.8): each for one of the client's

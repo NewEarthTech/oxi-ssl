@@ -1,0 +1,826 @@
+//! Differential tests of the `cms` options whose output is random, run
+//! between `oxi-ssl` and each oracle of `OXI_SSL_ORACLES` in both
+//! directions, and of the malformed receipts and receipt requests the
+//! oracles do not write.
+//!
+//! - Receipts (RFC 2634): one side signs a message that requests a
+//!   receipt, either side signs the receipt, and each side verifies it
+//!   against the message and prints the request.
+//! - `-resign`: one side adds P-256 and P-384 signers to a message RSA
+//!   signed, and the other verifies every signer.
+//! - Content ciphers and recipients: one side encrypts with Camellia in CBC
+//!   and ECB mode and AES in ECB mode, to key transport, key agreement and
+//!   password recipients, and with cofactor ECDH on each curve, and the
+//!   other decrypts.
+//! - RSA-PSS settings: one side signs with each salt length and MGF1
+//!   digest, and the other verifies.
+//! - Malformed receipt requests and receipts, which oxi-ssl builds: both
+//!   refuse them with the same exit code, lines and last reason, and
+//!   neither panics.
+//!
+//! Each run has its own folder with the CMS fixtures' certificates and
+//! keys. A test skips, saying so, with no oracle. The binary is built as
+//! in cli_dgst.rs.
+
+#![forbid(unsafe_code)]
+
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+
+use oxi_ssl::cms::{
+    Attribute, ContentInfo, Receipt, ReceiptRequest, ReceiptsFrom, SignedDataBuilder, Signer, oid,
+};
+use oxi_ssl::pkcs::PrivateKey;
+use oxi_ssl::x509::{Certificate, GeneralName};
+use oxi_ssl_conformance::kat::vectors_dir;
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline, Oracle, oracles};
+
+fn oxi_ssl() -> &'static Path {
+    static BINARY: OnceLock<PathBuf> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .parent()
+            .unwrap_or_else(|| panic!("{}: no target folder", env!("CARGO_TARGET_TMPDIR")));
+        let exe = std::env::current_exe().unwrap_or_else(|err| panic!("current_exe: {err}"));
+        let dir = exe
+            .ancestors()
+            .find(|dir| dir.parent() == Some(target))
+            .unwrap_or_else(|| panic!("{} is not under {}", exe.display(), target.display()));
+        let profile = match dir.file_name().and_then(OsStr::to_str) {
+            Some("debug") | None => "test",
+            Some(other) => other,
+        };
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--quiet", "--profile", profile])
+            .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
+            .unwrap_or_else(|err| panic!("cargo build: {err}"));
+        assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
+        let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
+        assert!(binary.is_file(), "{} was not built", binary.display());
+        binary
+    })
+}
+
+fn cms_dir() -> PathBuf {
+    vectors_dir().join("oracle").join("4.1.1").join("cms")
+}
+
+/// A folder of its own holding the CMS fixtures' certificates and keys, an
+/// empty configuration, and a two-line content.
+fn folder(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("cli_cms_options")
+        .join(name);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+    }
+    for sub in ["certs", "keys"] {
+        fs::create_dir_all(dir.join(sub)).expect("mkdir");
+        for entry in fs::read_dir(cms_dir().join(sub))
+            .expect("read_dir")
+            .flatten()
+        {
+            fs::copy(entry.path(), dir.join(sub).join(entry.file_name())).expect("copy");
+        }
+    }
+    fs::write(dir.join("no.cnf"), b"").expect("no.cnf");
+    fs::write(
+        dir.join("content.txt"),
+        b"Content-Type: text/plain\r\n\r\nA round trip\r\nof two lines.\r\n",
+    )
+    .expect("content");
+    dir
+}
+
+/// What a run did.
+struct Ran {
+    status: Option<i32>,
+    stdout: Vec<u8>,
+    stderr: String,
+}
+
+impl Ran {
+    /// The lines of stderr that are not error-stack lines.
+    fn lines(&self) -> Vec<&str> {
+        self.stderr
+            .lines()
+            .filter(|line| !line.contains(":error:"))
+            .collect()
+    }
+
+    /// The reason of the last error-stack line, as both print one.
+    fn last_reason(&self) -> Option<String> {
+        let line = self.stderr.lines().rev().find(|l| l.contains(":error:"))?;
+        let fields: Vec<&str> = line.split(':').collect();
+        fields.get(5).map(|reason| (*reason).to_string())
+    }
+}
+
+/// Runs `program` in `dir` with `args`, each word that names a file under
+/// `dir` by its `/`-separated path joined from its components.
+fn run(program: &Path, dir: &Path, args: &[&str]) -> Ran {
+    let args: Vec<std::ffi::OsString> = args
+        .iter()
+        .map(|arg| {
+            let path = arg
+                .split('/')
+                .fold(dir.to_path_buf(), |path, part| path.join(part));
+            if !arg.starts_with('-') && arg.contains('/') {
+                path.into_os_string()
+            } else {
+                (*arg).into()
+            }
+        })
+        .collect();
+    let child = Command::new(program)
+        .args(&args)
+        .current_dir(dir)
+        .env("OPENSSL_CONF", dir.join("no.cnf"))
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|err| panic!("{}: {err}", program.display()));
+    let out = child
+        .wait_with_output_in_time()
+        .unwrap_or_else(|err| panic!("{}: {err}", program.display()));
+    Ran {
+        status: out.status.code(),
+        stdout: out.stdout,
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+/// The two sides of a round trip: oxi-ssl, and one oracle.
+fn sides(oracle: &Oracle) -> [(&'static str, PathBuf); 2] {
+    [
+        ("oxi-ssl", oxi_ssl().to_path_buf()),
+        ("oracle", oracle.path.clone()),
+    ]
+}
+
+/// The oracles, or none, which skips the test after saying so.
+fn live_oracles(test: &str) -> Vec<Oracle> {
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!("SKIP {test}: no openssl oracle");
+    }
+    found
+}
+
+#[test]
+fn receipts_pass_between_oxi_ssl_and_each_oracle() {
+    for oracle in live_oracles("receipts_pass_between_oxi_ssl_and_each_oracle") {
+        let mut failed = Vec::new();
+        let mut runs = 0;
+        for (requester, maker) in sides(&oracle) {
+            for (receipt_signer, signer_binary) in sides(&oracle) {
+                if requester == "oxi-ssl" && receipt_signer == "oxi-ssl" {
+                    continue;
+                }
+                let name = format!("receipt-{}-{requester}-{receipt_signer}", oracle.version);
+                let dir = folder(&name.replace(' ', "-"));
+                let request = run(
+                    &maker,
+                    &dir,
+                    &[
+                        "cms",
+                        "-sign",
+                        "-signer",
+                        "certs/RSA.pem",
+                        "-inkey",
+                        "keys/RSA.pem",
+                        "-certfile",
+                        "certs/int.pem",
+                        "-in",
+                        "content.txt",
+                        "-nodetach",
+                        "-receipt_request_from",
+                        "x@example",
+                        "-receipt_request_to",
+                        "a@example",
+                        "-outform",
+                        "DER",
+                        "-out",
+                        "request.der",
+                    ],
+                );
+                assert_eq!(request.status, Some(0), "{name}: {}", request.stderr);
+                let signed = run(
+                    &signer_binary,
+                    &dir,
+                    &[
+                        "cms",
+                        "-sign_receipt",
+                        "-inform",
+                        "DER",
+                        "-in",
+                        "request.der",
+                        "-signer",
+                        "certs/P-256.pem",
+                        "-inkey",
+                        "keys/P-256.pem",
+                        "-certfile",
+                        "certs/int.pem",
+                        "-outform",
+                        "PEM",
+                        "-out",
+                        "receipt.pem",
+                    ],
+                );
+                assert_eq!(signed.status, Some(0), "{name}: {}", signed.stderr);
+                for (verifier, binary) in sides(&oracle) {
+                    runs += 1;
+                    let verified = run(
+                        &binary,
+                        &dir,
+                        &[
+                            "cms",
+                            "-verify_receipt",
+                            "receipt.pem",
+                            "-rctform",
+                            "PEM",
+                            "-inform",
+                            "DER",
+                            "-in",
+                            "request.der",
+                            "-CAfile",
+                            "certs/ca.pem",
+                        ],
+                    );
+                    if verified.status != Some(0) || verified.lines() != ["Verification successful"]
+                    {
+                        failed.push(format!(
+                            "{name}, verified by {verifier}: {}",
+                            verified.stderr
+                        ));
+                    }
+                    let printed = run(
+                        &binary,
+                        &dir,
+                        &[
+                            "cms",
+                            "-verify",
+                            "-inform",
+                            "DER",
+                            "-in",
+                            "request.der",
+                            "-CAfile",
+                            "certs/ca.pem",
+                            "-receipt_request_print",
+                        ],
+                    );
+                    let listed = printed
+                        .stderr
+                        .contains("Receipts From List:\n    email:x@example\n")
+                        && printed
+                            .stderr
+                            .contains("Receipts To:\n    email:a@example\n");
+                    if printed.status != Some(0) || !listed {
+                        failed.push(format!("{name}, printed by {verifier}: {}", printed.stderr));
+                    }
+                }
+            }
+        }
+        println!(
+            "receipts with {}: {runs} runs, {} failed",
+            oracle.version,
+            failed.len()
+        );
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+}
+
+#[test]
+fn resigned_messages_verify_on_each_side() {
+    for oracle in live_oracles("resigned_messages_verify_on_each_side") {
+        let mut failed = Vec::new();
+        for (maker, binary) in sides(&oracle) {
+            let name = format!("resign-{}-{maker}", oracle.version).replace(' ', "-");
+            let dir = folder(&name);
+            let first = run(
+                &binary,
+                &dir,
+                &[
+                    "cms",
+                    "-sign",
+                    "-signer",
+                    "certs/RSA.pem",
+                    "-inkey",
+                    "keys/RSA.pem",
+                    "-certfile",
+                    "certs/int.pem",
+                    "-in",
+                    "content.txt",
+                    "-nodetach",
+                    "-outform",
+                    "DER",
+                    "-out",
+                    "first.der",
+                ],
+            );
+            assert_eq!(first.status, Some(0), "{name}: {}", first.stderr);
+            let resigned = run(
+                &binary,
+                &dir,
+                &[
+                    "cms",
+                    "-resign",
+                    "-inform",
+                    "DER",
+                    "-in",
+                    "first.der",
+                    "-signer",
+                    "certs/P-256.pem",
+                    "-inkey",
+                    "keys/P-256.pem",
+                    "-signer",
+                    "certs/P-384.pem",
+                    "-inkey",
+                    "keys/P-384.pem",
+                    "-md",
+                    "sha256",
+                    "-outform",
+                    "DER",
+                    "-out",
+                    "resigned.der",
+                ],
+            );
+            assert_eq!(resigned.status, Some(0), "{name}: {}", resigned.stderr);
+            for (verifier, other) in sides(&oracle) {
+                // -verify_partial came in 4.1; before it, every signer must
+                // pass for the message to verify.
+                let partial = verifier == "oxi-ssl" || oracle.at_least(4, 1);
+                let mut args = vec![
+                    "cms",
+                    "-verify",
+                    "-inform",
+                    "DER",
+                    "-in",
+                    "resigned.der",
+                    "-CAfile",
+                    "certs/ca.pem",
+                ];
+                if partial {
+                    args.push("-verify_partial");
+                }
+                let verified = run(&other, &dir, &args);
+                let signers = verified
+                    .lines()
+                    .iter()
+                    .filter(|line| line.contains("Verification successful (cert: success, attrs: success, content: success)"))
+                    .count();
+                if verified.status != Some(0) || (partial && signers != 3) {
+                    failed.push(format!(
+                        "{name}, verified by {verifier}: {}",
+                        verified.stderr
+                    ));
+                }
+                if verified.stdout
+                    != b"Content-Type: text/plain\r\n\r\nA round trip\r\nof two lines.\r\n"
+                {
+                    failed.push(format!("{name}, verified by {verifier}: content"));
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+}
+
+#[test]
+fn camellia_ecb_and_cofactor_messages_decrypt_on_each_side() {
+    let forms: &[(&str, &[&str], &[&str])] = &[
+        (
+            "camellia128-ktri",
+            &["-camellia128", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+        (
+            "camellia192-kari",
+            &["-camellia192", "-recip", "certs/ecdh.pem"],
+            &["-inkey", "keys/ecdh.pem"],
+        ),
+        (
+            "camellia256-pwri",
+            &["-camellia256", "-pwri_password", "fixture"],
+            &["-pwri_password", "fixture"],
+        ),
+        (
+            "camellia128-ecb-ktri",
+            &["-camellia-128-ecb", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+        (
+            "aes128-ecb-ktri",
+            &["-aes-128-ecb", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+        (
+            "aes256-ecb-kari",
+            &["-aes-256-ecb", "-recip", "certs/ecdh.pem"],
+            &["-inkey", "keys/ecdh.pem"],
+        ),
+        (
+            "aes192-ecb-pwri",
+            &["-aes-192-ecb", "-pwri_password", "fixture"],
+            &["-pwri_password", "fixture"],
+        ),
+        (
+            "cofactor-p256",
+            &[
+                "-recip",
+                "certs/ecdh.pem",
+                "-keyopt",
+                "ecdh_cofactor_mode:1",
+            ],
+            &["-inkey", "keys/ecdh.pem"],
+        ),
+        (
+            "cofactor-p384-sha384",
+            &[
+                "-recip",
+                "certs/p384.pem",
+                "-keyopt",
+                "ecdh_cofactor_mode:1",
+                "-keyopt",
+                "ecdh_kdf_md:sha384",
+            ],
+            &["-inkey", "keys/p384.pem"],
+        ),
+        (
+            "cofactor-p521-sha512",
+            &[
+                "-aes-256-cbc",
+                "-recip",
+                "certs/p521.pem",
+                "-keyopt",
+                "ecdh_kdf_md:sha512",
+                "-keyopt",
+                "ecdh_cofactor_mode:1",
+            ],
+            &["-inkey", "keys/p521.pem"],
+        ),
+    ];
+    for oracle in live_oracles("camellia_ecb_and_cofactor_messages_decrypt_on_each_side") {
+        let mut failed = Vec::new();
+        for (label, encrypt, decrypt) in forms {
+            for (maker, binary) in sides(&oracle) {
+                let name = format!("enc-{}-{label}-{maker}", oracle.version).replace(' ', "-");
+                let dir = folder(&name);
+                let mut args = vec![
+                    "cms",
+                    "-encrypt",
+                    "-in",
+                    "content.txt",
+                    "-outform",
+                    "DER",
+                    "-out",
+                    "m.der",
+                ];
+                args.extend_from_slice(encrypt);
+                let made = run(&binary, &dir, &args);
+                assert_eq!(made.status, Some(0), "{name}: {}", made.stderr);
+                for (reader, other) in sides(&oracle) {
+                    let mut args = vec!["cms", "-decrypt", "-inform", "DER", "-in", "m.der"];
+                    args.extend_from_slice(decrypt);
+                    let opened = run(&other, &dir, &args);
+                    let content = fs::read(dir.join("content.txt")).expect("content");
+                    if opened.status != Some(0) || opened.stdout != content {
+                        failed.push(format!("{name}, decrypted by {reader}: {}", opened.stderr));
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+}
+
+#[test]
+fn pss_settings_verify_on_each_side() {
+    let settings: &[&[&str]] = &[
+        &["-keyopt", "rsa_pss_saltlen:0"],
+        &["-keyopt", "rsa_pss_saltlen:20"],
+        &["-keyopt", "rsa_pss_saltlen:max"],
+        &["-keyopt", "rsa_pss_saltlen:auto-digestmax"],
+        &[
+            "-keyopt",
+            "rsa_pss_saltlen:digest",
+            "-keyopt",
+            "rsa_mgf1_md:sha384",
+        ],
+        &[
+            "-keyopt",
+            "rsa_pss_saltlen:-2",
+            "-keyopt",
+            "rsa_mgf1_md:sha1",
+            "-md",
+            "sha512",
+        ],
+    ];
+    for oracle in live_oracles("pss_settings_verify_on_each_side") {
+        let mut failed = Vec::new();
+        for (index, setting) in settings.iter().enumerate() {
+            for (maker, binary) in sides(&oracle) {
+                let name = format!("pss-{}-{index}-{maker}", oracle.version).replace(' ', "-");
+                let dir = folder(&name);
+                let mut args = vec![
+                    "cms",
+                    "-sign",
+                    "-signer",
+                    "certs/RSA.pem",
+                    "-inkey",
+                    "keys/RSA.pem",
+                    "-certfile",
+                    "certs/int.pem",
+                    "-keyopt",
+                    "rsa_padding_mode:pss",
+                    "-in",
+                    "content.txt",
+                    "-nodetach",
+                    "-outform",
+                    "DER",
+                    "-out",
+                    "m.der",
+                ];
+                args.extend_from_slice(setting);
+                let made = run(&binary, &dir, &args);
+                assert_eq!(made.status, Some(0), "{name}: {}", made.stderr);
+                for (verifier, other) in sides(&oracle) {
+                    let verified = run(
+                        &other,
+                        &dir,
+                        &[
+                            "cms",
+                            "-verify",
+                            "-inform",
+                            "DER",
+                            "-in",
+                            "m.der",
+                            "-CAfile",
+                            "certs/ca.pem",
+                        ],
+                    );
+                    if verified.status != Some(0) {
+                        failed.push(format!(
+                            "{name} {setting:?}, verified by {verifier}: {}",
+                            verified.stderr
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+}
+
+/// The ED25519 signer of the fixtures, which signs the same way every
+/// time.
+fn ed25519(dir: &Path) -> (Certificate, PrivateKey) {
+    let certificate =
+        Certificate::from_pem(&fs::read(dir.join("certs").join("ED25519.pem")).expect("cert"))
+            .expect("certificate");
+    let key = PrivateKey::from_pem(&fs::read(dir.join("keys").join("ED25519.pem")).expect("key"))
+        .expect("key");
+    (certificate, key)
+}
+
+/// A message attached and signed by ED25519, with `int.pem`, whose signer
+/// carries `extra` as signed attributes.
+fn signed_with(
+    dir: &Path,
+    content: &[u8],
+    content_type: Option<oxi_ssl::asn1::ObjectIdentifier>,
+    extra: Vec<Attribute>,
+) -> Vec<u8> {
+    let (certificate, key) = ed25519(dir);
+    let int = Certificate::from_pem(&fs::read(dir.join("certs").join("int.pem")).expect("int"))
+        .expect("int");
+    let mut signer = Signer::new(&certificate, &key).expect("signer");
+    for attribute in extra {
+        signer = signer.signed_attribute(attribute);
+    }
+    let mut builder = SignedDataBuilder::new(content)
+        .attached()
+        .signer(signer)
+        .certificate(int);
+    if let Some(content_type) = content_type {
+        builder = builder.content_type(content_type);
+    }
+    builder
+        .sign_deterministic()
+        .expect("signs")
+        .to_der()
+        .expect("DER")
+}
+
+/// A receipt to check: its label, its content, its content type (data
+/// when `None`), and its signer's attributes besides the content type and
+/// the digest.
+type ReceiptCase = (
+    &'static str,
+    Vec<u8>,
+    Option<oxi_ssl::asn1::ObjectIdentifier>,
+    Vec<Attribute>,
+);
+
+#[test]
+fn malformed_receipts_and_requests_fail_as_the_oracles_fail() {
+    let oracles = live_oracles("malformed_receipts_and_requests_fail_as_the_oracles_fail");
+    let Some(oracle) = oracles.iter().find(|oracle| oracle.at_least(4, 1)) else {
+        return;
+    };
+    let dir = folder("malformed");
+    let to = vec![vec![GeneralName::Rfc822Name("a@example".into())]];
+    let request = |from: ReceiptsFrom, identifier: Vec<u8>| ReceiptRequest {
+        signed_content_identifier: identifier,
+        receipts_from: from,
+        receipts_to: to.clone(),
+    };
+    let content = b"Content-Type: text/plain\r\n\r\nA receipt\r\n";
+    // Requests: a value that does not parse, an unknown allOrFirstTier, a
+    // name of another kind, and an empty identifier.
+    let requests: Vec<(&str, Attribute)> = vec![
+        (
+            "garbage",
+            Attribute::single(oid::RECEIPT_REQUEST, vec![0x04, 0x01, 0x00]),
+        ),
+        (
+            "unknown-tier",
+            request(ReceiptsFrom::AllOrFirstTier(7), vec![1; 32]).attribute(),
+        ),
+        (
+            "dns-name",
+            ReceiptRequest {
+                receipts_to: vec![vec![GeneralName::DnsName("host.example".into())]],
+                ..request(ReceiptsFrom::AllOrFirstTier(0), vec![2; 4])
+            }
+            .attribute(),
+        ),
+        (
+            "empty-identifier",
+            request(ReceiptsFrom::AllOrFirstTier(1), Vec::new()).attribute(),
+        ),
+    ];
+    let mut failed = Vec::new();
+    for (label, attribute) in requests {
+        let file = format!("request-{label}.der");
+        fs::write(
+            dir.join(&file),
+            signed_with(&dir, content, None, vec![attribute]),
+        )
+        .expect("write");
+        for args in [
+            vec![
+                "cms",
+                "-verify",
+                "-inform",
+                "DER",
+                "-in",
+                file.as_str(),
+                "-CAfile",
+                "certs/ca.pem",
+                "-receipt_request_print",
+            ],
+            vec![
+                "cms",
+                "-sign_receipt",
+                "-inform",
+                "DER",
+                "-in",
+                file.as_str(),
+                "-signer",
+                "certs/ED25519.pem",
+                "-inkey",
+                "keys/ED25519.pem",
+                "-no_signing_time",
+                "-outform",
+                "DER",
+            ],
+        ] {
+            let ours = run(oxi_ssl(), &dir, &args);
+            let theirs = run(&oracle.path, &dir, &args);
+            if (ours.status, ours.lines(), &ours.stdout)
+                != (theirs.status, theirs.lines(), &theirs.stdout)
+            {
+                failed.push(format!(
+                    "{label} {:?}:\n oxi-ssl {:?} {}\n oracle {:?} {}",
+                    args.get(1),
+                    ours.status,
+                    ours.stderr,
+                    theirs.status,
+                    theirs.stderr
+                ));
+            }
+        }
+    }
+    // Receipts for request-unknown-tier.der that do not match it.
+    let original =
+        ContentInfo::from_ber(&fs::read(dir.join("request-unknown-tier.der")).expect("read"))
+            .expect("parse");
+    let signed = original.signed_data().expect("SignedData");
+    let (receipt, digest) = signed.receipt().expect("receipt");
+    let mut wrong_digest = digest.clone();
+    wrong_digest[0] ^= 1;
+    let receipts: Vec<ReceiptCase> = vec![
+        (
+            "good",
+            receipt.to_der(),
+            Some(oid::RECEIPT),
+            vec![oxi_ssl::cms::message_signature_digest_attribute(&digest)],
+        ),
+        (
+            "no-msgsigdigest",
+            receipt.to_der(),
+            Some(oid::RECEIPT),
+            Vec::new(),
+        ),
+        (
+            "wrong-msgsigdigest",
+            receipt.to_der(),
+            Some(oid::RECEIPT),
+            vec![oxi_ssl::cms::message_signature_digest_attribute(
+                &wrong_digest,
+            )],
+        ),
+        (
+            "wrong-identifier",
+            Receipt {
+                signed_content_identifier: vec![9; 32],
+                ..receipt.clone()
+            }
+            .to_der(),
+            Some(oid::RECEIPT),
+            vec![oxi_ssl::cms::message_signature_digest_attribute(&digest)],
+        ),
+        (
+            "wrong-content-type",
+            Receipt {
+                content_type: oid::SIGNED_DATA,
+                ..receipt.clone()
+            }
+            .to_der(),
+            Some(oid::RECEIPT),
+            vec![oxi_ssl::cms::message_signature_digest_attribute(&digest)],
+        ),
+        (
+            "no-signature-match",
+            Receipt {
+                originator_signature_value: vec![7; 64],
+                ..receipt.clone()
+            }
+            .to_der(),
+            Some(oid::RECEIPT),
+            vec![oxi_ssl::cms::message_signature_digest_attribute(&digest)],
+        ),
+        (
+            "not-a-receipt",
+            vec![0x30, 0x03, 0x02, 0x01, 0x05],
+            Some(oid::RECEIPT),
+            vec![oxi_ssl::cms::message_signature_digest_attribute(&digest)],
+        ),
+        (
+            "data",
+            receipt.to_der(),
+            None,
+            vec![oxi_ssl::cms::message_signature_digest_attribute(&digest)],
+        ),
+    ];
+    for (label, body, content_type, extra) in receipts {
+        let file = format!("receipt-{label}.der");
+        fs::write(
+            dir.join(&file),
+            signed_with(&dir, &body, content_type, extra),
+        )
+        .expect("write");
+        let args = [
+            "cms",
+            "-verify_receipt",
+            file.as_str(),
+            "-rctform",
+            "DER",
+            "-inform",
+            "DER",
+            "-in",
+            "request-unknown-tier.der",
+            "-CAfile",
+            "certs/ca.pem",
+        ];
+        let ours = run(oxi_ssl(), &dir, &args);
+        let theirs = run(&oracle.path, &dir, &args);
+        let same = ours.status == theirs.status
+            && ours.lines() == theirs.lines()
+            && ours.last_reason() == theirs.last_reason();
+        if !same {
+            failed.push(format!(
+                "receipt {label}:\n oxi-ssl {:?} {}\n oracle {:?} {}",
+                ours.status, ours.stderr, theirs.status, theirs.stderr
+            ));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}

@@ -19,7 +19,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey};
+use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use oxi_ssl_pkey::rsa::{OaepParams, RsaPrivateKey};
 use oxi_ssl_pkey::{ec, ml_kem, x448, x25519};
 use oxi_ssl_rand::Rng;
@@ -106,6 +106,13 @@ pub struct DecryptOptions<'a> {
     /// (`cms_robustness.rs` times it). OpenSSL writes 2,048 and bounds
     /// none.
     pub max_iterations: u32,
+    /// The originator's certificate (`-originator`): a key agreement
+    /// recipient agrees with its public key in place of the key the
+    /// message names, as OpenSSL does, so it opens a message whose
+    /// originator is named by certificate (RFC 5652 section 6.2.2's
+    /// issuerAndSerialNumber or subjectKeyIdentifier), which needs it, and
+    /// fails one whose ephemeral key was the one that agreed.
+    pub originator: Option<&'a Certificate>,
 }
 
 impl Default for DecryptOptions<'_> {
@@ -114,6 +121,7 @@ impl Default for DecryptOptions<'_> {
             content: None,
             debug: false,
             max_iterations: 2_000_000,
+            originator: None,
         }
     }
 }
@@ -198,7 +206,7 @@ fn recover(
 ) -> Result<Recovered, Error> {
     match *key {
         DecryptionKey::PrivateKey { key, certificate } => {
-            private(recipients, key, certificate, key_len, options.debug, rng)
+            private(recipients, key, certificate, key_len, options, rng)
         }
         DecryptionKey::Secret { key, id } => {
             let mut last = Error::NoMatchingRecipient;
@@ -239,9 +247,10 @@ fn private(
     key: &PrivateKey,
     certificate: Option<&Certificate>,
     key_len: usize,
-    debug: bool,
+    options: &DecryptOptions<'_>,
     rng: &mut dyn Rng,
 ) -> Result<Recovered, Error> {
+    let debug = options.debug;
     let mut random = Zeroizing::new(vec![0; key_len]);
     rng.fill_bytes(&mut random).map_err(|_| Error::Random)?;
     let names = |rid: &crate::CertificateIdentifier| certificate.is_none_or(|c| rid.matches(c));
@@ -271,7 +280,7 @@ fn private(
                 .iter()
                 .any(|rek| names(&rek.rid)) =>
             {
-                agreement(kari, key, certificate, key_len)
+                agreement(kari, key, certificate, options.originator, key_len)
             }
             (RecipientInfo::Kem(kemri), PrivateKey::MlKem(dk)) if names(&kemri.rid) => {
                 kem(kemri, dk, key_len)
@@ -377,16 +386,18 @@ fn select_key(block: &[u8], len: u32, random: &[u8]) -> Zeroizing<Vec<u8>> {
 }
 
 /// Key agreement: the key-encryption key from the private key and the
-/// originator's ephemeral public key, which unwraps the key of each
+/// originator's public key, the ephemeral one the message carries or the
+/// one of `originator`'s certificate, which unwraps the key of each
 /// RecipientEncryptedKey the certificate names, or of every one without a
 /// certificate.
 fn agreement(
     kari: &KeyAgreeRecipientInfo,
     key: &PrivateKey,
     certificate: Option<&Certificate>,
+    originator: Option<&Certificate>,
     key_len: usize,
 ) -> Attempt {
-    let kek = match agreement_kek(kari, key) {
+    let kek = match agreement_kek(kari, key, originator) {
         Ok(kek) => kek,
         Err(error) => return Attempt::Failed(error),
     };
@@ -422,14 +433,35 @@ fn agreement_wrap(kari: &KeyAgreeRecipientInfo) -> Result<KeyWrap, Error> {
     KeyWrap::of(&wrap).ok_or(Error::UnsupportedAlgorithm)
 }
 
-/// The key-encryption key a KeyAgreeRecipientInfo agrees with `key`.
+/// The key-encryption key a KeyAgreeRecipientInfo agrees with `key`, and
+/// with `originator`'s public key when one is given.
 fn agreement_kek(
     kari: &KeyAgreeRecipientInfo,
     key: &PrivateKey,
+    originator: Option<&Certificate>,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let kdf =
         AgreementKdf::of(kari.key_encryption_algorithm.oid()).ok_or(Error::UnsupportedAlgorithm)?;
     let wrap = agreement_wrap(kari)?;
+    if let Some(certificate) = originator {
+        let peer = certificate.public_key().map_err(|_| Error::KeyAgreement)?;
+        let ukm = kari.ukm.as_deref();
+        return match (key, &peer) {
+            (PrivateKey::Ec { key, .. }, PublicKey::Ec { key: peer, .. }) => {
+                let secret = key.diffie_hellman(peer).map_err(|_| Error::KeyAgreement)?;
+                kdf.derive(secret.as_bytes(), wrap, ukm)
+            }
+            (PrivateKey::X25519(key), PublicKey::X25519(peer)) => {
+                let secret = key.diffie_hellman(peer).map_err(|_| Error::KeyAgreement)?;
+                kdf.derive(secret.as_bytes(), wrap, ukm)
+            }
+            (PrivateKey::X448(key), PublicKey::X448(peer)) => {
+                let secret = key.diffie_hellman(peer).map_err(|_| Error::KeyAgreement)?;
+                kdf.derive(secret.as_bytes(), wrap, ukm)
+            }
+            _ => Err(Error::KeyAgreement),
+        };
+    }
     let crate::recipient::Originator::PublicKey { algorithm, .. } = &kari.originator else {
         return Err(Error::UnsupportedAlgorithm);
     };
@@ -540,7 +572,8 @@ fn password(
     run().map_or_else(Attempt::Failed, Attempt::Key)
 }
 
-/// The CBC cipher and IV an `id-alg-PWRI-KEK` identifier carries.
+/// The CBC or ECB cipher and IV an `id-alg-PWRI-KEK` identifier carries:
+/// an ECB cipher with no parameters, as OpenSSL writes it, has no IV.
 pub(crate) fn pwri_cipher(
     identifier: &AlgorithmIdentifier,
 ) -> Result<(ContentCipher, Vec<u8>), Error> {
@@ -555,6 +588,9 @@ pub(crate) fn pwri_cipher(
     let cipher = ContentCipher::from_oid(inner.oid()).ok_or(Error::UnsupportedAlgorithm)?;
     if cipher.is_authenticated() {
         return Err(Error::UnsupportedAlgorithm);
+    }
+    if cipher.is_ecb() && inner.parameters().is_none() {
+        return Ok((cipher, Vec::new()));
     }
     Ok((cipher, cipher.parameters(&inner)?.iv))
 }

@@ -5,9 +5,9 @@
 //! DER, whatever encoding it came in. `-print_certs` prints each
 //! certificate's `subject=` and `issuer=` lines (not with `-quiet`), its
 //! text with `-text`, and its PEM (not with `-noout`), then a blank line;
-//! then each CRL's text and PEM. Not here: `-print`, the template dump of
-//! the whole structure, which the CMS library prints only in CMS's form
-//! (`docs/research/cli-cms.md`).
+//! then each CRL's text and PEM. `-print` prints every field of the
+//! message in PKCS #7's template first, and does not stop the message being
+//! written.
 
 use std::io::Read as _;
 
@@ -79,10 +79,6 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         let error = opts::ParseError::Extra(extra.to_vec());
         return usage_error(SPEC.command, &SPEC, &error, io);
     }
-    if parsed.flag("print") {
-        say!(io.stderr, "pkcs7: -print is not implemented");
-        return 1;
-    }
     let der_in = parsed
         .value("inform")
         .is_some_and(|value| FileFormat::parse(value) == Ok(FileFormat::Der));
@@ -113,6 +109,14 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         Err(_) => return 1,
     };
     let noout = parsed.flag("noout");
+    let mut printed = Vec::new();
+    if parsed.flag("print") {
+        let Ok(text) = message.print_pkcs7() else {
+            say!(io.stderr, "unable to write pkcs7 object");
+            return 1;
+        };
+        printed = text;
+    }
     let out = if parsed.flag("print_certs") {
         print_certs(&message, parsed.flag("text"), parsed.flag("quiet"), noout)
     } else if noout {
@@ -130,7 +134,8 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
                 .to_vec()
         }
     };
-    match output.write_all(&out, io.stdout) {
+    printed.extend_from_slice(&out);
+    match output.write_all(&printed, io.stdout) {
         Ok(()) => 0,
         Err(error) => output.failed("pkcs7", &error, io.stderr),
     }

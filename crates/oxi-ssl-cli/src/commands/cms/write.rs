@@ -20,11 +20,13 @@ pub const SEGMENT: usize = 4096;
 
 /// A message going to the output in the output format: DER as it is, PEM
 /// between its lines, S/MIME as one `pkcs7-mime` part, or text written as
-/// it is (a `multipart/signed` message).
+/// it is (a `multipart/signed` message). Under `-noout` the output is
+/// opened and nothing is written to it, as the oracle does.
 pub struct MessageOut<'a> {
     sink: Sink<'a>,
     encoded: bool,
     tail: Vec<u8>,
+    quiet: bool,
 }
 
 impl<'a> MessageOut<'a> {
@@ -68,6 +70,7 @@ impl<'a> MessageOut<'a> {
             sink: Sink::new(open_output(request, &mut io)?),
             encoded: false,
             tail: Vec::new(),
+            quiet: request.noout,
         })
     }
 
@@ -79,6 +82,9 @@ impl<'a> MessageOut<'a> {
         stdout: &mut dyn Write,
         stderr: &mut dyn Write,
     ) -> Result<(), Stop> {
+        if self.quiet {
+            return Ok(());
+        }
         let written = if self.encoded {
             self.sink.encoded(bytes, stdout)
         } else {
@@ -95,6 +101,9 @@ impl<'a> MessageOut<'a> {
         stdout: &mut dyn Write,
         stderr: &mut dyn Write,
     ) -> Result<(), Stop> {
+        if self.quiet {
+            return Ok(());
+        }
         self.sink
             .raw(bytes, stdout)
             .map_err(|error| self.failed(request, &error, stderr))
@@ -109,6 +118,9 @@ impl<'a> MessageOut<'a> {
         stdout: &mut dyn Write,
         stderr: &mut dyn Write,
     ) -> Result<(), Stop> {
+        if self.quiet {
+            return Ok(());
+        }
         let written = self
             .sink
             .encoded(bytes, stdout)
@@ -117,12 +129,28 @@ impl<'a> MessageOut<'a> {
     }
 
     /// Ends the message and writes what waits.
+    /// Writes out what is buffered, the headers `open` wrote, and stops
+    /// there, as the oracle does when it cannot write the message after
+    /// them.
+    pub fn flush_headers(
+        mut self,
+        request: &Request<'_>,
+        stdout: &mut dyn Write,
+        stderr: &mut dyn Write,
+    ) -> Result<(), Stop> {
+        let flushed = self.sink.flush(stdout);
+        flushed.map_err(|error| self.failed(request, &error, stderr))
+    }
+
     pub fn close(
         mut self,
         request: &Request<'_>,
         stdout: &mut dyn Write,
         stderr: &mut dyn Write,
     ) -> Result<(), Stop> {
+        if self.quiet {
+            return Ok(());
+        }
         let tail = std::mem::take(&mut self.tail);
         let written = self
             .sink

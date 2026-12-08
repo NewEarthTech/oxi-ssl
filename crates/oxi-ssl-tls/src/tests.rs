@@ -4,6 +4,7 @@
 mod cbc_timing;
 mod cost;
 mod early_data;
+mod ffdhe13;
 mod hello_retry;
 mod message_callback;
 mod post_handshake;

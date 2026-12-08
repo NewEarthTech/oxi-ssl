@@ -768,7 +768,7 @@ fn dhe_groups_both_roles() {
             let config = client_config(RSA)
                 .protocol_versions(TLS12)
                 .tls12_cipher_suites(&[suite])
-                .dhe_groups(&[group]);
+                .groups(&[group]);
             let run = as_client(oracle, &dir, &tag, args, config, get_page);
             assert_eq!(run.connection.group, Some(group), "{tag}");
             assert_eq!(run.traced.dh_group, Some(dh_group), "{tag}");
@@ -779,7 +779,7 @@ fn dhe_groups_both_roles() {
             args.extend(strings(&["-groups", group.name()]));
             let config = server_config(RSA)
                 .tls12_cipher_suites(&[suite])
-                .dhe_groups(&[group]);
+                .groups(&[group]);
             let served = as_server(
                 oracle,
                 &dir,
@@ -795,22 +795,28 @@ fn dhe_groups_both_roles() {
             expected += 2;
         }
 
-        // A client of both versions lists no FFDHE group, so the server
-        // picks one of its own: OpenSSL a MODP group as long as its RSA
-        // key, which oxi-ssl's client takes.
+        // A client of both versions lists ffdhe2048 and ffdhe3072, as
+        // 4.1.1's does: 4.1.1's server picks ffdhe2048, and 3.5's, which
+        // does not know RFC 7919, a MODP group as long as its RSA key,
+        // which oxi-ssl's client takes.
         let config = client_config(RSA)
             .protocol_versions(BOTH)
             .tls12_cipher_suites(&[suite]);
         let run = as_client(
             oracle,
             &dir,
-            "dhe-modp",
+            "dhe-both-versions",
             www12(suite, RSA),
             config,
             get_page,
         );
-        assert_eq!(run.connection.group, None, "dhe-modp");
-        assert_eq!(run.traced.dh_group, Some(dh::Group::Modp2048), "dhe-modp");
+        let (named, dh_group) = if oracle.at_least(4, 0) {
+            (Some(NamedGroup::Ffdhe2048), dh::Group::Ffdhe2048)
+        } else {
+            (None, dh::Group::Modp2048)
+        };
+        assert_eq!(run.connection.group, named, "dhe-both-versions");
+        assert_eq!(run.traced.dh_group, Some(dh_group), "dhe-both-versions");
         expected += 1;
 
         // No FFDHE group in common (RFC 7919 §4). 4.1.1's s_client lists
@@ -856,7 +862,7 @@ fn dhe_groups_both_roles() {
         let config = client_config(RSA)
             .protocol_versions(TLS12)
             .tls12_cipher_suites(&[suite])
-            .dhe_groups(&[NamedGroup::Ffdhe4096]);
+            .groups(&[NamedGroup::Ffdhe4096]);
         if oracle.at_least(4, 0) {
             let server = start_server(oracle, &www12(suite, RSA));
             let config = Arc::new(config.build().expect("client config"));

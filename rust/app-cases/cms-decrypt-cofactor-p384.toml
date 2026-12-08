@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/cofactor-p384.der", "-inkey", "cms/keys/p384.pem"]
+status.code = 0
+fs.sandbox = true

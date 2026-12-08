@@ -19,7 +19,7 @@ const DHE_RSA: Tls12CipherSuite = Tls12CipherSuite::DheRsaAes128GcmSha256;
 const DHE_PSK: Tls12CipherSuite = Tls12CipherSuite::DhePskAes128GcmSha256;
 
 /// A client of TLS 1.2 alone and a server, both offering only `suite`,
-/// with the test PSK, the client's FFDHE groups `client`, and the server's
+/// with the test PSK, the client's groups `client`, and the server's
 /// `server`.
 fn dhe_pair(suite: Tls12CipherSuite, client: &[NamedGroup], server: &[NamedGroup]) -> Pair {
     pair_with(
@@ -28,13 +28,13 @@ fn dhe_pair(suite: Tls12CipherSuite, client: &[NamedGroup], server: &[NamedGroup
             c.protocol_versions(TLS12)
                 .tls12_cipher_suites(&[suite])
                 .psk(test_psk())
-                .dhe_groups(client)
+                .groups(client)
         },
         |s| {
             s.protocol_versions(TLS12)
                 .tls12_cipher_suites(&[suite])
                 .psk(test_psk())
-                .dhe_groups(server)
+                .groups(server)
         },
     )
 }
@@ -111,38 +111,42 @@ fn a_client_of_tls_1_2_lists_its_ffdhe_groups_when_it_offers_dhe() {
         [0x0100, 0x0101],
         "after the ECDHE ones"
     );
-    // Without a DHE suite, or offering TLS 1.3 too, none.
-    for pair in [
-        pair_with(
-            key_for(DHE_RSA),
-            |c| {
-                c.protocol_versions(TLS12)
-                    .tls12_cipher_suites(&[Tls12CipherSuite::EcdheRsaAes128GcmSha256])
-            },
-            |s| s,
-        ),
-        pair_with(
-            key_for(DHE_RSA),
-            |c| c.protocol_versions(BOTH).tls12_cipher_suites(&[DHE_RSA]),
-            |s| s,
-        ),
-    ] {
-        let (mut client, _, _) = connect(pair, 401);
-        let groups = listed_groups(&client.take_output());
-        assert!(
-            groups.iter().all(|&code| !(0x0100..0x0200).contains(&code)),
-            "{groups:x?}"
-        );
-    }
-    // No FFDHE group, no DHE suite; and the builder takes FFDHE groups
-    // alone, each once.
+    // Without a DHE suite, none.
+    let pair = pair_with(
+        key_for(DHE_RSA),
+        |c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[Tls12CipherSuite::EcdheRsaAes128GcmSha256])
+        },
+        |s| s,
+    );
+    let (mut client, _, _) = connect(pair, 401);
+    let groups = listed_groups(&client.take_output());
+    assert!(
+        groups.iter().all(|&code| !(0x0100..0x0200).contains(&code)),
+        "{groups:x?}"
+    );
+    // Offering TLS 1.3 too, every group, the FFDHE ones in their place.
+    let pair = pair_with(
+        key_for(DHE_RSA),
+        |c| {
+            c.protocol_versions(BOTH)
+                .tls12_cipher_suites(&[DHE_RSA])
+                .groups(&[NamedGroup::Ffdhe3072, NamedGroup::X25519])
+                .key_shares(&[NamedGroup::X25519])
+        },
+        |s| s,
+    );
+    let (mut client, _, _) = connect(pair, 401);
+    assert_eq!(listed_groups(&client.take_output()), [0x0101, 0x001d]);
+    // No FFDHE group, no DHE suite; and the builder takes each group once.
     let suites = [DHE_RSA, Tls12CipherSuite::EcdheRsaAes128GcmSha256];
     let pair = pair_with(
         key_for(DHE_RSA),
         |c| {
             c.protocol_versions(TLS12)
                 .tls12_cipher_suites(&suites)
-                .dhe_groups(&[])
+                .groups(&[NamedGroup::X25519])
         },
         |s| s,
     );
@@ -154,16 +158,10 @@ fn a_client_of_tls_1_2_lists_its_ffdhe_groups_when_it_offers_dhe() {
         .iter()
         .collect::<Vec<u16>>();
     assert_eq!(offered, [suites[1].code()]);
-    for groups in [
-        &[NamedGroup::X25519][..],
-        &[NamedGroup::Ffdhe2048, NamedGroup::Ffdhe2048][..],
-    ] {
-        let built =
-            crate::ServerConfig::builder(alloc::vec![super::identity(key_for(DHE_RSA), 3).0])
-                .dhe_groups(groups)
-                .build();
-        assert_eq!(built.err(), Some(Error::InvalidConfig), "{groups:?}");
-    }
+    let built = crate::ServerConfig::builder(alloc::vec![super::identity(key_for(DHE_RSA), 3).0])
+        .groups(&[NamedGroup::Ffdhe2048, NamedGroup::Ffdhe2048])
+        .build();
+    assert_eq!(built.err(), Some(Error::InvalidConfig));
 }
 
 #[test]
@@ -211,7 +209,7 @@ fn a_server_picks_the_clients_first_ffdhe_group_it_takes_or_its_own_first() {
         |c| {
             c.protocol_versions(TLS12)
                 .tls12_cipher_suites(&suites)
-                .dhe_groups(&[NamedGroup::Ffdhe4096])
+                .groups(&[NamedGroup::X25519, NamedGroup::Ffdhe4096])
         },
         |s| s.protocol_versions(TLS12).tls12_cipher_suites(&suites),
     );

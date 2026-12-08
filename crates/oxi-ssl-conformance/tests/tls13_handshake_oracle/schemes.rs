@@ -60,7 +60,8 @@ pub fn chain_certified() -> (CertifiedKey, Arc<dyn CertificateVerifier>) {
 
 /// The group `s_client -brief` printed: `Negotiated TLS1.3 group` for the
 /// ML-KEM and hybrid groups, and for the others only `Peer Temp Key`, such
-/// as `ECDH, prime256v1, 256 bits` or `X25519, 253 bits`.
+/// as `ECDH, prime256v1, 256 bits`, `X25519, 253 bits`, or for an FFDHE
+/// group `DH, 2048 bits`.
 pub fn brief_group(brief: &HashMap<String, String>) -> Option<String> {
     if let Some(group) = brief.get("Negotiated TLS1.3 group") {
         return Some(group.clone());
@@ -74,6 +75,10 @@ pub fn brief_group(brief: &HashMap<String, String>) -> Option<String> {
         },
         "X25519" => "x25519",
         "X448" => "x448",
+        "DH" => {
+            let bits = fields.next()?.strip_suffix(" bits")?;
+            return Some(format!("ffdhe{bits}"));
+        }
         other => other,
     };
     Some(name.to_string())

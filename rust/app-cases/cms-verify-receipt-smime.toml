@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify_receipt", "cms/receipt/all-rsa.eml", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]
+status.code = 0
+fs.sandbox = true

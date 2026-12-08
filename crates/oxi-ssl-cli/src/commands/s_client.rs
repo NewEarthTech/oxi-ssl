@@ -23,8 +23,8 @@ use std::sync::Arc;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    CertifiedKey, ClientConfig, Connection, EarlyData, ProtocolVersion, SavedSession,
-    SignatureScheme,
+    CertifiedKey, ClientConfig, Connection, EarlyData, Error as TlsError, ProtocolVersion,
+    SavedSession, SignatureScheme,
 };
 use oxi_ssl::x509::name::NameOptions;
 use oxi_ssl::x509::{Certificate, Purpose};
@@ -1074,6 +1074,11 @@ fn full_summary(
             say!(io.stdout, "Peer signature type: ", scheme.name());
         }
         match connection.group() {
+            // The server chose the group, but its share was refused, so
+            // there is no key of the peer's to describe.
+            Some(group) if connection.error() == Some(TlsError::InvalidKeyShare) => {
+                say!(io.stdout, "Negotiated TLS1.3 group: ", group.name());
+            }
             Some(group) => say!(io.stdout, names::key_exchange_line(group)),
             None if version == ProtocolVersion::Tls13 => {
                 say!(io.stdout, "Negotiated TLS1.3 group NID: 0");

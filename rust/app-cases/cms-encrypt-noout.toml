@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-encrypt", "-in", "cms/msg.txt", "-noout", "cms/certs/RSA.pem"]
+status.code = 0
+fs.sandbox = true

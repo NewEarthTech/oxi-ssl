@@ -1,0 +1,19 @@
+PKCS7: 
+  type: pkcs7-digestData (1.2.840.113549.1.7.5)
+  d.digest: 
+    version: 0
+    md: 
+      algorithm: sha1 (1.3.14.3.2.26)
+      parameter: <ABSENT>
+    contents: 
+      type: pkcs7-data (1.2.840.113549.1.7.1)
+      d.data: 
+        0000 - 43 6f 6e 74 65 6e 74 2d-54 79 70 65 3a 20 74   Content-Type: t
+        000f - 65 78 74 2f 70 6c 61 69-6e 0d 0a 0d 0a 41 20   ext/plain....A 
+        001e - 6d 65 73 73 61 67 65 20-73 69 67 6e 65 64 20   message signed 
+        002d - 66 6f 72 20 74 68 65 20-43 4d 53 20 66 69 78   for the CMS fix
+        003c - 74 75 72 65 73 2e 0d 0a-                       tures...
+    digest: 
+      0000 - 21 86 d4 0b d8 16 56 0a-bc 16 17 5b 21 d4 a9 3f   !.....V....[!..?
+      0010 - a6 c6 6d ce                                       ..m.
+[..]

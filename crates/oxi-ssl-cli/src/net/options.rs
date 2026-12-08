@@ -6,8 +6,8 @@
 //! is the one reported: `Call to SSL_CONF_cmd(-cipher, BOGUS) failed`.
 
 use oxi_ssl::tls::{
-    CipherSuite, ClientConfigBuilder, ExternalPsk, ProtocolVersion, ServerConfigBuilder,
-    SignatureScheme, Tls12CipherSuite,
+    CipherSuite, ClientConfigBuilder, ExternalPsk, NamedGroup, ProtocolVersion,
+    ServerConfigBuilder, SignatureScheme, Tls12CipherSuite,
 };
 use zeroize::Zeroizing;
 
@@ -229,15 +229,10 @@ pub fn client(
     if let Some(suites) = &settings.tls13_suites {
         builder = builder.cipher_suites(suites);
     }
-    if let Some(groups) = &settings.groups {
-        if !groups.groups.is_empty() {
-            builder = builder
-                .groups(&groups.groups)
-                .key_shares(&groups.key_shares);
-        }
-        if !groups.dhe.is_empty() {
-            builder = builder.dhe_groups(&groups.dhe);
-        }
+    if let Some(groups) = settings.groups.as_ref().filter(|g| !g.tuples.is_empty()) {
+        builder = builder
+            .groups(&groups.list())
+            .key_shares(&groups.key_shares);
     }
     if let Some(schemes) = &settings.sigalgs {
         builder = builder.signature_schemes(schemes);
@@ -263,13 +258,9 @@ pub fn server(
     if let Some(suites) = &settings.tls13_suites {
         builder = builder.cipher_suites(suites);
     }
-    if let Some(groups) = &settings.groups {
-        if !groups.groups.is_empty() {
-            builder = builder.groups(&groups.groups);
-        }
-        if !groups.dhe.is_empty() {
-            builder = builder.dhe_groups(&groups.dhe);
-        }
+    if let Some(groups) = settings.groups.as_ref().filter(|g| !g.tuples.is_empty()) {
+        let tuples: Vec<&[NamedGroup]> = groups.tuples.iter().map(Vec::as_slice).collect();
+        builder = builder.group_tuples(&tuples);
     }
     if let Some(schemes) = &settings.sigalgs {
         builder = builder.signature_schemes(schemes);

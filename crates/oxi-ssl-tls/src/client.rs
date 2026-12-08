@@ -424,13 +424,11 @@ fn encode_client_hello(
             suite.key_exchange().uses_ecdhe()
                 || suite.authentication() == crate::Tls12Authentication::Ecdsa
         });
-    let ffdhe = config.offered_dhe_groups().unwrap_or_default();
-    let groups = config
-        .groups()
-        .iter()
-        .copied()
-        .filter(|&group| tls13 || (ecc && tls12::client::is_tls12_group(group)))
-        .chain(ffdhe.iter().copied());
+    let ffdhe = config.lists_ffdhe();
+    let groups = config.groups().iter().copied().filter(|&group| {
+        tls13 || (ecc && tls12::client::is_tls12_group(group)) || (ffdhe && group.ffdhe().is_some())
+    });
+    let listed = groups.clone().next().is_some();
     let schemes = config
         .signature_schemes()
         .iter()
@@ -457,7 +455,7 @@ fn encode_client_hello(
                     types.push(EC_POINT_FORMATS);
                 }
             }
-            if ecc || !ffdhe.is_empty() {
+            if listed {
                 extension::write(w, SUPPORTED_GROUPS, |w| {
                     write_u16_list(w, groups.map(|group| group.code()));
                 });
@@ -804,6 +802,8 @@ impl WaitServerHello {
                     .ok_or(Error::UnofferedGroup)?;
                 let share = self.shares.swap_remove(index);
                 let group = share.private.group();
+                // The server has chosen the group, even if its share fails.
+                cx.session.group = Some(group);
                 Some((group, share.private.complete(entry.key_exchange)?))
             }
             None if resumed.is_some() => None,

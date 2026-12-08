@@ -1,6 +1,7 @@
 //! The algorithms that encrypt content and wrap keys in EnvelopedData and
 //! AuthEnvelopedData: AES-CBC and Triple-DES CBC (RFC 3565, RFC 3370),
-//! AES-GCM and AES-CCM (RFC 5084), ChaCha20-Poly1305 (RFC 8103), AES key
+//! Camellia-CBC (RFC 3657), AES and Camellia in ECB mode as OpenSSL writes
+//! them, AES-GCM and AES-CCM (RFC 5084), ChaCha20-Poly1305 (RFC 8103), AES key
 //! wrap with and without padding (RFC 3394, RFC 5649, RFC 3565), and the
 //! password recipient's key wrap (RFC 3211). Each algorithm is one row of a
 //! table; the code around it reads the row.
@@ -17,9 +18,9 @@ use oxi_ssl_asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl_hash::{Digest, Sha1};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
-    Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, BlockCipher, CbcEncryptor,
-    ChaCha20Poly1305, ChaCha20Poly1305Sealer, DesEde3, GcmSealer, Padding, cbc_decrypt_in_place,
-    cbc_encrypt_in_place, pkcs7_unpadded_len,
+    Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, BlockCipher, Camellia,
+    CbcEncryptor, ChaCha20Poly1305, ChaCha20Poly1305Sealer, DesEde3, GcmSealer, Padding,
+    cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len,
 };
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -53,14 +54,54 @@ pub enum ContentCipher {
     Aes256Ccm,
     /// ChaCha20-Poly1305 (RFC 8103), for AuthEnvelopedData.
     ChaCha20Poly1305,
+    /// Camellia-128 in CBC mode (RFC 3657).
+    Camellia128Cbc,
+    /// Camellia-192 in CBC mode.
+    Camellia192Cbc,
+    /// Camellia-256 in CBC mode.
+    Camellia256Cbc,
+    /// AES-128 in ECB mode, which OpenSSL writes when asked to, an empty
+    /// IV its parameters. ECB shows which blocks of the content repeat.
+    Aes128Ecb,
+    /// AES-192 in ECB mode.
+    Aes192Ecb,
+    /// AES-256 in ECB mode.
+    Aes256Ecb,
+    /// Camellia-128 in ECB mode.
+    Camellia128Ecb,
+    /// Camellia-192 in ECB mode.
+    Camellia192Ecb,
+    /// Camellia-256 in ECB mode.
+    Camellia256Ecb,
+}
+
+/// The block cipher under a CBC or ECB content cipher.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Block {
+    Aes,
+    Camellia,
+    DesEde3,
+}
+
+impl Block {
+    /// The block size in bytes.
+    fn size(self) -> usize {
+        match self {
+            Self::Aes | Self::Camellia => 16,
+            Self::DesEde3 => 8,
+        }
+    }
 }
 
 /// How a content cipher runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
-    /// CBC with PKCS #7 padding over a block of this many bytes; the
-    /// parameters are the IV.
-    Cbc(usize),
+    /// CBC with PKCS #7 padding over this block cipher; the parameters
+    /// are the IV.
+    Cbc(Block),
+    /// ECB with PKCS #7 padding over this block cipher; the parameters
+    /// are an empty OCTET STRING.
+    Ecb(Block),
     /// GCM; the parameters are GCMParameters.
     Gcm,
     /// CCM; the parameters are CCMParameters.
@@ -94,34 +135,34 @@ const fn row(
     }
 }
 
-const ROWS: [Row; 11] = [
+const ROWS: [Row; 20] = [
     row(
         ContentCipher::Aes128Cbc,
         "aes-128-cbc",
         "2.16.840.1.101.3.4.1.2",
         16,
-        Mode::Cbc(16),
+        Mode::Cbc(Block::Aes),
     ),
     row(
         ContentCipher::Aes192Cbc,
         "aes-192-cbc",
         "2.16.840.1.101.3.4.1.22",
         24,
-        Mode::Cbc(16),
+        Mode::Cbc(Block::Aes),
     ),
     row(
         ContentCipher::Aes256Cbc,
         "aes-256-cbc",
         "2.16.840.1.101.3.4.1.42",
         32,
-        Mode::Cbc(16),
+        Mode::Cbc(Block::Aes),
     ),
     row(
         ContentCipher::DesEde3Cbc,
         "des-ede3-cbc",
         "1.2.840.113549.3.7",
         24,
-        Mode::Cbc(8),
+        Mode::Cbc(Block::DesEde3),
     ),
     row(
         ContentCipher::Aes128Gcm,
@@ -171,6 +212,69 @@ const ROWS: [Row; 11] = [
         "1.2.840.113549.1.9.16.3.18",
         32,
         Mode::ChaChaPoly,
+    ),
+    row(
+        ContentCipher::Camellia128Cbc,
+        "camellia-128-cbc",
+        "1.2.392.200011.61.1.1.1.2",
+        16,
+        Mode::Cbc(Block::Camellia),
+    ),
+    row(
+        ContentCipher::Camellia192Cbc,
+        "camellia-192-cbc",
+        "1.2.392.200011.61.1.1.1.3",
+        24,
+        Mode::Cbc(Block::Camellia),
+    ),
+    row(
+        ContentCipher::Camellia256Cbc,
+        "camellia-256-cbc",
+        "1.2.392.200011.61.1.1.1.4",
+        32,
+        Mode::Cbc(Block::Camellia),
+    ),
+    row(
+        ContentCipher::Aes128Ecb,
+        "aes-128-ecb",
+        "2.16.840.1.101.3.4.1.1",
+        16,
+        Mode::Ecb(Block::Aes),
+    ),
+    row(
+        ContentCipher::Aes192Ecb,
+        "aes-192-ecb",
+        "2.16.840.1.101.3.4.1.21",
+        24,
+        Mode::Ecb(Block::Aes),
+    ),
+    row(
+        ContentCipher::Aes256Ecb,
+        "aes-256-ecb",
+        "2.16.840.1.101.3.4.1.41",
+        32,
+        Mode::Ecb(Block::Aes),
+    ),
+    row(
+        ContentCipher::Camellia128Ecb,
+        "camellia-128-ecb",
+        "0.3.4401.5.3.1.9.1",
+        16,
+        Mode::Ecb(Block::Camellia),
+    ),
+    row(
+        ContentCipher::Camellia192Ecb,
+        "camellia-192-ecb",
+        "0.3.4401.5.3.1.9.21",
+        24,
+        Mode::Ecb(Block::Camellia),
+    ),
+    row(
+        ContentCipher::Camellia256Ecb,
+        "camellia-256-ecb",
+        "0.3.4401.5.3.1.9.41",
+        32,
+        Mode::Ecb(Block::Camellia),
     ),
 ];
 
@@ -230,13 +334,14 @@ impl ContentCipher {
     /// Whether the cipher authenticates, which puts it in AuthEnvelopedData
     /// (RFC 5083) rather than EnvelopedData.
     pub fn is_authenticated(self) -> bool {
-        !matches!(self.row().mode, Mode::Cbc(_))
+        !matches!(self.row().mode, Mode::Cbc(_) | Mode::Ecb(_))
     }
 
     /// The length of the IV or nonce oxi-ssl draws.
     pub(crate) fn iv_len(self) -> usize {
         match self.row().mode {
-            Mode::Cbc(block) => block,
+            Mode::Cbc(block) => block.size(),
+            Mode::Ecb(_) => 0,
             Mode::Gcm | Mode::Ccm | Mode::ChaChaPoly => NONCE_LEN,
         }
     }
@@ -246,7 +351,9 @@ impl ContentCipher {
     pub(crate) fn identifier(self, iv: &[u8]) -> AlgorithmIdentifier {
         let mut writer = Writer::new();
         match self.row().mode {
-            Mode::Cbc(_) | Mode::ChaChaPoly => writer.element(Tag::OCTET_STRING, iv),
+            Mode::Cbc(_) | Mode::Ecb(_) | Mode::ChaChaPoly => {
+                writer.element(Tag::OCTET_STRING, iv);
+            }
             Mode::Gcm | Mode::Ccm => writer.sequence(|w| {
                 w.element(Tag::OCTET_STRING, iv);
                 w.write(&(TAG_LEN as u64));
@@ -262,7 +369,14 @@ impl ContentCipher {
         let parameters = match self.row().mode {
             Mode::Cbc(block) => {
                 let iv = reader.octets(None)?;
-                if iv.len() != block {
+                if iv.len() != block.size() {
+                    return Err(Error::InvalidParameters);
+                }
+                Parameters { iv, tag_len: 0 }
+            }
+            Mode::Ecb(_) => {
+                let iv = reader.octets(None)?;
+                if !iv.is_empty() {
                     return Err(Error::InvalidParameters);
                 }
                 Parameters { iv, tag_len: 0 }
@@ -316,12 +430,23 @@ impl ContentCipher {
     ) -> Result<Encryptor, Error> {
         let iv = parameters.iv.as_slice();
         Ok(match self.row().mode {
-            Mode::Cbc(16) => {
+            Mode::Cbc(Block::Aes) => {
                 let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
                 let cipher = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
                 Encryptor::Aes(CbcEncryptor::new(cipher, iv, Padding::Pkcs7))
             }
-            Mode::Cbc(_) => {
+            Mode::Cbc(Block::Camellia) => {
+                let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+                let cipher = Camellia::new(key).map_err(|_| Error::InvalidKeyLength)?;
+                Encryptor::Camellia(CbcEncryptor::new(cipher, iv, Padding::Pkcs7))
+            }
+            Mode::Ecb(Block::Camellia) => Encryptor::CamelliaEcb(EcbEncryptor::new(
+                Camellia::new(key).map_err(|_| Error::InvalidKeyLength)?,
+            )),
+            Mode::Ecb(_) => Encryptor::AesEcb(EcbEncryptor::new(
+                Aes::new(key).map_err(|_| Error::InvalidKeyLength)?,
+            )),
+            Mode::Cbc(Block::DesEde3) => {
                 let iv: &[u8; 8] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
                 let cipher = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
                 Encryptor::Des(CbcEncryptor::new(cipher, iv, Padding::Pkcs7))
@@ -366,8 +491,14 @@ impl ContentCipher {
         }
         let iv = parameters.iv.as_slice();
         let opened = match self.row().mode {
-            Mode::Cbc(16) => cbc_open(key, iv, ciphertext).map(Zeroizing::new),
-            Mode::Cbc(_) => des_cbc_open(key, iv, ciphertext).map(Zeroizing::new),
+            Mode::Cbc(Block::Aes) => cbc_open(key, iv, ciphertext).map(Zeroizing::new),
+            Mode::Cbc(Block::Camellia) => {
+                camellia_cbc_open(key, iv, ciphertext).map(Zeroizing::new)
+            }
+            Mode::Cbc(Block::DesEde3) => des_cbc_open(key, iv, ciphertext).map(Zeroizing::new),
+            Mode::Ecb(block) => {
+                ecb_open(block == Block::Camellia, key, ciphertext).map(Zeroizing::new)
+            }
             mode => {
                 let mut buffer = Zeroizing::new(ciphertext.to_vec());
                 aead_open(mode, key, iv, aad, &mut buffer, tag).map(|()| buffer)
@@ -376,14 +507,22 @@ impl ContentCipher {
         opened.map_err(|_| Error::BadDecrypt)
     }
 
-    /// The block size of a CBC cipher, for the password recipient's key
+    /// The mode of a CBC or ECB cipher, for the password recipient's key
     /// wrap, or `None` for an authenticated cipher, which RFC 3211 cannot
-    /// wrap with.
-    fn cbc_block(self) -> Option<usize> {
+    /// wrap with. RFC 3211 names CBC; OpenSSL wraps under an ECB cipher
+    /// too, each pass then encrypting every block alone.
+    fn wrap_mode(self) -> Option<Mode> {
         match self.row().mode {
-            Mode::Cbc(block) => Some(block),
+            mode @ (Mode::Cbc(_) | Mode::Ecb(_)) => Some(mode),
             _ => None,
         }
+    }
+
+    /// Whether the cipher runs in ECB mode, whose identifier as a password
+    /// recipient's key-encryption cipher OpenSSL writes without
+    /// parameters.
+    pub(crate) fn is_ecb(self) -> bool {
+        matches!(self.row().mode, Mode::Ecb(_))
     }
 }
 
@@ -392,7 +531,10 @@ impl ContentCipher {
 /// the end.
 pub(crate) enum Encryptor {
     Aes(CbcEncryptor<Aes>),
+    Camellia(CbcEncryptor<Camellia>),
     Des(CbcEncryptor<DesEde3, 8>),
+    AesEcb(EcbEncryptor<Aes>),
+    CamelliaEcb(EcbEncryptor<Camellia>),
     /// GCM, and the tag length the parameters give.
     Gcm {
         sealer: GcmSealer<Aes>,
@@ -424,7 +566,10 @@ impl Encryptor {
     ) -> Result<(), Error> {
         match self {
             Self::Aes(cbc) => cbc.update(plaintext, ciphertext),
+            Self::Camellia(cbc) => cbc.update(plaintext, ciphertext),
             Self::Des(cbc) => cbc.update(plaintext, ciphertext),
+            Self::AesEcb(ecb) => ecb.update(plaintext, ciphertext),
+            Self::CamelliaEcb(ecb) => ecb.update(plaintext, ciphertext),
             Self::Gcm { sealer, .. } => {
                 return sealed(plaintext, ciphertext, |piece| sealer.update(piece));
             }
@@ -443,7 +588,10 @@ impl Encryptor {
     pub(crate) fn finish(self, ciphertext: &mut Vec<u8>) -> Result<Vec<u8>, Error> {
         match self {
             Self::Aes(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
+            Self::Camellia(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
             Self::Des(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
+            Self::AesEcb(ecb) => ecb.finish(ciphertext),
+            Self::CamelliaEcb(ecb) => ecb.finish(ciphertext),
             Self::Gcm { sealer, tag_len } => {
                 return Ok(sealer.finish().as_bytes()[..tag_len].to_vec());
             }
@@ -483,11 +631,60 @@ fn sealed(
     })
 }
 
+/// ECB with PKCS #7 padding over a 16-byte block cipher, fed in pieces:
+/// each whole block is encrypted as it completes, and the rest is held,
+/// in a buffer wiped on drop, until the next piece or the padding.
+pub(crate) struct EcbEncryptor<C> {
+    cipher: C,
+    pending: Zeroizing<Vec<u8>>,
+}
+
+impl<C: BlockCipher> EcbEncryptor<C> {
+    fn new(cipher: C) -> Self {
+        Self {
+            cipher,
+            pending: Zeroizing::new(Vec::with_capacity(32)),
+        }
+    }
+
+    /// Appends the blocks `plaintext` completes, encrypted.
+    fn update(&mut self, plaintext: &[u8], ciphertext: &mut Vec<u8>) {
+        let held = self.pending.len();
+        let whole = (held + plaintext.len()) / 16 * 16;
+        if whole == 0 {
+            self.pending.extend_from_slice(plaintext);
+            return;
+        }
+        let start = ciphertext.len();
+        let (now, later) = plaintext.split_at(whole - held);
+        ciphertext.extend_from_slice(&self.pending);
+        ciphertext.extend_from_slice(now);
+        self.pending.zeroize();
+        self.pending.extend_from_slice(later);
+        let (blocks, _) = ciphertext[start..].as_chunks_mut::<16>();
+        self.cipher.encrypt_blocks(blocks);
+    }
+
+    /// Pads the held bytes to a block and appends it, encrypted.
+    fn finish(mut self, ciphertext: &mut Vec<u8>) {
+        let pad = 16 - self.pending.len();
+        let start = ciphertext.len();
+        ciphertext.extend_from_slice(&self.pending);
+        ciphertext.resize(start + 16, pad as u8);
+        self.pending.zeroize();
+        let (blocks, _) = ciphertext[start..].as_chunks_mut::<16>();
+        self.cipher.encrypt_blocks(blocks);
+    }
+}
+
 impl core::fmt::Debug for Encryptor {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Self::Aes(_) => "Encryptor::Aes(..)",
+            Self::Camellia(_) => "Encryptor::Camellia(..)",
             Self::Des(_) => "Encryptor::Des(..)",
+            Self::AesEcb(_) => "Encryptor::AesEcb(..)",
+            Self::CamelliaEcb(_) => "Encryptor::CamelliaEcb(..)",
             Self::Gcm { .. } => "Encryptor::Gcm(..)",
             Self::ChaChaPoly(_) => "Encryptor::ChaChaPoly(..)",
             Self::Ccm { .. } => "Encryptor::Ccm(..)",
@@ -520,6 +717,41 @@ fn cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl
         cbc_decrypt_in_place(&Aes256::new(key), &mut chain, &mut plain);
     } else {
         return Err(invalid);
+    }
+    unpadded(plain)
+}
+
+/// Camellia-CBC, as [`cbc_open`]: the key goes to oxi-ssl-symm's Camellia
+/// and its CBC core and nowhere else. Not generic and kept out of line, so
+/// that `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn camellia_cbc_open(
+    key: &[u8],
+    iv: &[u8],
+    ciphertext: &[u8],
+) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    let Ok(&iv) = <&[u8; 16]>::try_from(iv) else {
+        return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() });
+    };
+    let cipher = Camellia::new(key)?;
+    let mut plain = whole_blocks::<16>(ciphertext)?;
+    let mut chain = iv;
+    cbc_decrypt_in_place(&cipher, &mut chain, &mut plain);
+    unpadded(plain)
+}
+
+/// AES or Camellia, as `camellia` picks, in ECB mode over `ciphertext`,
+/// its padding checked as [`cbc_open`] checks it: every block is decrypted
+/// alone, so the key goes to oxi-ssl-symm's block cipher and nowhere else.
+/// Not generic and kept out of line, so that `scripts/ct-scans/cms.scan`
+/// roots it.
+#[inline(never)]
+fn ecb_open(camellia: bool, key: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    let mut plain = whole_blocks::<16>(ciphertext)?;
+    if camellia {
+        Camellia::new(key)?.decrypt_blocks(&mut plain);
+    } else {
+        Aes::new(key)?.decrypt_blocks(&mut plain);
     }
     unpadded(plain)
 }
@@ -868,10 +1100,10 @@ fn des_wrap(kek: &[u8], key: &[u8], rng: &mut dyn Rng) -> Result<Vec<u8>, Error>
     cek_icv.extend_from_slice(&checksum[..8]);
     let mut iv = [0u8; 8];
     rng.fill_bytes(&mut iv).map_err(|_| Error::Random)?;
-    let temp1 = cbc_raw(8, kek, &iv, &cek_icv, false)?;
+    let temp1 = cbc_raw(Mode::Cbc(Block::DesEde3), kek, &iv, &cek_icv, false)?;
     let mut temp3: Vec<u8> = iv.iter().chain(temp1.iter()).copied().collect();
     temp3.reverse();
-    Ok(cbc_raw(8, kek, &DES_WRAP_IV, &temp3, false)?.to_vec())
+    Ok(cbc_raw(Mode::Cbc(Block::DesEde3), kek, &DES_WRAP_IV, &temp3, false)?.to_vec())
 }
 
 /// `byte` with its low bit set so it has an odd number of set bits, as a
@@ -891,9 +1123,15 @@ fn des_unwrap(kek: &[u8], wrapped: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
     if wrapped.len() != 40 {
         return Err(Error::KeyUnwrap);
     }
-    let mut temp2 = cbc_raw(8, kek, &DES_WRAP_IV, wrapped, true)?;
+    let mut temp2 = cbc_raw(Mode::Cbc(Block::DesEde3), kek, &DES_WRAP_IV, wrapped, true)?;
     temp2.reverse();
-    let cek_icv = cbc_raw(8, kek, &temp2[..8], &temp2[8..], true)?;
+    let cek_icv = cbc_raw(
+        Mode::Cbc(Block::DesEde3),
+        kek,
+        &temp2[..8],
+        &temp2[8..],
+        true,
+    )?;
     if bool::from(des_check(&cek_icv)) {
         Ok(Zeroizing::new(cek_icv[..24].to_vec()))
     } else {
@@ -923,41 +1161,73 @@ fn des_check(cek_icv: &[u8]) -> Choice {
     valid
 }
 
-/// CBC without padding under the CBC content cipher of `block`-byte blocks
-/// that `key`'s length picks, Triple DES for 8 and AES for 16, for the
-/// password recipient's key wrap: encrypts, or decrypts when `decrypt` is
-/// set, in place in a copy of `data` that is wiped on drop, over
-/// oxi-ssl-symm's CBC core.
+/// CBC without padding under `mode`'s block cipher, with the key size
+/// `key`'s length picks, for the password recipient's key wrap and the
+/// Triple-DES wrap: encrypts, or decrypts when `decrypt` is set, in place
+/// in a copy of `data` that is wiped on drop, over oxi-ssl-symm's CBC core;
+/// or, for ECB, each block alone, `iv` unused.
 fn cbc_raw(
-    block: usize,
+    mode: Mode,
     key: &[u8],
     iv: &[u8],
     data: &[u8],
     decrypt: bool,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
-    if block == 8 {
-        let des = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
-        cbc_whole(&des, iv, data, decrypt)
+    let (Mode::Cbc(block) | Mode::Ecb(block)) = mode else {
+        return Err(Error::UnsupportedAlgorithm);
+    };
+    let iv = if let Mode::Ecb(_) = mode {
+        None
     } else {
-        let aes = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
-        cbc_whole(&aes, iv, data, decrypt)
+        Some(iv)
+    };
+    match block {
+        Block::DesEde3 => {
+            let des = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
+            cbc_whole(&des, iv, data, decrypt)
+        }
+        Block::Aes => {
+            let aes = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
+            cbc_whole(&aes, iv, data, decrypt)
+        }
+        Block::Camellia => {
+            let camellia = Camellia::new(key).map_err(|_| Error::InvalidKeyLength)?;
+            cbc_whole(&camellia, iv, data, decrypt)
+        }
     }
 }
 
-/// [`cbc_raw`] over `cipher`'s `N`-byte blocks.
+/// The block size of a CBC or ECB `mode`.
+fn block_size(mode: Mode) -> usize {
+    match mode {
+        Mode::Cbc(block) | Mode::Ecb(block) => block.size(),
+        Mode::Gcm | Mode::Ccm | Mode::ChaChaPoly => 16,
+    }
+}
+
+/// [`cbc_raw`] over `cipher`'s `N`-byte blocks: CBC from `iv`, or ECB
+/// without one.
 fn cbc_whole<const N: usize, C: BlockCipher<N>>(
     cipher: &C,
-    iv: &[u8],
+    iv: Option<&[u8]>,
     data: &[u8],
     decrypt: bool,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
-    let mut chain: [u8; N] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
     let mut out = Zeroizing::new(data.to_vec());
     let (blocks, []) = out.as_chunks_mut::<N>() else {
         return Err(Error::Symm(oxi_ssl_symm::Error::PartialBlock {
             len: data.len(),
         }));
     };
+    let Some(iv) = iv else {
+        if decrypt {
+            cipher.decrypt_blocks(blocks);
+        } else {
+            cipher.encrypt_blocks(blocks);
+        }
+        return Ok(out);
+    };
+    let mut chain: [u8; N] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
     if decrypt {
         cbc_decrypt_in_place(cipher, &mut chain, blocks);
     } else {
@@ -979,21 +1249,22 @@ pub(crate) fn pwri_wrap(
     key: &[u8],
     rng: &mut dyn Rng,
 ) -> Result<Vec<u8>, Error> {
-    let block = cipher.cbc_block().ok_or(Error::UnsupportedAlgorithm)?;
-    let total = (4 + key.len()).next_multiple_of(block).max(2 * block);
+    let block = cipher.wrap_mode().ok_or(Error::UnsupportedAlgorithm)?;
+    let size = block_size(block);
+    let total = (4 + key.len()).next_multiple_of(size).max(2 * size);
     let mut padding = Zeroizing::new(vec![0; total - 4 - key.len()]);
     rng.fill_bytes(&mut padding).map_err(|_| Error::Random)?;
     pwri_seal(block, kek, iv, key, &padding)
 }
 
 /// The formatting and the two encryptions of [`pwri_wrap`], under the
-/// cipher of `block`-byte blocks, with `padding` drawn. It takes the block
-/// size as a value, not the cipher, whose table row the scan cannot tell
-/// from secret memory. Not generic and kept out of line, so that
+/// block cipher and mode `block`, with `padding` drawn. It takes the mode
+/// as a value, not the content cipher, whose table row the scan cannot
+/// tell from secret memory. Not generic and kept out of line, so that
 /// `scripts/ct-scans/cms.scan` roots it with the KEK and the key secret.
 #[inline(never)]
 fn pwri_seal(
-    block: usize,
+    block: Mode,
     kek: &[u8],
     iv: &[u8],
     key: &[u8],
@@ -1008,7 +1279,7 @@ fn pwri_seal(
     formatted.extend_from_slice(key);
     formatted.extend_from_slice(padding);
     let inner = cbc_raw(block, kek, iv, &formatted, false)?;
-    let chain = &inner[inner.len() - block..];
+    let chain = &inner[inner.len() - block_size(block)..];
     Ok(cbc_raw(block, kek, chain, &inner, false)?.to_vec())
 }
 
@@ -1022,24 +1293,25 @@ pub(crate) fn pwri_unwrap(
     wrapped: &[u8],
     key_len: usize,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
-    let block = cipher.cbc_block().ok_or(Error::UnsupportedAlgorithm)?;
+    let block = cipher.wrap_mode().ok_or(Error::UnsupportedAlgorithm)?;
     pwri_open(block, kek, iv, wrapped, key_len)
 }
 
-/// The work of [`pwri_unwrap`] under the cipher of `block`-byte blocks,
+/// The work of [`pwri_unwrap`] under the block cipher and mode `block`,
 /// which it takes as a value, as [`pwri_seal`] does. Not generic and kept
 /// out of line, so that `scripts/ct-scans/cms.scan` roots it with the KEK
 /// secret.
 #[inline(never)]
 fn pwri_open(
-    block: usize,
+    block: Mode,
     kek: &[u8],
     iv: &[u8],
     wrapped: &[u8],
     key_len: usize,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let len = wrapped.len();
-    if len < 2 * block || !len.is_multiple_of(block) || 4 + key_len > len || key_len < 3 {
+    let size = block_size(block);
+    if len < 2 * size || !len.is_multiple_of(size) || 4 + key_len > len || key_len < 3 {
         return Err(Error::PasswordUnwrap);
     }
     // Step 1: the last block's inner ciphertext, with the block before it
@@ -1048,8 +1320,8 @@ fn pwri_open(
     let last = cbc_raw(
         block,
         kek,
-        &wrapped[len - 2 * block..len - block],
-        &wrapped[len - block..],
+        &wrapped[len - 2 * size..len - size],
+        &wrapped[len - size..],
         true,
     )?;
     let inner = cbc_raw(block, kek, &last, wrapped, true)?;
@@ -1343,12 +1615,16 @@ mod tests {
 
     /// RFC 5652 section 6.3: content padded with k - (l mod k) octets, each
     /// of that value, decrypts to the content without them, and every other
-    /// ending of the last block is refused as a bad decryption, under AES
-    /// and Triple-DES alike: each last byte from 0 to 255, and each padding
-    /// byte but the last changed in turn.
+    /// ending of the last block is refused as a bad decryption, under AES,
+    /// Camellia and Triple-DES alike: each last byte from 0 to 255, and
+    /// each padding byte but the last changed in turn.
     #[test]
     fn cbc_content_decrypts_exactly_the_pkcs7_endings() {
-        for cipher in [ContentCipher::Aes192Cbc, ContentCipher::DesEde3Cbc] {
+        for (cipher, kind) in [
+            (ContentCipher::Aes192Cbc, Block::Aes),
+            (ContentCipher::DesEde3Cbc, Block::DesEde3),
+            (ContentCipher::Camellia256Cbc, Block::Camellia),
+        ] {
             let block = cipher.iv_len();
             let key = vec![7; cipher.key_len()];
             let iv = vec![3; block];
@@ -1356,7 +1632,8 @@ mod tests {
                 .parameters(&cipher.identifier(&iv))
                 .expect("parameters");
             let open = |plain: &[u8]| {
-                let ciphertext = cbc_raw(block, &key, &iv, plain, false).expect("encrypts");
+                let ciphertext =
+                    cbc_raw(Mode::Cbc(kind), &key, &iv, plain, false).expect("encrypts");
                 cipher
                     .decrypt(&key, &parameters, b"", &ciphertext, b"")
                     .map(|content| content.to_vec())
@@ -1388,6 +1665,50 @@ mod tests {
                     len
                 );
             }
+        }
+    }
+
+    /// ECB content: NIST SP 800-38A's F.1.1 vector (AES-128, ECB) as the
+    /// first blocks, the same ciphertext whatever pieces the content comes
+    /// in, its PKCS #7 block last, and back again under AES and Camellia.
+    #[test]
+    fn ecb_content_is_each_block_alone_and_comes_back() {
+        let key = hex("2b7e151628aed2a6abf7158809cf4f3c");
+        let plain = hex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51");
+        let expected = hex("3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf");
+        for cipher in [ContentCipher::Aes128Ecb, ContentCipher::Camellia128Ecb] {
+            let parameters = cipher
+                .parameters(&cipher.identifier(&[]))
+                .expect("parameters");
+            let mut whole = Vec::new();
+            let mut encryptor = cipher.encryptor(&key, &parameters, b"").expect("encryptor");
+            encryptor.update(&plain, &mut whole).expect("update");
+            encryptor.finish(&mut whole).expect("finish");
+            assert_eq!(whole.len(), 48);
+            if cipher == ContentCipher::Aes128Ecb {
+                assert_eq!(whole[..32], expected[..]);
+            }
+            for cut in [1, 15, 16, 17, 31] {
+                let mut pieces = Vec::new();
+                let mut encryptor = cipher.encryptor(&key, &parameters, b"").expect("encryptor");
+                for piece in plain.chunks(cut) {
+                    encryptor.update(piece, &mut pieces).expect("update");
+                }
+                encryptor.finish(&mut pieces).expect("finish");
+                assert_eq!(pieces, whole, "{} in pieces of {cut}", cipher.name());
+            }
+            let opened = cipher
+                .decrypt(&key, &parameters, b"", &whole, b"")
+                .expect("opens");
+            assert_eq!(*opened, plain);
+            let mut changed = whole.clone();
+            changed[47] ^= 1;
+            assert_eq!(
+                cipher.decrypt(&key, &parameters, b"", &changed, b""),
+                Err(Error::BadDecrypt)
+            );
+            let with_iv = AlgorithmIdentifier::with_parameters(cipher.oid(), vec![0x04, 1, 0]);
+            assert_eq!(cipher.parameters(&with_iv), Err(Error::InvalidParameters));
         }
     }
 

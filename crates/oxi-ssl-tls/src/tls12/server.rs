@@ -371,17 +371,18 @@ fn full_handshake(
         None => config.groups().iter().copied().find(|g| is_tls12_group(*g)),
     };
     // The group of a DHE suite (RFC 7919 §4): for a client that lists
-    // FFDHE groups, its first that the server takes, and none, so no DHE
-    // suite, when the server takes none of them; for one that lists none,
-    // the server's first.
+    // FFDHE groups, its first FFDHE group that the server takes, and none,
+    // so no DHE suite, when the server takes none of them; for one that
+    // lists none, the server's first.
+    let server_ffdhe = || config.groups().iter().filter_map(|group| group.ffdhe());
     let dhe_group = match offer.groups {
         Some(list) if list.iter().any(dhe::is_ffdhe_code) => list
             .iter()
             .filter_map(NamedGroup::from_code)
-            .find(|group| config.dhe_groups().contains(group)),
-        _ => config.dhe_groups().first().copied(),
-    }
-    .and_then(dhe::ffdhe);
+            .filter(|group| config.groups().contains(group))
+            .find_map(NamedGroup::ffdhe),
+        _ => server_ffdhe().next(),
+    };
     let client_groups: Option<CodeSet> = offer.groups.map(|list| list.iter().collect());
     let chosen = config.certificates_for(offer.server_name.as_deref())?;
     let signing = |kind: Tls12Authentication| {

@@ -6140,6 +6140,32 @@ cms/verdicts.tsv	openssl cms -verify on every message, one line per run (format 
 cms/sign-refused.tsv	each openssl cms -sign and smime -sign run the oracle 4.1.1 refuses
 cms/enc-refused.tsv	each openssl cms -encrypt and smime -encrypt run the oracle 4.1.1 refuses
 cms/decrypt.tsv	openssl cms -decrypt and smime -decrypt on every enveloped message, one line per run (format in scripts/cms-fixtures.sh)
+cms/receipt/all.der	cms -sign ED25519 -nodetach -receipt_request_all -receipt_request_to a@example
+cms/receipt/first.der	cms -sign ED25519 -nodetach -receipt_request_first, two -receipt_request_to
+cms/receipt/from.der	cms -sign ED25519 -nodetach, two -receipt_request_from, -receipt_request_to a@example
+cms/receipt/to.der	cms -sign ED25519 -nodetach -receipt_request_to a@example alone (receiptsFrom -1)
+cms/receipt/detached.eml	cms -sign ED25519 -receipt_request_all as multipart/signed, boundary made fixed
+cms/receipt/all-rsa.der	cms -sign_receipt of all.der by RSA -certfile int.pem -no_signing_time
+cms/receipt/all-rsa.pem	cms -sign_receipt of all.der by RSA -certfile int.pem -no_signing_time
+cms/receipt/all-rsa.eml	cms -sign_receipt of all.der by RSA -certfile int.pem -no_signing_time
+cms/receipt/first-ed.der	cms -sign_receipt of first.der by ED25519 -no_signing_time
+cms/receipt/resigned.der	cms -resign of all.der by RSA -md sha512 -noattr (an empty signature, sorted first)
+cms/options/camellia128.der	cms -encrypt -camellia128 certs/RSA.pem
+cms/options/camellia256.der	cms -encrypt -camellia256 certs/RSA.pem
+cms/options/camellia128-ecb.der	cms -encrypt -camellia-128-ecb certs/RSA.pem
+cms/options/aes128-ecb.der	cms -encrypt -aes-128-ecb certs/RSA.pem
+cms/options/camellia-kari.der	cms -encrypt -camellia128 -recip certs/ecdh.pem
+cms/options/camellia-kek.der	cms -encrypt -camellia256 -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
+cms/options/camellia-pwri.der	cms -encrypt -camellia128 -pwri_password fixture
+cms/options/ecb-pwri.der	cms -encrypt -aes-128-ecb -pwri_password fixture
+cms/options/cofactor.der	cms -encrypt -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
+cms/options/cofactor-sha256.der	cms -encrypt -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
+cms/options/cofactor-p384.der	cms -encrypt -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384
+cms/options/pss-20.der	cms -sign RSA -keyopt rsa_padding_mode:pss -keyopt rsa_pss_saltlen:20 -nodetach
+cms/options/pss-max.der	cms -sign RSA -keyopt rsa_padding_mode:pss -keyopt rsa_pss_saltlen:max -nodetach
+cms/options/pss-digest.der	cms -sign RSA -keyopt rsa_padding_mode:pss -keyopt rsa_pss_saltlen:digest -nodetach
+cms/options/partial-tls.eml	cms -resign of an ED25519 message by tls.pem (serverAuth only) -md sha512
+cms/options/partial-badsig.der	cms -resign of crafted/bad-signature.der by RSA -md sha512
 ocsp/inputs/ocsp.cnf	extension sections and the openssl ca section for certs/ca-crl.pem, written by the script
 ocsp/inputs/index.txt	an openssl ca index, written by the script (see the header of scripts/ocsp-fixtures.sh)
 ocsp/inputs/index-edges.txt	an openssl ca index of revocations at its edges, written by the script (see the header of scripts/ocsp-fixtures.sh)
