@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["rehash", "-v"]
+env.add.SSL_CERT_DIR = "d::e:"
+status.code = 0
+fs.sandbox = true
+fs.base = "rehash-ssl-cert-dir.in"

@@ -26,7 +26,7 @@
 //! (`-skeyopt`, `-skeymgmt`, `-skeyuri`, `-storepass`), and the provider
 //! options.
 
-mod base64;
+pub(crate) mod base64;
 pub(super) mod cipher;
 
 use std::io::{ErrorKind, Read, Write};

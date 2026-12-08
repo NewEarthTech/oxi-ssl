@@ -68,13 +68,42 @@ impl ContentInfo {
     /// None for a parsed message; the `Result` leaves room for a message
     /// built by hand.
     pub fn print(&self) -> Result<Vec<u8>, Error> {
-        let mut printer = Printer { out: Vec::new() };
+        let mut printer = Printer {
+            out: Vec::new(),
+            indented_names: true,
+        };
         if let Some(info) = Cursor::new(self.to_ber()).next() {
             printer.push("CMS_ContentInfo: \n");
             printer.content_info(2, info.contents);
         }
         Ok(printer.out)
     }
+}
+
+/// The types [`print_item`] prints, by the names `openssl asn1parse -item`
+/// gives them.
+pub const ITEMS: [&str; 3] = ["CMS_ContentInfo", "X509", "X509_CRL"];
+
+/// What `openssl asn1parse -item NAME` writes for `der`, one value of the
+/// type [`ITEMS`] names, by the same walk as [`ContentInfo::print`]: the
+/// type's name, then its fields. `None` for another name, or for no
+/// element. The caller checks that the DER holds a value of the type.
+pub fn print_item(name: &str, der: &[u8]) -> Option<Vec<u8>> {
+    let element = Cursor::new(der).next()?;
+    let mut printer = Printer {
+        out: Vec::new(),
+        indented_names: false,
+    };
+    match name {
+        "CMS_ContentInfo" => {
+            printer.push("CMS_ContentInfo: \n");
+            printer.content_info(2, element.contents);
+        }
+        "X509" => printer.field(0, name, CERTIFICATE, element),
+        "X509_CRL" => printer.field(0, name, CRL, element),
+        _ => return None,
+    }
+    Some(printer.out)
 }
 
 /// A field's tag in its structure.
@@ -507,6 +536,11 @@ fn tagged(tagging: Tagging, ty: Ty, tlv: &Tlv<'_>) -> bool {
 
 struct Printer {
     out: Vec<u8>,
+    /// Whether a Name follows its field's name after as many spaces as
+    /// the indent, with `-nameopt`'s default flags, as `cms -print` writes
+    /// it; `asn1parse -item` writes it right after, in the old form
+    /// (`X509_NAME_print`).
+    indented_names: bool,
 }
 
 impl Printer {
@@ -613,8 +647,12 @@ impl Printer {
             Ty::Name => {
                 self.spaces(indent);
                 self.push(&format!("{name}: "));
-                self.spaces(indent);
-                let text = name_text(&tlv);
+                let text = if self.indented_names {
+                    self.spaces(indent);
+                    name_text(&tlv, NameFlags::DEFAULT, NameContext::Field)
+                } else {
+                    name_text(&tlv, NameFlags::COMPAT, NameContext::Indented(0))
+                };
                 self.push(&text);
                 self.push("\n");
             }
@@ -946,14 +984,11 @@ fn time(tlv: &Tlv<'_>) -> String {
     )
 }
 
-/// A Name on one line, as `-nameopt` prints it by default.
-fn name_text(tlv: &Tlv<'_>) -> String {
+/// A Name on one line, as `-nameopt` prints it under `flags`.
+fn name_text(tlv: &Tlv<'_>, flags: NameFlags, context: NameContext) -> String {
     Name::from_der(&encode_tlv(tlv)).map_or_else(
         |_| String::from("<INVALID>"),
-        |name| {
-            String::from_utf8_lossy(&name.print(NameFlags::DEFAULT, NameContext::Field))
-                .into_owned()
-        },
+        |name| String::from_utf8_lossy(&name.print(flags, context)).into_owned(),
     )
 }
 

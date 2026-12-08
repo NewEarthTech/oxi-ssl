@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-inform", "DER", "-in", "keys/ML-KEM-512.der", "-dlimit", "20"]
+status.code = 0
+fs.sandbox = true

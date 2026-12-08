@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ecparam", "-name", "1.2.840.10045.3.1.7"]
+status.code = 1
+fs.sandbox = true

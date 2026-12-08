@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "legacy.pem", "-passin", "pass:secret"]
+status.code = 0
+fs.sandbox = true
+fs.base = "pkey-legacy-encrypted-in.in"

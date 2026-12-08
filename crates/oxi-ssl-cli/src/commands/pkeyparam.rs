@@ -3,7 +3,8 @@
 //!
 //! The command line is read whole first. Then, as the oracle orders them:
 //! the input is read, stdin without `-in` or with `-in -`, and its first
-//! `DH PARAMETERS` or `X9.42 DH PARAMETERS` PEM block decoded; the `-out`
+//! `DH PARAMETERS`, `X9.42 DH PARAMETERS`, or `EC PARAMETERS` PEM block
+//! decoded; the `-out`
 //! file is opened; and `Parameters are valid` for `-check`, the PEM block
 //! unless `-noout`, and the dump for `-text` are written to it. Parameters
 //! that fail `-check` give `Parameters are invalid` on stderr instead, and
@@ -12,16 +13,19 @@
 //! oxi-ssl refuses most parameters OpenSSL loads and calls invalid only
 //! under `-check` when it reads them (docs/research/dh-oracle.md), so
 //! `-check` fails only on the prime tests: a `p` that is not prime, or not
-//! a safe prime when there is no `q`.
+//! a safe prime when there is no `q`. EC parameters name one of oxi-ssl's
+//! curves, whose parameters are fixed, so they are always valid.
 //!
-//! Not here: EC and DSA parameters, and the provider options other than
-//! `-provparam`.
+//! Not here: explicit EC parameters, which ADR 0012 puts out, and curves
+//! beyond P-256, P-384, and P-521; DSA parameters; and the provider
+//! options other than `-provider default` and `base`.
 
 use std::io::Read;
 
-use oxi_ssl::pkcs::{DecodeOptions, DhParameters, KeyAlgorithm};
+use oxi_ssl::pkcs::{DecodeOptions, DhParameters, EcParameters, KeyAlgorithm};
 use oxi_ssl::rand::SystemRng;
 
+use super::params::Providers;
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
@@ -44,9 +48,24 @@ const SPEC: Spec = Spec {
         Entry::flag("noout", "Don't output encoded parameters"),
         Entry::Section("Provider options"),
         Entry::opt(
+            "provider-path",
+            Value::Str,
+            "Provider load path (must be before 'provider' argument if required)",
+        ),
+        Entry::opt(
+            "provider",
+            Value::Str,
+            "Provider to load (can be specified multiple times)",
+        ),
+        Entry::opt(
             "provparam",
             Value::Str,
             "Set a provider key-value parameter",
+        ),
+        Entry::opt(
+            "propquery",
+            Value::Str,
+            "Property query used when fetching algorithms",
         ),
     ],
 };
@@ -59,6 +78,13 @@ struct PkeyparamRequest<'a> {
     check: bool,
     text: bool,
     noout: bool,
+    providers: Providers,
+}
+
+/// The parameters `pkeyparam` read.
+enum Parameters {
+    Dh(DhParameters),
+    Ec(EcParameters),
 }
 
 /// The PEM labels of the parameters `pkeyparam` reads, with the algorithm
@@ -96,6 +122,8 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyparamRequest<'a
             "check" => request.check = true,
             "text" => request.text = true,
             "noout" => request.noout = true,
+            "provider" => request.providers.load("pkeyparam", value, io)?,
+            "propquery" => request.providers.query(value),
             "provparam" => {
                 if let Err(line) = codecs.provparam(value) {
                     say!(io.stderr, "pkeyparam: ", line);
@@ -117,7 +145,9 @@ fn convert(request: &PkeyparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         Input::File(mut file) => file.read_to_end(&mut bytes),
         Input::Stdin { .. } => io.stdin.read_to_end(&mut bytes),
     };
-    let Some(parameters) = read.ok().and_then(|_| decode(&bytes)) else {
+    let parameters = read.ok().and_then(|_| decode(&bytes));
+    // Decoding needs the default provider; a property query is not asked.
+    let Some(parameters) = parameters.filter(|_| request.providers.has_default()) else {
         say!(io.stderr, "Error reading parameters");
         return Err(1);
     };
@@ -126,17 +156,27 @@ fn convert(request: &PkeyparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     if request.check {
         // The tests are on public values only and draw their bases from
         // the system's generator.
-        if parameters.params().check(&mut SystemRng).is_err() {
+        let valid = match &parameters {
+            Parameters::Dh(parameters) => parameters.params().check(&mut SystemRng).is_ok(),
+            Parameters::Ec(_) => true,
+        };
+        if !valid {
             say!(io.stderr, "Parameters are invalid");
             return Err(1);
         }
         text.push_str("Parameters are valid\n");
     }
     if !request.noout {
-        text.push_str(&parameters.to_pem());
+        text.push_str(&match &parameters {
+            Parameters::Dh(parameters) => parameters.to_pem(),
+            Parameters::Ec(parameters) => parameters.to_pem(),
+        });
     }
     if request.text {
-        text.push_str(&text::dh_parameters_text(&parameters));
+        text.push_str(&match &parameters {
+            Parameters::Dh(parameters) => text::dh_parameters_text(parameters),
+            Parameters::Ec(parameters) => text::ec_parameters_text(parameters.curve()),
+        });
     }
     match out.write_all(text.as_bytes(), io.stdout) {
         Ok(()) => Ok(0),
@@ -144,16 +184,22 @@ fn convert(request: &PkeyparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     }
 }
 
-/// The parameters of the first PEM block in `bytes` that holds DH or DHX
-/// parameters, as the oracle reads them: PEM only.
-fn decode(bytes: &[u8]) -> Option<DhParameters> {
+/// The parameters of the first PEM block in `bytes` that holds DH, DHX,
+/// or EC parameters, as the oracle reads them: PEM only.
+fn decode(bytes: &[u8]) -> Option<Parameters> {
     oxi_ssl::pem::decode_all(bytes)
         .ok()?
         .iter()
         .find_map(|block| {
+            if block.label() == "EC PARAMETERS" {
+                return EcParameters::from_der(block.contents())
+                    .ok()
+                    .map(Parameters::Ec);
+            }
             let (_, algorithm) = LABELS.iter().find(|(label, _)| *label == block.label())?;
             DhParameters::from_der_with(*algorithm, block.contents(), &DecodeOptions::default())
                 .ok()
+                .map(Parameters::Dh)
         })
 }
 

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs8", "-topk8", "-in", "keys/RSA.pvk", "-nocrypt"]
+status.code = 0
+fs.sandbox = true

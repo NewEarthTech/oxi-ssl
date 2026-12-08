@@ -1,0 +1,6 @@
+ecparam: Value must be one of:
+	uncompressed
+	compressed
+	hybrid
+ecparam: Use -help for summary.
+[..]

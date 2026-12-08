@@ -6219,3 +6219,874 @@
 {"name": "list-cipher-chacha20-poly1305", "args": ["list", "-cipher-algorithms", "-select", "ChaCha20-Poly1305"]}
 {"name": "list-tls1-2-alone", "args": ["list", "-tls1_2"]}
 {"name": "ocsp-md5-certid", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-md5", "-serial", "16", "-no_nonce", "-req_text"]}
+{"name": "rsa-help", "args": ["rsa", "-help"]}
+{"name": "rsa-pkcs8", "args": ["rsa", "-in", "keys/RSA.pem"]}
+{"name": "rsa-trad-in", "args": ["rsa", "-in", "keys/RSA.trad.pem"]}
+{"name": "rsa-der-in", "args": ["rsa", "-in", "keys/RSA.der", "-inform", "DER"]}
+{"name": "rsa-trad-der-in", "args": ["rsa", "-in", "keys/RSA.trad.der", "-inform", "DER"]}
+{"name": "rsa-any-in", "args": ["rsa", "-in", "keys/RSA.trad.der"]}
+{"name": "rsa-pem-inform-der-file", "args": ["rsa", "-in", "keys/RSA.der", "-inform", "PEM"]}
+{"name": "rsa-der-inform-pem-file", "args": ["rsa", "-in", "keys/RSA.pem", "-inform", "DER"]}
+{"name": "rsa-stdin", "args": ["rsa"], "stdin": "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCiLYswgO27ALVc\n9MN55shhjS5tqmjhrNCC8qWuD1fogWH0mk7hT6Gzi8Y0UpJspodPz+6A9wBjvbc9\nzbAG5rWRz/Do6O1NET2Jv01p0/omSva1usVkQuMe/dnUgdOi2rx8M2ZWA9s3mW4+\npNMXfN11AtYhZnXP37AbtrvfgFFFavLbdsyeoWVnpDCCHWhd0XPtguKeLlOU8o2z\nT984/Ze1aMEkBefaMKeZB+K1WXQzHX96MItrYTMoB3uVS8So76VPvIehwbAhZNWY\nD0Z1YP5oK5nvfQvhQy89dOBenb3WCPiFdeOs8p0fpCvYdOaAYVSsBHE6Sn3GXWOX\nW829Sa7PAgMBAAECggEAEMqZYjy/IIEKxiSbhqgT8DG/cGBX+qG7dwtrhxGUnwCi\nZUKCz0ZA7keXDnzMJ064rNVREu5ADpOqgM4mnxhNDVtTzLGtPDEAR55UhBQMDuHt\nGFTNsjtQq7lJz/xfLrnqEQv7WQWOMXwD052aM5DclwxjolKq+QpmgAAUBKiTAZZO\ne8z0Ew4gUkIaRiV64j06DVoZOWpJdvyNgAULoza1oJOUt2Sr7aQD/33+OvzFtCMv\nk/Fp/T+IdWY17cUGYs8ett3oyBeazvl5LQtjf8Am4DJzb6GjsbEHnpLF9W5s8fiw\nfRnz64CgiHUetqQq2++3IG+SAjM/ifbM9zsO+ST+IQKBgQDNnN6KUoF0I9No4RRO\nBPgA80/2zgYhOxTPGDAvgdhhaVcitl2kxmFOWm8S9xXMobyuFZxKul108Lb4iHEO\nfbNdfzredXn/Sb0vfDx580wXOuHBWZs5r3ksIPCWRbjBkxcLLnlb2RDsGs6l4VB4\ntQCKyCGXFV7ElISCAivBHJCEbwKBgQDJ68kGyCpNpSLy9/M9Gs1nLzz0K1M6vC70\nGc+faEgiiTeeR0YVOgewfTS/76ZEXec2zLA/wtI3xtLURz1JpufwlsdbV1ADcZw2\nNU5RK/Gt/NpWXapPxuE4wYp5vUcQDbAExsZ3XH27KhWPLg8miskozpAK1xkelFJx\nHaqBT7RroQKBgD0pp81Pw7Bvo8i0A509vyRRPH03Rf2GnKcKE/Nd1acMdd4ej3af\niHyNTDNBCtwHVKAYT5ivHXPW0ybVN4RPAhcS7MkV+wdkwQEqHLdOF1llq5gfdpxP\nRWVKGycocFAs2BL8bR9UT8NcKhKQFqcBeLrP06Yktj8VyuD9klRskdTDAoGAQSnk\nwFmMvW4Tr1GxoACsVSZ7h1kMDSJ6DLDfvlQLI4og9uWNioAlxyFBCsguYlXjrl20\na39WFEYH+BXdg41nwM8IG0Q8QEBD54KgebWy0zGMzN6BfilyubxMEimxa07fhUsY\n9aBVuzdDqed1YDzd2lt/ROBR7Pp0+KhYRE8SrMECgYBtk1+4m7vdaggliv6JTJiS\nOdykb75c0DrzRVtmL+0JJHPQ+4awGHkNHQUhEJ4pdoMZxKkZGFKw09Vle70x0GMW\nDNEum1u3bCaxX3TFqrE+ts0RV82XSD8SX92giaDITnAZL8t+L2LacGD2u21QQDi2\n+z05lXAbqSSC1JHD1akqyw==\n-----END PRIVATE KEY-----\n"}
+{"name": "rsa-out-der", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "rsa-traditional", "args": ["rsa", "-in", "keys/RSA.pem", "-traditional"]}
+{"name": "rsa-traditional-der", "args": ["rsa", "-in", "keys/RSA.pem", "-traditional", "-outform", "DER", "-out", "key.der"]}
+{"name": "rsa-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-pubout"]}
+{"name": "rsa-pubout-der", "args": ["rsa", "-in", "keys/RSA.pem", "-pubout", "-outform", "DER", "-out", "pub.der"]}
+{"name": "rsa-rsapublickey-out", "args": ["rsa", "-in", "keys/RSA.pem", "-RSAPublicKey_out"]}
+{"name": "rsa-rsapublickey-out-der", "args": ["rsa", "-in", "keys/RSA.pem", "-RSAPublicKey_out", "-outform", "DER", "-out", "pub.der"]}
+{"name": "rsa-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub"]}
+{"name": "rsa-pubin-der", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub.der", "-inform", "DER"]}
+{"name": "rsa-pubin-private-file", "args": ["rsa", "-pubin", "-in", "keys/RSA.pem"]}
+{"name": "rsa-pubin-pkcs1-file", "args": ["rsa", "-pubin", "-in", "keys/RSA.pkcs1pub.pem"]}
+{"name": "rsa-rsapublickey-in", "args": ["rsa", "-RSAPublicKey_in", "-in", "keys/RSA.pkcs1pub.pem"]}
+{"name": "rsa-rsapublickey-in-der", "args": ["rsa", "-RSAPublicKey_in", "-in", "keys/RSA.pkcs1pub.der", "-inform", "DER"]}
+{"name": "rsa-rsapublickey-in-spki", "args": ["rsa", "-RSAPublicKey_in", "-in", "keys/RSA.pub"]}
+{"name": "rsa-rsapublickey-in-out", "args": ["rsa", "-RSAPublicKey_in", "-in", "keys/RSA.pkcs1pub.pem", "-RSAPublicKey_out"]}
+{"name": "rsa-pubin-rsapublickey-out", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-RSAPublicKey_out"]}
+{"name": "rsa-pubin-pubout", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-pubout", "-outform", "DER", "-out", "pub.der"]}
+{"name": "rsa-text", "args": ["rsa", "-in", "keys/RSA.pem", "-text"]}
+{"name": "rsa-text-noout", "args": ["rsa", "-in", "keys/RSA.pem", "-text", "-noout"]}
+{"name": "rsa-text-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-text", "-noout"]}
+{"name": "rsa-text-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-text", "-pubout"]}
+{"name": "rsa-text-der", "args": ["rsa", "-in", "keys/RSA.pem", "-text", "-outform", "DER", "-out", "key.der"]}
+{"name": "rsa-modulus", "args": ["rsa", "-in", "keys/RSA.pem", "-modulus", "-noout"]}
+{"name": "rsa-modulus-out", "args": ["rsa", "-in", "keys/RSA.pem", "-modulus"]}
+{"name": "rsa-modulus-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-modulus", "-noout"]}
+{"name": "rsa-modulus-text", "args": ["rsa", "-in", "keys/RSA.pem", "-modulus", "-text", "-noout"]}
+{"name": "rsa-check", "args": ["rsa", "-in", "keys/RSA.pem", "-check", "-noout"]}
+{"name": "rsa-check-out", "args": ["rsa", "-in", "keys/RSA.pem", "-check"]}
+{"name": "rsa-check-text", "args": ["rsa", "-in", "keys/RSA.pem", "-check", "-text", "-noout", "-modulus"]}
+{"name": "rsa-check-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-check", "-noout"]}
+{"name": "rsa-noout", "args": ["rsa", "-in", "keys/RSA.pem", "-noout"]}
+{"name": "rsa-noout-out", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-out", "key.pem"]}
+{"name": "rsa-out-file", "args": ["rsa", "-in", "keys/RSA.pem", "-out", "key.pem"]}
+{"name": "rsa-out-dash", "args": ["rsa", "-in", "keys/RSA.pem", "-out", "-"]}
+{"name": "rsa-out-folder", "args": ["rsa", "-in", "keys/RSA.pem", "-out", "keys"]}
+{"name": "rsa-msblob-out", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "MSBLOB", "-out", "key.blob"]}
+{"name": "rsa-msblob-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-pubout", "-outform", "MSBLOB", "-out", "pub.blob"]}
+{"name": "rsa-msblob-in", "args": ["rsa", "-in", "keys/RSA.msblob", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-in-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub.msblob", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-pub-as-private", "args": ["rsa", "-in", "keys/RSA.pub.msblob", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-private-as-pub", "args": ["rsa", "-pubin", "-in", "keys/RSA.msblob", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-in-pem", "args": ["rsa", "-in", "keys/RSA.pem", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-any-in", "args": ["rsa", "-in", "keys/RSA.msblob"]}
+{"name": "rsa-msblob-text", "args": ["rsa", "-in", "keys/RSA.msblob", "-inform", "MSBLOB", "-text", "-noout"]}
+{"name": "rsa-pvk-none", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-pvk-none", "-out", "key.pvk"]}
+{"name": "rsa-pvk-strong", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-pvk-strong", "-passout", "pass:secret", "-out", "key.pvk"]}
+{"name": "rsa-pvk-weak", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-pvk-weak", "-passout", "pass:secret", "-out", "key.pvk"]}
+{"name": "rsa-pvk-default", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-passout", "pass:secret", "-out", "key.pvk"]}
+{"name": "rsa-pvk-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-pubout", "-out", "key.pvk"]}
+{"name": "rsa-pvk-in", "args": ["rsa", "-in", "keys/RSA.pvk", "-inform", "PVK"]}
+{"name": "rsa-pvk-in-any", "args": ["rsa", "-in", "keys/RSA.pvk"]}
+{"name": "rsa-pvk-in-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pvk", "-inform", "PVK"]}
+{"name": "rsa-pvk-none-text", "args": ["rsa", "-in", "keys/RSA.pvk", "-inform", "PVK", "-modulus", "-noout"]}
+{"name": "rsa-pvk-flags-pem", "args": ["rsa", "-in", "keys/RSA.pem", "-pvk-weak", "-pvk-none", "-out", "key.pem"]}
+{"name": "rsa-p12-in", "args": ["rsa", "-in", "pkcs12/files/RSA-2048.p12", "-inform", "P12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-modulus"]}
+{"name": "rsa-bad-inform", "args": ["rsa", "-in", "keys/RSA.pem", "-inform", "XYZ"]}
+{"name": "rsa-bad-outform", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "P12"]}
+{"name": "rsa-ec-key", "args": ["rsa", "-in", "keys/P-256.pem"]}
+{"name": "rsa-ec-key-pubin", "args": ["rsa", "-pubin", "-in", "keys/P-256.pub"]}
+{"name": "rsa-pss-key", "args": ["rsa", "-in", "keys/RSA-PSS.pem"]}
+{"name": "rsa-pss-key-text", "args": ["rsa", "-in", "keys/RSA-PSS.pem", "-text", "-noout"]}
+{"name": "rsa-pss-key-pubout", "args": ["rsa", "-in", "keys/RSA-PSS.pem", "-pubout"]}
+{"name": "rsa-ed25519-key", "args": ["rsa", "-in", "keys/ED25519.pem", "-noout"]}
+{"name": "rsa-missing", "args": ["rsa", "-in", "missing.pem"]}
+{"name": "rsa-garbage", "args": ["rsa", "-in", "keys/garbage.pem"]}
+{"name": "rsa-garbage-pubin", "args": ["rsa", "-pubin", "-in", "keys/garbage.pem"]}
+{"name": "rsa-folder", "args": ["rsa", "-in", "keys"]}
+{"name": "rsa-empty-stdin", "args": ["rsa"], "stdin": ""}
+{"name": "rsa-extra", "args": ["rsa", "-in", "keys/RSA.pem", "extra"]}
+{"name": "rsa-unknown", "args": ["rsa", "-bogus"]}
+{"name": "rsa-two-ciphers", "args": ["rsa", "-aes128", "-aes256"]}
+{"name": "rsa-cipher-and-extra", "args": ["rsa", "-aes128", "extra"]}
+{"name": "rsa-in-no-value", "args": ["rsa", "-in"]}
+{"name": "rsa-passout-no-cipher", "args": ["rsa", "-in", "keys/RSA.pem", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-passout", "pass:x", "-pubout"]}
+{"name": "rsa-cipher-traditional-der", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-traditional", "-passout", "pass:x", "-outform", "DER", "-out", "key.der"]}
+{"name": "rsa-cipher-msblob", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-passout", "pass:x", "-outform", "MSBLOB", "-out", "key.blob"]}
+{"name": "rsa-cipher-bad-passout", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-passout", "bogus", "-noout"]}
+{"name": "rsa-bad-passin", "args": ["rsa", "-in", "keys/RSA.pem", "-passin", "bogus", "-noout"]}
+{"name": "rsa-cipher-aes128", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-256-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-256-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-192-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-AES-192-CBC", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des3", "args": ["rsa", "-in", "keys/RSA.pem", "-des3", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede3-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede3-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-ctr", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-ctr", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-256-ofb", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-256-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-cfb", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-192-cfb8", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-192-cfb8", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-256-cfb1", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-256-cfb1", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aria256", "args": ["rsa", "-in", "keys/RSA.pem", "-aria256", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aria-128-ctr", "args": ["rsa", "-in", "keys/RSA.pem", "-aria-128-ctr", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-camellia128", "args": ["rsa", "-in", "keys/RSA.pem", "-camellia128", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-camellia-256-cfb", "args": ["rsa", "-in", "keys/RSA.pem", "-camellia-256-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-chacha20", "args": ["rsa", "-in", "keys/RSA.pem", "-chacha20", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede3-cfb", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede3-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede-ofb", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-cbc-cts", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-cbc-cts", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-camellia-128-cbc-cts", "args": ["rsa", "-in", "keys/RSA.pem", "-camellia-128-cbc-cts", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-id-aes128-wrap-pad", "args": ["rsa", "-in", "keys/RSA.pem", "-id-aes128-wrap-pad", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-ecb", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-ecb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede3", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede3", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-gcm", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-gcm", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-chacha20-poly1305", "args": ["rsa", "-in", "keys/RSA.pem", "-chacha20-poly1305", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-xts", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-xts", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-wrap", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-wrap", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des", "args": ["rsa", "-in", "keys/RSA.pem", "-des", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-rc4", "args": ["rsa", "-in", "keys/RSA.pem", "-rc4", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-sm4-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-sm4-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-bogus", "args": ["rsa", "-in", "keys/RSA.pem", "-bogus", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-2-16-840-1-101-3-4-1-2", "args": ["rsa", "-in", "keys/RSA.pem", "-2.16.840.1.101.3.4.1.2", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-trad-aes-256-cbc", "args": ["rsa", "-in", "keys/RSA.trad.aes-256-cbc.pem", "-passin", "pass:secret"]}
+{"name": "rsa-trad-des-ede3-cbc", "args": ["rsa", "-in", "keys/RSA.trad.des-ede3-cbc.pem", "-passin", "pass:secret"]}
+{"name": "rsa-trad-wrong-pass", "args": ["rsa", "-in", "keys/RSA.trad.aes-256-cbc.pem", "-passin", "pass:wrong"]}
+{"name": "rsa-trad-passin-file", "args": ["rsa", "-in", "keys/RSA.trad.des-ede3-cbc.pem", "-passin", "file:keys/pass.txt", "-modulus", "-noout"]}
+{"name": "rsa-trad-passin-env", "args": ["rsa", "-in", "keys/RSA.trad.des-ede3-cbc.pem", "-passin", "env:PW", "-modulus", "-noout"], "env": {"PW": "secret"}}
+{"name": "rsa-enc-pkcs8", "args": ["rsa", "-in", "keys/RSA.enc.pem", "-passin", "pass:secret", "-modulus", "-noout"]}
+{"name": "rsa-enc-pkcs8-wrong", "args": ["rsa", "-in", "keys/RSA.enc.pem", "-passin", "pass:wrong", "-noout"]}
+{"name": "rsa-p8-2des", "args": ["rsa", "-in", "keys/RSA.p8-2des.pem", "-passin", "pass:secret", "-modulus", "-noout"]}
+{"name": "rsa-provider-default", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provider", "default"]}
+{"name": "rsa-provider-base", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provider", "base"]}
+{"name": "rsa-provider-path", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provider-path", "x", "-provider", "default"]}
+{"name": "rsa-propquery-empty", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-propquery", ""]}
+{"name": "rsa-propquery-fips", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-propquery", "fips=yes"]}
+{"name": "rsa-provparam", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provparam", "x=1"]}
+{"name": "rsa-provparam-bad", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provparam", "bogus"]}
+{"name": "rsa-pubout-traditional", "args": ["rsa", "-in", "keys/RSA.pem", "-pubout", "-traditional"]}
+{"name": "rsa-pubin-traditional", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-traditional"]}
+{"name": "ec-help", "args": ["ec", "-help"]}
+{"name": "ec-p-256", "args": ["ec", "-in", "keys/P-256.pem"]}
+{"name": "ec-p-256-text", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-noout"]}
+{"name": "ec-p-384", "args": ["ec", "-in", "keys/P-384.pem"]}
+{"name": "ec-p-384-text", "args": ["ec", "-in", "keys/P-384.pem", "-text", "-noout"]}
+{"name": "ec-p-521", "args": ["ec", "-in", "keys/P-521.pem"]}
+{"name": "ec-p-521-text", "args": ["ec", "-in", "keys/P-521.pem", "-text", "-noout"]}
+{"name": "ec-sec1-in", "args": ["ec", "-in", "keys/P-256.sec1.pem"]}
+{"name": "ec-sec1-der-in", "args": ["ec", "-in", "keys/P-256.sec1.der", "-inform", "DER"]}
+{"name": "ec-pkcs8-der-in", "args": ["ec", "-in", "keys/P-256.der", "-inform", "DER"]}
+{"name": "ec-any-der-in", "args": ["ec", "-in", "keys/P-256.sec1.der"]}
+{"name": "ec-stdin", "args": ["ec"], "stdin": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQggKjS9zpJ5q2GONm/\nO2OzvLYnyyLD3vmjcxXVW0I5QKOhRANCAASlJxvR9D7vmJso4CxRD3JZwjOEeQ85\nFxN/osRqz1LNcqkg+gY36ud0i+zAD+90Mhlzm1ToLyckThOcEHxleUye\n-----END PRIVATE KEY-----\n"}
+{"name": "ec-out-der", "args": ["ec", "-in", "keys/P-256.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-text", "args": ["ec", "-in", "keys/P-256.pem", "-text"]}
+{"name": "ec-text-der", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-text-pubin", "args": ["ec", "-pubin", "-in", "keys/P-256.pub", "-text", "-noout"]}
+{"name": "ec-text-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-pubout"]}
+{"name": "ec-text-no-public", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-noout", "-no_public"]}
+{"name": "ec-text-compressed", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-noout", "-conv_form", "compressed"]}
+{"name": "ec-param-out", "args": ["ec", "-in", "keys/P-256.pem", "-param_out"]}
+{"name": "ec-param-out-noout", "args": ["ec", "-in", "keys/P-256.pem", "-param_out", "-noout"]}
+{"name": "ec-param-out-der", "args": ["ec", "-in", "keys/P-256.pem", "-param_out", "-outform", "DER", "-out", "p.der"]}
+{"name": "ec-param-out-text", "args": ["ec", "-in", "keys/P-256.pem", "-param_out", "-text"]}
+{"name": "ec-param-out-pubin", "args": ["ec", "-pubin", "-in", "keys/P-384.pub", "-param_out"]}
+{"name": "ec-param-out-pubout", "args": ["ec", "-in", "keys/P-521.pem", "-param_out", "-pubout"]}
+{"name": "ec-no-public", "args": ["ec", "-in", "keys/P-256.pem", "-no_public"]}
+{"name": "ec-no-public-der", "args": ["ec", "-in", "keys/P-256.pem", "-no_public", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-no-public-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-no_public", "-pubout"]}
+{"name": "ec-no-public-reread", "args": ["ec", "-in", "nopub.pem"], "files": {"nopub.pem": "-----BEGIN EC PRIVATE KEY-----\nMDECAQEEIICo0vc6SeathjjZvztjs7y2J8siw975o3MV1VtCOUCjoAoGCCqGSM49\nAwEH\n-----END EC PRIVATE KEY-----\n"}}
+{"name": "ec-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-pubout"]}
+{"name": "ec-pubout-der", "args": ["ec", "-in", "keys/P-256.pem", "-pubout", "-outform", "DER", "-out", "pub.der"]}
+{"name": "ec-pubin", "args": ["ec", "-pubin", "-in", "keys/P-256.pub"]}
+{"name": "ec-pubin-der", "args": ["ec", "-pubin", "-in", "keys/P-256.pub.der", "-inform", "DER"]}
+{"name": "ec-pubin-private-file", "args": ["ec", "-pubin", "-in", "keys/P-256.pem"]}
+{"name": "ec-pubin-pubout", "args": ["ec", "-pubin", "-in", "keys/P-256.pub", "-pubout"]}
+{"name": "ec-conv-compressed", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "compressed"]}
+{"name": "ec-conv-compressed-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "compressed", "-pubout"]}
+{"name": "ec-conv-uncompressed", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "uncompressed"]}
+{"name": "ec-conv-uncompressed-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "uncompressed", "-pubout"]}
+{"name": "ec-conv-hybrid", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "hybrid"]}
+{"name": "ec-conv-hybrid-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "hybrid", "-pubout"]}
+{"name": "ec-conv-compressed-pkcs8", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "compressed", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-conv-pubin", "args": ["ec", "-pubin", "-in", "keys/P-384.pub", "-conv_form", "compressed"]}
+{"name": "ec-conv-bogus", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "bogus"]}
+{"name": "ec-param-enc-named", "args": ["ec", "-in", "keys/P-256.pem", "-param_enc", "named_curve"]}
+{"name": "ec-param-enc-explicit-noout", "args": ["ec", "-in", "keys/P-256.pem", "-param_enc", "explicit", "-noout"]}
+{"name": "ec-param-enc-bogus", "args": ["ec", "-in", "keys/P-256.pem", "-param_enc", "bogus"]}
+{"name": "ec-check", "args": ["ec", "-in", "keys/P-256.pem", "-check", "-noout"]}
+{"name": "ec-check-out", "args": ["ec", "-in", "keys/P-384.pem", "-check"]}
+{"name": "ec-check-pubin", "args": ["ec", "-pubin", "-in", "keys/P-256.pub", "-check", "-noout"]}
+{"name": "ec-noout", "args": ["ec", "-in", "keys/P-256.pem", "-noout"]}
+{"name": "ec-out-file", "args": ["ec", "-in", "keys/P-256.pem", "-out", "key.pem"]}
+{"name": "ec-out-folder", "args": ["ec", "-in", "keys/P-256.pem", "-out", "keys"]}
+{"name": "ec-rsa-key", "args": ["ec", "-in", "keys/RSA.pem"]}
+{"name": "ec-rsa-key-text", "args": ["ec", "-in", "keys/RSA.pem", "-text", "-noout"]}
+{"name": "ec-rsa-key-pubin", "args": ["ec", "-pubin", "-in", "keys/RSA.pub"]}
+{"name": "ec-ed25519-key", "args": ["ec", "-in", "keys/ED25519.pem"]}
+{"name": "ec-x25519-key", "args": ["ec", "-in", "keys/X25519.pem", "-noout"]}
+{"name": "ec-missing", "args": ["ec", "-in", "missing.pem"]}
+{"name": "ec-garbage", "args": ["ec", "-in", "keys/garbage.pem"]}
+{"name": "ec-empty-stdin", "args": ["ec"], "stdin": ""}
+{"name": "ec-extra", "args": ["ec", "-in", "keys/P-256.pem", "extra"]}
+{"name": "ec-unknown", "args": ["ec", "-bogus"]}
+{"name": "ec-two-ciphers", "args": ["ec", "-aes128", "-aes256"]}
+{"name": "ec-bad-outform", "args": ["ec", "-in", "keys/P-256.pem", "-outform", "MSBLOB"]}
+{"name": "ec-p12-in", "args": ["ec", "-in", "pkcs12/files/P-256.p12", "-inform", "P12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-text"]}
+{"name": "ec-passout-no-cipher", "args": ["ec", "-in", "keys/P-256.pem", "-passout", "pass:x"]}
+{"name": "ec-cipher-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "pass:x", "-pubout"]}
+{"name": "ec-cipher-der", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "pass:x", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-cipher-param-out", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "pass:x", "-param_out", "-noout"]}
+{"name": "ec-cipher-bad-passout", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "bogus"]}
+{"name": "ec-cipher-aes128", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-256-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-aes-256-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-192-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-AES-192-CBC", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des3", "args": ["ec", "-in", "keys/P-256.pem", "-des3", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede3-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede3-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-ctr", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-ctr", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-256-ofb", "args": ["ec", "-in", "keys/P-256.pem", "-aes-256-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-cfb", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-192-cfb8", "args": ["ec", "-in", "keys/P-256.pem", "-aes-192-cfb8", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-256-cfb1", "args": ["ec", "-in", "keys/P-256.pem", "-aes-256-cfb1", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aria256", "args": ["ec", "-in", "keys/P-256.pem", "-aria256", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aria-128-ctr", "args": ["ec", "-in", "keys/P-256.pem", "-aria-128-ctr", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-camellia128", "args": ["ec", "-in", "keys/P-256.pem", "-camellia128", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-camellia-256-cfb", "args": ["ec", "-in", "keys/P-256.pem", "-camellia-256-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-chacha20", "args": ["ec", "-in", "keys/P-256.pem", "-chacha20", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede3-cfb", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede3-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede-ofb", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-cbc-cts", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-cbc-cts", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-camellia-128-cbc-cts", "args": ["ec", "-in", "keys/P-256.pem", "-camellia-128-cbc-cts", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-id-aes128-wrap-pad", "args": ["ec", "-in", "keys/P-256.pem", "-id-aes128-wrap-pad", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-ecb", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-ecb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede3", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede3", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-gcm", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-gcm", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-chacha20-poly1305", "args": ["ec", "-in", "keys/P-256.pem", "-chacha20-poly1305", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-xts", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-xts", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-wrap", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-wrap", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des", "args": ["ec", "-in", "keys/P-256.pem", "-des", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-rc4", "args": ["ec", "-in", "keys/P-256.pem", "-rc4", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-sm4-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-sm4-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-bogus", "args": ["ec", "-in", "keys/P-256.pem", "-bogus", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-2-16-840-1-101-3-4-1-2", "args": ["ec", "-in", "keys/P-256.pem", "-2.16.840.1.101.3.4.1.2", "-passout", "pass:x", "-noout"]}
+{"name": "ec-trad-aes-128-cbc", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-192-cbc", "args": ["ec", "-in", "keys/P-256.trad.aes-192-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-256-cbc", "args": ["ec", "-in", "keys/P-256.trad.aes-256-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-128-ctr", "args": ["ec", "-in", "keys/P-256.trad.aes-128-ctr.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-192-ofb", "args": ["ec", "-in", "keys/P-256.trad.aes-192-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-256-cfb", "args": ["ec", "-in", "keys/P-256.trad.aes-256-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-128-cfb8", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cfb8.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-256-cfb1", "args": ["ec", "-in", "keys/P-256.trad.aes-256-cfb1.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-128-cbc", "args": ["ec", "-in", "keys/P-256.trad.aria-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-192-ctr", "args": ["ec", "-in", "keys/P-256.trad.aria-192-ctr.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-256-ofb", "args": ["ec", "-in", "keys/P-256.trad.aria-256-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-128-cfb", "args": ["ec", "-in", "keys/P-256.trad.aria-128-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-192-cfb8", "args": ["ec", "-in", "keys/P-256.trad.aria-192-cfb8.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-256-cfb1", "args": ["ec", "-in", "keys/P-256.trad.aria-256-cfb1.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-128-cbc", "args": ["ec", "-in", "keys/P-256.trad.camellia-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-192-ctr", "args": ["ec", "-in", "keys/P-256.trad.camellia-192-ctr.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-256-ofb", "args": ["ec", "-in", "keys/P-256.trad.camellia-256-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-128-cfb", "args": ["ec", "-in", "keys/P-256.trad.camellia-128-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-192-cfb8", "args": ["ec", "-in", "keys/P-256.trad.camellia-192-cfb8.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-256-cfb1", "args": ["ec", "-in", "keys/P-256.trad.camellia-256-cfb1.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-cbc", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-cfb", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-ofb", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-cfb8", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-cfb8.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-cfb1", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-cfb1.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede-cbc", "args": ["ec", "-in", "keys/P-256.trad.des-ede-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede-cfb", "args": ["ec", "-in", "keys/P-256.trad.des-ede-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede-ofb", "args": ["ec", "-in", "keys/P-256.trad.des-ede-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-chacha20", "args": ["ec", "-in", "keys/P-256.trad.chacha20.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-lower", "args": ["ec", "-in", "keys/P-256.trad.lower.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-pubin", "args": ["ec", "-pubin", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-der", "args": ["ec", "-in", "keys/P-256.trad.aes-256-cbc.pem", "-passin", "pass:secret", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-trad-text", "args": ["ec", "-in", "keys/P-256.trad.camellia-128-cbc.pem", "-passin", "pass:secret", "-text", "-noout"]}
+{"name": "ec-trad-passin-fd0", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "stdin", "-noout"], "stdin": "secret\n"}
+{"name": "ec-enc-pkcs8", "args": ["ec", "-in", "keys/P-256.enc.der", "-passin", "pass:secret"]}
+{"name": "ec-p8-3des", "args": ["ec", "-in", "keys/P-256.p8-3des.pem", "-passin", "pass:secret"]}
+{"name": "ec-p8-scrypt", "args": ["ec", "-in", "keys/P-256.p8-scrypt.pem", "-passin", "pass:secret"]}
+{"name": "ec-provider-default", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-provider", "default"]}
+{"name": "ec-provider-path", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-provider-path", "x", "-provider", "default"]}
+{"name": "ec-propquery-empty", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-propquery", ""]}
+{"name": "ec-propquery-fips", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-propquery", "fips=yes"]}
+{"name": "ec-provparam", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-provparam", "x=1"]}
+{"name": "ec-provparam-bad", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-provparam", "bogus"]}
+{"name": "ecparam-help", "args": ["ecparam", "-help"]}
+{"name": "ecparam-name-prime256v1", "args": ["ecparam", "-name", "prime256v1"]}
+{"name": "ecparam-name-p-256", "args": ["ecparam", "-name", "P-256"]}
+{"name": "ecparam-name-secp384r1", "args": ["ecparam", "-name", "secp384r1"]}
+{"name": "ecparam-name-p-384", "args": ["ecparam", "-name", "P-384"]}
+{"name": "ecparam-name-secp521r1", "args": ["ecparam", "-name", "secp521r1"]}
+{"name": "ecparam-name-p-521", "args": ["ecparam", "-name", "P-521"]}
+{"name": "ecparam-name-lower-p-256", "args": ["ecparam", "-name", "p-256"]}
+{"name": "ecparam-name-bogus", "args": ["ecparam", "-name", "bogus"]}
+{"name": "ecparam-name-ed25519", "args": ["ecparam", "-name", "ED25519"]}
+{"name": "ecparam-name-oid", "args": ["ecparam", "-name", "1.2.840.10045.3.1.7"]}
+{"name": "ecparam-text-p-256", "args": ["ecparam", "-name", "P-256", "-text"]}
+{"name": "ecparam-text-p-384", "args": ["ecparam", "-name", "P-384", "-text"]}
+{"name": "ecparam-text-p-521", "args": ["ecparam", "-name", "P-521", "-text"]}
+{"name": "ecparam-text-noout", "args": ["ecparam", "-name", "P-256", "-text", "-noout"]}
+{"name": "ecparam-noout", "args": ["ecparam", "-name", "P-256", "-noout"]}
+{"name": "ecparam-check", "args": ["ecparam", "-name", "P-256", "-check"]}
+{"name": "ecparam-check-noout", "args": ["ecparam", "-name", "P-384", "-check", "-noout"]}
+{"name": "ecparam-check-named", "args": ["ecparam", "-name", "P-256", "-check_named", "-noout"]}
+{"name": "ecparam-check-both", "args": ["ecparam", "-name", "P-521", "-check", "-check_named", "-noout"]}
+{"name": "ecparam-outform-der", "args": ["ecparam", "-name", "P-256", "-outform", "DER", "-out", "p.der"]}
+{"name": "ecparam-out-file", "args": ["ecparam", "-name", "P-256", "-out", "p.pem"]}
+{"name": "ecparam-out-folder", "args": ["ecparam", "-name", "P-256", "-out", "keys"]}
+{"name": "ecparam-in", "args": ["ecparam", "-in", "keys/P-256.ecparams.pem"]}
+{"name": "ecparam-in-text", "args": ["ecparam", "-in", "keys/P-384.ecparams.pem", "-text", "-noout"]}
+{"name": "ecparam-in-der", "args": ["ecparam", "-in", "keys/P-256.ecparams.der", "-inform", "DER"]}
+{"name": "ecparam-in-der-as-pem", "args": ["ecparam", "-in", "keys/P-256.ecparams.der"]}
+{"name": "ecparam-in-check", "args": ["ecparam", "-in", "keys/P-521.ecparams.pem", "-check", "-check_named"]}
+{"name": "ecparam-in-stdin", "args": ["ecparam", "-noout", "-text"], "stdin": "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n"}
+{"name": "ecparam-in-garbage", "args": ["ecparam", "-in", "keys/garbage.pem"]}
+{"name": "ecparam-in-key", "args": ["ecparam", "-in", "keys/P-256.pem"]}
+{"name": "ecparam-in-sec1-key", "args": ["ecparam", "-in", "keys/P-256.sec1.pem"]}
+{"name": "ecparam-in-missing", "args": ["ecparam", "-in", "missing.pem"]}
+{"name": "ecparam-in-and-name", "args": ["ecparam", "-in", "keys/P-384.ecparams.pem", "-name", "P-256"]}
+{"name": "ecparam-no-name", "args": ["ecparam"], "stdin": ""}
+{"name": "ecparam-param-enc-named", "args": ["ecparam", "-name", "P-256", "-param_enc", "named_curve"]}
+{"name": "ecparam-param-enc-bogus", "args": ["ecparam", "-name", "P-256", "-param_enc", "bogus"]}
+{"name": "ecparam-no-seed", "args": ["ecparam", "-name", "P-256", "-no_seed"]}
+{"name": "ecparam-conv-compressed", "args": ["ecparam", "-name", "P-256", "-conv_form", "compressed"]}
+{"name": "ecparam-conv-uncompressed", "args": ["ecparam", "-name", "P-256", "-conv_form", "uncompressed"]}
+{"name": "ecparam-conv-hybrid", "args": ["ecparam", "-name", "P-256", "-conv_form", "hybrid"]}
+{"name": "ecparam-conv-bogus", "args": ["ecparam", "-name", "P-256", "-conv_form", "bogus"]}
+{"name": "ecparam-genkey-devnull", "args": ["ecparam", "-name", "P-256", "-genkey", "-out", "/dev/null"]}
+{"name": "ecparam-genkey-noout-devnull", "args": ["ecparam", "-name", "P-384", "-genkey", "-noout", "-out", "/dev/null"]}
+{"name": "ecparam-genkey-no-name", "args": ["ecparam", "-genkey"], "stdin": ""}
+{"name": "ecparam-genkey-der-devnull", "args": ["ecparam", "-name", "P-256", "-genkey", "-outform", "DER", "-out", "/dev/null"]}
+{"name": "ecparam-extra", "args": ["ecparam", "-name", "P-256", "extra"]}
+{"name": "ecparam-unknown", "args": ["ecparam", "-bogus"]}
+{"name": "ecparam-bad-inform", "args": ["ecparam", "-inform", "MSBLOB"]}
+{"name": "ecparam-rand-missing", "args": ["ecparam", "-name", "P-256", "-rand", "missing.bin", "-noout"]}
+{"name": "ecparam-writerand", "args": ["ecparam", "-name", "P-256", "-noout", "-writerand", "keys"]}
+{"name": "ecparam-provider-default", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provider", "default"]}
+{"name": "ecparam-provider-base", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provider", "base"]}
+{"name": "ecparam-provider-path", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provider-path", "x", "-provider", "default"]}
+{"name": "ecparam-propquery-empty", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-propquery", ""]}
+{"name": "ecparam-propquery-fips", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-propquery", "fips=yes"]}
+{"name": "ecparam-provparam", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provparam", "x=1"]}
+{"name": "ecparam-provparam-bad", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provparam", "bogus"]}
+{"name": "pkcs8-help", "args": ["pkcs8", "-help"]}
+{"name": "pkcs8-plain-no-nocrypt", "args": ["pkcs8", "-in", "keys/P-256.pem"]}
+{"name": "pkcs8-nocrypt", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt"]}
+{"name": "pkcs8-nocrypt-der-in", "args": ["pkcs8", "-in", "keys/P-256.der", "-inform", "DER", "-nocrypt"]}
+{"name": "pkcs8-nocrypt-der-out", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkcs8-nocrypt-traditional", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-nocrypt-traditional-rsa", "args": ["pkcs8", "-in", "keys/RSA.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-nocrypt-traditional-der", "args": ["pkcs8", "-in", "keys/RSA.pem", "-nocrypt", "-traditional", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkcs8-nocrypt-traditional-ed25519", "args": ["pkcs8", "-in", "keys/ED25519.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-nocrypt-traditional-mlkem", "args": ["pkcs8", "-in", "keys/ML-KEM-512.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-nocrypt-sec1-file", "args": ["pkcs8", "-in", "keys/P-256.sec1.pem", "-nocrypt"]}
+{"name": "pkcs8-nocrypt-encrypted-file", "args": ["pkcs8", "-in", "keys/RSA.enc.pem", "-nocrypt"]}
+{"name": "pkcs8-nocrypt-stdin", "args": ["pkcs8", "-nocrypt"], "stdin": "-----BEGIN PRIVATE KEY-----\nMEcCAQAwBQYDK2VxBDsEOcDBwsPExcbHyMnKy8zNzs/Q0dLT1NXW19jZ2tvc3d7f\n4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3+A==\n-----END PRIVATE KEY-----\n"}
+{"name": "pkcs8-enc-der", "args": ["pkcs8", "-in", "keys/P-256.enc.der", "-inform", "DER", "-passin", "pass:secret"]}
+{"name": "pkcs8-enc-der-as-any", "args": ["pkcs8", "-in", "keys/P-256.enc.der", "-passin", "pass:secret"]}
+{"name": "pkcs8-enc-pem", "args": ["pkcs8", "-in", "keys/RSA.enc.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-enc-ed25519", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem", "-passin", "pass:secret", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkcs8-enc-traditional", "args": ["pkcs8", "-in", "keys/RSA.enc.pem", "-passin", "pass:secret", "-traditional"]}
+{"name": "pkcs8-enc-wrong", "args": ["pkcs8", "-in", "keys/RSA.enc.pem", "-passin", "pass:wrong"]}
+{"name": "pkcs8-enc-passin-file", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem", "-passin", "file:keys/pass.txt"]}
+{"name": "pkcs8-enc-stdin-pass", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem", "-passin", "stdin"], "stdin": "secret\n"}
+{"name": "pkcs8-enc-iter600k", "args": ["pkcs8", "-in", "keys/ED25519.iter600k.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-enc-iter-over", "args": ["pkcs8", "-in", "keys/ED25519.iter-over.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-p8-3des", "args": ["pkcs8", "-in", "keys/P-256.p8-3des.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-p8-3des-wrong", "args": ["pkcs8", "-in", "keys/P-256.p8-3des.pem", "-passin", "pass:wrong"]}
+{"name": "pkcs8-p8-2des", "args": ["pkcs8", "-in", "keys/RSA.p8-2des.pem", "-passin", "pass:secret", "-traditional"]}
+{"name": "pkcs8-p8-scrypt", "args": ["pkcs8", "-in", "keys/P-256.p8-scrypt.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-p8-scrypt-wrong", "args": ["pkcs8", "-in", "keys/P-256.p8-scrypt.pem", "-passin", "pass:wrong"]}
+{"name": "pkcs8-p8-sha512", "args": ["pkcs8", "-in", "keys/ED25519.p8-sha512.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-p8-md5des", "args": ["pkcs8", "-in", "keys/P-256.p8-md5des.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-trad-file", "args": ["pkcs8", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-topk8-nocrypt", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.sec1.pem", "-nocrypt"]}
+{"name": "pkcs8-topk8-nocrypt-pkcs8", "args": ["pkcs8", "-topk8", "-in", "keys/ML-DSA-44.pem", "-nocrypt", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkcs8-topk8-nocrypt-trad-rsa", "args": ["pkcs8", "-topk8", "-in", "keys/RSA.trad.der", "-inform", "DER", "-nocrypt"]}
+{"name": "pkcs8-topk8-nocrypt-enc", "args": ["pkcs8", "-topk8", "-in", "keys/RSA.enc.pem", "-passin", "pass:secret", "-nocrypt"]}
+{"name": "pkcs8-topk8-nocrypt-trad-enc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.trad.des-ede3-cbc.pem", "-passin", "pass:secret", "-nocrypt"]}
+{"name": "pkcs8-topk8-nocrypt-traditional", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-topk8-nocrypt-passout", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-nocrypt", "-passout", "pass:x"]}
+{"name": "pkcs8-topk8-nocrypt-v2", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-nocrypt", "-v2", "aes-128-cbc"]}
+{"name": "pkcs8-topk8-msblob", "args": ["pkcs8", "-topk8", "-in", "keys/RSA.msblob", "-nocrypt"]}
+{"name": "pkcs8-topk8-pvk", "args": ["pkcs8", "-topk8", "-in", "keys/RSA.pvk", "-nocrypt"]}
+{"name": "pkcs8-topk8-missing", "args": ["pkcs8", "-topk8", "-in", "missing.pem", "-nocrypt"]}
+{"name": "pkcs8-topk8-garbage", "args": ["pkcs8", "-topk8", "-in", "keys/garbage.pem", "-nocrypt"]}
+{"name": "pkcs8-topk8-pub", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pub", "-nocrypt"]}
+{"name": "pkcs8-missing", "args": ["pkcs8", "-in", "missing.pem", "-nocrypt"]}
+{"name": "pkcs8-garbage", "args": ["pkcs8", "-in", "keys/garbage.pem", "-nocrypt"]}
+{"name": "pkcs8-garbage-enc", "args": ["pkcs8", "-in", "keys/garbage.pem", "-passin", "pass:x"]}
+{"name": "pkcs8-folder", "args": ["pkcs8", "-in", "keys", "-nocrypt"]}
+{"name": "pkcs8-out-folder", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-out", "keys"]}
+{"name": "pkcs8-out-file", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-out", "key.pem"]}
+{"name": "pkcs8-extra", "args": ["pkcs8", "-in", "keys/P-256.pem", "extra"]}
+{"name": "pkcs8-unknown", "args": ["pkcs8", "-bogus"]}
+{"name": "pkcs8-bad-inform", "args": ["pkcs8", "-inform", "MSBLOB"]}
+{"name": "pkcs8-bad-outform", "args": ["pkcs8", "-outform", "PVK"]}
+{"name": "pkcs8-v1-pbe-md5-des", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-MD5-DES", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-rc4-128", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-RC4-128", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-rc2-40", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-RC2-40", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbewithmd5anddes-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "pbeWithMD5AndDES-CBC", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-des", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-DES", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-md2-des", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-MD2-DES", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-bogus", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "bogus", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-aes-128-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "aes-128-cbc", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-rc2-128", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-RC2-128", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-rc4-40", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-RC4-40", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-md5-rc2-64", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-MD5-RC2-64", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-des-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "des-cbc", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-aes-128-ctr", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "aes-128-ctr", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-aes-128-gcm", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "aes-128-gcm", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-aes-128-xts", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "aes-128-xts", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-bogus", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "bogus", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-chacha20", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "chacha20", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-rc2-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "rc2-cbc", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-des-ede-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "des-ede-cbc", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-aes-128-cbc-cts", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "aes-128-cbc-cts", "-passout", "pass:x"]}
+{"name": "pkcs8-v2prf-bogus", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2prf", "bogus", "-passout", "pass:x"]}
+{"name": "pkcs8-v2prf-sha256", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2prf", "sha256", "-passout", "pass:x"]}
+{"name": "pkcs8-v2prf-hmacwithsha3-256", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2prf", "hmacWithSHA3-256", "-passout", "pass:x"]}
+{"name": "pkcs8-v2prf-with-v1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-3DES", "-v2prf", "hmacWithSHA512", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-0", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "0", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-minus1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "-1", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-x", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "x", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-2147483648", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "2147483648", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "1", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-saltlen-0", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-saltlen", "0", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-saltlen-minus1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-saltlen", "-1", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-saltlen-x", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-saltlen", "x", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-saltlen-1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-saltlen", "1", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-n-bad", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_N", "x", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-n-3", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_N", "3", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-r-0", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_r", "0", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-p-0", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_p", "0", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-n-huge", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_N", "1099511627776", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-n-without", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_N", "1024", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-r-bad", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_r", "x", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-params-alone", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt_N", "1024", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-topk8-devnull", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-topk8-v1-3des-devnull", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-3DES", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-topk8-bad-passout", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-passout", "bogus"]}
+{"name": "pkcs8-noiter-devnull", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-noiter", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-provider-default", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provider", "default"]}
+{"name": "pkcs8-provider-base", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provider", "base"]}
+{"name": "pkcs8-provider-path", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provider-path", "x", "-provider", "default"]}
+{"name": "pkcs8-propquery-empty", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-propquery", ""]}
+{"name": "pkcs8-propquery-fips", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-propquery", "fips=yes"]}
+{"name": "pkcs8-provparam", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provparam", "x=1"]}
+{"name": "pkcs8-provparam-bad", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provparam", "bogus"]}
+{"name": "genrsa-help", "args": ["genrsa", "-help"]}
+{"name": "genrsa-devnull", "args": ["genrsa", "-out", "/dev/null", "512"]}
+{"name": "genrsa-default-devnull", "args": ["genrsa", "-out", "/dev/null"]}
+{"name": "genrsa-quiet-devnull", "args": ["genrsa", "-quiet", "-out", "/dev/null", "1024"]}
+{"name": "genrsa-3-devnull", "args": ["genrsa", "-3", "-out", "/dev/null", "512"]}
+{"name": "genrsa-f4-devnull", "args": ["genrsa", "-f4", "-out", "/dev/null", "512"]}
+{"name": "genrsa-upper-f4-devnull", "args": ["genrsa", "-F4", "-out", "/dev/null", "512"]}
+{"name": "genrsa-traditional-devnull", "args": ["genrsa", "-traditional", "-out", "/dev/null", "512"]}
+{"name": "genrsa-cipher-devnull", "args": ["genrsa", "-aes128", "-passout", "pass:x", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-2", "args": ["genrsa", "-primes", "2", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-3", "args": ["genrsa", "-primes", "3", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-1", "args": ["genrsa", "-primes", "1", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-0", "args": ["genrsa", "-primes", "0", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-bad", "args": ["genrsa", "-primes", "x", "512"]}
+{"name": "genrsa-bits-small", "args": ["genrsa", "-out", "/dev/null", "511"]}
+{"name": "genrsa-bits-zero", "args": ["genrsa", "0"]}
+{"name": "genrsa-bits-negative", "args": ["genrsa", "--", "-1"]}
+{"name": "genrsa-bits-bad", "args": ["genrsa", "x"]}
+{"name": "genrsa-bits-huge", "args": ["genrsa", "2147483648"]}
+{"name": "genrsa-two-bits", "args": ["genrsa", "512", "1024"]}
+{"name": "genrsa-unknown", "args": ["genrsa", "-bogus"]}
+{"name": "genrsa-two-ciphers", "args": ["genrsa", "-aes128", "-aes256", "512"]}
+{"name": "genrsa-cipher-gcm", "args": ["genrsa", "-aes-128-gcm", "512"]}
+{"name": "genrsa-cipher-bogus", "args": ["genrsa", "-bogus-cipher", "512"]}
+{"name": "genrsa-passout-no-cipher", "args": ["genrsa", "-passout", "pass:x", "-out", "/dev/null", "512"]}
+{"name": "genrsa-bad-passout", "args": ["genrsa", "-aes128", "-passout", "bogus", "512"]}
+{"name": "genrsa-out-folder", "args": ["genrsa", "-out", "keys", "512"]}
+{"name": "genrsa-rand-missing", "args": ["genrsa", "-rand", "missing.bin", "-out", "/dev/null", "512"]}
+{"name": "genrsa-writerand", "args": ["genrsa", "-writerand", "keys", "-out", "/dev/null", "512"]}
+{"name": "genrsa-provider-default", "args": ["genrsa", "-out", "/dev/null", "-provider", "default", "512"]}
+{"name": "genrsa-provider-base", "args": ["genrsa", "-out", "/dev/null", "-provider", "base", "512"]}
+{"name": "genrsa-provider-path", "args": ["genrsa", "-out", "/dev/null", "-provider-path", "x", "-provider", "default", "512"]}
+{"name": "genrsa-propquery-empty", "args": ["genrsa", "-out", "/dev/null", "-propquery", "", "512"]}
+{"name": "genrsa-propquery-fips", "args": ["genrsa", "-out", "/dev/null", "-propquery", "fips=yes", "512"]}
+{"name": "genrsa-provparam", "args": ["genrsa", "-out", "/dev/null", "-provparam", "x=1", "512"]}
+{"name": "genrsa-provparam-bad", "args": ["genrsa", "-out", "/dev/null", "-provparam", "bogus", "512"]}
+{"name": "pkeyparam-ec-p-256", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem"]}
+{"name": "pkeyparam-ec-p-256-text", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-text", "-noout"]}
+{"name": "pkeyparam-ec-p-384", "args": ["pkeyparam", "-in", "keys/P-384.ecparams.pem"]}
+{"name": "pkeyparam-ec-p-384-text", "args": ["pkeyparam", "-in", "keys/P-384.ecparams.pem", "-text", "-noout"]}
+{"name": "pkeyparam-ec-p-521", "args": ["pkeyparam", "-in", "keys/P-521.ecparams.pem"]}
+{"name": "pkeyparam-ec-p-521-text", "args": ["pkeyparam", "-in", "keys/P-521.ecparams.pem", "-text", "-noout"]}
+{"name": "pkeyparam-ec-check", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-check"]}
+{"name": "pkeyparam-ec-check-text", "args": ["pkeyparam", "-in", "keys/P-384.ecparams.pem", "-check", "-text", "-noout"]}
+{"name": "pkeyparam-ec-stdin", "args": ["pkeyparam", "-text"], "stdin": "-----BEGIN EC PARAMETERS-----\nBgUrgQQAIw==\n-----END EC PARAMETERS-----\n"}
+{"name": "pkeyparam-ec-der", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.der"]}
+{"name": "pkeyparam-ec-key", "args": ["pkeyparam", "-in", "keys/P-256.sec1.pem"]}
+{"name": "pkeyparam-ec-out", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-out", "p.pem"]}
+{"name": "pkeyparam-ec-then-dh", "args": ["pkeyparam", "-in", "both.pem", "-text", "-noout"], "files": {"both.pem": "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n-----BEGIN EC PARAMETERS-----\nBgUrgQQAIg==\n-----END EC PARAMETERS-----\n"}}
+{"name": "pkeyparam-ec-bad-oid", "args": ["pkeyparam", "-in", "bad.pem"], "files": {"bad.pem": "-----BEGIN EC PARAMETERS-----\nBgMqAwQ=\n-----END EC PARAMETERS-----\n"}}
+{"name": "pkeyparam-provider-default", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider", "default"]}
+{"name": "pkeyparam-provider-base", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider", "base"]}
+{"name": "pkeyparam-provider-path", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider-path", "x", "-provider", "default"]}
+{"name": "pkeyparam-propquery-empty", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-propquery", ""]}
+{"name": "pkeyparam-propquery-fips", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-propquery", "fips=yes"]}
+{"name": "pkeyparam-provparam", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provparam", "x=1"]}
+{"name": "pkeyparam-provparam-bad", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provparam", "bogus"]}
+{"name": "pkey-trad-badpad", "args": ["pkey", "-in", "keys/P-256.trad.badpad.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-short", "args": ["pkey", "-in", "keys/P-256.trad.short.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-badiv", "args": ["pkey", "-in", "keys/P-256.trad.badiv.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-bogus", "args": ["pkey", "-in", "keys/P-256.trad.bogus.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-lower", "args": ["pkey", "-in", "keys/P-256.trad.lower.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-noproc", "args": ["pkey", "-in", "keys/P-256.trad.noproc.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-plain", "args": ["pkey", "-in", "keys/P-256.trad.plain.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-wrong-pass", "args": ["pkey", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:wrong", "-noout"]}
+{"name": "pkey-trad-wrong-pass-ctr", "args": ["pkey", "-in", "keys/P-256.trad.aes-128-ctr.pem", "-passin", "pass:wrong", "-noout"]}
+{"name": "pkey-trad-wrong-pass-rsa", "args": ["pkey", "-in", "keys/RSA.trad.des-ede3-cbc.pem", "-passin", "pass:wrong", "-noout"]}
+{"name": "pkey-trad-aes-256-cbc", "args": ["pkey", "-in", "keys/P-256.trad.aes-256-cbc.pem", "-passin", "pass:secret"]}
+{"name": "pkey-trad-camellia-192-ctr", "args": ["pkey", "-in", "keys/P-256.trad.camellia-192-ctr.pem", "-passin", "pass:secret"]}
+{"name": "pkey-trad-chacha20", "args": ["pkey", "-in", "keys/P-256.trad.chacha20.pem", "-passin", "pass:secret"]}
+{"name": "pkey-trad-des-ede-cfb", "args": ["pkey", "-in", "keys/P-256.trad.des-ede-cfb.pem", "-passin", "pass:secret"]}
+{"name": "pkey-trad-rsa", "args": ["pkey", "-in", "keys/RSA.trad.aes-256-cbc.pem", "-passin", "pass:secret", "-traditional"]}
+{"name": "pkey-traditional-cipher-devnull", "args": ["pkey", "-in", "keys/P-256.pem", "-traditional", "-aes256", "-passout", "pass:secret", "-out", "/dev/null"]}
+{"name": "pkey-msblob", "args": ["pkey", "-in", "keys/RSA.msblob", "-noout", "-text_pub"]}
+{"name": "pkey-pvk", "args": ["pkey", "-in", "keys/RSA.pvk"]}
+{"name": "pkey-msblob-pubin", "args": ["pkey", "-pubin", "-in", "keys/RSA.pub.msblob"]}
+{"name": "pkey-p12", "args": ["pkey", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase"]}
+{"name": "pkey-p8-3des", "args": ["pkey", "-in", "keys/P-256.p8-3des.pem", "-passin", "pass:secret"]}
+{"name": "pkey-p8-scrypt", "args": ["pkey", "-in", "keys/P-256.p8-scrypt.pem", "-passin", "pass:secret", "-noout", "-text_pub"]}
+{"name": "pkeyparam-help", "args": ["pkeyparam", "-help"]}
+{"name": "pkeyparam-ec", "args": ["pkeyparam", "-in", "ec.pem", "-text"], "files": {"ec.pem": "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n"}}
+{"name": "pkey-legacy-encrypted-in", "args": ["pkey", "-in", "legacy.pem", "-passin", "pass:secret"], "files": {"legacy.pem": "-----BEGIN EC PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,8738B363C065F51660859814B9313C36\n\nmKRbRsH+3PxfRLI+4z2eeM55sgGUFVBeZmieeNkfb1Yxsxxg6I3rkQ29d+GDXzw0\nq56UpA5lqsKnQ/lL6NTaGIfTHSl11v2nMkc9EmVnfyjRQztI9Gx0Z/fW4GM+QYQ5\nMWRq6L6Sg2X8D+gaHHNL+bAE4tYZ2fIKONzpDgCM6+Q=\n-----END EC PRIVATE KEY-----\n"}}
+{"name": "asn1parse-help", "args": ["asn1parse", "-help"]}
+{"name": "asn1parse-pem-certificate", "args": ["asn1parse", "-in", "verify/root.pem"]}
+{"name": "asn1parse-pem-certificate-indent", "args": ["asn1parse", "-in", "verify/root.pem", "-i"]}
+{"name": "asn1parse-der-certificate", "args": ["asn1parse", "-inform", "DER", "-in", "verify/root.der"]}
+{"name": "asn1parse-der-request", "args": ["asn1parse", "-inform", "DER", "-in", "x509/leaf.csr.der", "-i"]}
+{"name": "asn1parse-der-ml-dsa-key-dump", "args": ["asn1parse", "-inform", "DER", "-in", "keys/ML-DSA-44.der", "-i", "-dump"]}
+{"name": "asn1parse-der-ml-kem-key-dlimit", "args": ["asn1parse", "-inform", "DER", "-in", "keys/ML-KEM-512.der", "-dlimit", "20"]}
+{"name": "asn1parse-ber-key", "args": ["asn1parse", "-inform", "DER", "-in", "keys/ber-c14.der", "-i"]}
+{"name": "asn1parse-ber-cms", "args": ["asn1parse", "-inform", "DER", "-in", "cms/sign/ED25519/attached.der", "-i"]}
+{"name": "asn1parse-crl", "args": ["asn1parse", "-in", "verify/crl/delta/base-and-delta/a.crl.pem"]}
+{"name": "asn1parse-stdin", "args": ["asn1parse"], "stdin": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n"}
+{"name": "asn1parse-stdin-dash", "args": ["asn1parse", "-in", "-", "-i"], "stdin": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n"}
+{"name": "asn1parse-strictpem", "args": ["asn1parse", "-strictpem", "-in", "verify/root.pem", "-noout"]}
+{"name": "asn1parse-strictpem-then-der", "args": ["asn1parse", "-strictpem", "-inform", "DER", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-noout", "args": ["asn1parse", "-in", "verify/root.pem", "-noout"]}
+{"name": "asn1parse-out", "args": ["asn1parse", "-in", "verify/root.pem", "-noout", "-out", "root.der"]}
+{"name": "asn1parse-out-strparse", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "4", "-out", "tbs.der"]}
+{"name": "asn1parse-out-offset-length", "args": ["asn1parse", "-in", "verify/root.pem", "-out", "part.der", "-offset", "4", "-length", "5"]}
+{"name": "asn1parse-out-missing-folder", "args": ["asn1parse", "-in", "verify/root.pem", "-out", "nodir/x.der"]}
+{"name": "asn1parse-offset", "args": ["asn1parse", "-in", "verify/root.pem", "-offset", "4"]}
+{"name": "asn1parse-offset-length", "args": ["asn1parse", "-in", "verify/root.pem", "-offset", "4", "-length", "5"]}
+{"name": "asn1parse-offset-out-of-range", "args": ["asn1parse", "-in", "verify/root.pem", "-offset", "1000"]}
+{"name": "asn1parse-offset-last", "args": ["asn1parse", "-in", "verify/root.pem", "-offset", "335"]}
+{"name": "asn1parse-offset-end", "args": ["asn1parse", "-in", "verify/root.pem", "-offset", "336"]}
+{"name": "asn1parse-offset-int-max", "args": ["asn1parse", "-in", "verify/root.pem", "-offset", "2147483647"]}
+{"name": "asn1parse-offset-past-int", "args": ["asn1parse", "-in", "verify/root.pem", "-offset", "2147483648"]}
+{"name": "asn1parse-offset-zero", "args": ["asn1parse", "-in", "verify/root.pem", "-offset", "0"]}
+{"name": "asn1parse-length-short", "args": ["asn1parse", "-in", "verify/root.pem", "-length", "3"]}
+{"name": "asn1parse-length-long", "args": ["asn1parse", "-in", "verify/root.pem", "-length", "100000", "-noout"]}
+{"name": "asn1parse-strparse-4", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "4"]}
+{"name": "asn1parse-strparse-5", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "5"]}
+{"name": "asn1parse-strparse-7", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "7"]}
+{"name": "asn1parse-strparse-9", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "9"]}
+{"name": "asn1parse-strparse-17", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "17"]}
+{"name": "asn1parse-strparse-24", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "24"]}
+{"name": "asn1parse-strparse-33", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "33"]}
+{"name": "asn1parse-strparse-3", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "3"]}
+{"name": "asn1parse-strparse-336", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "336"]}
+{"name": "asn1parse-strparse-1000", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "1000"]}
+{"name": "asn1parse-strparse-99999999", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "99999999"]}
+{"name": "asn1parse-strparse-twice", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "4", "-strparse", "9"]}
+{"name": "asn1parse-strparse-public-key", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "4", "-strparse", "107", "-i"]}
+{"name": "asn1parse-strparse-offset", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "4", "-offset", "3"]}
+{"name": "asn1parse-offset-strparse", "args": ["asn1parse", "-in", "verify/root.pem", "-offset", "4", "-strparse", "3"]}
+{"name": "asn1parse-strparse-zero", "args": ["asn1parse", "-in", "verify/root.pem", "-strparse", "0"]}
+{"name": "asn1parse-dump-dlimit", "args": ["asn1parse", "-inform", "DER", "-in", "keys/ED25519.der", "-dump", "-dlimit", "3"]}
+{"name": "asn1parse-dlimit-dump", "args": ["asn1parse", "-inform", "DER", "-in", "keys/ED25519.der", "-dlimit", "3", "-dump"]}
+{"name": "asn1parse-dlimit-zero", "args": ["asn1parse", "-in", "verify/root.pem", "-dlimit", "0"]}
+{"name": "asn1parse-b64", "args": ["asn1parse", "-inform", "B64", "-in", "a.b64"], "files": {"a.b64": "MAMCAQE=\n"}}
+{"name": "asn1parse-b64-pem", "args": ["asn1parse", "-inform", "B64", "-in", "verify/root.pem", "-noout", "-out", "r.der"]}
+{"name": "asn1parse-b64-junk-first", "args": ["asn1parse", "-inform", "B64", "-in", "a.b64"], "files": {"a.b64": "junk\nMAMCAQE=\n"}}
+{"name": "asn1parse-b64-junk-after", "args": ["asn1parse", "-inform", "B64", "-in", "a.b64"], "files": {"a.b64": "MAMCAQE=\njunk\n"}}
+{"name": "asn1parse-b64-empty", "args": ["asn1parse", "-inform", "b64", "-in", "a.b64"], "files": {"a.b64": ""}}
+{"name": "asn1parse-pem-bare-base64", "args": ["asn1parse", "-in", "a.b64"], "files": {"a.b64": "MAMCAQE=\n"}}
+{"name": "asn1parse-pem-headers", "args": ["asn1parse", "-in", "h.pem"], "files": {"h.pem": "-----BEGIN X-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0011\n\nMAMCAQE=\n-----END X-----\n"}}
+{"name": "asn1parse-pem-no-end", "args": ["asn1parse", "-in", "h.pem"], "files": {"h.pem": "-----BEGIN X-----\nMAMCAQE=\n"}}
+{"name": "asn1parse-pem-empty", "args": ["asn1parse", "-in", "e.pem"], "files": {"e.pem": ""}}
+{"name": "asn1parse-der-empty", "args": ["asn1parse", "-inform", "DER", "-in", "e.der"], "files": {"e.der": ""}}
+{"name": "asn1parse-inform-der", "args": ["asn1parse", "-inform", "der", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-d", "args": ["asn1parse", "-inform", "d", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-Der", "args": ["asn1parse", "-inform", "Der", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-pem", "args": ["asn1parse", "-inform", "pem", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-p", "args": ["asn1parse", "-inform", "p", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-b", "args": ["asn1parse", "-inform", "b", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-base64", "args": ["asn1parse", "-inform", "base64", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-pe", "args": ["asn1parse", "-inform", "pe", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-bx", "args": ["asn1parse", "-inform", "bx", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-smime", "args": ["asn1parse", "-inform", "smime", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-nss", "args": ["asn1parse", "-inform", "nss", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-x", "args": ["asn1parse", "-inform", "x", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-pkcs12", "args": ["asn1parse", "-inform", "pkcs12", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-msblob", "args": ["asn1parse", "-inform", "msblob", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-inform-empty", "args": ["asn1parse", "-inform", "", "-in", "verify/root.der", "-noout"]}
+{"name": "asn1parse-in-missing", "args": ["asn1parse", "-in", "missing.pem"]}
+{"name": "asn1parse-unknown-option", "args": ["asn1parse", "-bogus"]}
+{"name": "asn1parse-extra", "args": ["asn1parse", "-in", "verify/root.pem", "extra"]}
+{"name": "asn1parse-dump-value", "args": ["asn1parse", "-dump=1"]}
+{"name": "asn1parse-offset-needs-value", "args": ["asn1parse", "-offset"]}
+{"name": "asn1parse-length-negative", "args": ["asn1parse", "-length", "-3"]}
+{"name": "asn1parse-ber-bad-boolean", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nAQIAAA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-bad-boolean-empty", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nAQA=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-boolean", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nAQH/\n-----END X-----\n"}}
+{"name": "asn1parse-ber-boolean-plain", "args": ["asn1parse", "-in", "b.pem"], "files": {"b.pem": "-----BEGIN X-----\nAQH/\n-----END X-----\n"}}
+{"name": "asn1parse-ber-integer-negative", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nAgL/fw==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-integer-bad", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nAgQAAQID\n-----END X-----\n"}}
+{"name": "asn1parse-ber-enumerated-bad", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nCgL/gA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-null-content", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBQEB\n-----END X-----\n"}}
+{"name": "asn1parse-ber-oid-bad", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBgOAgAE=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-oid-dotted", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBgMqAwQ=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-oid-big-arc", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBhQqgYCAgICAgICAgICAgICAgICAAA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-utf8", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nDAPigqw=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-octets-printable", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBAIKDQ==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-octets-binary", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBAQBAgME\n-----END X-----\n"}}
+{"name": "asn1parse-ber-octets-binary-plain", "args": ["asn1parse", "-in", "b.pem"], "files": {"b.pem": "-----BEGIN X-----\nBAQBAgME\n-----END X-----\n"}}
+{"name": "asn1parse-ber-bit-string", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nAwIHgA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-bit-string-plain", "args": ["asn1parse", "-in", "b.pem"], "files": {"b.pem": "-----BEGIN X-----\nAwIHgA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-universal-34", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nHyIDQUJD\n-----END X-----\n"}}
+{"name": "asn1parse-ber-context-34", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nvyIDAgEK\n-----END X-----\n"}}
+{"name": "asn1parse-ber-application-129", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nX4EBAkFC\n-----END X-----\n"}}
+{"name": "asn1parse-ber-private-long-name", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\n/4/wgIAA\n-----END X-----\n"}}
+{"name": "asn1parse-ber-tag-leading-80", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nH4CAAQEA\n-----END X-----\n"}}
+{"name": "asn1parse-ber-indefinite", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nMIACAQEAAA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-indefinite-no-eoc", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nMIACAQE=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-nested-indefinite-short", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nMIAwgAIBAQAAAA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-trailing-byte", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBANhYmN+\n-----END X-----\n"}}
+{"name": "asn1parse-ber-too-long", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nMAUCAQE=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-constructed-string", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nJIAEAWEEAWIAAA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-long-length-zeros", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBIkAAAAAAAAAAAABAA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-length-too-big", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBIiAAAAAAAAAAAA=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-eoc-top", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nAAACAQE=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-eoc-in-definite", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nMAQAAAIB\n-----END X-----\n"}}
+{"name": "asn1parse-ber-constructed-utf8", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nLARBQkNE\n-----END X-----\n"}}
+{"name": "asn1parse-ber-bmpstring", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nHgQAQQBC\n-----END X-----\n"}}
+{"name": "asn1parse-ber-universalstring", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nHAQAQQBC\n-----END X-----\n"}}
+{"name": "asn1parse-ber-real", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nCQJBQg==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-real-plain", "args": ["asn1parse", "-in", "b.pem"], "files": {"b.pem": "-----BEGIN X-----\nCQJBQg==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-names", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBwJBQggCQUIVAkFCGQJBQiICQUI=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-high-tag-overflow", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nH///////fwA=\n-----END X-----\n"}}
+{"name": "asn1parse-ber-primitive-indefinite", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nBIAAAA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-header-cut", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nMA==\n-----END X-----\n"}}
+{"name": "asn1parse-ber-times", "args": ["asn1parse", "-in", "b.pem", "-i", "-dump"], "files": {"b.pem": "-----BEGIN X-----\nFw0yNjAxMDEwMDAwMDBaGA8yMDI2MDEwMTAwMDAwMFo=\n-----END X-----\n"}}
+{"name": "asn1parse-depth-128", "args": ["asn1parse", "-in", "b.pem"], "files": {"b.pem": "-----BEGIN X-----\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n-----END X-----\n"}}
+{"name": "asn1parse-depth-129", "args": ["asn1parse", "-in", "b.pem"], "files": {"b.pem": "-----BEGIN X-----\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCAMIAwgDCA\nMIAwgDCAMIAwgDCAMIAwgDCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END X-----\n"}}
+{"name": "asn1parse-strparse-dig-bit-string", "args": ["asn1parse", "-in", "b.pem", "-strparse", "4"], "files": {"b.pem": "-----BEGIN X-----\nMAYDAgeABQAA\n-----END X-----\n"}}
+{"name": "asn1parse-strparse-dig-integer", "args": ["asn1parse", "-in", "b.pem", "-strparse", "2"], "files": {"b.pem": "-----BEGIN X-----\nMAMCAf8=\n-----END X-----\n"}}
+{"name": "asn1parse-strparse-dig-time-short", "args": ["asn1parse", "-in", "b.pem", "-strparse", "2"], "files": {"b.pem": "-----BEGIN X-----\nMAYXBFBRUlM=\n-----END X-----\n"}}
+{"name": "asn1parse-strparse-dig-boolean", "args": ["asn1parse", "-in", "b.pem", "-strparse", "2"], "files": {"b.pem": "-----BEGIN X-----\nMAMBAf8=\n-----END X-----\n"}}
+{"name": "asn1parse-strparse-dig-broken", "args": ["asn1parse", "-in", "b.pem", "-strparse", "2"], "files": {"b.pem": "-----BEGIN X-----\nMAMBAgA=\n-----END X-----\n"}}
+{"name": "asn1parse-genstr-utf8", "args": ["asn1parse", "-genstr", "UTF8:Hello World"]}
+{"name": "asn1parse-genstr-unknown-type", "args": ["asn1parse", "-genstr", "BOGUS:x"]}
+{"name": "asn1parse-genstr-integer-bad", "args": ["asn1parse", "-genstr", "INT:abc"]}
+{"name": "asn1parse-genstr-sequence-no-config", "args": ["asn1parse", "-genstr", "SEQUENCE:nosect"]}
+{"name": "asn1parse-genstr-explicit", "args": ["asn1parse", "-genstr", "EXP:0,UTF8:hi"]}
+{"name": "asn1parse-genstr-implicit-application", "args": ["asn1parse", "-genstr", "IMP:1A,OCT:abc"]}
+{"name": "asn1parse-genstr-hex-bad", "args": ["asn1parse", "-genstr", "FORMAT:HEX,OCT:abcz"]}
+{"name": "asn1parse-genstr-boolean-bad", "args": ["asn1parse", "-genstr", "BOOL:maybe"]}
+{"name": "asn1parse-genstr-oid-dotted", "args": ["asn1parse", "-genstr", "OID:1.2.3.4"]}
+{"name": "asn1parse-genstr-oid-name", "args": ["asn1parse", "-genstr", "OID:commonName"]}
+{"name": "asn1parse-genstr-utctime", "args": ["asn1parse", "-genstr", "UTC:260101000000Z"]}
+{"name": "asn1parse-genstr-bitlist", "args": ["asn1parse", "-genstr", "FORMAT:BITLIST,BITSTR:1,3,5"]}
+{"name": "asn1parse-genstr-integer-negative", "args": ["asn1parse", "-genstr", "INT:-5"]}
+{"name": "asn1parse-genstr-integer-hex", "args": ["asn1parse", "-genstr", "INT:0x1f"]}
+{"name": "asn1parse-genstr-enumerated", "args": ["asn1parse", "-genstr", "ENUM:7"]}
+{"name": "asn1parse-genstr-null", "args": ["asn1parse", "-genstr", "NULL"]}
+{"name": "asn1parse-genstr-null-value", "args": ["asn1parse", "-genstr", "NULL:x"]}
+{"name": "asn1parse-genstr-gentime", "args": ["asn1parse", "-genstr", "GENTIME:20260101000000Z"]}
+{"name": "asn1parse-genstr-bmp", "args": ["asn1parse", "-genstr", "BMP:ab"]}
+{"name": "asn1parse-genstr-universal", "args": ["asn1parse", "-genstr", "UNIV:ab"]}
+{"name": "asn1parse-genstr-ia5", "args": ["asn1parse", "-genstr", "IA5:a b"]}
+{"name": "asn1parse-genstr-printable", "args": ["asn1parse", "-genstr", "PRINTABLE:Hi"]}
+{"name": "asn1parse-genstr-t61", "args": ["asn1parse", "-genstr", "T61:x"]}
+{"name": "asn1parse-genstr-visible", "args": ["asn1parse", "-genstr", "VISIBLE:x"]}
+{"name": "asn1parse-genstr-numeric", "args": ["asn1parse", "-genstr", "NUMERIC:12"]}
+{"name": "asn1parse-genstr-general", "args": ["asn1parse", "-genstr", "GENSTR:x"]}
+{"name": "asn1parse-genstr-octwrap", "args": ["asn1parse", "-genstr", "OCTWRAP,INT:1"]}
+{"name": "asn1parse-genstr-seqwrap", "args": ["asn1parse", "-genstr", "SEQWRAP,INT:1"]}
+{"name": "asn1parse-genstr-setwrap", "args": ["asn1parse", "-genstr", "SETWRAP,INT:1"]}
+{"name": "asn1parse-genstr-bitwrap", "args": ["asn1parse", "-genstr", "BITWRAP,INT:1"]}
+{"name": "asn1parse-genstr-explicit-application", "args": ["asn1parse", "-genstr", "EXP:5A,INT:1"]}
+{"name": "asn1parse-genstr-implicit-private", "args": ["asn1parse", "-genstr", "IMP:3P,INT:1"]}
+{"name": "asn1parse-genstr-explicit-twice", "args": ["asn1parse", "-genstr", "EXP:0,EXP:1,INT:1"]}
+{"name": "asn1parse-genstr-empty", "args": ["asn1parse", "-genstr", ""]}
+{"name": "asn1parse-genstr-integer-no-value", "args": ["asn1parse", "-genstr", "INT"]}
+{"name": "asn1parse-genstr-utf8-format", "args": ["asn1parse", "-genstr", "FORMAT:UTF8,UTF8:é"]}
+{"name": "asn1parse-genstr-boolean-true", "args": ["asn1parse", "-genstr", "BOOL:TRUE"]}
+{"name": "asn1parse-genstr-out", "args": ["asn1parse", "-genstr", "OCT:abc", "-noout", "-out", "g.der"]}
+{"name": "asn1parse-genstr-in-missing", "args": ["asn1parse", "-genstr", "INT:5", "-in", "missing.der"]}
+{"name": "asn1parse-genstr-strparse", "args": ["asn1parse", "-genstr", "INT:5", "-strparse", "1"]}
+{"name": "asn1parse-genstr-offset", "args": ["asn1parse", "-genstr", "INT:5", "-offset", "1"]}
+{"name": "asn1parse-genconf", "args": ["asn1parse", "-genconf", "g.cnf", "-i"], "files": {"g.cnf": "asn1=SEQUENCE:seq_sect\n[seq_sect]\nfield1=BOOL:TRUE\nfield2=EXP:0, UTF8:some random string\n"}}
+{"name": "asn1parse-genconf-genstr", "args": ["asn1parse", "-genconf", "g.cnf", "-genstr", "SEQ:seq_sect"], "files": {"g.cnf": "asn1=SEQUENCE:seq_sect\n[seq_sect]\nfield1=BOOL:TRUE\nfield2=EXP:0, UTF8:some random string\n"}}
+{"name": "asn1parse-genconf-missing", "args": ["asn1parse", "-genconf", "missing.cnf"]}
+{"name": "asn1parse-genconf-no-asn1", "args": ["asn1parse", "-genconf", "g.cnf"], "files": {"g.cnf": "x=1\n"}}
+{"name": "asn1parse-genconf-empty-asn1", "args": ["asn1parse", "-genconf", "g.cnf"], "files": {"g.cnf": "asn1=\n"}}
+{"name": "asn1parse-genconf-syntax", "args": ["asn1parse", "-genconf", "g.cnf"], "files": {"g.cnf": "bad line\n"}}
+{"name": "asn1parse-oid-names", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n1.2.3 two words here  \n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-garbage", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "garbage\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-short-only", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "1.2.3.4 sn\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-oid-only", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "1.2.3.4\n1.2.3 a b\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-tabs", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "1.2.3.4\tsn\tln with\ttab\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-comment-first", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "# c\n1.2.3.4 sn ln\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-no-newline", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "1.2.3.4 sn ln", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-taken-long", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "1.2.3.4 sn countryName\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-taken-oid", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "2.5.4.3 cn2 Y\n1.2.3.4 a b\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-trailing-dot", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "1.2.3.4. sn ln\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-letter-after", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "1.2.3.4x sn ln\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-leading-space", "args": ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"], "files": {"o.txt": "  1.2.3.4 sn ln\n", "g.cnf": "[s]\na=OID:1.2.3.4\nb=OID:1.2.3\nc=OID:2.5.4.3\n"}}
+{"name": "asn1parse-oid-missing", "args": ["asn1parse", "-genstr", "OID:1.2.3.4", "-oid", "missing.txt"]}
+{"name": "asn1parse-item-x509", "args": ["asn1parse", "-item", "X509", "-in", "verify/root.pem"]}
+{"name": "asn1parse-item-x509-der", "args": ["asn1parse", "-item", "X509", "-inform", "DER", "-in", "verify/leaf.der"]}
+{"name": "asn1parse-item-x509-names", "args": ["asn1parse", "-item", "X509", "-in", "verify/leaf-names.pem"]}
+{"name": "asn1parse-item-x509-not-one", "args": ["asn1parse", "-item", "X509", "-in", "verify/crl/delta/base-and-delta/a.crl.pem"]}
+{"name": "asn1parse-item-x509-strparse", "args": ["asn1parse", "-item", "X509", "-in", "verify/root.pem", "-strparse", "4"]}
+{"name": "asn1parse-item-crl", "args": ["asn1parse", "-item", "X509_CRL", "-in", "verify/crl/delta/base-and-delta/a.crl.pem"]}
+{"name": "asn1parse-item-cms", "args": ["asn1parse", "-item", "CMS_ContentInfo", "-inform", "DER", "-in", "cms/sign/ED25519/attached.der"]}
+{"name": "asn1parse-item-noout", "args": ["asn1parse", "-item", "X509", "-in", "verify/root.pem", "-noout"]}
+{"name": "passwd-md5-man-page", "args": ["passwd", "-1", "-salt", "xxxxxxxx", "password"]}
+{"name": "passwd-apr1-man-page", "args": ["passwd", "-apr1", "-salt", "xxxxxxxx", "password"]}
+{"name": "passwd-aixmd5-man-page", "args": ["passwd", "-aixmd5", "-salt", "xxxxxxxx", "password"]}
+{"name": "passwd-sha256-drepper", "args": ["passwd", "-5", "-salt", "saltstring", "Hello world!"]}
+{"name": "passwd-sha512-drepper", "args": ["passwd", "-6", "-salt", "saltstring", "Hello world!"]}
+{"name": "passwd-sha256-rounds", "args": ["passwd", "-5", "-salt", "rounds=1400$anotherlongsaltstring", "a very much longer text to encrypt.  This one even stretches over morethan one line."]}
+{"name": "passwd-sha512-rounds-low", "args": ["passwd", "-6", "-salt", "rounds=10$roundstoolow", "the minimum number is still observed"]}
+{"name": "passwd-default-md5", "args": ["passwd", "-salt", "ab", "password"]}
+{"name": "passwd-1-salt-long", "args": ["passwd", "-1", "-salt", "0123456789", "pw"]}
+{"name": "passwd-apr1-salt-long", "args": ["passwd", "-apr1", "-salt", "0123456789", "pw"]}
+{"name": "passwd-aixmd5-salt-long", "args": ["passwd", "-aixmd5", "-salt", "0123456789", "pw"]}
+{"name": "passwd-5-salt-long", "args": ["passwd", "-5", "-salt", "0123456789", "pw"]}
+{"name": "passwd-6-salt-long", "args": ["passwd", "-6", "-salt", "0123456789", "pw"]}
+{"name": "passwd-1-salt-empty", "args": ["passwd", "-1", "-salt", "", "pw"]}
+{"name": "passwd-apr1-salt-empty", "args": ["passwd", "-apr1", "-salt", "", "pw"]}
+{"name": "passwd-aixmd5-salt-empty", "args": ["passwd", "-aixmd5", "-salt", "", "pw"]}
+{"name": "passwd-5-salt-empty", "args": ["passwd", "-5", "-salt", "", "pw"]}
+{"name": "passwd-6-salt-empty", "args": ["passwd", "-6", "-salt", "", "pw"]}
+{"name": "passwd-1-salt-dollar", "args": ["passwd", "-1", "-salt", "ab$cd", "pw"]}
+{"name": "passwd-apr1-salt-dollar", "args": ["passwd", "-apr1", "-salt", "ab$cd", "pw"]}
+{"name": "passwd-aixmd5-salt-dollar", "args": ["passwd", "-aixmd5", "-salt", "ab$cd", "pw"]}
+{"name": "passwd-5-salt-dollar", "args": ["passwd", "-5", "-salt", "ab$cd", "pw"]}
+{"name": "passwd-6-salt-dollar", "args": ["passwd", "-6", "-salt", "ab$cd", "pw"]}
+{"name": "passwd-1-salt-magic", "args": ["passwd", "-1", "-salt", "$1$ab", "pw"]}
+{"name": "passwd-apr1-salt-magic", "args": ["passwd", "-apr1", "-salt", "$1$ab", "pw"]}
+{"name": "passwd-aixmd5-salt-magic", "args": ["passwd", "-aixmd5", "-salt", "$1$ab", "pw"]}
+{"name": "passwd-5-salt-magic", "args": ["passwd", "-5", "-salt", "$1$ab", "pw"]}
+{"name": "passwd-6-salt-magic", "args": ["passwd", "-6", "-salt", "$1$ab", "pw"]}
+{"name": "passwd-1-salt-space", "args": ["passwd", "-1", "-salt", "a b", "pw"]}
+{"name": "passwd-apr1-salt-space", "args": ["passwd", "-apr1", "-salt", "a b", "pw"]}
+{"name": "passwd-aixmd5-salt-space", "args": ["passwd", "-aixmd5", "-salt", "a b", "pw"]}
+{"name": "passwd-5-salt-space", "args": ["passwd", "-5", "-salt", "a b", "pw"]}
+{"name": "passwd-6-salt-space", "args": ["passwd", "-6", "-salt", "a b", "pw"]}
+{"name": "passwd-5-rounds--x", "args": ["passwd", "-5", "-salt", "rounds=$x", "pw"]}
+{"name": "passwd-5-rounds-abc-x", "args": ["passwd", "-5", "-salt", "rounds=abc$x", "pw"]}
+{"name": "passwd-5-rounds-10", "args": ["passwd", "-5", "-salt", "rounds=10", "pw"]}
+{"name": "passwd-5-rounds-+5-x", "args": ["passwd", "-5", "-salt", "rounds=+5$x", "pw"]}
+{"name": "passwd-5-rounds-sp5-x", "args": ["passwd", "-5", "-salt", "rounds= 5$x", "pw"]}
+{"name": "passwd-5-rounds-05000-x", "args": ["passwd", "-5", "-salt", "rounds=05000$x", "pw"]}
+{"name": "passwd-5-rounds-0x10-x", "args": ["passwd", "-5", "-salt", "rounds=0x10$x", "pw"]}
+{"name": "passwd-5-rounds-10-x", "args": ["passwd", "-5", "-salt", "Rounds=10$x", "pw"]}
+{"name": "passwd-5-rounds-1000", "args": ["passwd", "-5", "-salt", "rounds=1000$", "pw"]}
+{"name": "passwd-5-rounds-1000--x", "args": ["passwd", "-5", "-salt", "rounds=1000$$x", "pw"]}
+{"name": "passwd-5-rounds-1000-abcdefghijklmnopqrstu", "args": ["passwd", "-5", "-salt", "rounds=1000$abcdefghijklmnopqrstu", "pw"]}
+{"name": "passwd-5-rounds-sp-x", "args": ["passwd", "-5", "-salt", "rounds= $x", "pw"]}
+{"name": "passwd-table", "args": ["passwd", "-table", "-salt", "ab", "a", "b"]}
+{"name": "passwd-table-reverse", "args": ["passwd", "-table", "-reverse", "-salt", "ab", "a", "b"]}
+{"name": "passwd-reverse-alone", "args": ["passwd", "-reverse", "-salt", "ab", "a"]}
+{"name": "passwd-long-password", "args": ["passwd", "-table", "-salt", "ab", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}
+{"name": "passwd-long-password-quiet", "args": ["passwd", "-quiet", "-salt", "ab", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}
+{"name": "passwd-stdin", "args": ["passwd", "-stdin", "-salt", "ab", "-table"], "stdin": "a\nb\n\nc"}
+{"name": "passwd-stdin-crlf", "args": ["passwd", "-stdin", "-salt", "ab"], "stdin": "a\r\nb"}
+{"name": "passwd-stdin-long-line", "args": ["passwd", "-stdin", "-salt", "ab", "-table"], "stdin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nc\n"}
+{"name": "passwd-stdin-empty", "args": ["passwd", "-stdin", "-salt", "ab"], "stdin": ""}
+{"name": "passwd-in", "args": ["passwd", "-in", "p.txt", "-6", "-salt", "x"], "files": {"p.txt": "one\ntwo\n"}}
+{"name": "passwd-in-dash", "args": ["passwd", "-in", "-", "-salt", "ab"], "stdin": "pw\n"}
+{"name": "passwd-in-missing", "args": ["passwd", "-in", "missing.txt", "-salt", "ab"]}
+{"name": "passwd-in-folder", "args": ["passwd", "-in", "sub", "-salt", "ab"], "files": {"sub/x.txt": "x"}}
+{"name": "passwd-prompt-salt", "args": ["passwd", "-salt", "ab"], "stdin": "pw\n"}
+{"name": "passwd-prompt-verify", "args": ["passwd", "-5", "-salt", "x"], "stdin": "pw\n"}
+{"name": "passwd-prompt-mismatch", "args": ["passwd"], "stdin": "pw\nqq\n"}
+{"name": "passwd-prompt-eof", "args": ["passwd"], "stdin": "pw\n"}
+{"name": "passwd-prompt-empty", "args": ["passwd", "-salt", "ab"], "stdin": ""}
+{"name": "passwd-prompt-noverify", "args": ["passwd", "-noverify", "-salt", "ab", "-table"], "stdin": "pw\n"}
+{"name": "passwd-prompt-long", "args": ["passwd", "-noverify", "-salt", "ab"], "stdin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"}
+{"name": "passwd-prompt-too-long", "args": ["passwd", "-noverify", "-salt", "ab"], "stdin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"}
+{"name": "passwd-prompt-quiet-long", "args": ["passwd", "-quiet", "-noverify", "-salt", "ab"], "stdin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"}
+{"name": "passwd-usage-two-schemes", "args": ["passwd", "-1", "-5", "x"]}
+{"name": "passwd-usage-scheme-twice", "args": ["passwd", "-1", "-1", "x"]}
+{"name": "passwd-usage-stdin-and-arg", "args": ["passwd", "-stdin", "x"]}
+{"name": "passwd-usage-in-and-stdin", "args": ["passwd", "-in", "a", "-stdin"]}
+{"name": "passwd-usage-in-twice", "args": ["passwd", "-in", "a", "-in", "a"]}
+{"name": "passwd-usage-salt-needs-value", "args": ["passwd", "-salt"]}
+{"name": "passwd-usage-flag-value", "args": ["passwd", "-5=x"]}
+{"name": "passwd-usage-unknown", "args": ["passwd", "-crypt", "-salt", "ab", "pw"]}
+{"name": "passwd-rand-file", "args": ["passwd", "-rand", "keys/msg.txt", "-salt", "ab", "x"]}
+{"name": "passwd-rand-missing", "args": ["passwd", "-rand", "missing.bin", "-salt", "ab", "x"]}
+{"name": "passwd-writerand-missing-dir", "args": ["passwd", "-writerand", "nodir/w.bin", "-salt", "ab", "a"]}
+{"name": "passwd-salt-refused-stops", "args": ["passwd", "-5", "-salt", "", "a", "b"]}
+{"name": "passwd-dashdash", "args": ["passwd", "-1", "-salt", "abc", "--", "-x"]}
+{"name": "prime-decimal", "args": ["prime", "11", "12", "0", "1", "2", "000011"]}
+{"name": "prime-hex", "args": ["prime", "-hex", "ff", "0B", "abcdefABCDEF"]}
+{"name": "prime-large", "args": ["prime", "18446744073709551557", "340282366920938463463374607431768211297"]}
+{"name": "prime-mersenne-hex", "args": ["prime", "-hex", "1FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"]}
+{"name": "prime-bad-values", "args": ["prime", "abc", "0x11", "1e", " 11", "11 ", "+11", ""]}
+{"name": "prime-negative-after-dashdash", "args": ["prime", "-hex", "--", "-11"]}
+{"name": "prime-no-number", "args": ["prime"]}
+{"name": "prime-unknown-option", "args": ["prime", "-12"]}
+{"name": "prime-in", "args": ["prime", "-in", "n.txt", "m.txt"], "files": {"n.txt": "11\n", "m.txt": "13\n15\n\n0B\n"}}
+{"name": "prime-in-hex", "args": ["prime", "-hex", "-in", "m.txt"], "files": {"m.txt": "13\n15\n\n0B\n"}}
+{"name": "prime-in-lines", "args": ["prime", "-in", "c.txt"], "files": {"c.txt": "11\r\n13 \n 17\n19"}}
+{"name": "prime-in-prefixes", "args": ["prime", "-in", "c.txt"], "files": {"c.txt": "-7\n+7\n0x7\n7\t\n7x\nx7\n7 8\nab\n00\n1-1\n"}}
+{"name": "prime-in-long-line", "args": ["prime", "-in", "l.txt"], "files": {"l.txt": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\n7\n"}}
+{"name": "prime-in-4096", "args": ["prime", "-in", "l.txt"], "files": {"l.txt": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\n"}}
+{"name": "prime-in-8193", "args": ["prime", "-in", "l.txt"], "files": {"l.txt": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\n7\n"}}
+{"name": "prime-in-missing", "args": ["prime", "-in", "missing.txt", "n.txt"], "files": {"n.txt": "11\n"}}
+{"name": "prime-in-folder", "args": ["prime", "-in", "sub"], "files": {"sub/x.txt": "x"}}
+{"name": "prime-in-option-after", "args": ["prime", "-in", "n.txt", "-hex"], "files": {"n.txt": "11\n"}}
+{"name": "prime-in-empty", "args": ["prime", "-in", "e.txt"], "files": {"e.txt": ""}}
+{"name": "prime-generate-no-bits", "args": ["prime", "-generate"]}
+{"name": "prime-generate-extra", "args": ["prime", "-generate", "-bits", "8", "11"]}
+{"name": "prime-generate-1-bit", "args": ["prime", "-generate", "-bits", "1"]}
+{"name": "prime-generate-zero-bits", "args": ["prime", "-generate", "-bits", "0"]}
+{"name": "prime-generate-negative-bits", "args": ["prime", "-generate", "-bits", "-5"]}
+{"name": "prime-generate-int-max-bits", "args": ["prime", "-generate", "-bits", "2147483647"]}
+{"name": "prime-generate-past-int-bits", "args": ["prime", "-generate", "-bits", "2147483648"]}
+{"name": "prime-generate-past-max-bits", "args": ["prime", "-generate", "-bits", "536870849"]}
+{"name": "prime-generate-bits-text", "args": ["prime", "-generate", "-bits", "abc"]}
+{"name": "prime-generate-2", "args": ["prime", "-generate", "-bits", "2"]}
+{"name": "prime-generate-3", "args": ["prime", "-generate", "-bits", "3"]}
+{"name": "prime-generate-4-hex", "args": ["prime", "-generate", "-bits", "4", "-hex"]}
+{"name": "prime-generate-3-safe", "args": ["prime", "-generate", "-bits", "3", "-safe"]}
+{"name": "prime-generate-6-safe-hex", "args": ["prime", "-generate", "-bits", "6", "-safe", "-hex"]}
+{"name": "prime-generate-7-safe", "args": ["prime", "-generate", "-bits", "7", "-safe"]}
+{"name": "prime-generate-safe-2-refused", "args": ["prime", "-generate", "-safe", "-bits", "2"]}
+{"name": "prime-generate-safe-4-refused", "args": ["prime", "-generate", "-safe", "-bits", "4"]}
+{"name": "prime-generate-safe-5-refused", "args": ["prime", "-generate", "-safe", "-bits", "5"]}
+{"name": "prime-generate-safe-1-refused", "args": ["prime", "-generate", "-safe", "-bits", "1"]}
+{"name": "prime-checks", "args": ["prime", "-checks", "3", "11"]}
+{"name": "prime-checks-zero", "args": ["prime", "-checks", "0", "11"]}
+{"name": "prime-checks-needs-value", "args": ["prime", "-checks"]}
+{"name": "prime-checks-range", "args": ["prime", "-checks", "99999999999", "11"]}
+{"name": "prime-safe-alone", "args": ["prime", "-safe", "11"]}
+{"name": "prime-hex-value", "args": ["prime", "-hex=1", "11"]}
+{"name": "rehash-unknown-option", "args": ["rehash", "-bogus"]}
+{"name": "rehash-verbose", "args": ["rehash", "-v", "d"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/int.crt": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n", "d/leaf.cer": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAdYZ8lDoVEY8c\nq1JZi+D+Ub/K81BIFaCjrhhgzerkl0f1JC5JiGn1Na1kY+zRV68qQ3juOdk2ZWSc\nBuwHKGroAw==\n-----END CERTIFICATE-----\n", "d/a.crl": "-----BEGIN X509 CRL-----\nMIHDMHcCAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMTAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWqA9MDswCgYDVR0UBAMCAQEwLQYDVR0uBCYwJDAioCCgHoYc\naHR0cDovL2NybC5leGFtcGxlL2RlbHRhLmNybDAFBgMrZXADQQDAFsTgiJesbjpA\npF95h7LWbsCKTuESumFvTIj7HcCcYbfgE+gd12n+1XGGUdvDyYzO1NF3lLnEk/1o\nef0s5n8I\n-----END X509 CRL-----\n", "d/b.CRL": "-----BEGIN X509 CRL-----\nMIG5MG0CAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMjAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWjAUMBICAQQXDTI2MDMwMTAwMDAwMFqgHTAbMAoGA1UdFAQD\nAgECMA0GA1UdGwEB/wQDAgEBMAUGAytlcANBACOdpd4Dfzde448IeAFRjOdKnW7p\no+HWmyzuiH/4rix842C5qAoQfsUDAHEB3OnvDxOkvRDRXHEBiIutew9vmAQ=\n-----END X509 CRL-----\n"}}
+{"name": "rehash-quiet", "args": ["rehash", "d"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/int.crt": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n", "d/leaf.cer": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAdYZ8lDoVEY8c\nq1JZi+D+Ub/K81BIFaCjrhhgzerkl0f1JC5JiGn1Na1kY+zRV68qQ3juOdk2ZWSc\nBuwHKGroAw==\n-----END CERTIFICATE-----\n", "d/a.crl": "-----BEGIN X509 CRL-----\nMIHDMHcCAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMTAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWqA9MDswCgYDVR0UBAMCAQEwLQYDVR0uBCYwJDAioCCgHoYc\naHR0cDovL2NybC5leGFtcGxlL2RlbHRhLmNybDAFBgMrZXADQQDAFsTgiJesbjpA\npF95h7LWbsCKTuESumFvTIj7HcCcYbfgE+gd12n+1XGGUdvDyYzO1NF3lLnEk/1o\nef0s5n8I\n-----END X509 CRL-----\n", "d/b.CRL": "-----BEGIN X509 CRL-----\nMIG5MG0CAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMjAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWjAUMBICAQQXDTI2MDMwMTAwMDAwMFqgHTAbMAoGA1UdFAQD\nAgECMA0GA1UdGwEB/wQDAgEBMAUGAytlcANBACOdpd4Dfzde448IeAFRjOdKnW7p\no+HWmyzuiH/4rix842C5qAoQfsUDAHEB3OnvDxOkvRDRXHEBiIutew9vmAQ=\n-----END X509 CRL-----\n"}}
+{"name": "rehash-old", "args": ["rehash", "-old", "-v", "d"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/int.crt": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n", "d/leaf.cer": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAdYZ8lDoVEY8c\nq1JZi+D+Ub/K81BIFaCjrhhgzerkl0f1JC5JiGn1Na1kY+zRV68qQ3juOdk2ZWSc\nBuwHKGroAw==\n-----END CERTIFICATE-----\n", "d/a.crl": "-----BEGIN X509 CRL-----\nMIHDMHcCAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMTAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWqA9MDswCgYDVR0UBAMCAQEwLQYDVR0uBCYwJDAioCCgHoYc\naHR0cDovL2NybC5leGFtcGxlL2RlbHRhLmNybDAFBgMrZXADQQDAFsTgiJesbjpA\npF95h7LWbsCKTuESumFvTIj7HcCcYbfgE+gd12n+1XGGUdvDyYzO1NF3lLnEk/1o\nef0s5n8I\n-----END X509 CRL-----\n", "d/b.CRL": "-----BEGIN X509 CRL-----\nMIG5MG0CAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMjAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWjAUMBICAQQXDTI2MDMwMTAwMDAwMFqgHTAbMAoGA1UdFAQD\nAgECMA0GA1UdGwEB/wQDAgEBMAUGAytlcANBACOdpd4Dfzde448IeAFRjOdKnW7p\no+HWmyzuiH/4rix842C5qAoQfsUDAHEB3OnvDxOkvRDRXHEBiIutew9vmAQ=\n-----END X509 CRL-----\n"}}
+{"name": "rehash-compat", "args": ["rehash", "-compat", "-v", "d"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/int.crt": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n", "d/leaf.cer": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAdYZ8lDoVEY8c\nq1JZi+D+Ub/K81BIFaCjrhhgzerkl0f1JC5JiGn1Na1kY+zRV68qQ3juOdk2ZWSc\nBuwHKGroAw==\n-----END CERTIFICATE-----\n", "d/a.crl": "-----BEGIN X509 CRL-----\nMIHDMHcCAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMTAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWqA9MDswCgYDVR0UBAMCAQEwLQYDVR0uBCYwJDAioCCgHoYc\naHR0cDovL2NybC5leGFtcGxlL2RlbHRhLmNybDAFBgMrZXADQQDAFsTgiJesbjpA\npF95h7LWbsCKTuESumFvTIj7HcCcYbfgE+gd12n+1XGGUdvDyYzO1NF3lLnEk/1o\nef0s5n8I\n-----END X509 CRL-----\n", "d/b.CRL": "-----BEGIN X509 CRL-----\nMIG5MG0CAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMjAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWjAUMBICAQQXDTI2MDMwMTAwMDAwMFqgHTAbMAoGA1UdFAQD\nAgECMA0GA1UdGwEB/wQDAgEBMAUGAytlcANBACOdpd4Dfzde448IeAFRjOdKnW7p\no+HWmyzuiH/4rix842C5qAoQfsUDAHEB3OnvDxOkvRDRXHEBiIutew9vmAQ=\n-----END X509 CRL-----\n"}}
+{"name": "rehash-old-compat", "args": ["rehash", "-old", "-compat", "-v", "d"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/int.crt": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n", "d/leaf.cer": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAdYZ8lDoVEY8c\nq1JZi+D+Ub/K81BIFaCjrhhgzerkl0f1JC5JiGn1Na1kY+zRV68qQ3juOdk2ZWSc\nBuwHKGroAw==\n-----END CERTIFICATE-----\n", "d/a.crl": "-----BEGIN X509 CRL-----\nMIHDMHcCAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMTAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWqA9MDswCgYDVR0UBAMCAQEwLQYDVR0uBCYwJDAioCCgHoYc\naHR0cDovL2NybC5leGFtcGxlL2RlbHRhLmNybDAFBgMrZXADQQDAFsTgiJesbjpA\npF95h7LWbsCKTuESumFvTIj7HcCcYbfgE+gd12n+1XGGUdvDyYzO1NF3lLnEk/1o\nef0s5n8I\n-----END X509 CRL-----\n", "d/b.CRL": "-----BEGIN X509 CRL-----\nMIG5MG0CAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMjAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWjAUMBICAQQXDTI2MDMwMTAwMDAwMFqgHTAbMAoGA1UdFAQD\nAgECMA0GA1UdGwEB/wQDAgEBMAUGAytlcANBACOdpd4Dfzde448IeAFRjOdKnW7p\no+HWmyzuiH/4rix842C5qAoQfsUDAHEB3OnvDxOkvRDRXHEBiIutew9vmAQ=\n-----END X509 CRL-----\n"}}
+{"name": "rehash-n", "args": ["rehash", "-n", "-v", "d"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/int.crt": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n", "d/leaf.cer": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAdYZ8lDoVEY8c\nq1JZi+D+Ub/K81BIFaCjrhhgzerkl0f1JC5JiGn1Na1kY+zRV68qQ3juOdk2ZWSc\nBuwHKGroAw==\n-----END CERTIFICATE-----\n", "d/a.crl": "-----BEGIN X509 CRL-----\nMIHDMHcCAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMTAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWqA9MDswCgYDVR0UBAMCAQEwLQYDVR0uBCYwJDAioCCgHoYc\naHR0cDovL2NybC5leGFtcGxlL2RlbHRhLmNybDAFBgMrZXADQQDAFsTgiJesbjpA\npF95h7LWbsCKTuESumFvTIj7HcCcYbfgE+gd12n+1XGGUdvDyYzO1NF3lLnEk/1o\nef0s5n8I\n-----END X509 CRL-----\n", "d/b.CRL": "-----BEGIN X509 CRL-----\nMIG5MG0CAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMjAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWjAUMBICAQQXDTI2MDMwMTAwMDAwMFqgHTAbMAoGA1UdFAQD\nAgECMA0GA1UdGwEB/wQDAgEBMAUGAytlcANBACOdpd4Dfzde448IeAFRjOdKnW7p\no+HWmyzuiH/4rix842C5qAoQfsUDAHEB3OnvDxOkvRDRXHEBiIutew9vmAQ=\n-----END X509 CRL-----\n"}}
+{"name": "rehash-duplicates", "args": ["rehash", "-v", "d"], "files": {"d/a.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/b.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/k.pem": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIFBRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5v\n-----END PRIVATE KEY-----\n-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAdYZ8lDoVEY8c\nq1JZi+D+Ub/K81BIFaCjrhhgzerkl0f1JC5JiGn1Na1kY+zRV68qQ3juOdk2ZWSc\nBuwHKGroAw==\n-----END CERTIFICATE-----\n", "d/l.pem": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAdYZ8lDoVEY8c\nq1JZi+D+Ub/K81BIFaCjrhhgzerkl0f1JC5JiGn1Na1kY+zRV68qQ3juOdk2ZWSc\nBuwHKGroAw==\n-----END CERTIFICATE-----\n", "d/c.crl": "-----BEGIN X509 CRL-----\nMIHDMHcCAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMTAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWqA9MDswCgYDVR0UBAMCAQEwLQYDVR0uBCYwJDAioCCgHoYc\naHR0cDovL2NybC5leGFtcGxlL2RlbHRhLmNybDAFBgMrZXADQQDAFsTgiJesbjpA\npF95h7LWbsCKTuESumFvTIj7HcCcYbfgE+gd12n+1XGGUdvDyYzO1NF3lLnEk/1o\nef0s5n8I\n-----END X509 CRL-----\n", "d/d.crl": "-----BEGIN X509 CRL-----\nMIHDMHcCAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMTAxMDAwMDAwWhcN\nMzYwMTAxMDAwMDAwWqA9MDswCgYDVR0UBAMCAQEwLQYDVR0uBCYwJDAioCCgHoYc\naHR0cDovL2NybC5leGFtcGxlL2RlbHRhLmNybDAFBgMrZXADQQDAFsTgiJesbjpA\npF95h7LWbsCKTuESumFvTIj7HcCcYbfgE+gd12n+1XGGUdvDyYzO1NF3lLnEk/1o\nef0s5n8I\n-----END X509 CRL-----\n"}}
+{"name": "rehash-compat-duplicates", "args": ["rehash", "-compat", "-v", "d"], "files": {"d/a.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/b.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n"}}
+{"name": "rehash-skipped-files", "args": ["rehash", "-v", "d"], "files": {"d/chain.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/garbage.pem": "garbage\n", "d/empty.crl": "", "d/pub.pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgKuTs=\n-----END PUBLIC KEY-----\n", "d/other.txt": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/x.pem.bak": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/.hidden.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n", "d/.pem": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAdYZ8lDoVEY8c\nq1JZi+D+Ub/K81BIFaCjrhhgzerkl0f1JC5JiGn1Na1kY+zRV68qQ3juOdk2ZWSc\nBuwHKGroAw==\n-----END CERTIFICATE-----\n", "d/bad.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", "d/enc.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFNTBfBgkqhkiG9w0BBQ0wUjAxBgkqhkiG9w0BBQwwJAQQ2g5Cm+j+/7G04SLe\nhGmPUwICCAAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEAQIEEKS0d61di96izBZL\nPSYaiNwEggTQ3gcNQuukEChyZoZVSzcymXw5Qtg0HDt61wK+0srmiaJdgyONNphz\nfimJYq5dWRGDYBX4mJduG8edzIrPbBsm8PUvxAvjz3b2S78zBaSQFIiVBdXAGPIa\n0MTCYjI/CzuPFxITcQwbCLZXHScnyHyuYCH5g3qqRIcP4YhYAB/4YrZj8VLRmj3q\nsUJLG/fnCcNb39cHrWu3Cfrj9sUvSUv9/nUrbed7/2P27lVEGvv87TizJ8dXj44v\nxbNTFJv6s5iilu3HxjmEE2dMlCMSb2IezRDsmGQDTSeXW/sI/dUgNvMphrXxdeBY\nsNoo5rEiLUTVT7KfUT9g6Ocg/RjeACFeBpjR7ExbJQhzn/5uBkB2eYSrcV6Jmapu\nx7ODKxic8g+Z404LwoJcyPhETExrR59wViX8PlythkzGV3tRDLV1XDUw2RVf9Cxx\n9LBiXjlg45QcL4TkBe3OAQD+hd0u6rzybkd5IlDj2zfm3zucxAs1bR18G459Z2dD\nVvt0UFE0bgxIJtrZtxRLr+POjDVSabdFuNOvEbBA1ie8dzVPJG8Tufph91g4Nwgh\nQn0r1Sfm3d4d72h/iL9iJG2vzIC8jrreBtnYK3J5+aZbg2m7MKq9mjyO3uwuX7ct\nqGRwEoiAMKukdXKjG1100fkt83v2UAqePfu0thsEi0HG/O9RsItnpiBZ4wSGLTK/\nRCXf1o0YnayJI3caALgnnugyoDbfgG0pqpw8XGHkXVt4jDiXIo2oYUSZ7WKW03qm\nCpxNrnC/uguMDUZMVQCv9P1ICh8a9ciSndMDqoI19zTHYAQva2uISbEj+skOig6z\nsuPXdBn7XQi+pAYD/NnMp3hcrqdn2Rny7Xp+grRauixWPEo6UWXM3Dv18G8BO7/a\nCbjuLSJquB3flSC96wjOowsgn4wjrf0+y0PZRl8gKDYS4Q3g1drRfOBFPdIFI4Sz\naK5r/EcxQqZW4pUUf0m3ImSVqCeCxA8tbzYnn4f/Z6U4gbQbFRocDunCn/A5HyGt\nxWysQYk7m9RlHX+MVjtAkhsc9VTguj9qs8G4BTbgpsB7TOdOQJAIPCXiGuyHsvFU\nXqtURh7oCYZ2cam3RiRQdbHmFtMSDr3DY3vl/BQMy+LtRHZqJobwZYzlgMB57uBF\nw+2qqyMTD+fOnt08BtteUuigVnf2bzV5t4i1ML2VR44EffJXRWeCIyPzJH+9Zo2O\nQ8YbgDAuZzxHnaGiQLpz9/PwDyCdzmpJeUdgrHMmI8TzvBxRHkHoJDVgQ5QYIijt\nvsffhZr+xViX3eK9OUBrKmDflIVVHv1wFr3kqNOgNZZI8TIng3bIpQkD+uEir3br\nmUHQuvXnC9gXa1Lk20yNbOh/twx514/WjZP21cHz8xMuOZSIYOKnfGfowuZOIXv/\np2ykNeu3RC9gvugY3VKCid9pH8FQOxUgQ5IUgmt1ifJwiGhYrBrMV6JIawgp2SGb\nHtxZTap3rbYTnE/VCehVqySdlG2N7cEycUddTbHzAZ8gI3oBY4XoKgK4w+WpkVjd\nio7FuzW3D+ZoavUWgMAGh+aBxS38JRzfGjSR+QjBzJz9Oh52fSFF35z4+3IHBRNE\ni7HlHYJahc/cd1yCuy2xpakGka7cXrX4Lx1S+tfojbg27CovONNM38c=\n-----END ENCRYPTED PRIVATE KEY-----\n-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/headers.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n-----BEGIN FOO-----\nX-A: b\n\nAAAA\n-----END FOO-----\n"}}
+{"name": "rehash-many", "args": ["rehash", "-v", "d"], "files": {"d/00-int-anypol.pem": "-----BEGIN CERTIFICATE-----\nMIIBgDCCATKgAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjdjB0MA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDARBgNVHSAECjAIMAYGBFUdIAAwBQYDK2VwA0EASIQ0NoH9JYdRetYi\nwdlGppRFpmrAJN9lVMz7MiOzpQ+nxc3bKWRJGn5Fs7UQcVhS6Jl5/Jh0/8ecZdB8\nW6BPBQ==\n-----END CERTIFICATE-----\n", "d/01-int-nc.pem": "-----BEGIN CERTIFICATE-----\nMIIBkjCCAUSgAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjgYcwgYQwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0O\nBBYEFNuc0oF4EwgP4wBvIXGP7LGaksRvMB8GA1UdIwQYMBaAFJB7Pyza8z1HmjS1\n/qqSZKq19YUsMCEGA1UdHgEB/wQXMBWgEzARgg9hbGxvd2VkLmV4YW1wbGUwBQYD\nK2VwA0EAKnZ/0p53d/I0OT1HUp2s+NNl41gfA4q8Uk4uqh4O5pt5jMVf8YoVGpnS\nr7oW+9ZMIe33DxW+ehP1tv13ZVeeAA==\n-----END CERTIFICATE-----\n", "d/02-int-new.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMzAwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQDhy/yo9ZHBXB6J3/o0MfS5CHYivTVpUC8WM+/uCCh5\nC1NsuJLcM+my2qA7wYrWlPLEdEmdyFrndFnS8rM8A3gO\n-----END CERTIFICATE-----\n", "d/03-int-noca.pem": "-----BEGIN CERTIFICATE-----\nMIIBajCCARygAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYDBeMAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgIEMB0GA1UdDgQWBBTb\nnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6qkmSq\ntfWFLDAFBgMrZXADQQDRUX2rYGfyfpQKQ8oQH5vN9VFeshhiY1NM832VBxa6T8i8\nhyK+2tyVsUIoaLD1Cous4xqNkqrxsRbbQ/oAjnAL\n-----END CERTIFICATE-----\n", "d/04-int-noku.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQDG1uIuCSiHNbD3yviTgBppqFDNEzN5T6lF9EBhdse2\nxt/Ej/RZXK/mu2KtiVslty7vBwm0oJJgw0+nDL0YrrMK\n-----END CERTIFICATE-----\n", "d/05-int-old.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjAwMTAxMDAwMDAwWhcNMjEwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQDtEPzi7wa3vSmxKrbo8l7/nI0XqWZRgXPKQuvixVJO\ngjlklFUV68PyF2JBr+N8hq1V7rAeAflpjwV/B/ebFr8J\n-----END CERTIFICATE-----\n", "d/06-int.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n", "d/07-int-pl0.pem": "-----BEGIN CERTIFICATE-----\nMIIBcDCCASKgAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjZjBkMA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQU25zSgXgTCA/jAG8hcY/s\nsZqSxG8wHwYDVR0jBBgwFoAUkHs/LNrzPUeaNLX+qpJkqrX1hSwwEgYDVR0TAQH/\nBAgwBgEB/wIBADAFBgMrZXADQQDi/8gadZP45ZqCGTZr7VJZ3wSY8XlQVY3ycpcF\n47Io8+hfnQdmW23DtJUMYfS2KkwgNBZQsT4ihPwkHbwbPQIA\n-----END CERTIFICATE-----\n", "d/08-int2.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARpbnQyMCowBQYDK2VwAyEAHOVqSMgv+ZFioUvFRGEmdOXWH7kxfmXUBVeA/by0\n3DWjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBS8po+YUCVzHXPuxfxFHjpuHAGbKTAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFx\nj+yxmpLEbzAFBgMrZXADQQCe5IiPQ9+aGUWPIJLlBB7CQYidIoD5ZYTrF+g+T3Ga\n496voVLvIAuGmV4GpmNp936aRU/NSbUohC1fvbQI1cIO\n-----END CERTIFICATE-----\n", "d/09-leaf2.pem": "-----BEGIN CERTIFICATE-----\nMIIBhDCCATagAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBGludDIwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDENMAsGA1UE\nAwwEbGVhZjAqMAUGAytlcAMhAD93CNX1zCvGM7WdKzou2S50eSIMbwit4gi+vNhY\nCrk7o3kwdzAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDAdBgNVHQ4EFgQU\nqzkK8ipwchni/4nf8WxAVZrDePwwHwYDVR0jBBgwFoAUvKaPmFAlcx1z7sX8RR46\nbhwBmykwFwYDVR0RBBAwDoIMbGVhZi5leGFtcGxlMAUGAytlcANBABisoTWUFDez\nx/c0XYTa5k3kZYzo9C+I6geuMl3sTUKeuxtQoCmZZaRTou1+Brdy/h9ENV4H8mKN\nw4jcBle0qQ8=\n-----END CERTIFICATE-----\n", "d/10-leaf-badsig.pem": "-----BEGIN CERTIFICATE-----\nMIIBQjCB9aADAgECAgECMAUGAytlcDAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDEMMAoGA1UEAwwDaW50MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEwMTAw\nMDAwMFowLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoMB294aS1zc2wxDTALBgNVBAMM\nBGxlYWYwKjAFBgMrZXADIQA/dwjV9cwrxjO1nSs6LtkudHkiDG8IreIIvrzYWAq5\nO6M5MDcwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwFwYDVR0RBBAwDoIM\nbGVhZi5leGFtcGxlMAUGAytlcANBAEdgXmYQEd10gfQvhAy4Sidm17+eqRFKLPFi\nSs4gs9XczmLD2L8i7LWBqC+eErHOyFJ/a3L0AClHeA3mRkiK4Qg=\n-----END CERTIFICATE-----\n", "d/11-leaf-client.pem": "-----BEGIN CERTIFICATE-----\nMIIBmjCCAUygAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujgY8wgYwwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0OBBYE\nFKs5CvIqcHIZ4v+J3/FsQFWaw3j8MB8GA1UdIwQYMBaAFNuc0oF4EwgP4wBvIXGP\n7LGaksRvMBcGA1UdEQQQMA6CDGxlYWYuZXhhbXBsZTATBgNVHSUEDDAKBggrBgEF\nBQcDAjAFBgMrZXADQQB5NgKuOlojsIeJnw6QUDivY+qJB9A3URXNc9tiSyBWObL2\n3VfbNmW+/NsHTZMj788PnM1sg9GGWXxTL2UNQYcO\n-----END CERTIFICATE-----\n", "d/12-leaf-crit.pem": "-----BEGIN CERTIFICATE-----\nMIIBkzCCAUWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujgYgwgYUwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0OBBYE\nFKs5CvIqcHIZ4v+J3/FsQFWaw3j8MB8GA1UdIwQYMBaAFNuc0oF4EwgP4wBvIXGP\n7LGaksRvMBcGA1UdEQQQMA6CDGxlYWYuZXhhbXBsZTAMBgMqAwQBAf8EAgUAMAUG\nAytlcANBAMetGXtWSsHkyolRxeqwMHoqyumb1J1E3yu2WrASHCQkFEiYbp3Yzp/H\nqs+l/lGK5vLN1Joklrq/MmuY3Nuj6QQ=\n-----END CERTIFICATE-----\n", "d/13-leaf-ids.pem": "-----BEGIN CERTIFICATE-----\nMIIBnjCCAVCgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujgZMwgZAwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0OBBYE\nFKs5CvIqcHIZ4v+J3/FsQFWaw3j8MB8GA1UdIwQYMBaAFNuc0oF4EwgP4wBvIXGP\n7LGaksRvMDAGA1UdEQQpMCeCDGxlYWYuZXhhbXBsZYERdXNlckBsZWFmLmV4YW1w\nbGWHBAoAAAEwBQYDK2VwA0EA9hY+RUQfahjggG81JNWfaAqZha8KPtTnO89nWQVU\nv9cy2yfYxxKqxOZH/iygtwDGo4GhTN0GVKn/huTKB+t+Dg==\n-----END CERTIFICATE-----\n", "d/14-leaf-new.pem": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0zMDAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAWvK2nltK6iJn\n5uAdhyqvBTRNGgNC+7D+i70qxVigp61xUR17nfon10ZkdLElZrdkhpLzxypEy5pf\nkzMWmiIuCw==\n-----END CERTIFICATE-----\n", "d/15-leaf-old.pem": "-----BEGIN CERTIFICATE-----\nMIIBgzCCATWgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yMDAxMDEwMDAwMDBaFw0yMTAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujeTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSr\nOQryKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yx\nmpLEbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAMEkfS+on6Mcn\nSlv0vFOO9tiDNZnvHIKaLumRA9C1FzoXA9HWKEbqOYjAG6zKchFp3eHWT/Kxahbs\n3vRYGtemBQ==\n-----END CERTIFICATE-----\n", "d/16-leaf-pol.pem": "-----BEGIN CERTIFICATE-----\nMIIBmDCCAUqgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujgY0wgYowDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0OBBYE\nFKs5CvIqcHIZ4v+J3/FsQFWaw3j8MB8GA1UdIwQYMBaAFNuc0oF4EwgP4wBvIXGP\n7LGaksRvMBcGA1UdEQQQMA6CDGxlYWYuZXhhbXBsZTARBgNVHSAECjAIMAYGBCoD\nBAUwBQYDK2VwA0EAyEl18+/2q/gEjpyPW5Ht5JecvdplVv6iGi6QeXe2cyFrPhzr\nqu3y+emR0sCPl0gJ8HMvyZzAMNoQtJz2FITiCA==\n-----END CERTIFICATE-----\n", "d/17-leaf-pol2.pem": "-----BEGIN CERTIFICATE-----\nMIIBoDCCAVKgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujgZUwgZIwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0OBBYE\nFKs5CvIqcHIZ4v+J3/FsQFWaw3j8MB8GA1UdIwQYMBaAFNuc0oF4EwgP4wBvIXGP\n7LGaksRvMBcGA1UdEQQQMA6CDGxlYWYuZXhhbXBsZTAZBgNVHSAEEjAQMAYGBCoD\nBAUwBgYEKgMEBjAFBgMrZXADQQB+C99XXlLosNt6it9isd51rdly+jHkL5x8ERLu\nfhXwkfXdEivdvdOllul6XJeUIcf9W6aSAvskjMzxLQSOwxQE\n-----END CERTIFICATE-----\n", "d/18-leaf-q.pem": "-----BEGIN CERTIFICATE-----\nMIIB7zCCAaGgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujgeQwgeEwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0OBBYE\nFKs5CvIqcHIZ4v+J3/FsQFWaw3j8MB8GA1UdIwQYMBaAFNuc0oF4EwgP4wBvIXGP\n7LGaksRvMBcGA1UdEQQQMA6CDGxlYWYuZXhhbXBsZTBoBgNVHSABAf8EXjBcMFoG\nBCoDBAUwUjAhBggrBgEFBQcCARYVaHR0cHM6Ly9jcHMuZXhhbXBsZS9hMC0GCCsG\nAQUFBwICMCEwEBoDT3JnMAkCAQECAQICAQMaDUV4cGxpY2l0IHRleHQwBQYDK2Vw\nA0EAZ+/bXHQ5sd68MQOPRZ9EnLeLUOecwLPe2gB9eXue94Q/HE0sb1zPkH+Uh6ZE\nNG41p6dQTyzA3ev38ZU3zr69Dw==\n-----END CERTIFICATE-----\n", "d/19-leaf-uq.pem": "-----BEGIN CERTIFICATE-----\nMIIBxTCCAXegAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgK\nuTujgbowgbcwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0OBBYE\nFKs5CvIqcHIZ4v+J3/FsQFWaw3j8MB8GA1UdIwQYMBaAFNuc0oF4EwgP4wBvIXGP\n7LGaksRvMBcGA1UdEQQQMA6CDGxlYWYuZXhhbXBsZTA+BgNVHSAENzA1MDMGBCoD\nBAUwKzAeBggrBgEFBQcCAjASMAoMA09yZzADAgEHHgQAaABpMAkGBCoDBAkMAXgw\nBQYDK2VwA0EAm6kf8+kepLooJRXxctnbnOLBqM8z81IJ2VePEWhxZILD+cKD9Hio\nG/QzL3EVXheAAucBCGmy3C2xKSPzXTKwCA==\n-----END CERTIFICATE-----\n", "d/20-leaf-weak.pem": "-----BEGIN CERTIFICATE-----\nMIIB+TCCAaugAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARsZWFmMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDF+DY9Hu4Nm/QYUieJ\nj9bXcvWQu3jOPeU2TZdXuCHQX3bRRJSviGJyjyDbHNjMkXPUe6NIeTqe1w0Yfwm0\nWCfoDr2LHxstdOKCGLHlcZXYrkhFtflU6sC7JOnD8fZrEtX99sYbLmoTEbusazSN\ncVYvRn14aGD5ARKLByaUGqyq/wIDAQABo3kwdzAMBgNVHRMBAf8EAjAAMA4GA1Ud\nDwEB/wQEAwIHgDAdBgNVHQ4EFgQUSD7hXWoJBLIVqlRDcr7Vh4+tsDIwHwYDVR0j\nBBgwFoAU25zSgXgTCA/jAG8hcY/ssZqSxG8wFwYDVR0RBBAwDoIMbGVhZi5leGFt\ncGxlMAUGAytlcANBAGY1Zk/UWPQNFjMg3ntSjxAfElrcubHWR3m6yScWjrAG2wLW\n5CdFwxS1KbcsenMl8Pz4p50cntObVR8iNXol5A8=\n-----END CERTIFICATE-----\n", "d/21-root-old.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yMDAxMDEwMDAwMDBaFw0yMTAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQA5Nf5T+FYV1/DaIxp07yeU\nWAMFYVi1hyN5v9ppPN3X5m6O34kPIbfHXtqBRM/YUKhUNw8x9j5iFT6QyKgkFegK\n-----END CERTIFICATE-----\n", "d/22-root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "d/23-self.pem": "-----BEGIN CERTIFICATE-----\nMIIBQzCB9qADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEc2VsZjAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARzZWxmMCowBQYDK2VwAyEA0uuZO2MUNSjnDc3H65yiEBDddpvpUlDCxbq/rRXU\nWOKjOTA3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBcGA1UdEQQQMA6C\nDGxlYWYuZXhhbXBsZTAFBgMrZXADQQAWW26WBWrAbhu7pQaKK1y03uiDxXXXrsHn\nGIc9y01BbJtFQj0g4WaeEPyEjc+onv02UGVe/ns7Zy1Nzu2od80O\n-----END CERTIFICATE-----\n", "d/24-leaf-names.pem": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAWKgAwIBAgIBAjAFBgMrZXAwLTELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDDAKBgNVBAMMA2ludDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMFsxCzAJBgNVBAYTAkRFMSUwCgYDVQQLDANhK2IwFwYDVQQKDBBaw7xy\naWNoLCBTdHJhw59lMSUwCQYDVQQFEwI0MjAYBgNVBAMMEeaXpeacrCAieCIgPHk+\nO1x6MCowBQYDK2VwAyEAP3cI1fXMK8YztZ0rOi7ZLnR5IgxvCK3iCL682FgKuTuj\neTB3MAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMB0GA1UdDgQWBBSrOQry\nKnByGeL/id/xbEBVmsN4/DAfBgNVHSMEGDAWgBTbnNKBeBMID+MAbyFxj+yxmpLE\nbzAXBgNVHREEEDAOggxsZWFmLmV4YW1wbGUwBQYDK2VwA0EAzbc9r47wzEaxyJmd\ntMXvjjGprAe9k+mKWyxsIfuNeUmaQOa8ovZaIWV93jBB7dCCr9xdXf5BIvFkhFqV\n0sVWCw==\n-----END CERTIFICATE-----\n"}}
+{"name": "rehash-missing", "args": ["rehash", "-v", "d", "missing", "e"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "e/int.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n"}}
+{"name": "rehash-file-argument", "args": ["rehash", "-v", "d/root.pem"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n"}}
+{"name": "rehash-twice", "args": ["rehash", "-v", "d", "d"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n"}}
+{"name": "rehash-ssl-cert-dir", "args": ["rehash", "-v"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "e/int.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n"}, "env": {"SSL_CERT_DIR": "d::e:"}}
+{"name": "rehash-ssl-cert-dir-empty", "args": ["rehash", "-v"], "env": {"SSL_CERT_DIR": ""}}
+{"name": "rehash-ssl-cert-dir-ignored", "args": ["rehash", "-v", "d"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n", "e/int.pem": "-----BEGIN CERTIFICATE-----\nMIIBbTCCAR+gAwIBAgIBAjAFBgMrZXAwLjELMAkGA1UEBhMCVVMxEDAOBgNVBAoM\nB294aS1zc2wxDTALBgNVBAMMBHJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAx\nMDAwMDAwWjAtMQswCQYDVQQGEwJVUzEQMA4GA1UECgwHb3hpLXNzbDEMMAoGA1UE\nAwwDaW50MCowBQYDK2VwAyEAi7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY\n2fOjYzBhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBTbnNKBeBMID+MAbyFxj+yxmpLEbzAfBgNVHSMEGDAWgBSQez8s2vM9R5o0tf6q\nkmSqtfWFLDAFBgMrZXADQQAythXk3LAWgRLNtOXnVYtME/iibZM7+oWCD17dUE+T\n/BQ8EL7DKLQoH9N1eDmBiY09/ERlU33LIiuy/Um+ya8M\n-----END CERTIFICATE-----\n"}, "env": {"SSL_CERT_DIR": "e"}}
+{"name": "rehash-dashdash", "args": ["rehash", "-v", "--", "d"], "files": {"d/root.pem": "-----BEGIN CERTIFICATE-----\nMIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\nb3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\nMDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\nDARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\nK5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\nBBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n-----END CERTIFICATE-----\n"}}
+{"name": "passwd-5-empty-password", "args": ["passwd", "-5", "-salt", "abc", ""]}
+{"name": "passwd-6-empty-password-stdin", "args": ["passwd", "-6", "-salt", "abc", "-stdin"], "stdin": "\nx\n"}
+{"name": "passwd-1-empty-password", "args": ["passwd", "-1", "-salt", "abc", ""]}
+{"name": "asn1parse-ber-tagged-long-names", "args": ["asn1parse", "-in", "b.pem"], "files": {"b.pem": "-----BEGIN X-----\nf4TM2IVSAF+EzNiFUgFBv4TM2IVSAwIBAQ==\n-----END X-----\n"}}

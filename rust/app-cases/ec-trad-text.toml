@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ec", "-in", "keys/P-256.trad.camellia-128-cbc.pem", "-passin", "pass:secret", "-text", "-noout"]
+status.code = 0
+fs.sandbox = true

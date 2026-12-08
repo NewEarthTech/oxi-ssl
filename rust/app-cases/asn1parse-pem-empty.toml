@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["asn1parse", "-in", "e.pem"]
+status.code = 1
+fs.sandbox = true
+fs.base = "asn1parse-pem-empty.in"

@@ -1,0 +1,7 @@
+-----BEGIN EC PARAMETERS-----
+BggqhkjOPQMBBw==
+-----END EC PARAMETERS-----
+EC-Parameters: (256 bit field, 128 bit security level)
+ASN1 OID: prime256v1
+NIST CURVE: P-256
+[..]
