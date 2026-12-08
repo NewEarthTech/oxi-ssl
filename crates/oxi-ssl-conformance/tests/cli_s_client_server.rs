@@ -160,7 +160,6 @@ const DIFFERENCES: &[Difference] = &[
         )
     },
     differs(UNPINNED, Role::Client, Part::Suite, None, SUITE_ORDER),
-    differs(UNPINNED, Role::Server, Part::Suite, None, SUITE_ORDER),
     differs("full-*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
     differs(
         "refused-full/*",
@@ -230,13 +229,6 @@ const DIFFERENCES: &[Difference] = &[
         SERVER_SESSION,
     ),
     differs(
-        "not-tls/after-handshake-*",
-        Role::Server,
-        Part::Stdout,
-        Some(&[Mask::Line("ERROR"), Mask::Line("DONE")]),
-        FAILED_AFTER_HANDSHAKE,
-    ),
-    differs(
         "full-*",
         Role::Client,
         Part::Page,
@@ -250,17 +242,7 @@ const DIFFERENCES: &[Difference] = &[
         "full-client-auth-*",
         Role::Client,
         Part::Stdout,
-        Some(&[
-            Mask::Line("No client certificate CA names sent"),
-            Mask::Block(
-                "Acceptable client certificate CA names",
-                &[
-                    "Client Certificate Types:",
-                    "Requested Signature Algorithms:",
-                ],
-            ),
-            Mask::Line("Shared Requested Signature Algorithms:"),
-        ]),
+        Some(&[Mask::Line("Shared Requested Signature Algorithms:")]),
         SHARED_REQUESTED,
     ),
     differs(
@@ -442,9 +424,9 @@ const SMALL_DH: &str = "the library refuses DH groups under 2048 bits";
 const UNPINNED: &str = "<no -cipher or -ciphersuites>";
 /// The TLS library prefers ChaCha20-Poly1305 by default (AES-GCM without
 /// AES-NI runs 36 to 49 times slower than OpenSSL's): its client offers it
-/// first, and its TLS 1.2 server picks from its own order, ChaCha20 first,
-/// OpenSSL's relative order otherwise. Where no option pins the suite, the
-/// `Ciphersuite:` line names another suite than the oracle's.
+/// first. Where no option pins the suite, the client's `Ciphersuite:` line
+/// names another suite than the oracle's. `s_server` follows the client's
+/// order, as the oracle does.
 const SUITE_ORDER: &str = "the library prefers ChaCha20-Poly1305";
 /// `SSL handshake has read N bytes and written M bytes`: counted record by
 /// record as the oracle counts, but the library's ClientHello differs from
@@ -459,21 +441,13 @@ const ALERT_VERSION: &str = "the library's records after the ClientHello carry 0
 /// ignored for all purposes"), and goes on, where both oracles' servers
 /// refuse the record and close the connection.
 const RECORD_VERSION: &str = "the library ignores legacy_record_version after the ClientHello";
-/// A connection that fails after the handshake: the library's server
-/// prints `DONE` before `shutting down SSL`, as for one the client ended,
-/// where the oracle's prints `ERROR`.
-const FAILED_AFTER_HANDSHAKE: &str =
-    "the library's server prints DONE for a connection that failed after the handshake";
 /// The `-www` page the server sends describes the client's ClientHello:
 /// the suites, schemes and groups the TLS library offers.
 const PAGE: &str = "the server's page describes the library's ClientHello";
 /// `Shared Requested Signature Algorithms:` is the server's request
 /// against the schemes the client signs with, which leaves out the
-/// Brainpool, SM2, DSA and SHA-224 schemes the library does not have; and
-/// the library hands out no CA names from the CertificateRequest, so the
-/// client prints `No client certificate CA names sent` where the oracle
-/// prints `Acceptable client certificate CA names` and the names.
-const SHARED_REQUESTED: &str = "the library signs with fewer schemes and hands out no CA names";
+/// Brainpool, SM2, DSA and SHA-224 schemes the library does not have.
+const SHARED_REQUESTED: &str = "the library signs with fewer schemes";
 /// The server's own session in the full output: the TLS library keeps the
 /// server's session ID and secrets inside, so the session block prints the
 /// session ID and TLS 1.3's resumption PSK empty, as the oracle's do before
@@ -4485,4 +4459,1234 @@ fn hostile_staples() {
         }
     }
     assert!(differ.is_empty(), "hostile staples differ: {differ:?}");
+}
+
+/// The `SSL_CONF` settings ADR 0012 places in 1.0, and the console
+/// options, in both roles against every oracle: whose order picks the
+/// suite, the group and the scheme (`-serverpref`), ChaCha20 for a client
+/// that puts it first (`-prioritize_chacha`), the schemes a
+/// CertificateRequest names (`-client_sigalgs`), the CA names it carries
+/// and `-no_ca_names`, `-no_dhe`'s line, `-no_resume_ephemeral` under
+/// `-reconnect`, `-nbio` on both sides, and `-prexit`, `-no-interactive`
+/// and `-adv` on the client.
+#[test]
+fn server_preference_and_the_settings_of_adr_0012() {
+    let mut cases = Vec::new();
+    let suites13 = "TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256";
+    let chacha_first = "TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256";
+    let aes_first = "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256";
+    let suites12 =
+        "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305";
+    let chacha_first12 =
+        "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256";
+    for (name, flags, offered, version) in [
+        ("prefer/13-client-order", &[][..], chacha_first, "-tls1_3"),
+        (
+            "prefer/13-server-order",
+            &["-serverpref"][..],
+            chacha_first,
+            "-tls1_3",
+        ),
+        (
+            "prefer/13-chacha-first",
+            &["-serverpref", "-prioritize_chacha"][..],
+            chacha_first,
+            "-tls1_3",
+        ),
+        (
+            "prefer/13-chacha-second",
+            &["-serverpref", "-prioritize_chacha"][..],
+            aes_first,
+            "-tls1_3",
+        ),
+        (
+            "prefer/13-chacha-alone",
+            &["-prioritize_chacha"][..],
+            aes_first,
+            "-tls1_3",
+        ),
+        ("prefer/12-client-order", &[][..], chacha_first12, "-tls1_2"),
+        (
+            "prefer/12-server-order",
+            &["-serverpref"][..],
+            chacha_first12,
+            "-tls1_2",
+        ),
+        (
+            "prefer/12-chacha-first",
+            &["-serverpref", "-prioritize_chacha"][..],
+            chacha_first12,
+            "-tls1_2",
+        ),
+    ] {
+        let list = if version == "-tls1_3" {
+            "-ciphersuites"
+        } else {
+            "-cipher"
+        };
+        let ours = if version == "-tls1_3" {
+            suites13
+        } else {
+            suites12
+        };
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&["-brief", list, ours]));
+        server.extend(strings(flags));
+        let mut client = trusting("ecdsa_secp256r1_sha256");
+        client.extend(strings(&["-brief", version, list, offered]));
+        cases.push(Case::new(name, server, client, PING));
+    }
+    for (name, flags, version, groups) in [
+        (
+            "prefer/13-groups-client-order",
+            &[][..],
+            "-tls1_3",
+            "*X25519:*P-256",
+        ),
+        (
+            "prefer/13-groups-server-order",
+            &["-serverpref"][..],
+            "-tls1_3",
+            "*X25519:*P-256",
+        ),
+        (
+            "prefer/13-groups-one-share",
+            &["-serverpref"][..],
+            "-tls1_3",
+            "X25519:P-256",
+        ),
+        (
+            "prefer/12-curves-client-order",
+            &[][..],
+            "-tls1_2",
+            "X25519:P-256",
+        ),
+        (
+            "prefer/12-curves-server-order",
+            &["-serverpref"][..],
+            "-tls1_2",
+            "X25519:P-256",
+        ),
+    ] {
+        // The suite is pinned: with -serverpref the server's own list picks
+        // it, and the library's puts ChaCha20-Poly1305 first.
+        let pin = if version == "-tls1_3" {
+            ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]
+        } else {
+            ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]
+        };
+        let mut server = identity("ed25519");
+        server.extend(strings(&["-brief", "-groups", "P-256:X25519"]));
+        server.extend(strings(&pin));
+        server.extend(strings(flags));
+        let mut client = trusting("ed25519");
+        client.extend(strings(&["-brief", version, "-groups", groups]));
+        client.extend(strings(&pin));
+        cases.push(Case::new(name, server, client, PING));
+    }
+    for version in ["-tls1_3", "-tls1_2"] {
+        for (order, flags) in [("client", &[][..]), ("server", &["-serverpref"][..])] {
+            let mut server = identity("rsa_pss_rsae");
+            server.extend(strings(&[
+                "-brief",
+                "-sigalgs",
+                "rsa_pss_rsae_sha512:rsa_pss_rsae_sha256",
+            ]));
+            server.extend(strings(flags));
+            let pin = if version == "-tls1_3" {
+                ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]
+            } else {
+                ["-cipher", "ECDHE-RSA-AES256-GCM-SHA384"]
+            };
+            server.extend(strings(&pin));
+            let mut client = trusting("rsa_pss_rsae");
+            client.extend(strings(&["-brief", version]));
+            client.extend(strings(&pin));
+            client.extend(strings(&[
+                "-sigalgs",
+                "rsa_pss_rsae_sha256:rsa_pss_rsae_sha512",
+            ]));
+            cases.push(Case::new(
+                &format!("prefer/sigalgs-{order}{version}"),
+                server,
+                client,
+                PING,
+            ));
+        }
+        // The CertificateRequest's schemes, and its certificate types in
+        // TLS 1.2, by -client_sigalgs.
+        let mut server = identity("ed25519");
+        server.extend(strings(&[
+            "-brief",
+            "-verify",
+            "1",
+            "-client_sigalgs",
+            "ed25519:ecdsa_secp256r1_sha256",
+        ]));
+        let mut client = trusting("ed25519");
+        client.extend(strings(&["-brief", version]));
+        client.extend(identity("ed25519"));
+        cases.push(Case::new(
+            &format!("client-sigalgs/server{version}"),
+            server,
+            client,
+            PING,
+        ));
+        // A client held to schemes its key cannot sign with sends none.
+        let mut server = identity("ed25519");
+        server.extend(strings(&["-brief", "-verify", "1"]));
+        let mut client = trusting("ed25519");
+        client.extend(strings(&[
+            "-brief",
+            version,
+            "-client_sigalgs",
+            "ecdsa_secp256r1_sha256",
+        ]));
+        client.extend(identity("ed25519"));
+        cases.push(Case::new(
+            &format!("client-sigalgs/client{version}"),
+            server,
+            client,
+            PING,
+        ));
+        // The CA names of -CAfile, and none under -no_ca_names, in the
+        // client's full output.
+        let pin = if version == "-tls1_3" {
+            ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]
+        } else {
+            ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]
+        };
+        for (tag, flags) in [("", &[][..]), ("-no-ca-names", &["-no_ca_names"][..])] {
+            let mut server = identity("ecdsa_secp256r1_sha256");
+            server.extend(strings(&pin));
+            server.extend(strings(&["-www", version, "-Verify", "1", "-CAfile"]));
+            server.push(fixture("chain/root.pem"));
+            server.extend(strings(flags));
+            if version == "-tls1_3" {
+                server.extend(strings(&["-num_tickets", "0"]));
+            }
+            let mut client = trusting("ecdsa_secp256r1_sha256");
+            client.extend(strings(&pin));
+            client.extend(strings(&["-ign_eof", version]));
+            client.extend(identity("ed25519"));
+            cases.push(Case::new(
+                &format!("full-client-auth-ca{tag}{version}"),
+                server,
+                client,
+                b"GET / HTTP/1.0\r\n\r\n",
+            ));
+        }
+        // -no_dhe drops a line of the server's full output.
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&[version, "-no_dhe"]));
+        let mut client = trusting("ecdsa_secp256r1_sha256");
+        client.extend(strings(&["-brief", version]));
+        cases.push(Case::new(
+            &format!("server-output-no-dhe{version}"),
+            server,
+            client,
+            PING,
+        ));
+        // Both sides without blocking, and `-rev`'s full output, which is
+        // the oracle's `-brief` lines.
+        let mut server = identity("ed25519");
+        server.extend(strings(&["-nbio", "-rev"]));
+        let mut client = trusting("ed25519");
+        client.extend(strings(&["-brief", "-ign_eof", "-nbio", version]));
+        cases.push(Case::new(
+            &format!("nbio{version}"),
+            server,
+            client,
+            &record_lines(),
+        ));
+    }
+    // TLS 1.2 sessions of an ephemeral key exchange are not resumed under
+    // -no_resume_ephemeral; RSA's are.
+    for (name, cipher) in [
+        ("no-resume-ephemeral/ecdhe", "ECDHE-RSA-AES128-GCM-SHA256"),
+        ("no-resume-ephemeral/rsa", "AES128-GCM-SHA256"),
+    ] {
+        let mut server = identity("rsa_pss_rsae");
+        server.extend(strings(&[
+            "-brief",
+            "-no_resume_ephemeral",
+            "-cipher",
+            cipher,
+        ]));
+        let mut client = trusting("rsa_pss_rsae");
+        client.extend(strings(&[
+            "-brief",
+            "-tls1_2",
+            "-reconnect",
+            "-cipher",
+            cipher,
+        ]));
+        let mut case = Case::new(name, server, client, PING);
+        case.clients.truncate(1);
+        cases.push(case.with_connections(6));
+    }
+    // The console options.
+    let mut client = trusting("ed25519");
+    client.extend(strings(&["-brief", "-no-interactive"]));
+    let mut server = identity("ed25519");
+    server.push("-brief".into());
+    cases.push(Case::new(
+        "console/no-interactive",
+        server.clone(),
+        client,
+        PING,
+    ));
+    let mut client = trusting("ed25519");
+    client.extend(strings(&["-brief", "-adv"]));
+    cases.push(Case::new(
+        "console/adv",
+        server,
+        client,
+        b"abc{help}def\nx{{y}\n{bogus}\n{keyup:x}\n{quit}\n",
+    ));
+    let mut server = identity("ed25519");
+    server.extend(strings(&[
+        "-www",
+        "-num_tickets",
+        "0",
+        "-ciphersuites",
+        "TLS_AES_256_GCM_SHA384",
+    ]));
+    let mut client = trusting("ed25519");
+    client.extend(strings(&[
+        "-prexit",
+        "-ign_eof",
+        "-ciphersuites",
+        "TLS_AES_256_GCM_SHA384",
+    ]));
+    cases.push(Case::new(
+        "full-prexit",
+        server,
+        client,
+        b"GET / HTTP/1.0\r\n\r\n",
+    ));
+    matrix("server_preference_and_the_settings_of_adr_0012", &cases);
+}
+
+/// A server for the STARTTLS cases: what it sends, and what it reads, of
+/// the dialogue.
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    Send(&'static [u8]),
+    /// Reads up to a line's end.
+    Line,
+    /// Reads until these bytes have come.
+    Until(&'static [u8]),
+}
+
+/// Runs `steps` against one client of a server on `listener`, then, with
+/// `handshake`, a TLS 1.3 handshake of the TLS library's server and what
+/// the client does after it; returns what the client sent before TLS and
+/// how the connection ended.
+fn starttls_server(
+    listener: TcpListener,
+    steps: Vec<Step>,
+    handshake: bool,
+) -> thread::JoinHandle<(Vec<u8>, String)> {
+    thread::spawn(move || {
+        let _ = listener.set_nonblocking(true);
+        let start = Instant::now();
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(_) if start.elapsed() < START => thread::sleep(Duration::from_millis(10)),
+                Err(_) => return (Vec::new(), "no client came".to_string()),
+            }
+        };
+        let _ = stream.set_nonblocking(false);
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut sent = Vec::new();
+        let mut buf = [0u8; 1];
+        for step in &steps {
+            match *step {
+                Step::Send(bytes) => {
+                    if stream.write_all(bytes).is_err() {
+                        return (sent, "the client went".to_string());
+                    }
+                }
+                Step::Line | Step::Until(_) => {
+                    let mark = sent.len();
+                    loop {
+                        let done = match *step {
+                            Step::Until(needle) => {
+                                sent[mark..].windows(needle.len()).any(|w| w == needle)
+                            }
+                            _ => sent[mark..].last() == Some(&b'\n'),
+                        };
+                        if done {
+                            break;
+                        }
+                        match stream.read(&mut buf) {
+                            Ok(1) => sent.push(buf[0]),
+                            _ => return (sent, "the client went".to_string()),
+                        }
+                    }
+                }
+            }
+        }
+        if !handshake {
+            return (sent, "closed after the dialogue".to_string());
+        }
+        let server = library_peer(Role::Client, oxi_ssl::tls::ProtocolVersion::Tls13);
+        (sent, after_handshake(stream, server, b""))
+    })
+}
+
+/// Lines of stderr, each without the error stack the oracle runs on past
+/// a line it left open.
+fn without_stacks(text: &str) -> Vec<String> {
+    text.lines()
+        .map(|line| match line.find(":error:") {
+            Some(at) if at >= 16 => line[..at - 16].to_string(),
+            _ => line.to_string(),
+        })
+        .filter(|line| !line.is_empty() && !line.starts_with("write:errno="))
+        .collect()
+}
+
+const R: Step = Step::Line;
+
+/// One STARTTLS case: its name, the protocol, the client's further
+/// options, the server's steps, and whether the handshake follows.
+type Dialogue = (
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    Vec<Step>,
+    bool,
+);
+
+/// Each `-starttls` protocol against servers written for it: the
+/// dialogue that goes on to a TLS 1.3 handshake with the TLS library's
+/// server, then ones that refuse or lack STARTTLS, or end. The oracle's
+/// client and oxi-ssl's must send the same bytes before TLS, end the same
+/// way, and print the same lines on stderr, the stack an oracle runs on
+/// past an open line aside (docs/research/cli-s-client-server.md,
+/// "STARTTLS").
+#[test]
+fn starttls_dialogues() {
+    const FEATURES: &[u8] = b"<stream:stream id='1'><stream:features><starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/></stream:features>";
+    const MYSQL: &[u8] =
+        b"\x1a\x00\x00\x00\x0a8.0\x00\x07\x00\x00\x0012345678\x00\xff\xff\x21\x02\x00\xff\xff\x15";
+    let features = FEATURES;
+    let mysql = MYSQL;
+    let cases: Vec<Dialogue> = vec![
+        (
+            "smtp",
+            "smtp",
+            &[],
+            vec![
+                Step::Send(b"220 mx ESMTP\r\n"),
+                R,
+                Step::Send(b"250-mx\r\n250 STARTTLS\r\n"),
+                R,
+                Step::Send(b"220 go\r\n"),
+            ],
+            true,
+        ),
+        (
+            "smtp-name",
+            "smtp",
+            &["-name", "mx.example"],
+            vec![
+                Step::Send(b"220-a\r\n220 b\r\n"),
+                R,
+                Step::Send(b"250 x\r\n"),
+                R,
+                Step::Send(b"220 go\r\n"),
+            ],
+            true,
+        ),
+        (
+            "smtp-refused",
+            "smtp",
+            &[],
+            vec![
+                Step::Send(b"220 mx\r\n"),
+                R,
+                Step::Send(b"250 SIZE 10\r\n"),
+                R,
+                Step::Send(b"454 no\r\n"),
+            ],
+            false,
+        ),
+        (
+            "lmtp",
+            "lmtp",
+            &[],
+            vec![
+                Step::Send(b"220 lm\r\n"),
+                R,
+                Step::Send(b"250-lm\r\n250 STARTTLS\r\n"),
+                R,
+                Step::Send(b"220 go\r\n"),
+            ],
+            true,
+        ),
+        (
+            "pop3",
+            "pop3",
+            &[],
+            vec![
+                Step::Send(b"+OK a longer greeting\r\n"),
+                R,
+                Step::Send(b"+OK\r\n"),
+            ],
+            true,
+        ),
+        (
+            "pop3-end",
+            "pop3",
+            &[],
+            vec![Step::Send(b"+OK pop\r\n"), R],
+            false,
+        ),
+        (
+            "imap",
+            "imap",
+            &[],
+            vec![
+                Step::Send(b"* OK imap\r\n"),
+                R,
+                Step::Send(b"* CAPABILITY IMAP4rev1 STARTTLS\r\n. OK caps\r\n"),
+                R,
+                Step::Send(b". OK go\r\n"),
+            ],
+            true,
+        ),
+        (
+            "imap-nocap",
+            "imap",
+            &[],
+            vec![
+                Step::Send(b"* OK imap\r\n"),
+                R,
+                Step::Send(b"* CAPABILITY IMAP4rev1\r\n.x OK\r\n"),
+                R,
+                Step::Send(b". NO\r\n"),
+            ],
+            false,
+        ),
+        (
+            "ftp",
+            "ftp",
+            &[],
+            vec![
+                Step::Send(b"220-ftp\r\n220 ready\r\n"),
+                R,
+                Step::Send(b"234 go\r\n"),
+            ],
+            true,
+        ),
+        (
+            "xmpp",
+            "xmpp",
+            &[],
+            vec![
+                Step::Until(b">"),
+                Step::Send(features),
+                Step::Until(b"/>"),
+                Step::Send(b"<proceed xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>"),
+            ],
+            true,
+        ),
+        (
+            "xmpp-server-name",
+            "xmpp-server",
+            &["-xmpphost", "jabber.example"],
+            vec![
+                Step::Until(b">"),
+                Step::Send(features),
+                Step::Until(b"/>"),
+                Step::Send(b"<proceed/>"),
+            ],
+            true,
+        ),
+        (
+            "xmpp-failure",
+            "xmpp",
+            &[],
+            vec![
+                Step::Until(b">"),
+                Step::Send(features),
+                Step::Until(b"/>"),
+                Step::Send(b"<failure xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>"),
+            ],
+            false,
+        ),
+        (
+            "telnet",
+            "telnet",
+            &[],
+            vec![
+                Step::Send(b"\xff\xfd."),
+                Step::Until(b"\xff\xf0"),
+                Step::Send(b"\xff\xfa.\x01\xff\xf0"),
+            ],
+            true,
+        ),
+        (
+            "irc",
+            "irc",
+            &[],
+            vec![R, Step::Send(b":srv 670 nick :STARTTLS successful\r\n")],
+            true,
+        ),
+        (
+            "irc-691",
+            "irc",
+            &[],
+            vec![R, Step::Send(b":srv 691 nick :fail\r\n")],
+            false,
+        ),
+        (
+            "irc-421",
+            "irc",
+            &[],
+            vec![
+                R,
+                Step::Send(b":srv 421 nick STARTTLS :Unknown command\r\n"),
+            ],
+            false,
+        ),
+        (
+            "mysql",
+            "mysql",
+            &[],
+            vec![Step::Send(mysql), Step::Until(&[0; 23])],
+            true,
+        ),
+        (
+            "mysql-short",
+            "mysql",
+            &[],
+            vec![Step::Send(b"\x10\x00\x00\x00\x0aaaaaaaaaaaaaaa")],
+            false,
+        ),
+        (
+            "postgres",
+            "postgres",
+            &[],
+            vec![Step::Until(b"\x16/"), Step::Send(b"S")],
+            true,
+        ),
+        (
+            "postgres-refused",
+            "postgres",
+            &[],
+            vec![Step::Until(b"\x16/"), Step::Send(b"N")],
+            false,
+        ),
+        (
+            "nntp",
+            "nntp",
+            &[],
+            vec![
+                Step::Send(b"200 x\r\n"),
+                R,
+                Step::Send(b"101 c\r\nSTARTTLS\r\n.\r\n"),
+                R,
+                Step::Send(b"382 go\r\n"),
+            ],
+            true,
+        ),
+        (
+            "nntp-refused",
+            "nntp",
+            &[],
+            vec![
+                Step::Send(b"200 x\r\n"),
+                R,
+                Step::Send(b"101 c\r\nSTARTTLS\r\n.\r\n"),
+                R,
+                Step::Send(b"580 no\r\n"),
+            ],
+            false,
+        ),
+        (
+            "sieve",
+            "sieve",
+            &[],
+            vec![
+                Step::Send(b"\"STARTTLS\"\r\nOK \"ready\"\r\n"),
+                R,
+                Step::Send(b"OK \"go\"\r\n"),
+            ],
+            true,
+        ),
+        (
+            "sieve-refused",
+            "sieve",
+            &[],
+            vec![
+                Step::Send(b"\"STARTTLS\"\r\nOK\r\n"),
+                R,
+                Step::Send(b"NO x\r\n"),
+            ],
+            false,
+        ),
+        (
+            "ldap",
+            "ldap",
+            &[],
+            vec![
+                Step::Until(b"20037"),
+                Step::Send(b"\x30\x0c\x02\x01\x01\x78\x07\x0a\x01\x00\x04\x00\x04\x00"),
+            ],
+            true,
+        ),
+        (
+            "ldap-refused",
+            "ldap",
+            &[],
+            vec![
+                Step::Until(b"20037"),
+                Step::Send(b"\x30\x0c\x02\x01\x01\x78\x07\x0a\x01\x02\x04\x00\x04\x00"),
+            ],
+            false,
+        ),
+    ];
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP starttls_dialogues: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    let ours = oxi_ssl();
+    let mut failures = Vec::new();
+    for oracle in &found {
+        let dir = scratch("starttls_dialogues", oracle);
+        for (name, protocol, extra, steps, handshake) in &cases {
+            let mut runs = Vec::new();
+            for binary in [oracle.path.as_path(), ours] {
+                let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
+                let port = listener.local_addr().expect("address").port();
+                let server = starttls_server(listener, steps.clone(), *handshake);
+                let mut client = command(binary);
+                client
+                    .current_dir(&dir)
+                    .args(["s_client", "-connect", &format!("127.0.0.1:{port}")])
+                    .args(["-starttls", protocol, "-brief"])
+                    .args(*extra);
+                let (code, _, err) = Process::client(&mut client, Vec::new(), None).finish();
+                let (sent, ended) = server.join().expect("the server ends");
+                runs.push((sent, code, without_stacks(&readable(&err)), ended));
+            }
+            let (theirs, mine) = (&runs[0], &runs[1]);
+            // The parity target is 4.1 (ADR 0005): another oracle must send
+            // the same and end the same way, and its stderr is reported.
+            if !oracle.at_least(4, 1) && theirs.2 != mine.2 {
+                eprintln!("  other stderr {} {name}: {:?}", oracle.version, theirs.2);
+            }
+            let same = (&theirs.0, theirs.1, &theirs.3) == (&mine.0, mine.1, &mine.3)
+                && (theirs.2 == mine.2 || !oracle.at_least(4, 1));
+            if !same {
+                failures.push(format!(
+                    "{} {name}:\n  oracle {:?}\n  oxi-ssl {:?}",
+                    oracle.version,
+                    (
+                        String::from_utf8_lossy(&theirs.0),
+                        theirs.1,
+                        &theirs.2,
+                        &theirs.3
+                    ),
+                    (String::from_utf8_lossy(&mine.0), mine.1, &mine.2, &mine.3)
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `s_client -proxy` against a proxy written for it, which opens the
+/// tunnel to the TLS library's server or refuses it: the oracle's client
+/// and oxi-ssl's must send the same `CONNECT`, with and without
+/// credentials, end the same way and say the same on stderr.
+#[test]
+fn proxy_tunnels() {
+    let cases: Vec<(&str, &[&str], &'static [u8], bool)> = vec![
+        (
+            "open",
+            &[],
+            b"HTTP/1.0 200 Connection established\r\n\r\n",
+            true,
+        ),
+        (
+            "open-credentials",
+            &["-proxy_user", "alice", "-proxy_pass", "pass:s3cret"],
+            b"HTTP/1.1 200 OK\r\nX: y\r\n\r\n",
+            true,
+        ),
+        (
+            "open-user",
+            &["-proxy_user", "alice"],
+            b"HTTP/1.0 201 Created\r\n\r\n",
+            true,
+        ),
+        (
+            "407",
+            &[],
+            b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n",
+            false,
+        ),
+        ("http2", &[], b"HTTP/2 200 OK\r\n\r\n", false),
+        ("not-http", &[], b"http/1.0 200 OK\r\n\r\n", false),
+    ];
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP proxy_tunnels: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    let ours = oxi_ssl();
+    let mut failures = Vec::new();
+    for oracle in &found {
+        let dir = scratch("proxy_tunnels", oracle);
+        for (name, extra, answer, opens) in &cases {
+            let steps = vec![Step::Until(b"\r\n\r\n"), Step::Send(answer)];
+            let mut runs = Vec::new();
+            for binary in [oracle.path.as_path(), ours] {
+                let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
+                let port = listener.local_addr().expect("address").port();
+                let proxy = starttls_server(listener, steps.clone(), *opens);
+                let mut client = command(binary);
+                client
+                    .current_dir(&dir)
+                    .args(["s_client", "-connect", "tls.example:443", "-brief"])
+                    .args(["-proxy", &format!("127.0.0.1:{port}")])
+                    .args(*extra);
+                let (code, _, err) = Process::client(&mut client, Vec::new(), None).finish();
+                let (sent, ended) = proxy.join().expect("the proxy ends");
+                runs.push((sent, code, without_stacks(&readable(&err)), ended));
+            }
+            let (theirs, mine) = (&runs[0], &runs[1]);
+            if !oracle.at_least(4, 1) && theirs.2 != mine.2 {
+                eprintln!("  other stderr {} {name}: {:?}", oracle.version, theirs.2);
+            }
+            let same = (&theirs.0, theirs.1, &theirs.3) == (&mine.0, mine.1, &mine.3)
+                && (theirs.2 == mine.2 || !oracle.at_least(4, 1));
+            if !same {
+                failures.push(format!(
+                    "{} {name}:\n  oracle {:?}\n  oxi-ssl {:?}",
+                    oracle.version,
+                    (
+                        String::from_utf8_lossy(&theirs.0),
+                        theirs.1,
+                        &theirs.2,
+                        &theirs.3
+                    ),
+                    (String::from_utf8_lossy(&mine.0), mine.1, &mine.2, &mine.3)
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// One request to an `s_server` on `port` through the TLS library's
+/// client: everything the server sends back until it closes.
+fn fetch(port: u16, request: &[u8]) -> Vec<u8> {
+    let start = Instant::now();
+    let mut stream = loop {
+        match TcpStream::connect(("127.0.0.1", port)) {
+            Ok(stream) => break stream,
+            Err(_) if start.elapsed() < START => thread::sleep(Duration::from_millis(50)),
+            Err(err) => panic!("connect: {err}"),
+        }
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let mut tls = library_peer(Role::Server, oxi_ssl::tls::ProtocolVersion::Tls13);
+    let mut buf = vec![0u8; 1 << 16];
+    let mut body = Vec::new();
+    let mut asked = false;
+    loop {
+        let out = tls.take_output();
+        if !out.is_empty() && stream.write_all(&out).is_err() {
+            break;
+        }
+        if tls.is_connected() && !asked {
+            tls.send(request).expect("sends");
+            asked = true;
+            continue;
+        }
+        loop {
+            let read = tls.read(&mut buf);
+            if read == 0 {
+                break;
+            }
+            body.extend_from_slice(&buf[..read]);
+        }
+        if tls.peer_closed() {
+            break;
+        }
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if tls.receive(&buf[..n], unix_now()).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+    body
+}
+
+/// `s_server -WWW` and `-HTTP` against the oracle's, in a folder of their
+/// own: each request's answer must be the oracle's, the error stack the
+/// oracle sends after `Error opening` aside, but for a symbolic link out
+/// of the folder, which the oracle serves and oxi-ssl answers as a file
+/// that does not open.
+#[test]
+fn www_and_http_serve_their_folder_alone() {
+    let requests: &[&[u8]] = &[
+        b"GET /a.txt HTTP/1.0\r\n\r\n",
+        b"GET /b.html HTTP/1.0\r\n",
+        b"\r\nGET /sub/c.php HTTP/1.0\r\n",
+        b"GET /c.php\r\n",
+        b"GET /../secret.txt HTTP/1.0\r\n",
+        b"GET /x..y:z HTTP/1.0\r\n",
+        b"GET //etc/hosts HTTP/1.0\r\n",
+        b"GET /sub HTTP/1.0\r\n",
+        b"GET /. HTTP/1.0\r\n",
+        b"GET /none HTTP/1.0\r\n",
+        b"GET / HTTP/1.0\r\n",
+        b"GET /%2e%2e/secret.txt HTTP/1.0\r\n",
+        b"GET /a\x00b HTTP/1.0\r\n",
+        b"GET /link.txt HTTP/1.0\r\n",
+        b"GET /up/secret.txt HTTP/1.0\r\n",
+    ];
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP www_and_http_serve_their_folder_alone: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    let ours = oxi_ssl();
+    let mut failures = Vec::new();
+    for oracle in &found {
+        let base = scratch("www_and_http", oracle);
+        let folder = base.join("root");
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(folder.join("sub")).expect("folders");
+        for (name, text) in [
+            ("a.txt", "hello\n"),
+            ("b.html", "<b>x</b>\n"),
+            ("sub/c.php", "php\n"),
+        ] {
+            fs::write(folder.join(name), text).expect("writes");
+        }
+        fs::write(base.join("secret.txt"), "secret\n").expect("writes");
+        #[cfg(unix)]
+        {
+            let _ = std::os::unix::fs::symlink("../secret.txt", folder.join("link.txt"));
+            let _ = std::os::unix::fs::symlink("..", folder.join("up"));
+        }
+        for mode in ["-WWW", "-HTTP"] {
+            let mut answers = Vec::new();
+            for binary in [oracle.path.as_path(), ours] {
+                let port = free_port();
+                let mut server = command(binary);
+                server
+                    .current_dir(&folder)
+                    .args(["s_server", "-accept", &format!("127.0.0.1:{port}"), mode])
+                    .args(["-naccept", &requests.len().to_string()])
+                    .args(identity("ed25519"));
+                let process = Process::server(server);
+                let got: Vec<Vec<u8>> = requests
+                    .iter()
+                    .map(|request| fetch(port, request))
+                    .collect();
+                let (_, _, err) = process.finish();
+                answers.push((got, readable(&err)));
+            }
+            for (at, request) in requests.iter().enumerate() {
+                let cut = |body: &[u8]| -> Vec<u8> {
+                    let text = String::from_utf8_lossy(body);
+                    match text.find("mode='r'\r\n") {
+                        Some(at) => text[..at + 10].as_bytes().to_vec(),
+                        None => body.to_vec(),
+                    }
+                };
+                let (theirs, mine) = (cut(&answers[0].0[at]), cut(&answers[1].0[at]));
+                let escapes =
+                    request.starts_with(b"GET /link.txt") || request.starts_with(b"GET /up/");
+                if escapes && cfg!(unix) {
+                    let refused = String::from_utf8_lossy(&mine).contains("Error opening");
+                    if !refused || !String::from_utf8_lossy(&theirs).contains("secret") {
+                        failures.push(format!(
+                            "{} {mode} {:?}: the oracle sent {:?}, oxi-ssl {:?}",
+                            oracle.version,
+                            String::from_utf8_lossy(request),
+                            String::from_utf8_lossy(&theirs),
+                            String::from_utf8_lossy(&mine)
+                        ));
+                    }
+                } else if theirs != mine {
+                    failures.push(format!(
+                        "{} {mode} {:?}: the oracle sent {:?}, oxi-ssl {:?}",
+                        oracle.version,
+                        String::from_utf8_lossy(request),
+                        String::from_utf8_lossy(&theirs),
+                        String::from_utf8_lossy(&mine)
+                    ));
+                }
+            }
+            // `FILE:NAME` for each file served, on stderr.
+            let files = |err: &str| -> Vec<String> {
+                err.lines()
+                    .filter(|l| l.starts_with("FILE:"))
+                    .map(str::to_string)
+                    .collect()
+            };
+            let (theirs, mine) = (files(&answers[0].1), files(&answers[1].1));
+            let expected: Vec<String> = theirs
+                .iter()
+                .filter(|l| !l.contains("link.txt") && !l.contains("up/"))
+                .cloned()
+                .collect();
+            if mine != expected {
+                failures.push(format!(
+                    "{} {mode}: FILE lines {mine:?}, the oracle's {theirs:?}",
+                    oracle.version
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A peer that ends the stream after the handshake with no
+/// `close_notify`: both commands take it as a failure, `s_client` with
+/// exit 1 and `s_server` with `ERROR`, and as a close under
+/// `-ignore_unexpected_eof`, as the oracle does.
+#[test]
+fn an_end_without_close_notify() {
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP an_end_without_close_notify: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    let ours = oxi_ssl();
+    let mut failures = Vec::new();
+    for oracle in &found {
+        for ignore in [false, true] {
+            let flag: &[&str] = if ignore {
+                &["-ignore_unexpected_eof"]
+            } else {
+                &[]
+            };
+            // The client: a library server that drops the stream after the
+            // handshake.
+            let mut clients = Vec::new();
+            for binary in [oracle.path.as_path(), ours] {
+                let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
+                let port = listener.local_addr().expect("address").port();
+                let server = thread::spawn(move || {
+                    let (mut stream, _) = listener.accept().expect("accepts");
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let mut tls = library_peer(Role::Client, oxi_ssl::tls::ProtocolVersion::Tls13);
+                    let mut buf = vec![0u8; 1 << 16];
+                    while tls.is_handshaking() {
+                        let _ = stream.write_all(&tls.take_output());
+                        match stream.read(&mut buf) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => {
+                                if tls.receive(&buf[..n], unix_now()).is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    let _ = stream.write_all(&tls.take_output());
+                    thread::sleep(Duration::from_millis(300));
+                    let _ = stream.shutdown(std::net::Shutdown::Both);
+                });
+                let mut client = command(binary);
+                client
+                    .args([
+                        "s_client",
+                        "-connect",
+                        &format!("127.0.0.1:{port}"),
+                        "-ign_eof",
+                    ])
+                    .args(flag);
+                let (code, out, _) = Process::client(&mut client, Vec::new(), None).finish();
+                let _ = server.join();
+                clients.push((
+                    code,
+                    String::from_utf8_lossy(&out)
+                        .lines()
+                        .last()
+                        .map(str::to_string),
+                ));
+            }
+            if clients[0] != clients[1] {
+                failures.push(format!(
+                    "{} client {flag:?}: oracle {:?}, oxi-ssl {:?}",
+                    oracle.version, clients[0], clients[1]
+                ));
+            }
+            // The server: a library client that drops the stream after the
+            // handshake.
+            let mut servers = Vec::new();
+            for binary in [oracle.path.as_path(), ours] {
+                let port = free_port();
+                let mut server = command(binary);
+                server
+                    .args([
+                        "s_server",
+                        "-accept",
+                        &format!("127.0.0.1:{port}"),
+                        "-naccept",
+                        "1",
+                    ])
+                    .args(identity("ed25519"))
+                    .args(flag);
+                let process = Process::server(server);
+                let start = Instant::now();
+                let mut stream = loop {
+                    match TcpStream::connect(("127.0.0.1", port)) {
+                        Ok(stream) => break stream,
+                        Err(_) if start.elapsed() < START => {
+                            thread::sleep(Duration::from_millis(50))
+                        }
+                        Err(err) => panic!("connect: {err}"),
+                    }
+                };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let mut tls = library_peer(Role::Server, oxi_ssl::tls::ProtocolVersion::Tls13);
+                let mut buf = vec![0u8; 1 << 16];
+                while tls.is_handshaking() {
+                    let _ = stream.write_all(&tls.take_output());
+                    match stream.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if tls.receive(&buf[..n], unix_now()).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let _ = stream.write_all(&tls.take_output());
+                // The server's tickets are read first, so that the end is a
+                // FIN and not the reset of a socket closed with bytes unread.
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+                while matches!(stream.read(&mut buf), Ok(n) if n > 0) {}
+                let _ = stream.shutdown(std::net::Shutdown::Write);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                while matches!(stream.read(&mut buf), Ok(n) if n > 0) {}
+                drop(stream);
+                let (code, out, _) = process.finish();
+                let lines: Vec<String> = String::from_utf8_lossy(&out)
+                    .lines()
+                    .filter(|l| {
+                        matches!(
+                            *l,
+                            "DONE" | "ERROR" | "shutting down SSL" | "CONNECTION CLOSED"
+                        )
+                    })
+                    .map(str::to_string)
+                    .collect();
+                servers.push((code, lines));
+            }
+            if servers[0] != servers[1] {
+                failures.push(format!(
+                    "{} server {flag:?}: oracle {:?}, oxi-ssl {:?}",
+                    oracle.version, servers[0], servers[1]
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `s_server -unix`, which both oracles' servers cannot accept on (they
+/// print `ACCEPTunknown:error` and end), serving each oracle's `s_client
+/// -unix` and oxi-ssl's, and `-unlink`, which takes the place of what is
+/// at the path first.
+#[cfg(unix)]
+#[test]
+fn unix_domain_sockets() {
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP unix_domain_sockets: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    let ours = oxi_ssl();
+    for oracle in &found {
+        // A socket's path must be short; the target folder's is long.
+        let path = std::env::temp_dir().join(format!(
+            "oxi-ssl-{}-{}.sock",
+            std::process::id(),
+            oracle.release.0
+        ));
+        fs::write(&path, b"in the way").expect("writes");
+        let mut server = command(ours);
+        server
+            .arg("s_server")
+            .arg("-unix")
+            .arg(&path)
+            // The readiness probe below is the first connection.
+            .args(["-unlink", "-naccept", "3", "-rev"])
+            .args(identity("ed25519"));
+        let process = Process::server(server);
+        let start = Instant::now();
+        while std::os::unix::net::UnixStream::connect(&path).is_err() && start.elapsed() < START {
+            thread::sleep(Duration::from_millis(50));
+        }
+        for client in [oracle.path.as_path(), ours] {
+            let mut command = command(client);
+            command
+                .arg("s_client")
+                .arg("-unix")
+                .arg(&path)
+                .args(["-brief", "-ign_eof"]);
+            let (code, out, err) =
+                Process::client(&mut command, b"ping\nCLOSE\n".to_vec(), None).finish();
+            assert_eq!(
+                code,
+                0,
+                "{} {}: {}",
+                oracle.version,
+                client.display(),
+                String::from_utf8_lossy(&err)
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&out),
+                "gnip\n",
+                "{}",
+                client.display()
+            );
+        }
+        let (code, _, err) = process.finish();
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+        let _ = fs::remove_file(&path);
+    }
 }
