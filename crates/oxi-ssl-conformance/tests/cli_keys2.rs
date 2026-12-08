@@ -390,13 +390,18 @@ fn generated_keys_pass_both_ways() {
     }
 }
 
-/// `asn1parse`'s lines with every hex dump dropped: the structure, the
-/// identifiers, the integers, and every length, without the bytes a fresh
-/// salt or IV changes.
+/// `asn1parse`'s lines with every OCTET STRING's value dropped: the
+/// structure, the identifiers, the integers, and every length, without the
+/// bytes a fresh salt or IV changes, which `asn1parse` prints as a hex dump
+/// or, when they happen to be printable, as text.
 fn shape(parsed: &[u8]) -> String {
+    const OCTETS: &str = "OCTET STRING";
     String::from_utf8_lossy(parsed)
         .lines()
-        .map(|line| line.split("[HEX DUMP]").next().unwrap_or(line).trim_end())
+        .map(|line| match line.find(OCTETS) {
+            Some(at) => &line[..at + OCTETS.len()],
+            None => line.trim_end(),
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
