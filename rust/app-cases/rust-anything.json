@@ -526,6 +526,9 @@
     "cms-verify-receipt": [
       "stderr"
     ],
+    "cms-verify-receipt-badsig": [
+      "stderr"
+    ],
     "cms-verify-receipt-ed25519": [
       "stderr"
     ],
@@ -10301,6 +10304,7 @@
     "cms-verify-receipt-wrong-form",
     "cms-verify-receipt-other-message",
     "cms-verify-receipt-ed25519",
+    "cms-verify-receipt-badsig",
     "cms-verify-receipt-untrusted",
     "cms-verify-receipt-not-receipt",
     "cms-verify-receipt-no-content",
@@ -11955,7 +11959,7 @@
     "asn1parse-der-empty",
     "asn1parse-inform-der",
     "asn1parse-inform-d",
-    "asn1parse-inform-der-6980",
+    "asn1parse-inform-der-6981",
     "asn1parse-inform-pem",
     "asn1parse-inform-p",
     "asn1parse-inform-b",

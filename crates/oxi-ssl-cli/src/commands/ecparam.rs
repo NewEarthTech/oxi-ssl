@@ -220,7 +220,12 @@ fn ecparam(request: &EcparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     if request.check {
         say!(io.stderr, "checking elliptic curve parameters: ok");
     }
-    let mut out = create_output(request.out, Access::Public, None, io).map_err(|_| 1u8)?;
+    let access = if request.genkey {
+        Access::Private
+    } else {
+        Access::Public
+    };
+    let mut out = create_output(request.out, access, None, io).map_err(|_| 1u8)?;
     let parameters = EcParameters::new(curve);
     let mut pieces: Vec<Zeroizing<Vec<u8>>> = Vec::new();
     if request.text {
