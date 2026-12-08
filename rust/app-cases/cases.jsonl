@@ -7283,3 +7283,61 @@
 {"name": "s_server-option-split_send_frag", "args": ["s_server", "-split_send_frag", "99999", "-nocert"]}
 {"name": "s_server-option-max_send_frag", "args": ["s_server", "-max_send_frag", "1", "-nocert"]}
 {"name": "s_server-option-record_padding", "args": ["s_server", "-record_padding", "x", "-nocert"]}
+{"name": "s_server-WWW", "args": ["s_server", "-WWW", "-cert", "nonexistent.pem"]}
+{"name": "s_server-HTTP", "args": ["s_server", "-HTTP", "-cert", "nonexistent.pem"]}
+{"name": "s_client-no-interactive", "args": ["s_client", "-no-interactive", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-proxy_user", "args": ["s_client", "-proxy_user", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-proxy_pass", "args": ["s_client", "-proxy_pass", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-unix", "args": ["s_client", "-unix", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-4", "args": ["s_client", "-4", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-6", "args": ["s_client", "-6", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-name", "args": ["s_client", "-name", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-starttls", "args": ["s_client", "-starttls", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xmpphost", "args": ["s_client", "-xmpphost", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-prexit", "args": ["s_client", "-prexit", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-adv", "args": ["s_client", "-adv", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-ignore_unexpected_eof", "args": ["s_client", "-ignore_unexpected_eof", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-nbio", "args": ["s_client", "-nbio", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-rand", "args": ["s_client", "-rand", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-writerand", "args": ["s_client", "-writerand", "nodir/w.bin", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-bugs", "args": ["s_client", "-bugs", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-no_tx_cert_comp", "args": ["s_client", "-no_tx_cert_comp", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-no_rx_cert_comp", "args": ["s_client", "-no_rx_cert_comp", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-serverpref", "args": ["s_client", "-serverpref", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-no_renegotiation", "args": ["s_client", "-no_renegotiation", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-no_resumption_on_reneg", "args": ["s_client", "-no_resumption_on_reneg", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-no_legacy_server_connect", "args": ["s_client", "-no_legacy_server_connect", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-prioritize_chacha", "args": ["s_client", "-prioritize_chacha", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-strict", "args": ["s_client", "-strict", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-client_sigalgs", "args": ["s_client", "-client_sigalgs", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-named_curve", "args": ["s_client", "-named_curve", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-provider-path", "args": ["s_client", "-provider-path", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-provider", "args": ["s_client", "-provider", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-propquery", "args": ["s_client", "-propquery", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-option-unix", "args": ["s_server", "-unix", "x", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-unlink", "args": ["s_server", "-unix", "x", "-unlink", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-4", "args": ["s_server", "-4", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-6", "args": ["s_server", "-6", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-no_resume_ephemeral", "args": ["s_server", "-no_resume_ephemeral", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-ignore_unexpected_eof", "args": ["s_server", "-ignore_unexpected_eof", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-nbio", "args": ["s_server", "-nbio", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-http_server_binmode", "args": ["s_server", "-http_server_binmode", "-WWW", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-no_ca_names", "args": ["s_server", "-no_ca_names", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-no_dhe", "args": ["s_server", "-no_dhe", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-rand", "args": ["s_server", "-rand", "x", "-nocert"]}
+{"name": "s_server-option-writerand", "args": ["s_server", "-writerand", "nodir/w.bin", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-bugs", "args": ["s_server", "-bugs", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-no_tx_cert_comp", "args": ["s_server", "-no_tx_cert_comp", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-no_rx_cert_comp", "args": ["s_server", "-no_rx_cert_comp", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-serverpref", "args": ["s_server", "-serverpref", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-no_renegotiation", "args": ["s_server", "-no_renegotiation", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-no_resumption_on_reneg", "args": ["s_server", "-no_resumption_on_reneg", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-no_legacy_server_connect", "args": ["s_server", "-no_legacy_server_connect", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-prioritize_chacha", "args": ["s_server", "-prioritize_chacha", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-strict", "args": ["s_server", "-strict", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-client_sigalgs", "args": ["s_server", "-client_sigalgs", "x", "-nocert"]}
+{"name": "s_server-option-named_curve", "args": ["s_server", "-named_curve", "x", "-nocert"]}
+{"name": "s_server-option-provider-path", "args": ["s_server", "-provider-path", "x", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-provider", "args": ["s_server", "-provider", "x", "-nocert"]}
+{"name": "s_server-option-propquery", "args": ["s_server", "-propquery", "x", "-nocert"]}
+{"name": "s_client-option-proxy", "args": ["s_client", "-proxy", "x", "-connect", "127.0.0.1:1"]}

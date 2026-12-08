@@ -1,0 +1,16 @@
+s_client: Value must be one of:
+	smtp
+	pop3
+	imap
+	ftp
+	xmpp
+	xmpp-server
+	telnet
+	irc
+	mysql
+	postgres
+	lmtp
+	nntp
+	sieve
+	ldap
+[..]

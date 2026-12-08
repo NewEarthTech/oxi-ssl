@@ -1,0 +1,3 @@
+s_server: unable to load provider x
+Hint: use -provider-path option or OPENSSL_MODULES environment variable.
+[..]
