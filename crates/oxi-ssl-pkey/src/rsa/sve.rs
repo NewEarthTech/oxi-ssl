@@ -125,7 +125,7 @@ impl RsaPrivateKey {
             return Err(Error::CiphertextOutOfRange);
         }
         super::wiping_stack(|| {
-            let (r, r_inv) = blinding(n, rng)?;
+            let (r, r_inv) = blinding(self, rng)?;
             self.rsadp(&c, &r, &r_inv)
         })
     }

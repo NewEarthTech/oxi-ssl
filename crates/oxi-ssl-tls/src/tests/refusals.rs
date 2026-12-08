@@ -9,7 +9,7 @@
 
 use alloc::vec::Vec;
 
-use super::{NOW, Pair, connect, identity, ml_dsa_key, pair_with, pump};
+use super::{NOW, Pair, connect, identity, ml_dsa_key, p256_key, pair_with, pump};
 use crate::codec::Writer;
 use crate::extension::{self, Carrier, Extensions};
 use crate::message::{ClientHello, DOWNGRADE_SENTINELS, ServerHello, kind};
@@ -17,8 +17,8 @@ use crate::signature::{Signer, certificate_verify_content};
 use crate::test_support::TestRng;
 use crate::{
     AlertDescription, CipherSuite, ClientConfig, Connection, ContentType, Deframer, Error,
-    HandshakeReassembler, NamedGroup, Opener, Sealer, ServerConfig, SignatureScheme, TrafficSecret,
-    Transcript,
+    HandshakeReassembler, NamedGroup, Opener, ProtocolVersion, Sealer, ServerConfig,
+    SignatureScheme, TrafficSecret, Transcript,
 };
 
 /// Every record in `bytes` as (content type, fragment).
@@ -1197,4 +1197,63 @@ fn a_peer_that_does_not_speak_tls_gets_no_alert() {
     assert!(!client.take_output().is_empty(), "a ClientHello");
     assert_eq!(client.receive(b"HTTP/", NOW), Err(Error::NotTls));
     assert!(client.take_output().is_empty());
+}
+
+/// After the peer's first record, bytes that start no TLS record, an HTTP
+/// request or an alert of version 4.3, are refused with an alert, as 4.1.1
+/// refuses them: unexpected_message in TLS 1.3, protocol_version in TLS
+/// 1.2. The peer reads that alert.
+#[test]
+fn bytes_that_are_not_tls_after_the_first_record_get_an_alert() {
+    let http: &[u8] = b"GET / HTTP/1.1\r\n\r\n";
+    let version_4: &[u8] = &[21, 4, 3, 0, 2, 2, 42];
+    for (version, error, alert) in [
+        (
+            ProtocolVersion::Tls13,
+            Error::UnexpectedRecord,
+            AlertDescription::UnexpectedMessage,
+        ),
+        (
+            ProtocolVersion::Tls12,
+            Error::RecordVersion,
+            AlertDescription::ProtocolVersion,
+        ),
+    ] {
+        let pair = || {
+            pair_with(
+                p256_key(41),
+                |c| c.protocol_versions(&[version]),
+                |s| s.protocol_versions(&[version]),
+            )
+        };
+        for bytes in [http, version_4] {
+            for to_server in [true, false] {
+                let (mut client, mut server, _) = connect(pair(), 18);
+                pump(&mut client, &mut server).expect("handshake");
+                let (side, peer) = if to_server {
+                    (&mut server, &mut client)
+                } else {
+                    (&mut client, &mut server)
+                };
+                let case = format!("{version:?} {bytes:02x?} to the server: {to_server}");
+                assert_eq!(side.receive(bytes, NOW), Err(error), "{case}");
+                assert_eq!(
+                    peer.receive(&side.take_output(), NOW),
+                    Err(Error::PeerAlert(alert)),
+                    "{case}"
+                );
+            }
+            // During the handshake: a server that has read the ClientHello.
+            let (mut client, mut server, _) = connect(pair(), 19);
+            server.receive(&client.take_output(), NOW).expect("hello");
+            let flight = server.take_output();
+            assert_eq!(server.receive(bytes, NOW), Err(error), "{version:?}");
+            let refused = [flight, server.take_output()].concat();
+            assert_eq!(
+                client.receive(&refused, NOW),
+                Err(Error::PeerAlert(alert)),
+                "{version:?}"
+            );
+        }
+    }
 }

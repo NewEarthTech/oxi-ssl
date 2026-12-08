@@ -228,7 +228,7 @@ impl RsaPrivateKey {
             return Err(Error::OaepDecoding);
         }
         super::wiping_stack(|| {
-            let (r, r_inv) = blinding(public.modulus(), rng)?;
+            let (r, r_inv) = blinding(self, rng)?;
             self.decrypt_oaep_blinded(&c, &r, &r_inv, &lhash, params.mgf1_digest)
         })
     }
