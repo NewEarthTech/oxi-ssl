@@ -534,7 +534,7 @@ fn scheme(request: &Pkcs8Request<'_>) -> Result<EncryptionScheme, Failure> {
             salt: random_bytes(request.salt_len.unwrap_or(PBES2_SALT_LEN)),
             params,
             cipher,
-            iv: random_bytes(cipher.block_len()),
+            iv: random_bytes(cipher.iv_len()),
         }));
     }
     if request.cipher.is_some() || request.prf_given || request.scheme.is_none() {
@@ -549,7 +549,7 @@ fn scheme(request: &Pkcs8Request<'_>) -> Result<EncryptionScheme, Failure> {
             iterations,
             prf,
             cipher,
-            iv: random_bytes(cipher.block_len()),
+            iv: random_bytes(cipher.iv_len()),
         }));
     }
     match request.scheme {
