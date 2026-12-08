@@ -1,4 +1,4 @@
 bin.name = "openssl"
-args = ["pkeyparam", "-in", "keys/P-256.params.pem", "-noout", "-text", "-provider", "base"]
+args = ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider", "base"]
 status.code = 1
 fs.sandbox = true

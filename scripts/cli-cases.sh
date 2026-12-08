@@ -696,8 +696,8 @@ PEM
 #   the key does not hold, a ciphertext that is not whole blocks, an IV of
 #   the wrong length, a cipher the oracle does not know, a DEK-Info with no
 #   Proc-Type, the IV in lowercase hex, and a Proc-Type that is not ENCRYPTED.
-# - <curve>.params.pem and P-256.params.der: named-curve EC parameters, and
-#   P-256.explicit.pem, P-256.explicit-noseed.pem and secp256k1.params.pem:
+# - <curve>.ecparams.pem and P-256.ecparams.der: named-curve EC parameters, and
+#   P-256.explicit.pem, P-256.explicit-noseed.pem and secp256k1.ecparams.pem:
 #   parameters oxi-ssl does not take (ADR 0012).
 # - RSA.msblob, RSA.pub.msblob, RSA.pvk: the RSA key in Microsoft's
 #   PRIVATEKEYBLOB and PUBLICKEYBLOB, and as an unencrypted PVK file.
@@ -742,12 +742,12 @@ key_command_fixtures() {
     printf -- '-----END EC PRIVATE KEY-----\n'; } >P-256.trad.plain.pem
   rm -f trad.bin trad.short
   for set in P-256 P-384 P-521; do
-    "$oracle" ecparam -name "$set" -out "$set.params.pem"
+    "$oracle" ecparam -name "$set" -out "$set.ecparams.pem"
   done
-  "$oracle" ecparam -name P-256 -outform DER -out P-256.params.der
+  "$oracle" ecparam -name P-256 -outform DER -out P-256.ecparams.der
   "$oracle" ecparam -name P-256 -param_enc explicit -out P-256.explicit.pem
   "$oracle" ecparam -name P-256 -param_enc explicit -no_seed -out P-256.explicit-noseed.pem
-  "$oracle" ecparam -name secp256k1 -out secp256k1.params.pem
+  "$oracle" ecparam -name secp256k1 -out secp256k1.ecparams.pem
   "$oracle" rsa -in RSA.pem -outform MSBLOB -out RSA.msblob 2>/dev/null
   "$oracle" rsa -in RSA.pem -pubout -outform MSBLOB -out RSA.pub.msblob 2>/dev/null
   "$oracle" rsa -in RSA.pem -outform PVK -pvk-none -out RSA.pvk 2>/dev/null

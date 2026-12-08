@@ -6461,17 +6461,17 @@
 {"name": "ecparam-outform-der", "args": ["ecparam", "-name", "P-256", "-outform", "DER", "-out", "p.der"]}
 {"name": "ecparam-out-file", "args": ["ecparam", "-name", "P-256", "-out", "p.pem"]}
 {"name": "ecparam-out-folder", "args": ["ecparam", "-name", "P-256", "-out", "keys"]}
-{"name": "ecparam-in", "args": ["ecparam", "-in", "keys/P-256.params.pem"]}
-{"name": "ecparam-in-text", "args": ["ecparam", "-in", "keys/P-384.params.pem", "-text", "-noout"]}
-{"name": "ecparam-in-der", "args": ["ecparam", "-in", "keys/P-256.params.der", "-inform", "DER"]}
-{"name": "ecparam-in-der-as-pem", "args": ["ecparam", "-in", "keys/P-256.params.der"]}
-{"name": "ecparam-in-check", "args": ["ecparam", "-in", "keys/P-521.params.pem", "-check", "-check_named"]}
+{"name": "ecparam-in", "args": ["ecparam", "-in", "keys/P-256.ecparams.pem"]}
+{"name": "ecparam-in-text", "args": ["ecparam", "-in", "keys/P-384.ecparams.pem", "-text", "-noout"]}
+{"name": "ecparam-in-der", "args": ["ecparam", "-in", "keys/P-256.ecparams.der", "-inform", "DER"]}
+{"name": "ecparam-in-der-as-pem", "args": ["ecparam", "-in", "keys/P-256.ecparams.der"]}
+{"name": "ecparam-in-check", "args": ["ecparam", "-in", "keys/P-521.ecparams.pem", "-check", "-check_named"]}
 {"name": "ecparam-in-stdin", "args": ["ecparam", "-noout", "-text"], "stdin": "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n"}
 {"name": "ecparam-in-garbage", "args": ["ecparam", "-in", "keys/garbage.pem"]}
 {"name": "ecparam-in-key", "args": ["ecparam", "-in", "keys/P-256.pem"]}
 {"name": "ecparam-in-sec1-key", "args": ["ecparam", "-in", "keys/P-256.sec1.pem"]}
 {"name": "ecparam-in-missing", "args": ["ecparam", "-in", "missing.pem"]}
-{"name": "ecparam-in-and-name", "args": ["ecparam", "-in", "keys/P-384.params.pem", "-name", "P-256"]}
+{"name": "ecparam-in-and-name", "args": ["ecparam", "-in", "keys/P-384.ecparams.pem", "-name", "P-256"]}
 {"name": "ecparam-no-name", "args": ["ecparam"], "stdin": ""}
 {"name": "ecparam-param-enc-named", "args": ["ecparam", "-name", "P-256", "-param_enc", "named_curve"]}
 {"name": "ecparam-param-enc-bogus", "args": ["ecparam", "-name", "P-256", "-param_enc", "bogus"]}
@@ -6638,27 +6638,27 @@
 {"name": "genrsa-propquery-fips", "args": ["genrsa", "-out", "/dev/null", "-propquery", "fips=yes", "512"]}
 {"name": "genrsa-provparam", "args": ["genrsa", "-out", "/dev/null", "-provparam", "x=1", "512"]}
 {"name": "genrsa-provparam-bad", "args": ["genrsa", "-out", "/dev/null", "-provparam", "bogus", "512"]}
-{"name": "pkeyparam-ec-p-256", "args": ["pkeyparam", "-in", "keys/P-256.params.pem"]}
-{"name": "pkeyparam-ec-p-256-text", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-text", "-noout"]}
-{"name": "pkeyparam-ec-p-384", "args": ["pkeyparam", "-in", "keys/P-384.params.pem"]}
-{"name": "pkeyparam-ec-p-384-text", "args": ["pkeyparam", "-in", "keys/P-384.params.pem", "-text", "-noout"]}
-{"name": "pkeyparam-ec-p-521", "args": ["pkeyparam", "-in", "keys/P-521.params.pem"]}
-{"name": "pkeyparam-ec-p-521-text", "args": ["pkeyparam", "-in", "keys/P-521.params.pem", "-text", "-noout"]}
-{"name": "pkeyparam-ec-check", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-check"]}
-{"name": "pkeyparam-ec-check-text", "args": ["pkeyparam", "-in", "keys/P-384.params.pem", "-check", "-text", "-noout"]}
+{"name": "pkeyparam-ec-p-256", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem"]}
+{"name": "pkeyparam-ec-p-256-text", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-text", "-noout"]}
+{"name": "pkeyparam-ec-p-384", "args": ["pkeyparam", "-in", "keys/P-384.ecparams.pem"]}
+{"name": "pkeyparam-ec-p-384-text", "args": ["pkeyparam", "-in", "keys/P-384.ecparams.pem", "-text", "-noout"]}
+{"name": "pkeyparam-ec-p-521", "args": ["pkeyparam", "-in", "keys/P-521.ecparams.pem"]}
+{"name": "pkeyparam-ec-p-521-text", "args": ["pkeyparam", "-in", "keys/P-521.ecparams.pem", "-text", "-noout"]}
+{"name": "pkeyparam-ec-check", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-check"]}
+{"name": "pkeyparam-ec-check-text", "args": ["pkeyparam", "-in", "keys/P-384.ecparams.pem", "-check", "-text", "-noout"]}
 {"name": "pkeyparam-ec-stdin", "args": ["pkeyparam", "-text"], "stdin": "-----BEGIN EC PARAMETERS-----\nBgUrgQQAIw==\n-----END EC PARAMETERS-----\n"}
-{"name": "pkeyparam-ec-der", "args": ["pkeyparam", "-in", "keys/P-256.params.der"]}
+{"name": "pkeyparam-ec-der", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.der"]}
 {"name": "pkeyparam-ec-key", "args": ["pkeyparam", "-in", "keys/P-256.sec1.pem"]}
-{"name": "pkeyparam-ec-out", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-out", "p.pem"]}
+{"name": "pkeyparam-ec-out", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-out", "p.pem"]}
 {"name": "pkeyparam-ec-then-dh", "args": ["pkeyparam", "-in", "both.pem", "-text", "-noout"], "files": {"both.pem": "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n-----BEGIN EC PARAMETERS-----\nBgUrgQQAIg==\n-----END EC PARAMETERS-----\n"}}
 {"name": "pkeyparam-ec-bad-oid", "args": ["pkeyparam", "-in", "bad.pem"], "files": {"bad.pem": "-----BEGIN EC PARAMETERS-----\nBgMqAwQ=\n-----END EC PARAMETERS-----\n"}}
-{"name": "pkeyparam-provider-default", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-noout", "-text", "-provider", "default"]}
-{"name": "pkeyparam-provider-base", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-noout", "-text", "-provider", "base"]}
-{"name": "pkeyparam-provider-path", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-noout", "-text", "-provider-path", "x", "-provider", "default"]}
-{"name": "pkeyparam-propquery-empty", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-noout", "-text", "-propquery", ""]}
-{"name": "pkeyparam-propquery-fips", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-noout", "-text", "-propquery", "fips=yes"]}
-{"name": "pkeyparam-provparam", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-noout", "-text", "-provparam", "x=1"]}
-{"name": "pkeyparam-provparam-bad", "args": ["pkeyparam", "-in", "keys/P-256.params.pem", "-noout", "-text", "-provparam", "bogus"]}
+{"name": "pkeyparam-provider-default", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider", "default"]}
+{"name": "pkeyparam-provider-base", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider", "base"]}
+{"name": "pkeyparam-provider-path", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider-path", "x", "-provider", "default"]}
+{"name": "pkeyparam-propquery-empty", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-propquery", ""]}
+{"name": "pkeyparam-propquery-fips", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-propquery", "fips=yes"]}
+{"name": "pkeyparam-provparam", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provparam", "x=1"]}
+{"name": "pkeyparam-provparam-bad", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provparam", "bogus"]}
 {"name": "pkey-trad-badpad", "args": ["pkey", "-in", "keys/P-256.trad.badpad.pem", "-passin", "pass:secret", "-noout"]}
 {"name": "pkey-trad-short", "args": ["pkey", "-in", "keys/P-256.trad.short.pem", "-passin", "pass:secret", "-noout"]}
 {"name": "pkey-trad-badiv", "args": ["pkey", "-in", "keys/P-256.trad.badiv.pem", "-passin", "pass:secret", "-noout"]}
