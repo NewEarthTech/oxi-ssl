@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["genrsa", "-aes-128-ecb", "-passout", "pass:x", "-out", "/dev/null", "512"]
+status.code = 0
+fs.sandbox = true

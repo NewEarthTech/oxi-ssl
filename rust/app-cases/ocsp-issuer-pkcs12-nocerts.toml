@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-issuer", "pkcs12/files/nocerts.p12", "-serial", "16", "-no_nonce", "-req_text"]
+status.code = 1
+fs.sandbox = true

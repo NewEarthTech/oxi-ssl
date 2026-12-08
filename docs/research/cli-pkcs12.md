@@ -40,7 +40,7 @@ The certificate that matches the key is the key's own: both get `-name` and a `l
 
 | What | 4.1.1 | 3.5.10 |
 | --- | --- | --- |
-| corpus cases (`rust/app-cases/pkcs12-*`), recorded from 4.1.1 and replayed by `corpus.rs` | 346/346 | 330/346; 16 where the oracles differ (the `-help` text, 3.5.10's default MAC salt of 8 bytes, and its wording for a key or certificate file that does not load) |
+| corpus cases (`rust/app-cases/pkcs12-*`), recorded from 4.1.1 and replayed by `corpus.rs` | 374/374 | of the first 346, 330; 16 where the oracles differ (the `-help` text, 3.5.10's default MAC salt of 8 bytes, and its wording for a key or certificate file that does not load). Of the 21 added with the output ciphers, `-certfile` PKCS #12 and RFC 9579 A.6, 15; 6 where 3.5.10 says `Could not find` or prints `Mac verify error` after a PBMAC1 key length it refuses |
 | oxi-ssl writes, the oracle reads, against 4.1.1's file of the same command line (`cli_pkcs12.rs`) | 65/67, 2 limits | 65/67, 2 limits |
 | the oracle writes, oxi-ssl reads, against the oracle's own reading | 65/67, 2 limits | 65/67, 2 limits |
 | keys written encrypted (`-passout`, default cipher and `-aes128`), decrypted by the other side's `pkey` | 76/76 | 76/76 |

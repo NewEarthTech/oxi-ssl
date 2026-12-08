@@ -7328,3 +7328,118 @@
 {"name": "verify-x509-strict-top-needs-no-akid", "args": ["verify", "-x509_strict", "-partial_chain", "-CAfile", "verify/strict-no-akid.pem", "-attime", "1780272000", "verify/strict-no-akid.pem"]}
 {"name": "verify-x509-strict-crl-sign-no-subject", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-crl-sign-no-subject.pem"]}
 {"name": "verify-x509-strict-crl-sign-no-subject-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-crl-sign-no-subject.pem"]}
+{"name": "enc-tier3-aes-128-cfb", "args": ["enc", "-aes-128-cfb", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-aes-128-cfb8", "args": ["enc", "-aes-128-cfb8", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-aes-192-cfb1", "args": ["enc", "-aes-192-cfb1", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-cmd-aes-128-cfb", "args": ["aes-128-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-aes-256-ofb", "args": ["enc", "-aes-256-ofb", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-aes-128-cbc-cts", "args": ["enc", "-aes-128-cbc-cts", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-aes128-wrap", "args": ["enc", "-aes128-wrap", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-aes256-wrap-pad", "args": ["enc", "-aes256-wrap-pad", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-des3-wrap", "args": ["enc", "-des3-wrap", "-K", "00", "-in", "enc/text.txt"]}
+{"name": "enc-nopad-base64-bad-encrypt", "args": ["enc", "-des-ede3-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-nopad", "-a", "-in", "enc/17.bin", "-out", "out.b64"]}
+{"name": "enc-aes-128-cfb-raw-a", "args": ["enc", "-aes-128-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-128-cfb1-raw-a", "args": ["enc", "-aes-128-cfb1", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-128-cfb8-raw-a", "args": ["enc", "-aes-128-cfb8", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-128-ofb-raw-a", "args": ["enc", "-aes-128-ofb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-192-cfb-raw-a", "args": ["enc", "-aes-192-cfb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-192-cfb1-raw-a", "args": ["enc", "-aes-192-cfb1", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-192-cfb8-raw-a", "args": ["enc", "-aes-192-cfb8", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-192-ofb-raw-a", "args": ["enc", "-aes-192-ofb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-256-cfb-raw-a", "args": ["enc", "-aes-256-cfb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-256-cfb1-raw-a", "args": ["enc", "-aes-256-cfb1", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-256-cfb8-raw-a", "args": ["enc", "-aes-256-cfb8", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-256-ofb-raw-a", "args": ["enc", "-aes-256-ofb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-128-cfb-raw-d", "args": ["enc", "-d", "-aes-128-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "OHGjjYI9ZBeuxjSkUcT+4Q1KPzHAvcu1fG5TUFGxniTVQ+nJXdyu+rgo9oIIIw4=\n"}
+{"name": "enc-aes-128-cfb1-raw-d", "args": ["enc", "-d", "-aes-128-cfb1", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "IFEHFOrT13Y0X2SMVrZwjNRjpcyh7VeCfibmi1JtRbU11QoF3iEN1dobAQEIcTc=\n"}
+{"name": "enc-aes-128-cfb8-raw-d", "args": ["enc", "-d", "-aes-128-cfb8", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "OEUHAjCt1cwX5Pojs0NquWSDBfF/S1b00YfD283WUL6CskoOWEqPGw3y/44OnFs=\n"}
+{"name": "enc-aes-128-ofb-raw-d", "args": ["enc", "-d", "-aes-128-ofb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "OHGjjYI9ZBeuxjSkUcT+4Y/NmaCfzjYFiSqPxouvZNy71kENLlN5NR73rulz3/g=\n"}
+{"name": "enc-aes-256-cfb-oid", "args": ["enc", "-2.16.840.1.101.3.4.1.44", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/bytes.bin"]}
+{"name": "enc-aes-192-ofb-oid", "args": ["enc", "-2.16.840.1.101.3.4.1.23", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/bytes.bin"]}
+{"name": "enc-aes-128-cfb-legacy-S", "args": ["enc", "-aes-128-cfb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aes-256-ofb-pbkdf2-p", "args": ["enc", "-aes-256-ofb", "-k", "secret", "-S", "0102030405060708", "-pbkdf2", "-p", "-in", "enc/text.txt"]}
+{"name": "enc-aes-128-cbc-cts-17", "args": ["enc", "-aes-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/17.bin"]}
+{"name": "enc-aes-192-cbc-cts-block", "args": ["enc", "-aes-192-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/16.bin"]}
+{"name": "enc-aes-256-cbc-cts-short", "args": ["enc", "-aes-256-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "15.txt"], "files": {"15.txt": "fifteen bytes!\n"}}
+{"name": "enc-aes-128-cbc-cts-empty", "args": ["enc", "-aes-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/empty.bin"]}
+{"name": "enc-aes-128-cbc-cts-noiv", "args": ["enc", "-aes-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "enc/17.bin"]}
+{"name": "enc-aes-128-cbc-cts-nopad", "args": ["enc", "-aes-128-cbc-cts", "-nopad", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/17.bin"]}
+{"name": "enc-camellia-128-cbc-cts-text", "args": ["enc", "-camellia-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-cbc-cts-bytes", "args": ["enc", "-camellia-256-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/bytes.bin"]}
+{"name": "enc-aes-128-cbc-cts-second-piece", "args": ["enc", "-aes-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-bufsize", "16", "-in", "enc/17.bin"]}
+{"name": "enc-aes-128-cbc-cts-big", "args": ["enc", "-aes-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/big.bin", "-out", "out.bin"]}
+{"name": "enc-aes-128-cbc-cts-big-a", "args": ["enc", "-aes-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/big.bin", "-out", "out.b64"]}
+{"name": "enc-aes-128-cbc-cts-stdin", "args": ["enc", "-aes-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf"], "stdin": "seventeen bytes!\n"}
+{"name": "enc-aes-128-cbc-cts-k", "args": ["enc", "-aes-128-cbc-cts", "-k", "secret", "-S", "0102030405060708", "-p", "-in", "enc/text.txt"]}
+{"name": "enc-d-aes-128-cbc-cts", "args": ["enc", "-d", "-aes-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "yVqOuEvytOnPUwwHtQ6qCdSqPc6Py4W7RuezpN2I2gKllFfmPMlWyTaubcUSsR8=\n"}
+{"name": "enc-d-aes-128-cbc-cts-short", "args": ["enc", "-d", "-aes-128-cbc-cts", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "15.txt"], "files": {"15.txt": "fifteen bytes!\n"}}
+{"name": "enc-aes128-wrap-16", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "enc/16.bin"]}
+{"name": "enc-aes192-wrap-iv", "args": ["enc", "-aes192-wrap", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "0102030405060708", "-in", "enc/16.bin"]}
+{"name": "enc-id-aes256-wrap-bytes", "args": ["enc", "-id-aes256-wrap", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-in", "enc/bytes.bin"]}
+{"name": "enc-aes128-wrap-oid", "args": ["enc", "-2.16.840.1.101.3.4.1.5", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "enc/16.bin"]}
+{"name": "enc-aes128-wrap-short", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "8.txt"], "files": {"8.txt": "8 bytes\n"}}
+{"name": "enc-aes128-wrap-pad-17", "args": ["enc", "-aes128-wrap-pad", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "enc/17.bin"]}
+{"name": "enc-aes192-wrap-pad-1", "args": ["enc", "-aes192-wrap-pad", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-in", "1.txt"], "files": {"1.txt": "a"}}
+{"name": "enc-aes256-wrap-pad-iv", "args": ["enc", "-aes256-wrap-pad", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "01020304", "-in", "enc/text.txt"]}
+{"name": "enc-aes128-wrap-inv-16", "args": ["enc", "-aes128-wrap-inv", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "enc/16.bin"]}
+{"name": "enc-aes256-wrap-pad-inv-17", "args": ["enc", "-aes-256-wrap-pad-inv", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-in", "enc/17.bin"]}
+{"name": "enc-aes128-wrap-a", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-a", "-in", "enc/16.bin"]}
+{"name": "enc-aes128-wrap-v", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-v", "-in", "enc/16.bin"]}
+{"name": "enc-aes128-wrap-empty", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "enc/empty.bin"]}
+{"name": "enc-aes128-wrap-stdin", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f"], "stdin": "sixteen bytes!!\n"}
+{"name": "enc-aes128-wrap-stdin-v", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-v"], "stdin": "sixteen bytes!!\n"}
+{"name": "enc-aes128-wrap-stdin-in-dash", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "-"], "stdin": "sixteen bytes!!\n"}
+{"name": "enc-aes128-wrap-stdin-P", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "0102030405060708", "-P", "-nosalt"], "stdin": "sixteen bytes!!\n"}
+{"name": "enc-aes128-wrap-stdin-bad-key", "args": ["enc", "-aes128-wrap", "-K", "zz"], "stdin": "sixteen bytes!!\n"}
+{"name": "enc-aes128-wrap-bufsize-full", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "16", "-in", "enc/16.bin"]}
+{"name": "enc-aes128-wrap-bufsize-room", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "17", "-in", "enc/16.bin"]}
+{"name": "enc-aes128-wrap-bufsize-0", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "0", "-in", "enc/16.bin"]}
+{"name": "enc-aes128-wrap-big", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "enc/big.bin"]}
+{"name": "enc-aes128-wrap-big-bufsize", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "200000", "-in", "enc/big.bin", "-out", "out.bin"]}
+{"name": "enc-aes128-wrap-k", "args": ["enc", "-aes128-wrap", "-k", "secret", "-S", "0102030405060708", "-in", "enc/16.bin"]}
+{"name": "enc-aes128-wrap-k-p", "args": ["enc", "-aes128-wrap", "-k", "secret", "-S", "0102030405060708", "-p", "-in", "enc/16.bin"]}
+{"name": "enc-aes128-wrap-pad-k-P", "args": ["enc", "-aes128-wrap-pad", "-k", "secret", "-nosalt", "-P"]}
+{"name": "enc-d-aes128-wrap", "args": ["enc", "-d", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-a", "-in", "w.b64"], "files": {"w.b64": "k1o+sQHDSt0CXhcLRv8Nsj5cL66Mj4Nw\n"}}
+{"name": "enc-d-aes128-wrap-wrong-key", "args": ["enc", "-d", "-aes128-wrap", "-K", "00", "-a", "-in", "w.b64"], "files": {"w.b64": "k1o+sQHDSt0CXhcLRv8Nsj5cL66Mj4Nw\n"}}
+{"name": "enc-d-aes128-wrap-short", "args": ["enc", "-d", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "enc/16.bin"]}
+{"name": "enc-d-aes256-wrap-pad", "args": ["enc", "-d", "-aes256-wrap-pad", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-a", "-in", "w.b64"], "files": {"w.b64": "ng9giyArLmb0NkEUOIgjCnfOLa0+TaQah8Q39EiIgpU=\n"}}
+{"name": "enc-des3-wrap-iv-P", "args": ["enc", "-des3-wrap", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "00", "-P", "-nosalt"]}
+{"name": "enc-des3-wrap-stdin", "args": ["enc", "-des3-wrap", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617"], "stdin": "sixteen bytes!!\n"}
+{"name": "enc-des3-wrap-short", "args": ["enc", "-des3-wrap", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-in", "7.txt"], "files": {"7.txt": "7 bytes"}}
+{"name": "enc-d-des3-wrap", "args": ["enc", "-d", "-des3-wrap", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-a", "-in", "w.b64"], "files": {"w.b64": "oqwnlyqjvA2s61qn8TBdkpUPI/OOVP3Ul5HQ1axhz1M=\n"}}
+{"name": "enc-d-des3-wrap-oid", "args": ["enc", "-d", "-1.2.840.113549.1.9.16.3.6", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-a", "-in", "w.b64"], "files": {"w.b64": "oqwnlyqjvA2s61qn8TBdkpUPI/OOVP3Ul5HQ1axhz1M=\n"}}
+{"name": "enc-d-des3-wrap-wrong-key", "args": ["enc", "-d", "-des3-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-a", "-in", "w.b64"], "files": {"w.b64": "oqwnlyqjvA2s61qn8TBdkpUPI/OOVP3Ul5HQ1axhz1M=\n"}}
+{"name": "enc-d-des3-wrap-16", "args": ["enc", "-d", "-des3-wrap", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-in", "enc/16.bin"]}
+{"name": "enc-a-bufsize-small-v", "args": ["enc", "-a", "-v", "-bufsize", "16", "-in", "enc/16.bin"]}
+{"name": "enc-v-in-missing", "args": ["enc", "-v", "-in", "missing.bin"]}
+{"name": "pkcs12-read-rfc9579-A.6", "args": ["pkcs12", "-in", "pkcs12/rfc9579/A.6.p12", "-passin", "pass:1234", "-noenc", "-info"]}
+{"name": "pkcs12-read-rfc9579-A.6-nomacver", "args": ["pkcs12", "-in", "pkcs12/rfc9579/A.6.p12", "-passin", "pass:1234", "-noenc", "-info", "-nomacver"]}
+{"name": "pkcs12-read-rfc9579-A.6-quiet", "args": ["pkcs12", "-in", "pkcs12/rfc9579/A.6.p12", "-passin", "pass:wrong", "-noenc"]}
+{"name": "pkcs12-print-cipher-aes-gcm", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts", "-passout", "pass:abcd", "-aes-256-gcm"]}
+{"name": "pkcs12-print-cipher-xts", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts", "-passout", "pass:abcd", "-aes-128-xts"]}
+{"name": "pkcs12-print-cipher-wrap", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts", "-passout", "pass:abcd", "-aes128-wrap"]}
+{"name": "pkcs12-print-cipher-gcm-noenc-after", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts", "-aes-256-gcm", "-noenc"]}
+{"name": "pkcs12-print-cipher-gcm-noenc-before", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts", "-noenc", "-aes-256-gcm"]}
+{"name": "pkcs12-print-cipher-cbc-nodes-before", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-nocerts", "-nodes", "-aes-128-cbc"]}
+{"name": "pkcs12-export-cipher-gcm-warning", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-aes-256-gcm", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/files/P-256.p12", "-passcerts", "pass:oxi-ssl fixture passphrase", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-other-key", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-384/cert.pem", "-inkey", "pkcs12/keys/P-384/key.pem", "-certfile", "pkcs12/files/P-256.p12", "-passcerts", "pass:oxi-ssl fixture passphrase", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-caname", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/files/P-256.p12", "-passcerts", "pass:oxi-ssl fixture passphrase", "-caname", "X", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-nokeys", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/files/nokeys.p12", "-passcerts", "pass:oxi-ssl fixture passphrase", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-attrs", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/attrs.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-bags", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/bags.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-empty-password", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/files/password-empty.p12", "-passcerts", "pass:wrong", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-wrong", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/files/P-256.p12", "-passcerts", "pass:wrong", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-prompt", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/files/P-256.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-nomac", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/files/nomac.p12", "-passcerts", "pass:oxi-ssl fixture passphrase", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-pkcs12-nocerts", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/files/nocerts.p12", "-passcerts", "pass:oxi-ssl fixture passphrase", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkey-cipher-aes-ecb", "args": ["pkey", "-in", "keys/ED25519.pem", "-aes-256-ecb", "-passout", "pass:x", "-noout"]}
+{"name": "pkey-cipher-aead", "args": ["pkey", "-in", "keys/ED25519.pem", "-aes-256-gcm", "-passout", "pass:x"]}
+{"name": "pkey-cipher-xts", "args": ["pkey", "-in", "keys/ED25519.pem", "-aes-128-xts", "-passout", "pass:x"]}
+{"name": "pkey-cipher-ocb", "args": ["pkey", "-in", "keys/ED25519.pem", "-aes-128-ocb", "-passout", "pass:x"]}
+{"name": "pkey-cipher-camellia-ecb", "args": ["pkey", "-in", "keys/ED25519.pem", "-camellia-128-ecb", "-passout", "pass:x", "-noout"]}
+{"name": "ocsp-issuer-pkcs12", "args": ["ocsp", "-issuer", "pkcs12/attrs.p12", "-serial", "16", "-no_nonce", "-req_text"]}
+{"name": "ocsp-issuer-pkcs12-empty-password", "args": ["ocsp", "-issuer", "pkcs12/files/password-empty.p12", "-serial", "16", "-no_nonce", "-req_text"]}
+{"name": "ocsp-issuer-pkcs12-password", "args": ["ocsp", "-issuer", "pkcs12/files/P-256.p12", "-serial", "16", "-no_nonce", "-req_text"]}
+{"name": "ocsp-issuer-pkcs12-nocerts", "args": ["ocsp", "-issuer", "pkcs12/files/nocerts.p12", "-serial", "16", "-no_nonce", "-req_text"]}
+{"name": "genrsa-cipher-ecb", "args": ["genrsa", "-aes-128-ecb", "-passout", "pass:x", "-out", "/dev/null", "512"]}

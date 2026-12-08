@@ -158,3 +158,4 @@
 {"name": "genrsa-provparam", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "genrsa-provparam-bad", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "pkey-traditional-cipher-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-cipher-ecb", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}

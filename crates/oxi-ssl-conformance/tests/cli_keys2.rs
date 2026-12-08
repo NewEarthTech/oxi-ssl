@@ -436,6 +436,7 @@ fn pkcs8_schemes_pass_both_ways() {
             vec!["-v1", "PBE-SHA1-3DES", "-v2prf", "hmacWithSHA1"],
         ];
         for prf in [
+            "hmacWithMD5",
             "hmacWithSHA1",
             "hmacWithSHA224",
             "hmacWithSHA256",
