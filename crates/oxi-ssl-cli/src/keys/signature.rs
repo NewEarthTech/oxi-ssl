@@ -637,8 +637,10 @@ fn sub_be(a: &[u8], b: &[u8]) -> Option<Vec<u8>> {
     (borrow == 0).then_some(out)
 }
 
-/// What `signature` recovers under an RSA key, as [`rsa_recover`] gives
-/// it; `None` for every other key.
+/// What `signature` recovers under an RSA key (`-verifyrecover`): the
+/// whole block with no padding, the PKCS#1 v1.5 data or its DigestInfo's
+/// digest, or the ANSI X9.31 digest; `None` when the signature does not
+/// check, and for every other key.
 pub fn recover(key: &PublicKey, params: &SignatureParams, signature: &[u8]) -> Option<Vec<u8>> {
     match key {
         PublicKey::Rsa(key) => rsa_recover(key, &params.rsa, signature),
