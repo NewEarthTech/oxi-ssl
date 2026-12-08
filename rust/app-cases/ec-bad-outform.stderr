@@ -1,0 +1,4 @@
+ec: Bad format "MSBLOB"; must be one of:  pem der
+ec: Invalid format "MSBLOB" for option -outform
+ec: Use -help for summary.
+[..]

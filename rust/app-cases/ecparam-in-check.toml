@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ecparam", "-in", "keys/P-521.ecparams.pem", "-check", "-check_named"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,31 @@
+Usage: ec [options]
+
+General options:
+ -help               Display this summary
+
+Input options:
+ -in val             Input file
+ -inform format      Input format (DER/PEM/P12)
+ -pubin              Expect a public key in input file
+ -passin val         Input file pass phrase source
+ -check              check key consistency
+ -*                  Any supported cipher
+ -param_enc val      Selects between named_curve and explicit EC parameter encoding
+ -conv_form val      Specifies the point conversion form 
+
+Output options:
+ -out outfile        Output file
+ -outform PEM|DER    Output format - DER or PEM
+ -noout              Don't print key out
+ -text               Print the key
+ -param_out          Print the elliptic curve parameters
+ -pubout             Output public key, not private
+ -no_public          exclude public key from private key
+ -passout val        Output file pass phrase source
+
+Provider options:
+ -provider-path val  Provider load path (must be before 'provider' argument if required)
+ -provider val       Provider to load (can be specified multiple times)
+ -provparam val      Set a provider key-value parameter
+ -propquery val      Property query used when fetching algorithms
+[..]

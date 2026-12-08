@@ -6219,3 +6219,532 @@
 {"name": "list-cipher-chacha20-poly1305", "args": ["list", "-cipher-algorithms", "-select", "ChaCha20-Poly1305"]}
 {"name": "list-tls1-2-alone", "args": ["list", "-tls1_2"]}
 {"name": "ocsp-md5-certid", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-md5", "-serial", "16", "-no_nonce", "-req_text"]}
+{"name": "rsa-help", "args": ["rsa", "-help"]}
+{"name": "rsa-pkcs8", "args": ["rsa", "-in", "keys/RSA.pem"]}
+{"name": "rsa-trad-in", "args": ["rsa", "-in", "keys/RSA.trad.pem"]}
+{"name": "rsa-der-in", "args": ["rsa", "-in", "keys/RSA.der", "-inform", "DER"]}
+{"name": "rsa-trad-der-in", "args": ["rsa", "-in", "keys/RSA.trad.der", "-inform", "DER"]}
+{"name": "rsa-any-in", "args": ["rsa", "-in", "keys/RSA.trad.der"]}
+{"name": "rsa-pem-inform-der-file", "args": ["rsa", "-in", "keys/RSA.der", "-inform", "PEM"]}
+{"name": "rsa-der-inform-pem-file", "args": ["rsa", "-in", "keys/RSA.pem", "-inform", "DER"]}
+{"name": "rsa-stdin", "args": ["rsa"], "stdin": "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCiLYswgO27ALVc\n9MN55shhjS5tqmjhrNCC8qWuD1fogWH0mk7hT6Gzi8Y0UpJspodPz+6A9wBjvbc9\nzbAG5rWRz/Do6O1NET2Jv01p0/omSva1usVkQuMe/dnUgdOi2rx8M2ZWA9s3mW4+\npNMXfN11AtYhZnXP37AbtrvfgFFFavLbdsyeoWVnpDCCHWhd0XPtguKeLlOU8o2z\nT984/Ze1aMEkBefaMKeZB+K1WXQzHX96MItrYTMoB3uVS8So76VPvIehwbAhZNWY\nD0Z1YP5oK5nvfQvhQy89dOBenb3WCPiFdeOs8p0fpCvYdOaAYVSsBHE6Sn3GXWOX\nW829Sa7PAgMBAAECggEAEMqZYjy/IIEKxiSbhqgT8DG/cGBX+qG7dwtrhxGUnwCi\nZUKCz0ZA7keXDnzMJ064rNVREu5ADpOqgM4mnxhNDVtTzLGtPDEAR55UhBQMDuHt\nGFTNsjtQq7lJz/xfLrnqEQv7WQWOMXwD052aM5DclwxjolKq+QpmgAAUBKiTAZZO\ne8z0Ew4gUkIaRiV64j06DVoZOWpJdvyNgAULoza1oJOUt2Sr7aQD/33+OvzFtCMv\nk/Fp/T+IdWY17cUGYs8ett3oyBeazvl5LQtjf8Am4DJzb6GjsbEHnpLF9W5s8fiw\nfRnz64CgiHUetqQq2++3IG+SAjM/ifbM9zsO+ST+IQKBgQDNnN6KUoF0I9No4RRO\nBPgA80/2zgYhOxTPGDAvgdhhaVcitl2kxmFOWm8S9xXMobyuFZxKul108Lb4iHEO\nfbNdfzredXn/Sb0vfDx580wXOuHBWZs5r3ksIPCWRbjBkxcLLnlb2RDsGs6l4VB4\ntQCKyCGXFV7ElISCAivBHJCEbwKBgQDJ68kGyCpNpSLy9/M9Gs1nLzz0K1M6vC70\nGc+faEgiiTeeR0YVOgewfTS/76ZEXec2zLA/wtI3xtLURz1JpufwlsdbV1ADcZw2\nNU5RK/Gt/NpWXapPxuE4wYp5vUcQDbAExsZ3XH27KhWPLg8miskozpAK1xkelFJx\nHaqBT7RroQKBgD0pp81Pw7Bvo8i0A509vyRRPH03Rf2GnKcKE/Nd1acMdd4ej3af\niHyNTDNBCtwHVKAYT5ivHXPW0ybVN4RPAhcS7MkV+wdkwQEqHLdOF1llq5gfdpxP\nRWVKGycocFAs2BL8bR9UT8NcKhKQFqcBeLrP06Yktj8VyuD9klRskdTDAoGAQSnk\nwFmMvW4Tr1GxoACsVSZ7h1kMDSJ6DLDfvlQLI4og9uWNioAlxyFBCsguYlXjrl20\na39WFEYH+BXdg41nwM8IG0Q8QEBD54KgebWy0zGMzN6BfilyubxMEimxa07fhUsY\n9aBVuzdDqed1YDzd2lt/ROBR7Pp0+KhYRE8SrMECgYBtk1+4m7vdaggliv6JTJiS\nOdykb75c0DrzRVtmL+0JJHPQ+4awGHkNHQUhEJ4pdoMZxKkZGFKw09Vle70x0GMW\nDNEum1u3bCaxX3TFqrE+ts0RV82XSD8SX92giaDITnAZL8t+L2LacGD2u21QQDi2\n+z05lXAbqSSC1JHD1akqyw==\n-----END PRIVATE KEY-----\n"}
+{"name": "rsa-out-der", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "rsa-traditional", "args": ["rsa", "-in", "keys/RSA.pem", "-traditional"]}
+{"name": "rsa-traditional-der", "args": ["rsa", "-in", "keys/RSA.pem", "-traditional", "-outform", "DER", "-out", "key.der"]}
+{"name": "rsa-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-pubout"]}
+{"name": "rsa-pubout-der", "args": ["rsa", "-in", "keys/RSA.pem", "-pubout", "-outform", "DER", "-out", "pub.der"]}
+{"name": "rsa-rsapublickey-out", "args": ["rsa", "-in", "keys/RSA.pem", "-RSAPublicKey_out"]}
+{"name": "rsa-rsapublickey-out-der", "args": ["rsa", "-in", "keys/RSA.pem", "-RSAPublicKey_out", "-outform", "DER", "-out", "pub.der"]}
+{"name": "rsa-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub"]}
+{"name": "rsa-pubin-der", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub.der", "-inform", "DER"]}
+{"name": "rsa-pubin-private-file", "args": ["rsa", "-pubin", "-in", "keys/RSA.pem"]}
+{"name": "rsa-pubin-pkcs1-file", "args": ["rsa", "-pubin", "-in", "keys/RSA.pkcs1pub.pem"]}
+{"name": "rsa-rsapublickey-in", "args": ["rsa", "-RSAPublicKey_in", "-in", "keys/RSA.pkcs1pub.pem"]}
+{"name": "rsa-rsapublickey-in-der", "args": ["rsa", "-RSAPublicKey_in", "-in", "keys/RSA.pkcs1pub.der", "-inform", "DER"]}
+{"name": "rsa-rsapublickey-in-spki", "args": ["rsa", "-RSAPublicKey_in", "-in", "keys/RSA.pub"]}
+{"name": "rsa-rsapublickey-in-out", "args": ["rsa", "-RSAPublicKey_in", "-in", "keys/RSA.pkcs1pub.pem", "-RSAPublicKey_out"]}
+{"name": "rsa-pubin-rsapublickey-out", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-RSAPublicKey_out"]}
+{"name": "rsa-pubin-pubout", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-pubout", "-outform", "DER", "-out", "pub.der"]}
+{"name": "rsa-text", "args": ["rsa", "-in", "keys/RSA.pem", "-text"]}
+{"name": "rsa-text-noout", "args": ["rsa", "-in", "keys/RSA.pem", "-text", "-noout"]}
+{"name": "rsa-text-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-text", "-noout"]}
+{"name": "rsa-text-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-text", "-pubout"]}
+{"name": "rsa-text-der", "args": ["rsa", "-in", "keys/RSA.pem", "-text", "-outform", "DER", "-out", "key.der"]}
+{"name": "rsa-modulus", "args": ["rsa", "-in", "keys/RSA.pem", "-modulus", "-noout"]}
+{"name": "rsa-modulus-out", "args": ["rsa", "-in", "keys/RSA.pem", "-modulus"]}
+{"name": "rsa-modulus-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-modulus", "-noout"]}
+{"name": "rsa-modulus-text", "args": ["rsa", "-in", "keys/RSA.pem", "-modulus", "-text", "-noout"]}
+{"name": "rsa-check", "args": ["rsa", "-in", "keys/RSA.pem", "-check", "-noout"]}
+{"name": "rsa-check-out", "args": ["rsa", "-in", "keys/RSA.pem", "-check"]}
+{"name": "rsa-check-text", "args": ["rsa", "-in", "keys/RSA.pem", "-check", "-text", "-noout", "-modulus"]}
+{"name": "rsa-check-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-check", "-noout"]}
+{"name": "rsa-noout", "args": ["rsa", "-in", "keys/RSA.pem", "-noout"]}
+{"name": "rsa-noout-out", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-out", "key.pem"]}
+{"name": "rsa-out-file", "args": ["rsa", "-in", "keys/RSA.pem", "-out", "key.pem"]}
+{"name": "rsa-out-dash", "args": ["rsa", "-in", "keys/RSA.pem", "-out", "-"]}
+{"name": "rsa-out-folder", "args": ["rsa", "-in", "keys/RSA.pem", "-out", "keys"]}
+{"name": "rsa-msblob-out", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "MSBLOB", "-out", "key.blob"]}
+{"name": "rsa-msblob-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-pubout", "-outform", "MSBLOB", "-out", "pub.blob"]}
+{"name": "rsa-msblob-in", "args": ["rsa", "-in", "keys/RSA.msblob", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-in-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub.msblob", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-pub-as-private", "args": ["rsa", "-in", "keys/RSA.pub.msblob", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-private-as-pub", "args": ["rsa", "-pubin", "-in", "keys/RSA.msblob", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-in-pem", "args": ["rsa", "-in", "keys/RSA.pem", "-inform", "MSBLOB"]}
+{"name": "rsa-msblob-any-in", "args": ["rsa", "-in", "keys/RSA.msblob"]}
+{"name": "rsa-msblob-text", "args": ["rsa", "-in", "keys/RSA.msblob", "-inform", "MSBLOB", "-text", "-noout"]}
+{"name": "rsa-pvk-none", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-pvk-none", "-out", "key.pvk"]}
+{"name": "rsa-pvk-strong", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-pvk-strong", "-passout", "pass:secret", "-out", "key.pvk"]}
+{"name": "rsa-pvk-weak", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-pvk-weak", "-passout", "pass:secret", "-out", "key.pvk"]}
+{"name": "rsa-pvk-default", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-passout", "pass:secret", "-out", "key.pvk"]}
+{"name": "rsa-pvk-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "PVK", "-pubout", "-out", "key.pvk"]}
+{"name": "rsa-pvk-in", "args": ["rsa", "-in", "keys/RSA.pvk", "-inform", "PVK"]}
+{"name": "rsa-pvk-in-any", "args": ["rsa", "-in", "keys/RSA.pvk"]}
+{"name": "rsa-pvk-in-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pvk", "-inform", "PVK"]}
+{"name": "rsa-pvk-none-text", "args": ["rsa", "-in", "keys/RSA.pvk", "-inform", "PVK", "-modulus", "-noout"]}
+{"name": "rsa-pvk-flags-pem", "args": ["rsa", "-in", "keys/RSA.pem", "-pvk-weak", "-pvk-none", "-out", "key.pem"]}
+{"name": "rsa-p12-in", "args": ["rsa", "-in", "pkcs12/files/RSA-2048.p12", "-inform", "P12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-modulus"]}
+{"name": "rsa-bad-inform", "args": ["rsa", "-in", "keys/RSA.pem", "-inform", "XYZ"]}
+{"name": "rsa-bad-outform", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "P12"]}
+{"name": "rsa-ec-key", "args": ["rsa", "-in", "keys/P-256.pem"]}
+{"name": "rsa-ec-key-pubin", "args": ["rsa", "-pubin", "-in", "keys/P-256.pub"]}
+{"name": "rsa-pss-key", "args": ["rsa", "-in", "keys/RSA-PSS.pem"]}
+{"name": "rsa-pss-key-text", "args": ["rsa", "-in", "keys/RSA-PSS.pem", "-text", "-noout"]}
+{"name": "rsa-pss-key-pubout", "args": ["rsa", "-in", "keys/RSA-PSS.pem", "-pubout"]}
+{"name": "rsa-ed25519-key", "args": ["rsa", "-in", "keys/ED25519.pem", "-noout"]}
+{"name": "rsa-missing", "args": ["rsa", "-in", "missing.pem"]}
+{"name": "rsa-garbage", "args": ["rsa", "-in", "keys/garbage.pem"]}
+{"name": "rsa-garbage-pubin", "args": ["rsa", "-pubin", "-in", "keys/garbage.pem"]}
+{"name": "rsa-folder", "args": ["rsa", "-in", "keys"]}
+{"name": "rsa-empty-stdin", "args": ["rsa"], "stdin": ""}
+{"name": "rsa-extra", "args": ["rsa", "-in", "keys/RSA.pem", "extra"]}
+{"name": "rsa-unknown", "args": ["rsa", "-bogus"]}
+{"name": "rsa-two-ciphers", "args": ["rsa", "-aes128", "-aes256"]}
+{"name": "rsa-cipher-and-extra", "args": ["rsa", "-aes128", "extra"]}
+{"name": "rsa-in-no-value", "args": ["rsa", "-in"]}
+{"name": "rsa-passout-no-cipher", "args": ["rsa", "-in", "keys/RSA.pem", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-pubout", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-passout", "pass:x", "-pubout"]}
+{"name": "rsa-cipher-traditional-der", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-traditional", "-passout", "pass:x", "-outform", "DER", "-out", "key.der"]}
+{"name": "rsa-cipher-msblob", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-passout", "pass:x", "-outform", "MSBLOB", "-out", "key.blob"]}
+{"name": "rsa-cipher-bad-passout", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-passout", "bogus", "-noout"]}
+{"name": "rsa-bad-passin", "args": ["rsa", "-in", "keys/RSA.pem", "-passin", "bogus", "-noout"]}
+{"name": "rsa-cipher-aes128", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-256-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-256-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-192-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-AES-192-CBC", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des3", "args": ["rsa", "-in", "keys/RSA.pem", "-des3", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede3-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede3-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-ctr", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-ctr", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-256-ofb", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-256-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-cfb", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-192-cfb8", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-192-cfb8", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-256-cfb1", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-256-cfb1", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aria256", "args": ["rsa", "-in", "keys/RSA.pem", "-aria256", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aria-128-ctr", "args": ["rsa", "-in", "keys/RSA.pem", "-aria-128-ctr", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-camellia128", "args": ["rsa", "-in", "keys/RSA.pem", "-camellia128", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-camellia-256-cfb", "args": ["rsa", "-in", "keys/RSA.pem", "-camellia-256-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-chacha20", "args": ["rsa", "-in", "keys/RSA.pem", "-chacha20", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede3-cfb", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede3-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede-ofb", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-cbc-cts", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-cbc-cts", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-camellia-128-cbc-cts", "args": ["rsa", "-in", "keys/RSA.pem", "-camellia-128-cbc-cts", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-id-aes128-wrap-pad", "args": ["rsa", "-in", "keys/RSA.pem", "-id-aes128-wrap-pad", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-ecb", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-ecb", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des-ede3", "args": ["rsa", "-in", "keys/RSA.pem", "-des-ede3", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-gcm", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-gcm", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-chacha20-poly1305", "args": ["rsa", "-in", "keys/RSA.pem", "-chacha20-poly1305", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-xts", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-xts", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-aes-128-wrap", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-wrap", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-des", "args": ["rsa", "-in", "keys/RSA.pem", "-des", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-rc4", "args": ["rsa", "-in", "keys/RSA.pem", "-rc4", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-sm4-cbc", "args": ["rsa", "-in", "keys/RSA.pem", "-sm4-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-bogus", "args": ["rsa", "-in", "keys/RSA.pem", "-bogus", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-cipher-2-16-840-1-101-3-4-1-2", "args": ["rsa", "-in", "keys/RSA.pem", "-2.16.840.1.101.3.4.1.2", "-passout", "pass:x", "-noout"]}
+{"name": "rsa-trad-aes-256-cbc", "args": ["rsa", "-in", "keys/RSA.trad.aes-256-cbc.pem", "-passin", "pass:secret"]}
+{"name": "rsa-trad-des-ede3-cbc", "args": ["rsa", "-in", "keys/RSA.trad.des-ede3-cbc.pem", "-passin", "pass:secret"]}
+{"name": "rsa-trad-wrong-pass", "args": ["rsa", "-in", "keys/RSA.trad.aes-256-cbc.pem", "-passin", "pass:wrong"]}
+{"name": "rsa-trad-passin-file", "args": ["rsa", "-in", "keys/RSA.trad.des-ede3-cbc.pem", "-passin", "file:keys/pass.txt", "-modulus", "-noout"]}
+{"name": "rsa-trad-passin-env", "args": ["rsa", "-in", "keys/RSA.trad.des-ede3-cbc.pem", "-passin", "env:PW", "-modulus", "-noout"], "env": {"PW": "secret"}}
+{"name": "rsa-enc-pkcs8", "args": ["rsa", "-in", "keys/RSA.enc.pem", "-passin", "pass:secret", "-modulus", "-noout"]}
+{"name": "rsa-enc-pkcs8-wrong", "args": ["rsa", "-in", "keys/RSA.enc.pem", "-passin", "pass:wrong", "-noout"]}
+{"name": "rsa-p8-2des", "args": ["rsa", "-in", "keys/RSA.p8-2des.pem", "-passin", "pass:secret", "-modulus", "-noout"]}
+{"name": "rsa-provider-default", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provider", "default"]}
+{"name": "rsa-provider-base", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provider", "base"]}
+{"name": "rsa-provider-path", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provider-path", "x", "-provider", "default"]}
+{"name": "rsa-propquery-empty", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-propquery", ""]}
+{"name": "rsa-propquery-fips", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-propquery", "fips=yes"]}
+{"name": "rsa-provparam", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provparam", "x=1"]}
+{"name": "rsa-provparam-bad", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-provparam", "bogus"]}
+{"name": "rsa-pubout-traditional", "args": ["rsa", "-in", "keys/RSA.pem", "-pubout", "-traditional"]}
+{"name": "rsa-pubin-traditional", "args": ["rsa", "-pubin", "-in", "keys/RSA.pub", "-traditional"]}
+{"name": "ec-help", "args": ["ec", "-help"]}
+{"name": "ec-p-256", "args": ["ec", "-in", "keys/P-256.pem"]}
+{"name": "ec-p-256-text", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-noout"]}
+{"name": "ec-p-384", "args": ["ec", "-in", "keys/P-384.pem"]}
+{"name": "ec-p-384-text", "args": ["ec", "-in", "keys/P-384.pem", "-text", "-noout"]}
+{"name": "ec-p-521", "args": ["ec", "-in", "keys/P-521.pem"]}
+{"name": "ec-p-521-text", "args": ["ec", "-in", "keys/P-521.pem", "-text", "-noout"]}
+{"name": "ec-sec1-in", "args": ["ec", "-in", "keys/P-256.sec1.pem"]}
+{"name": "ec-sec1-der-in", "args": ["ec", "-in", "keys/P-256.sec1.der", "-inform", "DER"]}
+{"name": "ec-pkcs8-der-in", "args": ["ec", "-in", "keys/P-256.der", "-inform", "DER"]}
+{"name": "ec-any-der-in", "args": ["ec", "-in", "keys/P-256.sec1.der"]}
+{"name": "ec-stdin", "args": ["ec"], "stdin": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQggKjS9zpJ5q2GONm/\nO2OzvLYnyyLD3vmjcxXVW0I5QKOhRANCAASlJxvR9D7vmJso4CxRD3JZwjOEeQ85\nFxN/osRqz1LNcqkg+gY36ud0i+zAD+90Mhlzm1ToLyckThOcEHxleUye\n-----END PRIVATE KEY-----\n"}
+{"name": "ec-out-der", "args": ["ec", "-in", "keys/P-256.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-text", "args": ["ec", "-in", "keys/P-256.pem", "-text"]}
+{"name": "ec-text-der", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-text-pubin", "args": ["ec", "-pubin", "-in", "keys/P-256.pub", "-text", "-noout"]}
+{"name": "ec-text-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-pubout"]}
+{"name": "ec-text-no-public", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-noout", "-no_public"]}
+{"name": "ec-text-compressed", "args": ["ec", "-in", "keys/P-256.pem", "-text", "-noout", "-conv_form", "compressed"]}
+{"name": "ec-param-out", "args": ["ec", "-in", "keys/P-256.pem", "-param_out"]}
+{"name": "ec-param-out-noout", "args": ["ec", "-in", "keys/P-256.pem", "-param_out", "-noout"]}
+{"name": "ec-param-out-der", "args": ["ec", "-in", "keys/P-256.pem", "-param_out", "-outform", "DER", "-out", "p.der"]}
+{"name": "ec-param-out-text", "args": ["ec", "-in", "keys/P-256.pem", "-param_out", "-text"]}
+{"name": "ec-param-out-pubin", "args": ["ec", "-pubin", "-in", "keys/P-384.pub", "-param_out"]}
+{"name": "ec-param-out-pubout", "args": ["ec", "-in", "keys/P-521.pem", "-param_out", "-pubout"]}
+{"name": "ec-no-public", "args": ["ec", "-in", "keys/P-256.pem", "-no_public"]}
+{"name": "ec-no-public-der", "args": ["ec", "-in", "keys/P-256.pem", "-no_public", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-no-public-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-no_public", "-pubout"]}
+{"name": "ec-no-public-reread", "args": ["ec", "-in", "nopub.pem"], "files": {"nopub.pem": "-----BEGIN EC PRIVATE KEY-----\nMDECAQEEIICo0vc6SeathjjZvztjs7y2J8siw975o3MV1VtCOUCjoAoGCCqGSM49\nAwEH\n-----END EC PRIVATE KEY-----\n"}}
+{"name": "ec-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-pubout"]}
+{"name": "ec-pubout-der", "args": ["ec", "-in", "keys/P-256.pem", "-pubout", "-outform", "DER", "-out", "pub.der"]}
+{"name": "ec-pubin", "args": ["ec", "-pubin", "-in", "keys/P-256.pub"]}
+{"name": "ec-pubin-der", "args": ["ec", "-pubin", "-in", "keys/P-256.pub.der", "-inform", "DER"]}
+{"name": "ec-pubin-private-file", "args": ["ec", "-pubin", "-in", "keys/P-256.pem"]}
+{"name": "ec-pubin-pubout", "args": ["ec", "-pubin", "-in", "keys/P-256.pub", "-pubout"]}
+{"name": "ec-conv-compressed", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "compressed"]}
+{"name": "ec-conv-compressed-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "compressed", "-pubout"]}
+{"name": "ec-conv-uncompressed", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "uncompressed"]}
+{"name": "ec-conv-uncompressed-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "uncompressed", "-pubout"]}
+{"name": "ec-conv-hybrid", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "hybrid"]}
+{"name": "ec-conv-hybrid-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "hybrid", "-pubout"]}
+{"name": "ec-conv-compressed-pkcs8", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "compressed", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-conv-pubin", "args": ["ec", "-pubin", "-in", "keys/P-384.pub", "-conv_form", "compressed"]}
+{"name": "ec-conv-bogus", "args": ["ec", "-in", "keys/P-256.pem", "-conv_form", "bogus"]}
+{"name": "ec-param-enc-named", "args": ["ec", "-in", "keys/P-256.pem", "-param_enc", "named_curve"]}
+{"name": "ec-param-enc-explicit-noout", "args": ["ec", "-in", "keys/P-256.pem", "-param_enc", "explicit", "-noout"]}
+{"name": "ec-param-enc-bogus", "args": ["ec", "-in", "keys/P-256.pem", "-param_enc", "bogus"]}
+{"name": "ec-check", "args": ["ec", "-in", "keys/P-256.pem", "-check", "-noout"]}
+{"name": "ec-check-out", "args": ["ec", "-in", "keys/P-384.pem", "-check"]}
+{"name": "ec-check-pubin", "args": ["ec", "-pubin", "-in", "keys/P-256.pub", "-check", "-noout"]}
+{"name": "ec-noout", "args": ["ec", "-in", "keys/P-256.pem", "-noout"]}
+{"name": "ec-out-file", "args": ["ec", "-in", "keys/P-256.pem", "-out", "key.pem"]}
+{"name": "ec-out-folder", "args": ["ec", "-in", "keys/P-256.pem", "-out", "keys"]}
+{"name": "ec-rsa-key", "args": ["ec", "-in", "keys/RSA.pem"]}
+{"name": "ec-rsa-key-text", "args": ["ec", "-in", "keys/RSA.pem", "-text", "-noout"]}
+{"name": "ec-rsa-key-pubin", "args": ["ec", "-pubin", "-in", "keys/RSA.pub"]}
+{"name": "ec-ed25519-key", "args": ["ec", "-in", "keys/ED25519.pem"]}
+{"name": "ec-x25519-key", "args": ["ec", "-in", "keys/X25519.pem", "-noout"]}
+{"name": "ec-missing", "args": ["ec", "-in", "missing.pem"]}
+{"name": "ec-garbage", "args": ["ec", "-in", "keys/garbage.pem"]}
+{"name": "ec-empty-stdin", "args": ["ec"], "stdin": ""}
+{"name": "ec-extra", "args": ["ec", "-in", "keys/P-256.pem", "extra"]}
+{"name": "ec-unknown", "args": ["ec", "-bogus"]}
+{"name": "ec-two-ciphers", "args": ["ec", "-aes128", "-aes256"]}
+{"name": "ec-bad-outform", "args": ["ec", "-in", "keys/P-256.pem", "-outform", "MSBLOB"]}
+{"name": "ec-p12-in", "args": ["ec", "-in", "pkcs12/files/P-256.p12", "-inform", "P12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-text"]}
+{"name": "ec-passout-no-cipher", "args": ["ec", "-in", "keys/P-256.pem", "-passout", "pass:x"]}
+{"name": "ec-cipher-pubout", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "pass:x", "-pubout"]}
+{"name": "ec-cipher-der", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "pass:x", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-cipher-param-out", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "pass:x", "-param_out", "-noout"]}
+{"name": "ec-cipher-bad-passout", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "bogus"]}
+{"name": "ec-cipher-aes128", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-256-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-aes-256-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-192-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-AES-192-CBC", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des3", "args": ["ec", "-in", "keys/P-256.pem", "-des3", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede3-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede3-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-ctr", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-ctr", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-256-ofb", "args": ["ec", "-in", "keys/P-256.pem", "-aes-256-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-cfb", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-192-cfb8", "args": ["ec", "-in", "keys/P-256.pem", "-aes-192-cfb8", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-256-cfb1", "args": ["ec", "-in", "keys/P-256.pem", "-aes-256-cfb1", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aria256", "args": ["ec", "-in", "keys/P-256.pem", "-aria256", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aria-128-ctr", "args": ["ec", "-in", "keys/P-256.pem", "-aria-128-ctr", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-camellia128", "args": ["ec", "-in", "keys/P-256.pem", "-camellia128", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-camellia-256-cfb", "args": ["ec", "-in", "keys/P-256.pem", "-camellia-256-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-chacha20", "args": ["ec", "-in", "keys/P-256.pem", "-chacha20", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede3-cfb", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede3-cfb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede-ofb", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-cbc-cts", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-cbc-cts", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-camellia-128-cbc-cts", "args": ["ec", "-in", "keys/P-256.pem", "-camellia-128-cbc-cts", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-id-aes128-wrap-pad", "args": ["ec", "-in", "keys/P-256.pem", "-id-aes128-wrap-pad", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-ecb", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-ecb", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des-ede3", "args": ["ec", "-in", "keys/P-256.pem", "-des-ede3", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-gcm", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-gcm", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-chacha20-poly1305", "args": ["ec", "-in", "keys/P-256.pem", "-chacha20-poly1305", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-xts", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-xts", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-aes-128-wrap", "args": ["ec", "-in", "keys/P-256.pem", "-aes-128-wrap", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-des", "args": ["ec", "-in", "keys/P-256.pem", "-des", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-rc4", "args": ["ec", "-in", "keys/P-256.pem", "-rc4", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-sm4-cbc", "args": ["ec", "-in", "keys/P-256.pem", "-sm4-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-bogus", "args": ["ec", "-in", "keys/P-256.pem", "-bogus", "-passout", "pass:x", "-noout"]}
+{"name": "ec-cipher-2-16-840-1-101-3-4-1-2", "args": ["ec", "-in", "keys/P-256.pem", "-2.16.840.1.101.3.4.1.2", "-passout", "pass:x", "-noout"]}
+{"name": "ec-trad-aes-128-cbc", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-192-cbc", "args": ["ec", "-in", "keys/P-256.trad.aes-192-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-256-cbc", "args": ["ec", "-in", "keys/P-256.trad.aes-256-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-128-ctr", "args": ["ec", "-in", "keys/P-256.trad.aes-128-ctr.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-192-ofb", "args": ["ec", "-in", "keys/P-256.trad.aes-192-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-256-cfb", "args": ["ec", "-in", "keys/P-256.trad.aes-256-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-128-cfb8", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cfb8.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aes-256-cfb1", "args": ["ec", "-in", "keys/P-256.trad.aes-256-cfb1.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-128-cbc", "args": ["ec", "-in", "keys/P-256.trad.aria-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-192-ctr", "args": ["ec", "-in", "keys/P-256.trad.aria-192-ctr.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-256-ofb", "args": ["ec", "-in", "keys/P-256.trad.aria-256-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-128-cfb", "args": ["ec", "-in", "keys/P-256.trad.aria-128-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-192-cfb8", "args": ["ec", "-in", "keys/P-256.trad.aria-192-cfb8.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-aria-256-cfb1", "args": ["ec", "-in", "keys/P-256.trad.aria-256-cfb1.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-128-cbc", "args": ["ec", "-in", "keys/P-256.trad.camellia-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-192-ctr", "args": ["ec", "-in", "keys/P-256.trad.camellia-192-ctr.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-256-ofb", "args": ["ec", "-in", "keys/P-256.trad.camellia-256-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-128-cfb", "args": ["ec", "-in", "keys/P-256.trad.camellia-128-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-192-cfb8", "args": ["ec", "-in", "keys/P-256.trad.camellia-192-cfb8.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-camellia-256-cfb1", "args": ["ec", "-in", "keys/P-256.trad.camellia-256-cfb1.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-cbc", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-cfb", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-ofb", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-cfb8", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-cfb8.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede3-cfb1", "args": ["ec", "-in", "keys/P-256.trad.des-ede3-cfb1.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede-cbc", "args": ["ec", "-in", "keys/P-256.trad.des-ede-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede-cfb", "args": ["ec", "-in", "keys/P-256.trad.des-ede-cfb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-des-ede-ofb", "args": ["ec", "-in", "keys/P-256.trad.des-ede-ofb.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-chacha20", "args": ["ec", "-in", "keys/P-256.trad.chacha20.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-lower", "args": ["ec", "-in", "keys/P-256.trad.lower.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-pubin", "args": ["ec", "-pubin", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-der", "args": ["ec", "-in", "keys/P-256.trad.aes-256-cbc.pem", "-passin", "pass:secret", "-outform", "DER", "-out", "key.der"]}
+{"name": "ec-trad-text", "args": ["ec", "-in", "keys/P-256.trad.camellia-128-cbc.pem", "-passin", "pass:secret", "-text", "-noout"]}
+{"name": "ec-trad-passin-fd0", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "stdin", "-noout"], "stdin": "secret\n"}
+{"name": "ec-enc-pkcs8", "args": ["ec", "-in", "keys/P-256.enc.der", "-passin", "pass:secret"]}
+{"name": "ec-p8-3des", "args": ["ec", "-in", "keys/P-256.p8-3des.pem", "-passin", "pass:secret"]}
+{"name": "ec-p8-scrypt", "args": ["ec", "-in", "keys/P-256.p8-scrypt.pem", "-passin", "pass:secret"]}
+{"name": "ec-provider-default", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-provider", "default"]}
+{"name": "ec-provider-path", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-provider-path", "x", "-provider", "default"]}
+{"name": "ec-propquery-empty", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-propquery", ""]}
+{"name": "ec-propquery-fips", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-propquery", "fips=yes"]}
+{"name": "ec-provparam", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-provparam", "x=1"]}
+{"name": "ec-provparam-bad", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-provparam", "bogus"]}
+{"name": "ecparam-help", "args": ["ecparam", "-help"]}
+{"name": "ecparam-name-prime256v1", "args": ["ecparam", "-name", "prime256v1"]}
+{"name": "ecparam-name-p-256", "args": ["ecparam", "-name", "P-256"]}
+{"name": "ecparam-name-secp384r1", "args": ["ecparam", "-name", "secp384r1"]}
+{"name": "ecparam-name-p-384", "args": ["ecparam", "-name", "P-384"]}
+{"name": "ecparam-name-secp521r1", "args": ["ecparam", "-name", "secp521r1"]}
+{"name": "ecparam-name-p-521", "args": ["ecparam", "-name", "P-521"]}
+{"name": "ecparam-name-lower-p-256", "args": ["ecparam", "-name", "p-256"]}
+{"name": "ecparam-name-bogus", "args": ["ecparam", "-name", "bogus"]}
+{"name": "ecparam-name-ed25519", "args": ["ecparam", "-name", "ED25519"]}
+{"name": "ecparam-name-oid", "args": ["ecparam", "-name", "1.2.840.10045.3.1.7"]}
+{"name": "ecparam-text-p-256", "args": ["ecparam", "-name", "P-256", "-text"]}
+{"name": "ecparam-text-p-384", "args": ["ecparam", "-name", "P-384", "-text"]}
+{"name": "ecparam-text-p-521", "args": ["ecparam", "-name", "P-521", "-text"]}
+{"name": "ecparam-text-noout", "args": ["ecparam", "-name", "P-256", "-text", "-noout"]}
+{"name": "ecparam-noout", "args": ["ecparam", "-name", "P-256", "-noout"]}
+{"name": "ecparam-check", "args": ["ecparam", "-name", "P-256", "-check"]}
+{"name": "ecparam-check-noout", "args": ["ecparam", "-name", "P-384", "-check", "-noout"]}
+{"name": "ecparam-check-named", "args": ["ecparam", "-name", "P-256", "-check_named", "-noout"]}
+{"name": "ecparam-check-both", "args": ["ecparam", "-name", "P-521", "-check", "-check_named", "-noout"]}
+{"name": "ecparam-outform-der", "args": ["ecparam", "-name", "P-256", "-outform", "DER", "-out", "p.der"]}
+{"name": "ecparam-out-file", "args": ["ecparam", "-name", "P-256", "-out", "p.pem"]}
+{"name": "ecparam-out-folder", "args": ["ecparam", "-name", "P-256", "-out", "keys"]}
+{"name": "ecparam-in", "args": ["ecparam", "-in", "keys/P-256.ecparams.pem"]}
+{"name": "ecparam-in-text", "args": ["ecparam", "-in", "keys/P-384.ecparams.pem", "-text", "-noout"]}
+{"name": "ecparam-in-der", "args": ["ecparam", "-in", "keys/P-256.ecparams.der", "-inform", "DER"]}
+{"name": "ecparam-in-der-as-pem", "args": ["ecparam", "-in", "keys/P-256.ecparams.der"]}
+{"name": "ecparam-in-check", "args": ["ecparam", "-in", "keys/P-521.ecparams.pem", "-check", "-check_named"]}
+{"name": "ecparam-in-stdin", "args": ["ecparam", "-noout", "-text"], "stdin": "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n"}
+{"name": "ecparam-in-garbage", "args": ["ecparam", "-in", "keys/garbage.pem"]}
+{"name": "ecparam-in-key", "args": ["ecparam", "-in", "keys/P-256.pem"]}
+{"name": "ecparam-in-sec1-key", "args": ["ecparam", "-in", "keys/P-256.sec1.pem"]}
+{"name": "ecparam-in-missing", "args": ["ecparam", "-in", "missing.pem"]}
+{"name": "ecparam-in-and-name", "args": ["ecparam", "-in", "keys/P-384.ecparams.pem", "-name", "P-256"]}
+{"name": "ecparam-no-name", "args": ["ecparam"], "stdin": ""}
+{"name": "ecparam-param-enc-named", "args": ["ecparam", "-name", "P-256", "-param_enc", "named_curve"]}
+{"name": "ecparam-param-enc-bogus", "args": ["ecparam", "-name", "P-256", "-param_enc", "bogus"]}
+{"name": "ecparam-no-seed", "args": ["ecparam", "-name", "P-256", "-no_seed"]}
+{"name": "ecparam-conv-compressed", "args": ["ecparam", "-name", "P-256", "-conv_form", "compressed"]}
+{"name": "ecparam-conv-uncompressed", "args": ["ecparam", "-name", "P-256", "-conv_form", "uncompressed"]}
+{"name": "ecparam-conv-hybrid", "args": ["ecparam", "-name", "P-256", "-conv_form", "hybrid"]}
+{"name": "ecparam-conv-bogus", "args": ["ecparam", "-name", "P-256", "-conv_form", "bogus"]}
+{"name": "ecparam-genkey-devnull", "args": ["ecparam", "-name", "P-256", "-genkey", "-out", "/dev/null"]}
+{"name": "ecparam-genkey-noout-devnull", "args": ["ecparam", "-name", "P-384", "-genkey", "-noout", "-out", "/dev/null"]}
+{"name": "ecparam-genkey-no-name", "args": ["ecparam", "-genkey"], "stdin": ""}
+{"name": "ecparam-genkey-der-devnull", "args": ["ecparam", "-name", "P-256", "-genkey", "-outform", "DER", "-out", "/dev/null"]}
+{"name": "ecparam-extra", "args": ["ecparam", "-name", "P-256", "extra"]}
+{"name": "ecparam-unknown", "args": ["ecparam", "-bogus"]}
+{"name": "ecparam-bad-inform", "args": ["ecparam", "-inform", "MSBLOB"]}
+{"name": "ecparam-rand-missing", "args": ["ecparam", "-name", "P-256", "-rand", "missing.bin", "-noout"]}
+{"name": "ecparam-writerand", "args": ["ecparam", "-name", "P-256", "-noout", "-writerand", "keys"]}
+{"name": "ecparam-provider-default", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provider", "default"]}
+{"name": "ecparam-provider-base", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provider", "base"]}
+{"name": "ecparam-provider-path", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provider-path", "x", "-provider", "default"]}
+{"name": "ecparam-propquery-empty", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-propquery", ""]}
+{"name": "ecparam-propquery-fips", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-propquery", "fips=yes"]}
+{"name": "ecparam-provparam", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provparam", "x=1"]}
+{"name": "ecparam-provparam-bad", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provparam", "bogus"]}
+{"name": "pkcs8-help", "args": ["pkcs8", "-help"]}
+{"name": "pkcs8-plain-no-nocrypt", "args": ["pkcs8", "-in", "keys/P-256.pem"]}
+{"name": "pkcs8-nocrypt", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt"]}
+{"name": "pkcs8-nocrypt-der-in", "args": ["pkcs8", "-in", "keys/P-256.der", "-inform", "DER", "-nocrypt"]}
+{"name": "pkcs8-nocrypt-der-out", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkcs8-nocrypt-traditional", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-nocrypt-traditional-rsa", "args": ["pkcs8", "-in", "keys/RSA.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-nocrypt-traditional-der", "args": ["pkcs8", "-in", "keys/RSA.pem", "-nocrypt", "-traditional", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkcs8-nocrypt-traditional-ed25519", "args": ["pkcs8", "-in", "keys/ED25519.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-nocrypt-traditional-mlkem", "args": ["pkcs8", "-in", "keys/ML-KEM-512.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-nocrypt-sec1-file", "args": ["pkcs8", "-in", "keys/P-256.sec1.pem", "-nocrypt"]}
+{"name": "pkcs8-nocrypt-encrypted-file", "args": ["pkcs8", "-in", "keys/RSA.enc.pem", "-nocrypt"]}
+{"name": "pkcs8-nocrypt-stdin", "args": ["pkcs8", "-nocrypt"], "stdin": "-----BEGIN PRIVATE KEY-----\nMEcCAQAwBQYDK2VxBDsEOcDBwsPExcbHyMnKy8zNzs/Q0dLT1NXW19jZ2tvc3d7f\n4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3+A==\n-----END PRIVATE KEY-----\n"}
+{"name": "pkcs8-enc-der", "args": ["pkcs8", "-in", "keys/P-256.enc.der", "-inform", "DER", "-passin", "pass:secret"]}
+{"name": "pkcs8-enc-der-as-any", "args": ["pkcs8", "-in", "keys/P-256.enc.der", "-passin", "pass:secret"]}
+{"name": "pkcs8-enc-pem", "args": ["pkcs8", "-in", "keys/RSA.enc.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-enc-ed25519", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem", "-passin", "pass:secret", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkcs8-enc-traditional", "args": ["pkcs8", "-in", "keys/RSA.enc.pem", "-passin", "pass:secret", "-traditional"]}
+{"name": "pkcs8-enc-wrong", "args": ["pkcs8", "-in", "keys/RSA.enc.pem", "-passin", "pass:wrong"]}
+{"name": "pkcs8-enc-passin-file", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem", "-passin", "file:keys/pass.txt"]}
+{"name": "pkcs8-enc-stdin-pass", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem", "-passin", "stdin"], "stdin": "secret\n"}
+{"name": "pkcs8-enc-iter600k", "args": ["pkcs8", "-in", "keys/ED25519.iter600k.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-enc-iter-over", "args": ["pkcs8", "-in", "keys/ED25519.iter-over.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-p8-3des", "args": ["pkcs8", "-in", "keys/P-256.p8-3des.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-p8-3des-wrong", "args": ["pkcs8", "-in", "keys/P-256.p8-3des.pem", "-passin", "pass:wrong"]}
+{"name": "pkcs8-p8-2des", "args": ["pkcs8", "-in", "keys/RSA.p8-2des.pem", "-passin", "pass:secret", "-traditional"]}
+{"name": "pkcs8-p8-scrypt", "args": ["pkcs8", "-in", "keys/P-256.p8-scrypt.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-p8-scrypt-wrong", "args": ["pkcs8", "-in", "keys/P-256.p8-scrypt.pem", "-passin", "pass:wrong"]}
+{"name": "pkcs8-p8-sha512", "args": ["pkcs8", "-in", "keys/ED25519.p8-sha512.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-p8-md5des", "args": ["pkcs8", "-in", "keys/P-256.p8-md5des.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-trad-file", "args": ["pkcs8", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-topk8-nocrypt", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.sec1.pem", "-nocrypt"]}
+{"name": "pkcs8-topk8-nocrypt-pkcs8", "args": ["pkcs8", "-topk8", "-in", "keys/ML-DSA-44.pem", "-nocrypt", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkcs8-topk8-nocrypt-trad-rsa", "args": ["pkcs8", "-topk8", "-in", "keys/RSA.trad.der", "-inform", "DER", "-nocrypt"]}
+{"name": "pkcs8-topk8-nocrypt-enc", "args": ["pkcs8", "-topk8", "-in", "keys/RSA.enc.pem", "-passin", "pass:secret", "-nocrypt"]}
+{"name": "pkcs8-topk8-nocrypt-trad-enc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.trad.des-ede3-cbc.pem", "-passin", "pass:secret", "-nocrypt"]}
+{"name": "pkcs8-topk8-nocrypt-traditional", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-nocrypt", "-traditional"]}
+{"name": "pkcs8-topk8-nocrypt-passout", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-nocrypt", "-passout", "pass:x"]}
+{"name": "pkcs8-topk8-nocrypt-v2", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-nocrypt", "-v2", "aes-128-cbc"]}
+{"name": "pkcs8-topk8-msblob", "args": ["pkcs8", "-topk8", "-in", "keys/RSA.msblob", "-nocrypt"]}
+{"name": "pkcs8-topk8-pvk", "args": ["pkcs8", "-topk8", "-in", "keys/RSA.pvk", "-nocrypt"]}
+{"name": "pkcs8-topk8-missing", "args": ["pkcs8", "-topk8", "-in", "missing.pem", "-nocrypt"]}
+{"name": "pkcs8-topk8-garbage", "args": ["pkcs8", "-topk8", "-in", "keys/garbage.pem", "-nocrypt"]}
+{"name": "pkcs8-topk8-pub", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pub", "-nocrypt"]}
+{"name": "pkcs8-missing", "args": ["pkcs8", "-in", "missing.pem", "-nocrypt"]}
+{"name": "pkcs8-garbage", "args": ["pkcs8", "-in", "keys/garbage.pem", "-nocrypt"]}
+{"name": "pkcs8-garbage-enc", "args": ["pkcs8", "-in", "keys/garbage.pem", "-passin", "pass:x"]}
+{"name": "pkcs8-folder", "args": ["pkcs8", "-in", "keys", "-nocrypt"]}
+{"name": "pkcs8-out-folder", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-out", "keys"]}
+{"name": "pkcs8-out-file", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-out", "key.pem"]}
+{"name": "pkcs8-extra", "args": ["pkcs8", "-in", "keys/P-256.pem", "extra"]}
+{"name": "pkcs8-unknown", "args": ["pkcs8", "-bogus"]}
+{"name": "pkcs8-bad-inform", "args": ["pkcs8", "-inform", "MSBLOB"]}
+{"name": "pkcs8-bad-outform", "args": ["pkcs8", "-outform", "PVK"]}
+{"name": "pkcs8-v1-pbe-md5-des", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-MD5-DES", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-rc4-128", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-RC4-128", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-rc2-40", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-RC2-40", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbewithmd5anddes-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "pbeWithMD5AndDES-CBC", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-des", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-DES", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-md2-des", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-MD2-DES", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-bogus", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "bogus", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-aes-128-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "aes-128-cbc", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-rc2-128", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-RC2-128", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-sha1-rc4-40", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-RC4-40", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-pbe-md5-rc2-64", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-MD5-RC2-64", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-des-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "des-cbc", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-aes-128-ctr", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "aes-128-ctr", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-aes-128-gcm", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "aes-128-gcm", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-aes-128-xts", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "aes-128-xts", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-bogus", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "bogus", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-chacha20", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "chacha20", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-rc2-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "rc2-cbc", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-des-ede-cbc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "des-ede-cbc", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-aes-128-cbc-cts", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "aes-128-cbc-cts", "-passout", "pass:x"]}
+{"name": "pkcs8-v2prf-bogus", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2prf", "bogus", "-passout", "pass:x"]}
+{"name": "pkcs8-v2prf-sha256", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2prf", "sha256", "-passout", "pass:x"]}
+{"name": "pkcs8-v2prf-hmacwithsha3-256", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2prf", "hmacWithSHA3-256", "-passout", "pass:x"]}
+{"name": "pkcs8-v2prf-with-v1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-3DES", "-v2prf", "hmacWithSHA512", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-0", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "0", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-minus1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "-1", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-x", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "x", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-2147483648", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "2147483648", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-iter-1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-iter", "1", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-saltlen-0", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-saltlen", "0", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-saltlen-minus1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-saltlen", "-1", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-saltlen-x", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-saltlen", "x", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-saltlen-1", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-saltlen", "1", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-n-bad", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_N", "x", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-n-3", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_N", "3", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-r-0", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_r", "0", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-p-0", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_p", "0", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-n-huge", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_N", "1099511627776", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-n-without", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_N", "1024", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-r-bad", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt", "-scrypt_r", "x", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-params-alone", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-scrypt_N", "1024", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-topk8-devnull", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-topk8-v1-3des-devnull", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "PBE-SHA1-3DES", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-topk8-bad-passout", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-passout", "bogus"]}
+{"name": "pkcs8-noiter-devnull", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-noiter", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-provider-default", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provider", "default"]}
+{"name": "pkcs8-provider-base", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provider", "base"]}
+{"name": "pkcs8-provider-path", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provider-path", "x", "-provider", "default"]}
+{"name": "pkcs8-propquery-empty", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-propquery", ""]}
+{"name": "pkcs8-propquery-fips", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-propquery", "fips=yes"]}
+{"name": "pkcs8-provparam", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provparam", "x=1"]}
+{"name": "pkcs8-provparam-bad", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt", "-provparam", "bogus"]}
+{"name": "genrsa-help", "args": ["genrsa", "-help"]}
+{"name": "genrsa-devnull", "args": ["genrsa", "-out", "/dev/null", "512"]}
+{"name": "genrsa-default-devnull", "args": ["genrsa", "-out", "/dev/null"]}
+{"name": "genrsa-quiet-devnull", "args": ["genrsa", "-quiet", "-out", "/dev/null", "1024"]}
+{"name": "genrsa-3-devnull", "args": ["genrsa", "-3", "-out", "/dev/null", "512"]}
+{"name": "genrsa-f4-devnull", "args": ["genrsa", "-f4", "-out", "/dev/null", "512"]}
+{"name": "genrsa-upper-f4-devnull", "args": ["genrsa", "-F4", "-out", "/dev/null", "512"]}
+{"name": "genrsa-traditional-devnull", "args": ["genrsa", "-traditional", "-out", "/dev/null", "512"]}
+{"name": "genrsa-cipher-devnull", "args": ["genrsa", "-aes128", "-passout", "pass:x", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-2", "args": ["genrsa", "-primes", "2", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-3", "args": ["genrsa", "-primes", "3", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-1", "args": ["genrsa", "-primes", "1", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-0", "args": ["genrsa", "-primes", "0", "-out", "/dev/null", "512"]}
+{"name": "genrsa-primes-bad", "args": ["genrsa", "-primes", "x", "512"]}
+{"name": "genrsa-bits-small", "args": ["genrsa", "-out", "/dev/null", "511"]}
+{"name": "genrsa-bits-zero", "args": ["genrsa", "0"]}
+{"name": "genrsa-bits-negative", "args": ["genrsa", "--", "-1"]}
+{"name": "genrsa-bits-bad", "args": ["genrsa", "x"]}
+{"name": "genrsa-bits-huge", "args": ["genrsa", "2147483648"]}
+{"name": "genrsa-two-bits", "args": ["genrsa", "512", "1024"]}
+{"name": "genrsa-unknown", "args": ["genrsa", "-bogus"]}
+{"name": "genrsa-two-ciphers", "args": ["genrsa", "-aes128", "-aes256", "512"]}
+{"name": "genrsa-cipher-gcm", "args": ["genrsa", "-aes-128-gcm", "512"]}
+{"name": "genrsa-cipher-bogus", "args": ["genrsa", "-bogus-cipher", "512"]}
+{"name": "genrsa-passout-no-cipher", "args": ["genrsa", "-passout", "pass:x", "-out", "/dev/null", "512"]}
+{"name": "genrsa-bad-passout", "args": ["genrsa", "-aes128", "-passout", "bogus", "512"]}
+{"name": "genrsa-out-folder", "args": ["genrsa", "-out", "keys", "512"]}
+{"name": "genrsa-rand-missing", "args": ["genrsa", "-rand", "missing.bin", "-out", "/dev/null", "512"]}
+{"name": "genrsa-writerand", "args": ["genrsa", "-writerand", "keys", "-out", "/dev/null", "512"]}
+{"name": "genrsa-provider-default", "args": ["genrsa", "-out", "/dev/null", "-provider", "default", "512"]}
+{"name": "genrsa-provider-base", "args": ["genrsa", "-out", "/dev/null", "-provider", "base", "512"]}
+{"name": "genrsa-provider-path", "args": ["genrsa", "-out", "/dev/null", "-provider-path", "x", "-provider", "default", "512"]}
+{"name": "genrsa-propquery-empty", "args": ["genrsa", "-out", "/dev/null", "-propquery", "", "512"]}
+{"name": "genrsa-propquery-fips", "args": ["genrsa", "-out", "/dev/null", "-propquery", "fips=yes", "512"]}
+{"name": "genrsa-provparam", "args": ["genrsa", "-out", "/dev/null", "-provparam", "x=1", "512"]}
+{"name": "genrsa-provparam-bad", "args": ["genrsa", "-out", "/dev/null", "-provparam", "bogus", "512"]}
+{"name": "pkeyparam-ec-p-256", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem"]}
+{"name": "pkeyparam-ec-p-256-text", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-text", "-noout"]}
+{"name": "pkeyparam-ec-p-384", "args": ["pkeyparam", "-in", "keys/P-384.ecparams.pem"]}
+{"name": "pkeyparam-ec-p-384-text", "args": ["pkeyparam", "-in", "keys/P-384.ecparams.pem", "-text", "-noout"]}
+{"name": "pkeyparam-ec-p-521", "args": ["pkeyparam", "-in", "keys/P-521.ecparams.pem"]}
+{"name": "pkeyparam-ec-p-521-text", "args": ["pkeyparam", "-in", "keys/P-521.ecparams.pem", "-text", "-noout"]}
+{"name": "pkeyparam-ec-check", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-check"]}
+{"name": "pkeyparam-ec-check-text", "args": ["pkeyparam", "-in", "keys/P-384.ecparams.pem", "-check", "-text", "-noout"]}
+{"name": "pkeyparam-ec-stdin", "args": ["pkeyparam", "-text"], "stdin": "-----BEGIN EC PARAMETERS-----\nBgUrgQQAIw==\n-----END EC PARAMETERS-----\n"}
+{"name": "pkeyparam-ec-der", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.der"]}
+{"name": "pkeyparam-ec-key", "args": ["pkeyparam", "-in", "keys/P-256.sec1.pem"]}
+{"name": "pkeyparam-ec-out", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-out", "p.pem"]}
+{"name": "pkeyparam-ec-then-dh", "args": ["pkeyparam", "-in", "both.pem", "-text", "-noout"], "files": {"both.pem": "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n-----BEGIN EC PARAMETERS-----\nBgUrgQQAIg==\n-----END EC PARAMETERS-----\n"}}
+{"name": "pkeyparam-ec-bad-oid", "args": ["pkeyparam", "-in", "bad.pem"], "files": {"bad.pem": "-----BEGIN EC PARAMETERS-----\nBgMqAwQ=\n-----END EC PARAMETERS-----\n"}}
+{"name": "pkeyparam-provider-default", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider", "default"]}
+{"name": "pkeyparam-provider-base", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider", "base"]}
+{"name": "pkeyparam-provider-path", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provider-path", "x", "-provider", "default"]}
+{"name": "pkeyparam-propquery-empty", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-propquery", ""]}
+{"name": "pkeyparam-propquery-fips", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-propquery", "fips=yes"]}
+{"name": "pkeyparam-provparam", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provparam", "x=1"]}
+{"name": "pkeyparam-provparam-bad", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-provparam", "bogus"]}
+{"name": "pkey-trad-badpad", "args": ["pkey", "-in", "keys/P-256.trad.badpad.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-short", "args": ["pkey", "-in", "keys/P-256.trad.short.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-badiv", "args": ["pkey", "-in", "keys/P-256.trad.badiv.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-bogus", "args": ["pkey", "-in", "keys/P-256.trad.bogus.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-lower", "args": ["pkey", "-in", "keys/P-256.trad.lower.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-noproc", "args": ["pkey", "-in", "keys/P-256.trad.noproc.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-plain", "args": ["pkey", "-in", "keys/P-256.trad.plain.pem", "-passin", "pass:secret", "-noout"]}
+{"name": "pkey-trad-wrong-pass", "args": ["pkey", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:wrong", "-noout"]}
+{"name": "pkey-trad-wrong-pass-ctr", "args": ["pkey", "-in", "keys/P-256.trad.aes-128-ctr.pem", "-passin", "pass:wrong", "-noout"]}
+{"name": "pkey-trad-wrong-pass-rsa", "args": ["pkey", "-in", "keys/RSA.trad.des-ede3-cbc.pem", "-passin", "pass:wrong", "-noout"]}
+{"name": "pkey-trad-aes-256-cbc", "args": ["pkey", "-in", "keys/P-256.trad.aes-256-cbc.pem", "-passin", "pass:secret"]}
+{"name": "pkey-trad-camellia-192-ctr", "args": ["pkey", "-in", "keys/P-256.trad.camellia-192-ctr.pem", "-passin", "pass:secret"]}
+{"name": "pkey-trad-chacha20", "args": ["pkey", "-in", "keys/P-256.trad.chacha20.pem", "-passin", "pass:secret"]}
+{"name": "pkey-trad-des-ede-cfb", "args": ["pkey", "-in", "keys/P-256.trad.des-ede-cfb.pem", "-passin", "pass:secret"]}
+{"name": "pkey-trad-rsa", "args": ["pkey", "-in", "keys/RSA.trad.aes-256-cbc.pem", "-passin", "pass:secret", "-traditional"]}
+{"name": "pkey-traditional-cipher-devnull", "args": ["pkey", "-in", "keys/P-256.pem", "-traditional", "-aes256", "-passout", "pass:secret", "-out", "/dev/null"]}
+{"name": "pkey-msblob", "args": ["pkey", "-in", "keys/RSA.msblob", "-noout", "-text_pub"]}
+{"name": "pkey-pvk", "args": ["pkey", "-in", "keys/RSA.pvk"]}
+{"name": "pkey-msblob-pubin", "args": ["pkey", "-pubin", "-in", "keys/RSA.pub.msblob"]}
+{"name": "pkey-p12", "args": ["pkey", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase"]}
+{"name": "pkey-p8-3des", "args": ["pkey", "-in", "keys/P-256.p8-3des.pem", "-passin", "pass:secret"]}
+{"name": "pkey-p8-scrypt", "args": ["pkey", "-in", "keys/P-256.p8-scrypt.pem", "-passin", "pass:secret", "-noout", "-text_pub"]}
+{"name": "pkeyparam-help", "args": ["pkeyparam", "-help"]}
+{"name": "pkeyparam-ec", "args": ["pkeyparam", "-in", "ec.pem", "-text"], "files": {"ec.pem": "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n"}}
+{"name": "pkey-legacy-encrypted-in", "args": ["pkey", "-in", "legacy.pem", "-passin", "pass:secret"], "files": {"legacy.pem": "-----BEGIN EC PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,8738B363C065F51660859814B9313C36\n\nmKRbRsH+3PxfRLI+4z2eeM55sgGUFVBeZmieeNkfb1Yxsxxg6I3rkQ29d+GDXzw0\nq56UpA5lqsKnQ/lL6NTaGIfTHSl11v2nMkc9EmVnfyjRQztI9Gx0Z/fW4GM+QYQ5\nMWRq6L6Sg2X8D+gaHHNL+bAE4tYZ2fIKONzpDgCM6+Q=\n-----END EC PRIVATE KEY-----\n"}}

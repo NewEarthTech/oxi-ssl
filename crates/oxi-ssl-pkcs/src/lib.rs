@@ -49,16 +49,19 @@ mod encrypted;
 mod error;
 mod key;
 mod ml;
+mod ms_blob;
 pub mod pkcs12;
 mod pkcs8;
 mod rsa_der;
 mod spki;
+mod traditional;
 
 pub use algorithm::{AlgorithmIdentifier, KeyAlgorithm};
 pub use dh_der::{DhParameters, DhValue, Pkcs3, X942};
-pub use ec_der::PointFormat;
+pub use ec_der::{EcParameters, PointFormat};
 pub use encrypted::{
     EncryptOptions, EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf,
+    ScryptParameters,
 };
 pub use error::Error;
 pub use key::{PrivateKey, PublicKey};
@@ -66,3 +69,4 @@ pub use ml::{DecodeOptions, EncodeOptions, MlKeyFormat};
 pub use pkcs8::PrivateKeyInfo;
 pub use rsa_der::RsaPssParameters;
 pub use spki::SubjectPublicKeyInfo;
+pub use traditional::PemCipher;

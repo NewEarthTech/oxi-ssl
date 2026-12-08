@@ -11,15 +11,15 @@ use core::fmt;
 use core::num::NonZeroU32;
 
 use oxi_ssl_asn1::{ObjectIdentifier, OctetString, Reader, Writer};
-use oxi_ssl_hash::Algorithm;
+use oxi_ssl_hash::{Algorithm, scrypt};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{DesEde3, cbc_decrypt_in_place, cbc_encrypt_in_place};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::kdf::{self, ID_IV, ID_KEY};
 use super::{Error, password};
-use crate::encrypted::Padding;
-use crate::{AlgorithmIdentifier, EncryptOptions, Pbes2Parameters};
+use crate::encrypted::{Padding, SCRYPT};
+use crate::{AlgorithmIdentifier, EncryptOptions, Pbes2Parameters, ScryptParameters};
 
 /// `id-PBES2` (RFC 8018, appendix A.4).
 const PBES2: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.5.13");
@@ -172,6 +172,9 @@ pub enum EncryptionScheme {
     Pbes2(Pbes2Parameters),
     /// A PKCS #12 scheme over Triple DES.
     Pkcs12Pbe(Pkcs12PbeParameters),
+    /// PBES2 with scrypt in place of PBKDF2 (RFC 7914, section 7), as
+    /// `openssl pkcs8 -scrypt` writes it.
+    Scrypt(ScryptParameters),
 }
 
 impl EncryptionScheme {
@@ -188,6 +191,15 @@ impl EncryptionScheme {
     /// an iteration count of 0 or above 2^31 − 1 among them; and
     /// [`Error::Der`] for parameters that are not DER.
     pub fn from_algorithm(algorithm: &AlgorithmIdentifier<'_>) -> Result<Self, Error> {
+        Self::decode_at(algorithm, &Reader::new(&[]))
+    }
+
+    /// [`EncryptionScheme::from_algorithm`] with PBES2's parameters read
+    /// one level below `depth`, the nesting of the file around them.
+    pub(crate) fn decode_at(
+        algorithm: &AlgorithmIdentifier<'_>,
+        depth: &Reader<'_>,
+    ) -> Result<Self, Error> {
         let oid = algorithm.oid();
         if let Some(name) = legacy_name(oid) {
             return Err(Error::LegacyAlgorithm(name));
@@ -196,7 +208,12 @@ impl EncryptionScheme {
             if let Some(name) = pbes2_cipher(algorithm).and_then(|cipher| legacy_name(&cipher)) {
                 return Err(Error::LegacyAlgorithm(name));
             }
-            return Pbes2Parameters::from_algorithm(algorithm)
+            if pbes2_kdf(algorithm).as_ref() == Some(&SCRYPT) {
+                return ScryptParameters::decode(algorithm, depth)
+                    .map(Self::Scrypt)
+                    .map_err(Error::from);
+            }
+            return Pbes2Parameters::decode(algorithm, depth)
                 .map(Self::Pbes2)
                 .map_err(Error::from);
         }
@@ -220,11 +237,13 @@ impl EncryptionScheme {
         }))
     }
 
-    /// The iteration count of the key derivation.
+    /// The iteration count of the key derivation; 1 for scrypt, which
+    /// counts its cost otherwise.
     pub fn iterations(&self) -> NonZeroU32 {
         match self {
             Self::Pbes2(parameters) => parameters.iterations,
             Self::Pkcs12Pbe(parameters) => parameters.iterations,
+            Self::Scrypt(_) => NonZeroU32::MIN,
         }
     }
 
@@ -232,6 +251,7 @@ impl EncryptionScheme {
     pub fn encode(&self, writer: &mut Writer) {
         match self {
             Self::Pbes2(parameters) => parameters.encode(writer),
+            Self::Scrypt(parameters) => parameters.encode(writer),
             Self::Pkcs12Pbe(parameters) => writer.sequence(|w| {
                 w.write(&parameters.cipher.oid());
                 w.sequence(|w| {
@@ -250,12 +270,16 @@ impl EncryptionScheme {
     }
 
     /// Refuses what [`EncryptionScheme::decrypt`] cannot decrypt, before
-    /// anything is derived: more than `max_iterations` iterations, and a
-    /// ciphertext that is not a whole, nonzero number of the cipher's
-    /// blocks, which a wrong password cannot give.
+    /// anything is derived: more than `max_iterations` iterations, scrypt's
+    /// cost over OpenSSL's default limits, and a ciphertext that is not a
+    /// whole, nonzero number of the cipher's blocks, which a wrong password
+    /// cannot give.
     pub(crate) fn check(&self, ciphertext: &[u8], max_iterations: u32) -> Result<(), Error> {
         match self {
             Self::Pbes2(parameters) => Ok(parameters.check(ciphertext, max_iterations)?),
+            Self::Scrypt(parameters) => {
+                Ok(parameters.check(ciphertext, &scrypt::Limits::default())?)
+            }
             Self::Pkcs12Pbe(parameters) if parameters.iterations.get() > max_iterations => {
                 Err(Error::TooManyIterations)
             }
@@ -282,6 +306,11 @@ impl EncryptionScheme {
     ) -> (Zeroizing<Vec<u8>>, Padding) {
         match self {
             Self::Pbes2(parameters) => parameters.decrypt(ciphertext, password.unwrap_or_default()),
+            Self::Scrypt(parameters) => parameters.decrypt(
+                ciphertext,
+                password.unwrap_or_default(),
+                &scrypt::Limits::default(),
+            ),
             Self::Pkcs12Pbe(parameters) => {
                 let decrypted = parameters.decrypt(ciphertext, password);
                 wipe_stack();
@@ -301,6 +330,9 @@ impl EncryptionScheme {
             Self::Pbes2(parameters) => {
                 Ok(parameters.encrypt(plaintext, password.unwrap_or_default())?)
             }
+            Self::Scrypt(parameters) => {
+                Ok(parameters.encrypt(plaintext, password.unwrap_or_default())?)
+            }
             Self::Pkcs12Pbe(parameters) => {
                 let encrypted = parameters.encrypt(plaintext, password);
                 wipe_stack();
@@ -315,6 +347,13 @@ fn pbes2_cipher(algorithm: &AlgorithmIdentifier<'_>) -> Option<ObjectIdentifier>
     let mut outer = Reader::new(algorithm.parameters()?);
     let mut fields = outer.read_sequence().ok()?;
     AlgorithmIdentifier::decode(&mut fields).ok()?;
+    Some(AlgorithmIdentifier::decode(&mut fields).ok()?.oid().clone())
+}
+
+/// The key derivation's OID inside PBES2-params, if they parse that far.
+fn pbes2_kdf(algorithm: &AlgorithmIdentifier<'_>) -> Option<ObjectIdentifier> {
+    let mut outer = Reader::new(algorithm.parameters()?);
+    let mut fields = outer.read_sequence().ok()?;
     Some(AlgorithmIdentifier::decode(&mut fields).ok()?.oid().clone())
 }
 

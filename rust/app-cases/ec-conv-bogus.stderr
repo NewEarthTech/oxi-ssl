@@ -1,0 +1,6 @@
+ec: Value must be one of:
+	uncompressed
+	compressed
+	hybrid
+ec: Use -help for summary.
+[..]

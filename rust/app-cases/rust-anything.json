@@ -937,6 +937,57 @@
     "dhparam-two-blocks": [
       "stderr"
     ],
+    "ec-check-pubin": [
+      "stderr"
+    ],
+    "ec-cipher-bogus": [
+      "stderr"
+    ],
+    "ec-cipher-des": [
+      "stderr"
+    ],
+    "ec-cipher-rc4": [
+      "stderr"
+    ],
+    "ec-unknown": [
+      "stderr"
+    ],
+    "ecparam-genkey-no-name": [
+      "stderr"
+    ],
+    "ecparam-in-missing": [
+      "stderr"
+    ],
+    "ecparam-name-bogus": [
+      "stderr"
+    ],
+    "ecparam-name-ed25519": [
+      "stderr"
+    ],
+    "ecparam-name-lower-p-256": [
+      "stderr"
+    ],
+    "ecparam-name-oid": [
+      "stderr"
+    ],
+    "ecparam-no-name": [
+      "stderr"
+    ],
+    "ecparam-out-folder": [
+      "stderr"
+    ],
+    "ecparam-propquery-fips": [
+      "stderr"
+    ],
+    "ecparam-provider-base": [
+      "stderr"
+    ],
+    "ecparam-rand-missing": [
+      "stderr"
+    ],
+    "ecparam-writerand": [
+      "stderr"
+    ],
     "enc-aes-128-cbc-d-s": [
       "stderr"
     ],
@@ -1496,6 +1547,33 @@
       "stderr"
     ],
     "genpkey-x25519-seed": [
+      "stderr"
+    ],
+    "genrsa-bits-small": [
+      "stderr"
+    ],
+    "genrsa-cipher-bogus": [
+      "stderr"
+    ],
+    "genrsa-primes-1": [
+      "stderr"
+    ],
+    "genrsa-primes-3": [
+      "stderr"
+    ],
+    "genrsa-propquery-fips": [
+      "stderr"
+    ],
+    "genrsa-provider-base": [
+      "stderr"
+    ],
+    "genrsa-rand-missing": [
+      "stderr"
+    ],
+    "genrsa-unknown": [
+      "stderr"
+    ],
+    "genrsa-writerand": [
       "stderr"
     ],
     "kdf-argon2-iter-0": [
@@ -2479,6 +2557,102 @@
     "pkcs7-not-pem": [
       "stderr"
     ],
+    "pkcs8-enc-der-as-any": [
+      "stderr"
+    ],
+    "pkcs8-enc-iter-over": [
+      "stderr"
+    ],
+    "pkcs8-enc-wrong": [
+      "stderr"
+    ],
+    "pkcs8-folder": [
+      "stderr"
+    ],
+    "pkcs8-garbage": [
+      "stderr"
+    ],
+    "pkcs8-garbage-enc": [
+      "stderr"
+    ],
+    "pkcs8-missing": [
+      "stderr"
+    ],
+    "pkcs8-nocrypt-encrypted-file": [
+      "stderr"
+    ],
+    "pkcs8-nocrypt-sec1-file": [
+      "stderr"
+    ],
+    "pkcs8-p8-3des-wrong": [
+      "stderr"
+    ],
+    "pkcs8-p8-md5des": [
+      "stderr"
+    ],
+    "pkcs8-p8-scrypt-wrong": [
+      "stderr"
+    ],
+    "pkcs8-plain-no-nocrypt": [
+      "stderr"
+    ],
+    "pkcs8-scrypt-n-3": [
+      "stderr"
+    ],
+    "pkcs8-scrypt-n-huge": [
+      "stderr"
+    ],
+    "pkcs8-topk8-missing": [
+      "stderr"
+    ],
+    "pkcs8-topk8-pub": [
+      "stderr"
+    ],
+    "pkcs8-trad-file": [
+      "stderr"
+    ],
+    "pkcs8-v1-aes-128-cbc": [
+      "stderr"
+    ],
+    "pkcs8-v1-pbe-md2-des": [
+      "stderr"
+    ],
+    "pkcs8-v1-pbe-md5-des": [
+      "stderr"
+    ],
+    "pkcs8-v1-pbe-md5-rc2-64": [
+      "stderr"
+    ],
+    "pkcs8-v1-pbe-sha1-des": [
+      "stderr"
+    ],
+    "pkcs8-v1-pbe-sha1-rc2-128": [
+      "stderr"
+    ],
+    "pkcs8-v1-pbe-sha1-rc2-40": [
+      "stderr"
+    ],
+    "pkcs8-v1-pbe-sha1-rc4-128": [
+      "stderr"
+    ],
+    "pkcs8-v1-pbe-sha1-rc4-40": [
+      "stderr"
+    ],
+    "pkcs8-v1-pbewithmd5anddes-cbc": [
+      "stderr"
+    ],
+    "pkcs8-v2-aes-128-cbc-cts": [
+      "stderr"
+    ],
+    "pkcs8-v2-aes-128-ctr": [
+      "stderr"
+    ],
+    "pkcs8-v2-chacha20": [
+      "stderr"
+    ],
+    "pkcs8-v2-des-ede-cbc": [
+      "stderr"
+    ],
     "pkey-cipher-id-name": [
       "stderr"
     ],
@@ -2617,6 +2791,33 @@
     "pkey-rsapublickey-out": [
       "stderr"
     ],
+    "pkey-trad-badiv": [
+      "stderr"
+    ],
+    "pkey-trad-badpad": [
+      "stderr"
+    ],
+    "pkey-trad-bogus": [
+      "stderr"
+    ],
+    "pkey-trad-noproc": [
+      "stderr"
+    ],
+    "pkey-trad-plain": [
+      "stderr"
+    ],
+    "pkey-trad-short": [
+      "stderr"
+    ],
+    "pkey-trad-wrong-pass": [
+      "stderr"
+    ],
+    "pkey-trad-wrong-pass-ctr": [
+      "stderr"
+    ],
+    "pkey-trad-wrong-pass-rsa": [
+      "stderr"
+    ],
     "pkey-traditional": [
       "stderr"
     ],
@@ -2629,6 +2830,15 @@
     "pkeyparam-check-invalid": [
       "stderr"
     ],
+    "pkeyparam-ec-bad-oid": [
+      "stderr"
+    ],
+    "pkeyparam-ec-der": [
+      "stderr"
+    ],
+    "pkeyparam-ec-key": [
+      "stderr"
+    ],
     "pkeyparam-garbage": [
       "stderr"
     ],
@@ -2639,6 +2849,9 @@
       "stderr"
     ],
     "pkeyparam-missing-out-dir": [
+      "stderr"
+    ],
+    "pkeyparam-provider-base": [
       "stderr"
     ],
     "pkeyparam-public-key-file": [
@@ -3477,6 +3690,30 @@
       "stderr"
     ],
     "req-x509-verify": [
+      "stderr"
+    ],
+    "rsa-der-inform-pem-file": [
+      "stderr"
+    ],
+    "rsa-enc-pkcs8-wrong": [
+      "stderr"
+    ],
+    "rsa-folder": [
+      "stderr"
+    ],
+    "rsa-msblob-in-pem": [
+      "stderr"
+    ],
+    "rsa-pvk-default": [
+      "stderr"
+    ],
+    "rsa-pvk-strong": [
+      "stderr"
+    ],
+    "rsa-pvk-weak": [
+      "stderr"
+    ],
+    "rsa-trad-wrong-pass": [
       "stderr"
     ],
     "s-client-cafile-before-keylog": [
@@ -10623,6 +10860,535 @@
     "list-cipher-camellia-128-cbc-cts",
     "list-cipher-chacha20-poly1305",
     "list-tls1-2-alone",
-    "ocsp-md5-certid"
+    "ocsp-md5-certid",
+    "rsa-help",
+    "rsa-pkcs8",
+    "rsa-trad-in",
+    "rsa-der-in",
+    "rsa-trad-der-in",
+    "rsa-any-in",
+    "rsa-pem-inform-der-file",
+    "rsa-der-inform-pem-file",
+    "rsa-stdin",
+    "rsa-out-der",
+    "rsa-traditional",
+    "rsa-traditional-der",
+    "rsa-pubout",
+    "rsa-pubout-der",
+    "rsa-rsapublickey-out",
+    "rsa-rsapublickey-out-der",
+    "rsa-pubin",
+    "rsa-pubin-der",
+    "rsa-pubin-private-file",
+    "rsa-pubin-pkcs1-file",
+    "rsa-rsapublickey-in",
+    "rsa-rsapublickey-in-der",
+    "rsa-rsapublickey-in-spki",
+    "rsa-rsapublickey-in-out",
+    "rsa-pubin-rsapublickey-out",
+    "rsa-pubin-pubout",
+    "rsa-text",
+    "rsa-text-noout",
+    "rsa-text-pubin",
+    "rsa-text-pubout",
+    "rsa-text-der",
+    "rsa-modulus",
+    "rsa-modulus-out",
+    "rsa-modulus-pubin",
+    "rsa-modulus-text",
+    "rsa-check",
+    "rsa-check-out",
+    "rsa-check-text",
+    "rsa-check-pubin",
+    "rsa-noout",
+    "rsa-noout-out",
+    "rsa-out-file",
+    "rsa-out-dash",
+    "rsa-out-folder",
+    "rsa-msblob-out",
+    "rsa-msblob-pubout",
+    "rsa-msblob-in",
+    "rsa-msblob-in-pubin",
+    "rsa-msblob-pub-as-private",
+    "rsa-msblob-private-as-pub",
+    "rsa-msblob-in-pem",
+    "rsa-msblob-any-in",
+    "rsa-msblob-text",
+    "rsa-pvk-none",
+    "rsa-pvk-strong",
+    "rsa-pvk-weak",
+    "rsa-pvk-default",
+    "rsa-pvk-pubout",
+    "rsa-pvk-in",
+    "rsa-pvk-in-any",
+    "rsa-pvk-in-pubin",
+    "rsa-pvk-none-text",
+    "rsa-pvk-flags-pem",
+    "rsa-p12-in",
+    "rsa-bad-inform",
+    "rsa-bad-outform",
+    "rsa-ec-key",
+    "rsa-ec-key-pubin",
+    "rsa-pss-key",
+    "rsa-pss-key-text",
+    "rsa-pss-key-pubout",
+    "rsa-ed25519-key",
+    "rsa-missing",
+    "rsa-garbage",
+    "rsa-garbage-pubin",
+    "rsa-folder",
+    "rsa-empty-stdin",
+    "rsa-extra",
+    "rsa-unknown",
+    "rsa-two-ciphers",
+    "rsa-cipher-and-extra",
+    "rsa-in-no-value",
+    "rsa-passout-no-cipher",
+    "rsa-cipher-pubout",
+    "rsa-cipher-traditional-der",
+    "rsa-cipher-msblob",
+    "rsa-cipher-bad-passout",
+    "rsa-bad-passin",
+    "rsa-cipher-aes128",
+    "rsa-cipher-aes-256-cbc",
+    "rsa-cipher-aes-192-cbc",
+    "rsa-cipher-des3",
+    "rsa-cipher-des-ede3-cbc",
+    "rsa-cipher-des-ede-cbc",
+    "rsa-cipher-aes-128-ctr",
+    "rsa-cipher-aes-256-ofb",
+    "rsa-cipher-aes-128-cfb",
+    "rsa-cipher-aes-192-cfb8",
+    "rsa-cipher-aes-256-cfb1",
+    "rsa-cipher-aria256",
+    "rsa-cipher-aria-128-ctr",
+    "rsa-cipher-camellia128",
+    "rsa-cipher-camellia-256-cfb",
+    "rsa-cipher-chacha20",
+    "rsa-cipher-des-ede3-cfb",
+    "rsa-cipher-des-ede-ofb",
+    "rsa-cipher-aes-128-cbc-cts",
+    "rsa-cipher-camellia-128-cbc-cts",
+    "rsa-cipher-id-aes128-wrap-pad",
+    "rsa-cipher-aes-128-ecb",
+    "rsa-cipher-des-ede3",
+    "rsa-cipher-aes-128-gcm",
+    "rsa-cipher-chacha20-poly1305",
+    "rsa-cipher-aes-128-xts",
+    "rsa-cipher-aes-128-wrap",
+    "rsa-cipher-des",
+    "rsa-cipher-rc4",
+    "rsa-cipher-sm4-cbc",
+    "rsa-cipher-bogus",
+    "rsa-cipher-2-16-840-1-101-3-4-1-2",
+    "rsa-trad-aes-256-cbc",
+    "rsa-trad-des-ede3-cbc",
+    "rsa-trad-wrong-pass",
+    "rsa-trad-passin-file",
+    "rsa-trad-passin-env",
+    "rsa-enc-pkcs8",
+    "rsa-enc-pkcs8-wrong",
+    "rsa-p8-2des",
+    "rsa-provider-default",
+    "rsa-provider-base",
+    "rsa-provider-path",
+    "rsa-propquery-empty",
+    "rsa-propquery-fips",
+    "rsa-provparam",
+    "rsa-provparam-bad",
+    "rsa-pubout-traditional",
+    "rsa-pubin-traditional",
+    "ec-help",
+    "ec-p-256",
+    "ec-p-256-text",
+    "ec-p-384",
+    "ec-p-384-text",
+    "ec-p-521",
+    "ec-p-521-text",
+    "ec-sec1-in",
+    "ec-sec1-der-in",
+    "ec-pkcs8-der-in",
+    "ec-any-der-in",
+    "ec-stdin",
+    "ec-out-der",
+    "ec-text",
+    "ec-text-der",
+    "ec-text-pubin",
+    "ec-text-pubout",
+    "ec-text-no-public",
+    "ec-text-compressed",
+    "ec-param-out",
+    "ec-param-out-noout",
+    "ec-param-out-der",
+    "ec-param-out-text",
+    "ec-param-out-pubin",
+    "ec-param-out-pubout",
+    "ec-no-public",
+    "ec-no-public-der",
+    "ec-no-public-pubout",
+    "ec-no-public-reread",
+    "ec-pubout",
+    "ec-pubout-der",
+    "ec-pubin",
+    "ec-pubin-der",
+    "ec-pubin-private-file",
+    "ec-pubin-pubout",
+    "ec-conv-compressed",
+    "ec-conv-compressed-pubout",
+    "ec-conv-uncompressed",
+    "ec-conv-uncompressed-pubout",
+    "ec-conv-hybrid",
+    "ec-conv-hybrid-pubout",
+    "ec-conv-compressed-pkcs8",
+    "ec-conv-pubin",
+    "ec-conv-bogus",
+    "ec-param-enc-named",
+    "ec-param-enc-explicit-noout",
+    "ec-param-enc-bogus",
+    "ec-check",
+    "ec-check-out",
+    "ec-check-pubin",
+    "ec-noout",
+    "ec-out-file",
+    "ec-out-folder",
+    "ec-rsa-key",
+    "ec-rsa-key-text",
+    "ec-rsa-key-pubin",
+    "ec-ed25519-key",
+    "ec-x25519-key",
+    "ec-missing",
+    "ec-garbage",
+    "ec-empty-stdin",
+    "ec-extra",
+    "ec-unknown",
+    "ec-two-ciphers",
+    "ec-bad-outform",
+    "ec-p12-in",
+    "ec-passout-no-cipher",
+    "ec-cipher-pubout",
+    "ec-cipher-der",
+    "ec-cipher-param-out",
+    "ec-cipher-bad-passout",
+    "ec-cipher-aes128",
+    "ec-cipher-aes-256-cbc",
+    "ec-cipher-aes-192-cbc",
+    "ec-cipher-des3",
+    "ec-cipher-des-ede3-cbc",
+    "ec-cipher-des-ede-cbc",
+    "ec-cipher-aes-128-ctr",
+    "ec-cipher-aes-256-ofb",
+    "ec-cipher-aes-128-cfb",
+    "ec-cipher-aes-192-cfb8",
+    "ec-cipher-aes-256-cfb1",
+    "ec-cipher-aria256",
+    "ec-cipher-aria-128-ctr",
+    "ec-cipher-camellia128",
+    "ec-cipher-camellia-256-cfb",
+    "ec-cipher-chacha20",
+    "ec-cipher-des-ede3-cfb",
+    "ec-cipher-des-ede-ofb",
+    "ec-cipher-aes-128-cbc-cts",
+    "ec-cipher-camellia-128-cbc-cts",
+    "ec-cipher-id-aes128-wrap-pad",
+    "ec-cipher-aes-128-ecb",
+    "ec-cipher-des-ede3",
+    "ec-cipher-aes-128-gcm",
+    "ec-cipher-chacha20-poly1305",
+    "ec-cipher-aes-128-xts",
+    "ec-cipher-aes-128-wrap",
+    "ec-cipher-des",
+    "ec-cipher-rc4",
+    "ec-cipher-sm4-cbc",
+    "ec-cipher-bogus",
+    "ec-cipher-2-16-840-1-101-3-4-1-2",
+    "ec-trad-aes-128-cbc",
+    "ec-trad-aes-192-cbc",
+    "ec-trad-aes-256-cbc",
+    "ec-trad-aes-128-ctr",
+    "ec-trad-aes-192-ofb",
+    "ec-trad-aes-256-cfb",
+    "ec-trad-aes-128-cfb8",
+    "ec-trad-aes-256-cfb1",
+    "ec-trad-aria-128-cbc",
+    "ec-trad-aria-192-ctr",
+    "ec-trad-aria-256-ofb",
+    "ec-trad-aria-128-cfb",
+    "ec-trad-aria-192-cfb8",
+    "ec-trad-aria-256-cfb1",
+    "ec-trad-camellia-128-cbc",
+    "ec-trad-camellia-192-ctr",
+    "ec-trad-camellia-256-ofb",
+    "ec-trad-camellia-128-cfb",
+    "ec-trad-camellia-192-cfb8",
+    "ec-trad-camellia-256-cfb1",
+    "ec-trad-des-ede3-cbc",
+    "ec-trad-des-ede3-cfb",
+    "ec-trad-des-ede3-ofb",
+    "ec-trad-des-ede3-cfb8",
+    "ec-trad-des-ede3-cfb1",
+    "ec-trad-des-ede-cbc",
+    "ec-trad-des-ede-cfb",
+    "ec-trad-des-ede-ofb",
+    "ec-trad-chacha20",
+    "ec-trad-lower",
+    "ec-trad-pubin",
+    "ec-trad-der",
+    "ec-trad-text",
+    "ec-trad-passin-fd0",
+    "ec-enc-pkcs8",
+    "ec-p8-3des",
+    "ec-p8-scrypt",
+    "ec-provider-default",
+    "ec-provider-path",
+    "ec-propquery-empty",
+    "ec-propquery-fips",
+    "ec-provparam",
+    "ec-provparam-bad",
+    "ecparam-help",
+    "ecparam-name-prime256v1",
+    "ecparam-name-p-256",
+    "ecparam-name-secp384r1",
+    "ecparam-name-p-384",
+    "ecparam-name-secp521r1",
+    "ecparam-name-p-521",
+    "ecparam-name-lower-p-256",
+    "ecparam-name-bogus",
+    "ecparam-name-ed25519",
+    "ecparam-name-oid",
+    "ecparam-text-p-256",
+    "ecparam-text-p-384",
+    "ecparam-text-p-521",
+    "ecparam-text-noout",
+    "ecparam-noout",
+    "ecparam-check",
+    "ecparam-check-noout",
+    "ecparam-check-named",
+    "ecparam-check-both",
+    "ecparam-outform-der",
+    "ecparam-out-file",
+    "ecparam-out-folder",
+    "ecparam-in",
+    "ecparam-in-text",
+    "ecparam-in-der",
+    "ecparam-in-der-as-pem",
+    "ecparam-in-check",
+    "ecparam-in-stdin",
+    "ecparam-in-garbage",
+    "ecparam-in-key",
+    "ecparam-in-sec1-key",
+    "ecparam-in-missing",
+    "ecparam-in-and-name",
+    "ecparam-no-name",
+    "ecparam-param-enc-named",
+    "ecparam-param-enc-bogus",
+    "ecparam-no-seed",
+    "ecparam-conv-compressed",
+    "ecparam-conv-uncompressed",
+    "ecparam-conv-hybrid",
+    "ecparam-conv-bogus",
+    "ecparam-genkey-devnull",
+    "ecparam-genkey-noout-devnull",
+    "ecparam-genkey-no-name",
+    "ecparam-genkey-der-devnull",
+    "ecparam-extra",
+    "ecparam-unknown",
+    "ecparam-bad-inform",
+    "ecparam-rand-missing",
+    "ecparam-writerand",
+    "ecparam-provider-default",
+    "ecparam-provider-base",
+    "ecparam-provider-path",
+    "ecparam-propquery-empty",
+    "ecparam-propquery-fips",
+    "ecparam-provparam",
+    "ecparam-provparam-bad",
+    "pkcs8-help",
+    "pkcs8-plain-no-nocrypt",
+    "pkcs8-nocrypt",
+    "pkcs8-nocrypt-der-in",
+    "pkcs8-nocrypt-der-out",
+    "pkcs8-nocrypt-traditional",
+    "pkcs8-nocrypt-traditional-rsa",
+    "pkcs8-nocrypt-traditional-der",
+    "pkcs8-nocrypt-traditional-ed25519",
+    "pkcs8-nocrypt-traditional-mlkem",
+    "pkcs8-nocrypt-sec1-file",
+    "pkcs8-nocrypt-encrypted-file",
+    "pkcs8-nocrypt-stdin",
+    "pkcs8-enc-der",
+    "pkcs8-enc-der-as-any",
+    "pkcs8-enc-pem",
+    "pkcs8-enc-ed25519",
+    "pkcs8-enc-traditional",
+    "pkcs8-enc-wrong",
+    "pkcs8-enc-passin-file",
+    "pkcs8-enc-stdin-pass",
+    "pkcs8-enc-iter600k",
+    "pkcs8-enc-iter-over",
+    "pkcs8-p8-3des",
+    "pkcs8-p8-3des-wrong",
+    "pkcs8-p8-2des",
+    "pkcs8-p8-scrypt",
+    "pkcs8-p8-scrypt-wrong",
+    "pkcs8-p8-sha512",
+    "pkcs8-p8-md5des",
+    "pkcs8-trad-file",
+    "pkcs8-topk8-nocrypt",
+    "pkcs8-topk8-nocrypt-pkcs8",
+    "pkcs8-topk8-nocrypt-trad-rsa",
+    "pkcs8-topk8-nocrypt-enc",
+    "pkcs8-topk8-nocrypt-trad-enc",
+    "pkcs8-topk8-nocrypt-traditional",
+    "pkcs8-topk8-nocrypt-passout",
+    "pkcs8-topk8-nocrypt-v2",
+    "pkcs8-topk8-msblob",
+    "pkcs8-topk8-pvk",
+    "pkcs8-topk8-missing",
+    "pkcs8-topk8-garbage",
+    "pkcs8-topk8-pub",
+    "pkcs8-missing",
+    "pkcs8-garbage",
+    "pkcs8-garbage-enc",
+    "pkcs8-folder",
+    "pkcs8-out-folder",
+    "pkcs8-out-file",
+    "pkcs8-extra",
+    "pkcs8-unknown",
+    "pkcs8-bad-inform",
+    "pkcs8-bad-outform",
+    "pkcs8-v1-pbe-md5-des",
+    "pkcs8-v1-pbe-sha1-rc4-128",
+    "pkcs8-v1-pbe-sha1-rc2-40",
+    "pkcs8-v1-pbewithmd5anddes-cbc",
+    "pkcs8-v1-pbe-sha1-des",
+    "pkcs8-v1-pbe-md2-des",
+    "pkcs8-v1-bogus",
+    "pkcs8-v1-aes-128-cbc",
+    "pkcs8-v1-pbe-sha1-rc2-128",
+    "pkcs8-v1-pbe-sha1-rc4-40",
+    "pkcs8-v1-pbe-md5-rc2-64",
+    "pkcs8-v2-des-cbc",
+    "pkcs8-v2-aes-128-ctr",
+    "pkcs8-v2-aes-128-gcm",
+    "pkcs8-v2-aes-128-xts",
+    "pkcs8-v2-bogus",
+    "pkcs8-v2-chacha20",
+    "pkcs8-v2-rc2-cbc",
+    "pkcs8-v2-des-ede-cbc",
+    "pkcs8-v2-aes-128-cbc-cts",
+    "pkcs8-v2prf-bogus",
+    "pkcs8-v2prf-sha256",
+    "pkcs8-v2prf-hmacwithsha3-256",
+    "pkcs8-v2prf-with-v1",
+    "pkcs8-iter-0",
+    "pkcs8-iter-minus1",
+    "pkcs8-iter-x",
+    "pkcs8-iter-2147483648",
+    "pkcs8-iter-1",
+    "pkcs8-saltlen-0",
+    "pkcs8-saltlen-minus1",
+    "pkcs8-saltlen-x",
+    "pkcs8-saltlen-1",
+    "pkcs8-scrypt-n-bad",
+    "pkcs8-scrypt-n-3",
+    "pkcs8-scrypt-r-0",
+    "pkcs8-scrypt-p-0",
+    "pkcs8-scrypt-n-huge",
+    "pkcs8-scrypt-n-without",
+    "pkcs8-scrypt-r-bad",
+    "pkcs8-scrypt-params-alone",
+    "pkcs8-topk8-devnull",
+    "pkcs8-topk8-v1-3des-devnull",
+    "pkcs8-topk8-bad-passout",
+    "pkcs8-noiter-devnull",
+    "pkcs8-provider-default",
+    "pkcs8-provider-base",
+    "pkcs8-provider-path",
+    "pkcs8-propquery-empty",
+    "pkcs8-propquery-fips",
+    "pkcs8-provparam",
+    "pkcs8-provparam-bad",
+    "genrsa-help",
+    "genrsa-devnull",
+    "genrsa-default-devnull",
+    "genrsa-quiet-devnull",
+    "genrsa-3-devnull",
+    "genrsa-f4-devnull",
+    "genrsa-upper-f4-devnull",
+    "genrsa-traditional-devnull",
+    "genrsa-cipher-devnull",
+    "genrsa-primes-2",
+    "genrsa-primes-3",
+    "genrsa-primes-1",
+    "genrsa-primes-0",
+    "genrsa-primes-bad",
+    "genrsa-bits-small",
+    "genrsa-bits-zero",
+    "genrsa-bits-negative",
+    "genrsa-bits-bad",
+    "genrsa-bits-huge",
+    "genrsa-two-bits",
+    "genrsa-unknown",
+    "genrsa-two-ciphers",
+    "genrsa-cipher-gcm",
+    "genrsa-cipher-bogus",
+    "genrsa-passout-no-cipher",
+    "genrsa-bad-passout",
+    "genrsa-out-folder",
+    "genrsa-rand-missing",
+    "genrsa-writerand",
+    "genrsa-provider-default",
+    "genrsa-provider-base",
+    "genrsa-provider-path",
+    "genrsa-propquery-empty",
+    "genrsa-propquery-fips",
+    "genrsa-provparam",
+    "genrsa-provparam-bad",
+    "pkeyparam-ec-p-256",
+    "pkeyparam-ec-p-256-text",
+    "pkeyparam-ec-p-384",
+    "pkeyparam-ec-p-384-text",
+    "pkeyparam-ec-p-521",
+    "pkeyparam-ec-p-521-text",
+    "pkeyparam-ec-check",
+    "pkeyparam-ec-check-text",
+    "pkeyparam-ec-stdin",
+    "pkeyparam-ec-der",
+    "pkeyparam-ec-key",
+    "pkeyparam-ec-out",
+    "pkeyparam-ec-then-dh",
+    "pkeyparam-ec-bad-oid",
+    "pkeyparam-provider-default",
+    "pkeyparam-provider-base",
+    "pkeyparam-provider-path",
+    "pkeyparam-propquery-empty",
+    "pkeyparam-propquery-fips",
+    "pkeyparam-provparam",
+    "pkeyparam-provparam-bad",
+    "pkey-trad-badpad",
+    "pkey-trad-short",
+    "pkey-trad-badiv",
+    "pkey-trad-bogus",
+    "pkey-trad-lower",
+    "pkey-trad-noproc",
+    "pkey-trad-plain",
+    "pkey-trad-wrong-pass",
+    "pkey-trad-wrong-pass-ctr",
+    "pkey-trad-wrong-pass-rsa",
+    "pkey-trad-aes-256-cbc",
+    "pkey-trad-camellia-192-ctr",
+    "pkey-trad-chacha20",
+    "pkey-trad-des-ede-cfb",
+    "pkey-trad-rsa",
+    "pkey-traditional-cipher-devnull",
+    "pkey-msblob",
+    "pkey-pvk",
+    "pkey-msblob-pubin",
+    "pkey-p12",
+    "pkey-p8-3des",
+    "pkey-p8-scrypt",
+    "pkeyparam-help",
+    "pkeyparam-ec",
+    "pkey-legacy-encrypted-in"
   ]
 }

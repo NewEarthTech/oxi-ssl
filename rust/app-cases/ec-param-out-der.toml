@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ec", "-in", "keys/P-256.pem", "-param_out", "-outform", "DER", "-out", "p.der"]
+status.code = 0
+fs.sandbox = true

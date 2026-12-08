@@ -6,22 +6,28 @@ mod crl;
 mod crl2pkcs7;
 mod dgst;
 mod dhparam;
+mod ec;
+mod ecparam;
 mod enc;
 mod genpkey;
+mod genrsa;
 mod help;
 mod kdf;
+mod key_cipher;
 mod list;
 mod mac;
 pub mod ocsp;
 mod params;
 mod pkcs12;
 mod pkcs7;
+mod pkcs8;
 mod pkey;
 mod pkeyparam;
 mod pkeyutl;
 mod rand;
 mod random;
 mod req;
+mod rsa;
 mod s_client;
 mod s_server;
 mod sess_id;
@@ -72,12 +78,24 @@ pub const STANDARD: &[Command] = &[
         run: dhparam::run,
     },
     Command {
+        name: "ec",
+        run: ec::run,
+    },
+    Command {
+        name: "ecparam",
+        run: ecparam::run,
+    },
+    Command {
         name: "enc",
         run: enc::run,
     },
     Command {
         name: "genpkey",
         run: genpkey::run,
+    },
+    Command {
+        name: "genrsa",
+        run: genrsa::run,
     },
     Command {
         name: "help",
@@ -108,6 +126,10 @@ pub const STANDARD: &[Command] = &[
         run: pkcs7::run,
     },
     Command {
+        name: "pkcs8",
+        run: pkcs8::run,
+    },
+    Command {
         name: "pkey",
         run: pkey::run,
     },
@@ -126,6 +148,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "req",
         run: req::run,
+    },
+    Command {
+        name: "rsa",
+        run: rsa::run,
     },
     Command {
         name: "s_client",
