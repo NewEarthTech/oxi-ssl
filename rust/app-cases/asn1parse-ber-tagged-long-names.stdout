@@ -1,0 +1,5 @@
+    0:d=0  hl=7 l=   0 cons: appl [ 1234567890 ]
+    7:d=0  hl=7 l=   1 prim: appl [ 1234567890 ]
+   15:d=0  hl=7 l=   3 cons: cont [ 1234567890 ]
+   22:d=1  hl=2 l=   1 prim: INTEGER           :01
+[..]

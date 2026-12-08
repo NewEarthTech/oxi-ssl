@@ -173,6 +173,10 @@
       "digest": "d15ed043830334022362eada9abb434946ae3d4e9e18a220779a33c832c30e72",
       "wild": []
     },
+    "asn1parse-ber-tagged-long-names": {
+      "digest": "0f2d138b309765a624517da493ca6dd4cb87d18f3095b7abf9dac9bbb9d1e24d",
+      "wild": []
+    },
     "asn1parse-ber-times": {
       "digest": "9d57b66fdd31c081e8ef4a9c36ac2422f27bbbbf63803fc86fcc2cb0e2e17e54",
       "wild": []
@@ -13169,6 +13173,10 @@
       "digest": "b50dd79ea0c97f3a792f5ad0b85ac88b5edbc54181d9177d51bcc881f4800a21",
       "wild": []
     },
+    "passwd-1-empty-password": {
+      "digest": "6e0d4fd77a4fd10b6eeabc20701b45a403635e2565865ad47223ead9d20ded2f",
+      "wild": []
+    },
     "passwd-1-salt-dollar": {
       "digest": "cc9809d6fa98035030fbd5a9176c86826964e85137451c930c493635a0345d96",
       "wild": []
@@ -13187,6 +13195,10 @@
     },
     "passwd-1-salt-space": {
       "digest": "09543da67597dd51f0c4344ee71f89b367e3583d3007f36e7133a8443155f816",
+      "wild": []
+    },
+    "passwd-5-empty-password": {
+      "digest": "fb99cfed1e9f00691124094e77956e0400155e1d3c6143c1c77f41ff172b48fd",
       "wild": []
     },
     "passwd-5-rounds-05000-x": {
@@ -13255,6 +13267,10 @@
     },
     "passwd-5-salt-space": {
       "digest": "64da2938397d82fb38862982bb42f938c90f45198171528437c81b912d56e538",
+      "wild": []
+    },
+    "passwd-6-empty-password-stdin": {
+      "digest": "eee3ecc1451d4e8cd8946f403bc3653483124fb0ee979b77a4dc87a57ef50fcd",
       "wild": []
     },
     "passwd-6-salt-dollar": {

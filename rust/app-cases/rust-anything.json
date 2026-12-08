@@ -10963,6 +10963,10 @@
     "rehash-ssl-cert-dir",
     "rehash-ssl-cert-dir-empty",
     "rehash-ssl-cert-dir-ignored",
-    "rehash-dashdash"
+    "rehash-dashdash",
+    "passwd-5-empty-password",
+    "passwd-6-empty-password-stdin",
+    "passwd-1-empty-password",
+    "asn1parse-ber-tagged-long-names"
   ]
 }

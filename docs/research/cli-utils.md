@@ -1,10 +1,10 @@
 # `asn1parse`, `passwd`, `prime`, and `rehash` as the oracles run them
 
-Black-box behavior of `openssl` 4.1.1 that the man pages do not spell out, found by running the binary, and where 3.5.10 differs. `oxi-ssl` follows 4.1.1 (ADR 0005). The corpus in `rust/app-cases/` records 338 command lines of these four commands; `pending.jsonl` holds 15 more with their reasons; `crates/oxi-ssl-conformance/tests/cli_utils.rs` checks against both oracles what no recording can hold: random salts and primes, links made before `rehash` runs, a folder nobody may write, and 400 BER inputs built at random from a fixed seed.
+Black-box behavior of `openssl` 4.1.1 that the man pages do not spell out, found by running the binary, and where 3.5.10 differs. `oxi-ssl` follows 4.1.1 (ADR 0005). The corpus in `rust/app-cases/` records 342 command lines of these four commands; `pending.jsonl` holds 15 more with their reasons; `crates/oxi-ssl-conformance/tests/cli_utils.rs` checks against both oracles what no recording can hold: random salts and primes, links made before `rehash` runs, a folder nobody may write, and 400 BER inputs built at random from a fixed seed.
 
 ## Differences between 3.5.10 and 4.1.1
 
-Running the 338 corpus lines with the 3.5.10 binary differs on 14, all of them `prime -in`, `prime` values that do not parse, and one `rehash` warning, and `prime -help` differs too:
+Running the first 338 of those lines with the 3.5.10 binary differs on 14, all of them `prime -in`, `prime` values that do not parse, and one `rehash` warning, and `prime -help` differs too:
 
 | 4.1.1 | 3.5.10 | Command |
 |---|---|---|
@@ -88,6 +88,13 @@ The generator is the one the x509v3 `ASN1:` values use (`crates/oxi-ssl-cli/src/
 - The links are made in the oracle's table order: by `(hash + 1 for a CRL) mod 257`, the hash added last first, each hash's files in the order read. `-compat` adds each file under its old hash, then its new one, and warns of a duplicate under each.
 - Existing links: a symbolic link named eight hex digits in any case, a dot, `r` or `R` for a CRL, and anything `strtoul` reads whole in base 10, kept as 16 bits (`.-1` is 65535, `.` is 0), joins its hash by the name it points to; links to one name under one hash merge, keeping the lowest number. A link whose number is below the count of files under its hash keeps it and prints as `link`, even if it points to no file; a file a link points to takes that link's number if it may keep it, and every other file the lowest free number. A link that keeps no number and points to no file is removed, unless `-n`, and its name printed in lower case, so `ABCDEF01.0` prints as removed and stays. A file's own link that keeps no number stays untouched. A regular file in the way of a new link is replaced.
 - Outside Unix oxi-ssl makes no links and says `rehash: symbolic links are not available on this platform`, exit 1, so every corpus case that rehashes a folder runs on Unix only (`platforms.jsonl`). The oracle on such a platform was not available to compare.
+
+## Evidence
+
+- The corpus: 342 lines of the four commands replay against oxi-ssl with the rest of the corpus (`cargo test -p oxi-ssl-cli --test corpus`).
+- asn1parse against 4.1.1, run outside the repository while it was built: 1,145 hand-picked lines (every universal type, BER of each odd kind, `-strparse`, `-offset`, `-length`, `-out`, every input format, `-genstr`, `-genconf`, `-oid` files, nesting depth) agree but for the six generator lines now pending; 172 `-item` lines over the fixtures' certificates, CRLs, and CMS messages all agree; 13,500 random BER inputs with random options, mutated fixture DER among them, all agree. `cli_utils.rs` keeps 400 of the random ones, from a fixed seed, against both oracles.
+- rehash: 91 scenarios run with both binaries over the same folders, their links compared by name and target, agree but for `-help`; ten of them, the links made before the run, stay in `cli_utils.rs` against both oracles.
+- Fuzzing, 60 CPU seconds each: `asn1parse` 120,063 runs, `passwd` 2,307, no crash.
 
 ## Measured
 
