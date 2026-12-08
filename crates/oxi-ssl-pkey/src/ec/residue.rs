@@ -6,6 +6,11 @@
 //! loop bound depends on a value. Selections go through `subtle`. The two
 //! exceptions are [`Residue::pow_public`], whose exponent is a public
 //! constant, and [`Residue::invert_public`], which takes only public values.
+//!
+//! A modulus may keep its residues loosely reduced, anywhere below
+//! `2^(64 N)`, with arithmetic of its own ([`Modulus::add`] and the rest);
+//! every comparison and every output then reduces them first
+//! ([`Modulus::canonicalize`]). P-256's field does (`p256`).
 
 use core::marker::PhantomData;
 
@@ -35,10 +40,70 @@ pub(crate) trait Modulus<const N: usize>: Copy + 'static {
     fn reduce_low(t: [u64; N]) -> [u64; N] {
         reduce_low::<Self, N>(t)
     }
+
+    /// `a + b`. The arithmetic below keeps residues in `[0, M)`; a modulus
+    /// that overrides it with looser bounds overrides
+    /// [`Modulus::canonicalize`] too.
+    #[inline(always)]
+    fn add(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
+        let (sum, carry) = add_limbs(a, b);
+        sub_if_at_least::<Self, N>(&sum, carry)
+    }
+
+    /// `a - b`.
+    #[inline(always)]
+    fn sub(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
+        let (difference, borrow) = sub_limbs(a, b);
+        let wrapped = Choice::from(u8::from(borrow));
+        let mut correction = [0; N];
+        for (c, &m) in correction.iter_mut().zip(&Self::M) {
+            *c = u64::conditional_select(&0, &m, wrapped);
+        }
+        add_limbs(&difference, &correction).0
+    }
+
+    /// `a 2^bits`, for `bits` from 1 to 3, by doubling.
+    #[inline(always)]
+    fn shl(a: &[u64; N], bits: u32) -> [u64; N] {
+        let mut x = *a;
+        for _ in 0..bits {
+            x = Self::add(&x, &x);
+        }
+        x
+    }
+
+    /// The Montgomery product `a b R^-1`.
+    #[inline(always)]
+    fn mul(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
+        mont_mul::<Self, N>(a, b)
+    }
+
+    /// The Montgomery square `a^2 R^-1`.
+    #[inline(always)]
+    fn square(a: &[u64; N]) -> [u64; N] {
+        mont_square::<Self, N>(a)
+    }
+
+    /// `a^(M - 2)`, the inverse by Fermat's little theorem, by sliding
+    /// windows ([`Residue::pow_public`]); a prime with a short addition
+    /// chain for `M - 2` overrides it. Zero maps to zero.
+    fn invert(a: &[u64; N]) -> [u64; N] {
+        Residue::<Self, N>::from_montgomery(*a)
+            .pow_public(&Self::M_MINUS_2)
+            .limbs
+    }
+
+    /// The residue in `[0, M)` equal to `x`, for limbs the arithmetic above
+    /// returned.
+    #[inline(always)]
+    fn canonicalize(x: &[u64; N]) -> [u64; N] {
+        *x
+    }
 }
 
-/// A value modulo `M`, kept in Montgomery form (`a R mod M`) and always fully
-/// reduced into `[0, M)`.
+/// A value modulo `M`, kept in Montgomery form (`a R mod M`), in `[0, M)`
+/// unless the modulus keeps its residues loosely reduced
+/// ([`Modulus::canonicalize`]).
 pub(crate) struct Residue<M, const N: usize> {
     limbs: [u64; N],
     modulus: PhantomData<M>,
@@ -77,7 +142,7 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
 
     /// The canonical value in `[0, M)`, least significant limb first.
     pub(crate) fn canonical(&self) -> [u64; N] {
-        mont_mul::<M, N>(&self.limbs, &one())
+        mont_mul::<M, N>(&M::canonicalize(&self.limbs), &one())
     }
 
     /// Parses a big-endian integer of `bytes.len() <= 8 N` bytes. None when
@@ -114,7 +179,24 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
     }
 
     pub(crate) fn is_zero(&self) -> Choice {
-        self.limbs.ct_eq(&[0; N])
+        M::canonicalize(&self.limbs).ct_eq(&[0; N])
+    }
+
+    /// Whether the value is zero, in variable time, for public values: zero
+    /// is the limbs of 0 or, for a modulus whose residues stay below
+    /// `2^(64 N) < 2 M`, of `M`.
+    pub(crate) fn is_zero_vartime(&self) -> bool {
+        self.limbs == [0; N] || self.limbs == M::M
+    }
+
+    /// Whether the canonical value is above `(M - 1) / 2`.
+    pub(crate) fn is_above_half(&self) -> Choice {
+        let mut half = M::M;
+        shift_right(&mut half, false);
+        let mut value = self.canonical();
+        let above = is_below(&half, &value);
+        value.zeroize();
+        above
     }
 
     /// Whether the canonical value is odd.
@@ -125,24 +207,23 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
 
     #[inline(always)]
     pub(crate) fn add(&self, rhs: &Self) -> Self {
-        let (sum, carry) = add_limbs(&self.limbs, &rhs.limbs);
-        Self::from_montgomery(sub_if_at_least::<M, N>(&sum, carry))
+        Self::from_montgomery(M::add(&self.limbs, &rhs.limbs))
     }
 
     #[inline(always)]
     pub(crate) fn sub(&self, rhs: &Self) -> Self {
-        let (difference, borrow) = sub_limbs(&self.limbs, &rhs.limbs);
-        let wrapped = Choice::from(u8::from(borrow));
-        let mut correction = [0; N];
-        for (c, &m) in correction.iter_mut().zip(&M::M) {
-            *c = u64::conditional_select(&0, &m, wrapped);
-        }
-        Self::from_montgomery(add_limbs(&difference, &correction).0)
+        Self::from_montgomery(M::sub(&self.limbs, &rhs.limbs))
     }
 
     #[inline(always)]
     pub(crate) fn double(&self) -> Self {
-        self.add(self)
+        Self::from_montgomery(M::shl(&self.limbs, 1))
+    }
+
+    /// `2^bits self`, for `bits` from 1 to 3.
+    #[inline(always)]
+    pub(crate) fn mul_pow2(&self, bits: u32) -> Self {
+        Self::from_montgomery(M::shl(&self.limbs, bits))
     }
 
     pub(crate) fn neg(&self) -> Self {
@@ -151,12 +232,12 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
 
     #[inline(always)]
     pub(crate) fn mul(&self, rhs: &Self) -> Self {
-        Self::from_montgomery(mont_mul::<M, N>(&self.limbs, &rhs.limbs))
+        Self::from_montgomery(M::mul(&self.limbs, &rhs.limbs))
     }
 
     #[inline(always)]
     pub(crate) fn square(&self) -> Self {
-        Self::from_montgomery(mont_square::<M, N>(&self.limbs))
+        Self::from_montgomery(M::square(&self.limbs))
     }
 
     /// `self^exponent` by sliding windows of up to five bits over the odd
@@ -242,7 +323,17 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
     /// The inverse by Fermat's little theorem, `self^(M - 2)`. Zero maps to
     /// zero. Constant time in `self`.
     pub(crate) fn invert(&self) -> Self {
-        self.pow_public(&M::M_MINUS_2)
+        Self::from_montgomery(M::invert(&self.limbs))
+    }
+
+    /// ORs the limbs of `other` under `mask` into `self`: starting from
+    /// zero, with a mask of all ones for one entry of a table and zero for
+    /// the others, a read of that entry that reads them all.
+    #[inline(always)]
+    pub(crate) fn or_masked(&mut self, other: &Self, mask: u64) {
+        for (limb, &other) in self.limbs.iter_mut().zip(&other.limbs) {
+            *limb |= other & mask;
+        }
     }
 }
 
@@ -256,9 +347,9 @@ impl<M: Modulus<N>, const N: usize> ConditionallySelectable for Residue<M, N> {
     }
 }
 
-impl<M, const N: usize> ConstantTimeEq for Residue<M, N> {
+impl<M: Modulus<N>, const N: usize> ConstantTimeEq for Residue<M, N> {
     fn ct_eq(&self, other: &Self) -> Choice {
-        self.limbs.ct_eq(&other.limbs)
+        M::canonicalize(&self.limbs).ct_eq(&M::canonicalize(&other.limbs))
     }
 }
 
@@ -274,7 +365,7 @@ pub(crate) fn adc(a: u64, b: u64, carry: bool) -> (u64, bool) {
 }
 
 #[inline(always)]
-fn sbb(a: u64, b: u64, borrow: bool) -> (u64, bool) {
+pub(super) fn sbb(a: u64, b: u64, borrow: bool) -> (u64, bool) {
     a.borrowing_sub(b, borrow)
 }
 
@@ -369,7 +460,7 @@ fn limb<'a, const N: usize>(
 
 /// The full product `a b` as its low and high halves, row by row.
 #[inline(always)]
-fn mul_wide<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], [u64; N]) {
+pub(super) fn mul_wide<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], [u64; N]) {
     let (mut low, mut high) = ([0u64; N], [0u64; N]);
     for (i, &b_i) in b.iter().enumerate() {
         let mut carry = 0;
@@ -385,7 +476,7 @@ fn mul_wide<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], [u64; N]) 
 /// The full square `a^2`: each cross product `a_i a_j` with `i < j` once,
 /// doubled, plus the diagonal squares.
 #[inline(always)]
-fn square_wide<const N: usize>(a: &[u64; N]) -> ([u64; N], [u64; N]) {
+pub(super) fn square_wide<const N: usize>(a: &[u64; N]) -> ([u64; N], [u64; N]) {
     let (mut low, mut high) = ([0u64; N], [0u64; N]);
     for i in 0..N {
         let mut carry = 0;
@@ -455,7 +546,7 @@ fn read_be_bytes<const N: usize>(bytes: &[u8], limbs: &mut [u64; N]) {
 }
 
 /// Whether `x < m`, from the borrow of `x - m` alone.
-fn is_below<const N: usize>(x: &[u64; N], m: &[u64; N]) -> Choice {
+pub(super) fn is_below<const N: usize>(x: &[u64; N], m: &[u64; N]) -> Choice {
     let mut borrow = false;
     for (&x, &m) in x.iter().zip(m) {
         (_, borrow) = sbb(x, m, borrow);

@@ -31,27 +31,34 @@
 //!
 //! Field elements and scalars are Montgomery residues (Montgomery,
 //! "Modular multiplication without trial division", 1985); P-521's Mersenne
-//! prime reduces without multiplying. Points add by the complete formulas
-//! of Renes, Costello, and Batina ("Complete addition formulas for prime
-//! order elliptic curves", EUROCRYPT 2016, algorithms 4, 5, and 6); runs of
-//! doublings between additions use Jacobian coordinates (Hankerson,
+//! prime reduces without multiplying, and P-256's field keeps its residues
+//! below 2^256 rather than below p, folding a carry back in as
+//! `2^256 mod p` so that no operation needs a select (`p256`). Runs of
+//! doublings and most additions use Jacobian coordinates (Hankerson,
 //! Menezes, and Vanstone, "Guide to Elliptic Curve Cryptography", 2004,
-//! section 3.2.2), which is exception-free on a curve of prime order.
+//! section 3.2.2), whose addition is not complete; each use below rules out
+//! the cases it misses, and the rest add by the complete formulas of Renes,
+//! Costello, and Batina ("Complete addition formulas for prime order
+//! elliptic curves", EUROCRYPT 2016, algorithm 4).
 //!
 //! - `k G` (key generation, signing) uses the fixed-base comb of Lim and Lee
 //!   ("More flexible exponentiation with precomputation", CRYPTO 1994) over
 //!   signed 5-bit digits and a precomputed affine table, 13, 20, and 27 rows
 //!   of 16 points (13,312, 30,720, and 62,208 bytes), that
-//!   `scripts/ec-base-tables.py` writes: 15 doublings and one mixed addition
-//!   per digit.
+//!   `scripts/ec-base-tables.py` writes: 15 doublings and one mixed
+//!   addition per digit, on `min(k, n - k)`, which keeps the accumulator
+//!   from ever equalling plus or minus the entry it adds.
 //! - `d Q` (ECDH) uses signed 5-bit windows over a table of `1..=16` times
-//!   `Q`: five doublings and one addition per digit.
+//!   `Q`: five doublings and one addition per digit, the last addition by
+//!   the complete formulas.
 //! - `u1 G + u2 Q` (verification) interleaves width-5 NAFs in variable time,
 //!   inverts `s` by the binary extended Euclidean algorithm, and compares
 //!   `x mod n` with `r` in projective coordinates.
-//! - Inversion of a secret raises it to `m - 2` by sliding windows (Menezes,
-//!   van Oorschot, and Vanstone, "Handbook of Applied Cryptography", 1996,
-//!   algorithm 14.85), whose exponent is public.
+//! - Inversion of a secret raises it to `m - 2`, by an addition chain for
+//!   P-256's field and by sliding windows (Menezes, van Oorschot, and
+//!   Vanstone, "Handbook of Applied Cryptography", 1996, algorithm 14.85)
+//!   for the others, whose exponent is public; a P-256 nonce is inverted by
+//!   the constant-time divsteps of Bernstein and Yang (`safegcd`).
 //!
 //! # Side channels
 //!
@@ -70,17 +77,16 @@
 //!
 //! # Stack
 //!
-//! Every operation with a secret wipes the stack it used: 8192, 9728, and
+//! Every operation with a secret wipes the stack it used: 8192, 9856, and
 //! 13,312 bytes below the method's own frame for P-256, P-384, and P-521.
 //! The wipe writes all of that region, so it sets the least free stack a
-//! caller needs. On thumbv7em that is 8400, 9936, and 13,520 bytes: the
-//! wipe's frame, 8208, 9744, and 13,328 bytes with the registers it saves,
-//! under the largest method frame, the 192 bytes of `PrivateKey::from_bytes`
-//! and `PrivateKey::generate`. The computation itself takes at most 4980,
-//! 6292, and 10,468 bytes: deterministic signing for P-256 and P-384, ECDH
-//! for P-521. A task stack of 16,384 bytes leaves 2864 bytes for the
-//! caller's own frames on P-521; one of 8192 bytes is too small for any
-//! curve. A stack that is too small faults on a target with a guard region
+//! caller needs. On thumbv7em that is 8384, 10,048, and 13,504 bytes: the
+//! wipe's frame, 8208, 9872, and 13,328 bytes with the registers it saves,
+//! under the largest method frame, the 176 bytes of `PrivateKey::from_bytes`
+//! and `PrivateKey::generate`. The computation itself takes at most 6348,
+//! 7836, and 9468 bytes, in deterministic signing. A task stack of 16,384
+//! bytes leaves 2880 bytes for the caller's own frames on P-521; one of 8192
+//! bytes is too small for any curve. A stack that is too small faults on a target with a guard region
 //! and overwrites memory on one without.
 //!
 //! These are static bounds of the release build from
@@ -96,9 +102,11 @@ mod curves;
 mod der;
 mod ecdsa;
 mod keys;
+mod p256;
 mod point;
 mod residue;
 mod rfc6979;
+mod safegcd;
 mod secret;
 
 pub use ecdsa::Signature;
