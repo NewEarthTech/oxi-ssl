@@ -10,7 +10,7 @@
 
 use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::pkcs::{EncryptOptions, EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters};
-use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey};
+use oxi_ssl::pkcs::{KeyAlgorithm, PemCipher, PrivateKey};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
@@ -107,8 +107,22 @@ fn encrypt(
     })
 }
 
+/// The key's traditional form, SEC 1 for EC and PKCS#1 for RSA, in PEM
+/// under the traditional PEM encryption (`Proc-Type` and `DEK-Info`) with
+/// `cipher`, `passphrase`, and a fresh IV, in a buffer wiped on drop.
+/// `None` for a key with no traditional form or a generator that fails.
+pub fn encrypt_traditional(
+    key: &PrivateKey,
+    cipher: PemCipher,
+    passphrase: &[u8],
+) -> Option<Zeroizing<Vec<u8>>> {
+    key.to_encrypted_traditional_pem(cipher, passphrase, &mut SystemRng)
+        .ok()
+        .map(pem_bytes)
+}
+
 /// PEM text as bytes, moved rather than copied, so no copy is left behind.
-fn pem_bytes(mut pem: Zeroizing<String>) -> Zeroizing<Vec<u8>> {
+pub fn pem_bytes(mut pem: Zeroizing<String>) -> Zeroizing<Vec<u8>> {
     Zeroizing::new(std::mem::take(&mut *pem).into_bytes())
 }
 

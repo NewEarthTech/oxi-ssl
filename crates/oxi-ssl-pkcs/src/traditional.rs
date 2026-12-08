@@ -19,8 +19,8 @@ use core::fmt;
 
 use oxi_ssl_hash::{Md5, bytes_to_key};
 use oxi_ssl_symm::{
-    Aes, Aria, BlockCipher, Camellia, Cfb, Cfb1, Cfb8, ChaCha20, Ctr, DesEde, DesEde3, Ofb,
-    cbc_decrypt_in_place, cbc_encrypt_in_place,
+    Aes, Aria, BlockCipher, Camellia, Cfb, Cfb1, Cfb8, ChaCha20, Ctr, CtsMode, DesEde, DesEde3,
+    Ofb, cbc_cts_decrypt, cbc_cts_encrypt, cbc_decrypt_in_place, cbc_encrypt_in_place,
 };
 use zeroize::Zeroizing;
 
@@ -43,6 +43,9 @@ enum Family {
 enum Mode {
     /// CBC with the PKCS #7 padding.
     Cbc,
+    /// CBC with ciphertext stealing, CS1 as OpenSSL runs it by default:
+    /// no padding, and at least one block.
+    CbcCts,
     /// CTR over the whole 16-byte IV.
     Ctr,
     /// OFB.
@@ -86,11 +89,11 @@ const fn spec(
 }
 
 /// Every cipher the traditional PEM encryption runs here: AES, ARIA, and
-/// Camellia in CBC, CTR, OFB, CFB, CFB8, and CFB1; Triple DES with three
-/// keys in CBC, CFB, OFB, CFB8, and CFB1, and with two in CBC, CFB, and
-/// OFB; and ChaCha20. These are the ciphers of OpenSSL 4.1's default
-/// provider that take an IV and are neither authenticated nor XTS, less
-/// SM4, CBC-CTS, and the key wraps.
+/// Camellia in CBC, CTR, OFB, CFB, CFB8, and CFB1, and AES and Camellia in
+/// CBC-CTS; Triple DES with three keys in CBC, CFB, OFB, CFB8, and CFB1,
+/// and with two in CBC, CFB, and OFB; and ChaCha20. These are the ciphers
+/// of OpenSSL 4.1's default provider that take an IV and are neither
+/// authenticated nor XTS, less SM4 and the key wraps.
 const TABLE: &[Spec] = &[
     spec("AES-128-CBC", &["AES128"], Family::Aes, 16, Mode::Cbc),
     spec("AES-192-CBC", &["AES192"], Family::Aes, 24, Mode::Cbc),
@@ -110,6 +113,9 @@ const TABLE: &[Spec] = &[
     spec("AES-128-CFB1", &[], Family::Aes, 16, Mode::Cfb1),
     spec("AES-192-CFB1", &[], Family::Aes, 24, Mode::Cfb1),
     spec("AES-256-CFB1", &[], Family::Aes, 32, Mode::Cfb1),
+    spec("AES-128-CBC-CTS", &[], Family::Aes, 16, Mode::CbcCts),
+    spec("AES-192-CBC-CTS", &[], Family::Aes, 24, Mode::CbcCts),
+    spec("AES-256-CBC-CTS", &[], Family::Aes, 32, Mode::CbcCts),
     spec("ARIA-128-CBC", &["ARIA128"], Family::Aria, 16, Mode::Cbc),
     spec("ARIA-192-CBC", &["ARIA192"], Family::Aria, 24, Mode::Cbc),
     spec("ARIA-256-CBC", &["ARIA256"], Family::Aria, 32, Mode::Cbc),
@@ -164,6 +170,27 @@ const TABLE: &[Spec] = &[
     spec("CAMELLIA-128-CFB1", &[], Family::Camellia, 16, Mode::Cfb1),
     spec("CAMELLIA-192-CFB1", &[], Family::Camellia, 24, Mode::Cfb1),
     spec("CAMELLIA-256-CFB1", &[], Family::Camellia, 32, Mode::Cfb1),
+    spec(
+        "CAMELLIA-128-CBC-CTS",
+        &[],
+        Family::Camellia,
+        16,
+        Mode::CbcCts,
+    ),
+    spec(
+        "CAMELLIA-192-CBC-CTS",
+        &[],
+        Family::Camellia,
+        24,
+        Mode::CbcCts,
+    ),
+    spec(
+        "CAMELLIA-256-CBC-CTS",
+        &[],
+        Family::Camellia,
+        32,
+        Mode::CbcCts,
+    ),
     spec("DES-EDE3-CBC", &["DES3"], Family::DesEde3, 24, Mode::Cbc),
     spec("DES-EDE3-CFB", &[], Family::DesEde3, 24, Mode::Cfb),
     spec("DES-EDE3-OFB", &[], Family::DesEde3, 24, Mode::Ofb),
@@ -242,6 +269,13 @@ impl PemCipher {
     pub fn is_padded(self) -> bool {
         self.0.mode == Mode::Cbc
     }
+
+    /// Whether a block under this cipher is read. OpenSSL writes CBC-CTS
+    /// under a name its reader does not look up, so it reads none such, and
+    /// neither does oxi-ssl.
+    pub fn is_readable(self) -> bool {
+        self.0.mode != Mode::CbcCts
+    }
 }
 
 impl fmt::Debug for PemCipher {
@@ -275,7 +309,7 @@ impl DekInfo {
     ///
     /// [`Error::InvalidParameters`] when the headers are not those two or
     /// the IV is not hex enough, and [`Error::UnsupportedEncryption`] for a
-    /// cipher this module does not run.
+    /// cipher this module does not run or, as CBC-CTS, does not read.
     pub(crate) fn parse(headers: &[String]) -> Result<Self, Error> {
         let field = |line: Option<&String>, name: &str| -> Result<String, Error> {
             let line = line.ok_or(Error::InvalidParameters)?;
@@ -291,7 +325,9 @@ impl DekInfo {
         }
         let dek = field(headers.get(1), "DEK-Info")?;
         let (name, hex) = dek.split_once(',').ok_or(Error::InvalidParameters)?;
-        let cipher = PemCipher::from_name(name).ok_or(Error::UnsupportedEncryption)?;
+        let cipher = PemCipher::from_name(name)
+            .filter(|cipher| cipher.is_readable())
+            .ok_or(Error::UnsupportedEncryption)?;
         let digits = hex
             .as_bytes()
             .get(..2 * cipher.iv_len())
@@ -322,11 +358,15 @@ impl DekInfo {
     }
 
     /// Refuses, before anything is derived, a ciphertext the cipher cannot
-    /// have written: empty, or in CBC not whole blocks. A wrong passphrase
-    /// cannot give either.
+    /// have written: empty, in CBC not whole blocks, and in CBC-CTS shorter
+    /// than a block. A wrong passphrase cannot give any of them.
     pub(crate) fn check(&self, ciphertext: &[u8]) -> Result<(), Error> {
         let block = self.cipher.iv_len();
-        let whole = !self.cipher.is_padded() || ciphertext.len().is_multiple_of(block);
+        let whole = match self.cipher.0.mode {
+            Mode::Cbc => ciphertext.len().is_multiple_of(block),
+            Mode::CbcCts => ciphertext.len() >= block,
+            _ => true,
+        };
         if ciphertext.is_empty() || !whole {
             return Err(Error::DecryptionFailed);
         }
@@ -466,11 +506,18 @@ fn run16<C: BlockCipher>(
     let Ok(iv) = <&[u8; 16]>::try_from(iv) else {
         return;
     };
-    if mode == Mode::Ctr {
-        Ctr::new(cipher, iv).apply_keystream(buffer);
-        return;
+    match mode {
+        Mode::Ctr => Ctr::new(cipher, iv).apply_keystream(buffer),
+        // A buffer shorter than a block, which `DekInfo::check` and the
+        // DER's length rule out, is left as it is.
+        Mode::CbcCts if direction == Direction::Encrypt => {
+            let _ = cbc_cts_encrypt(cipher, iv, buffer, CtsMode::Cs1);
+        }
+        Mode::CbcCts => {
+            let _ = cbc_cts_decrypt(cipher, iv, buffer, CtsMode::Cs1);
+        }
+        _ => run_n(cipher, mode, iv, buffer, direction),
     }
-    run_n(cipher, mode, iv, buffer, direction);
 }
 
 /// An 8-byte block cipher in `mode` over `buffer`, from `iv`.
@@ -515,7 +562,7 @@ fn run_n<const N: usize, C: BlockCipher<N>>(
         Mode::Cfb8 => Cfb8::new(cipher, iv).decrypt(buffer),
         Mode::Cfb1 if encrypt => Cfb1::new(cipher, iv).encrypt(buffer),
         Mode::Cfb1 => Cfb1::new(cipher, iv).decrypt(buffer),
-        Mode::Ctr | Mode::Stream => {}
+        Mode::Ctr | Mode::CbcCts | Mode::Stream => {}
     }
 }
 
@@ -530,6 +577,15 @@ mod tests {
 
     fn headers(lines: &[&str]) -> Vec<String> {
         lines.iter().map(|line| (*line).to_string()).collect()
+    }
+
+    #[test]
+    fn cbc_cts_is_written_and_not_read() {
+        let refused = DekInfo::parse(&headers(&[
+            "Proc-Type: 4,ENCRYPTED",
+            "DEK-Info: AES-128-CBC-CTS,101112131415161718191A1B1C1D1E1F",
+        ]));
+        assert_eq!(refused.err(), Some(Error::UnsupportedEncryption));
     }
 
     #[test]

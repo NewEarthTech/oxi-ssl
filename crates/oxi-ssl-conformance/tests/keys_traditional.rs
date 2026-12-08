@@ -4,7 +4,8 @@
 //! - the traditional PEM encryption (`Proc-Type` and `DEK-Info`) under
 //!   every cipher of [`PemCipher`], for an EC key in SEC 1 and an RSA key in
 //!   PKCS#1: each oracle's file is read and written back byte for byte from
-//!   its own IV, and each file oxi-ssl writes the oracle reads;
+//!   its own IV, and each file oxi-ssl writes the oracle reads, but for
+//!   CBC-CTS, which the oracle writes and neither side reads;
 //! - encrypted PKCS#8 under the PKCS #12 schemes over Triple DES
 //!   (`pkcs8 -v1`) and PBES2 with scrypt (`pkcs8 -scrypt`), both ways;
 //! - RSA keys in Microsoft's PRIVATEKEYBLOB, PUBLICKEYBLOB, and PVK forms,
@@ -100,14 +101,20 @@ fn traditional_files_pass_both_ways_byte_for_byte() {
                     args.push("-traditional");
                 }
                 let theirs = String::from_utf8(stdout(&oracle, &dir, &args)).expect("PEM text");
-                let read = PrivateKey::from_encrypted_traditional_pem(theirs.as_bytes(), b"secret")
-                    .unwrap_or_else(|err| panic!("{} {cipher}: {err}", oracle.version));
-                assert_eq!(read.public_key(), public, "{cipher}");
-                assert_eq!(
-                    PrivateKey::from_encrypted_traditional_pem(theirs.as_bytes(), b"wrong").err(),
-                    Some(Error::DecryptionFailed),
-                    "{cipher}"
-                );
+                let read = PrivateKey::from_encrypted_traditional_pem(theirs.as_bytes(), b"secret");
+                if cipher.is_readable() {
+                    let read =
+                        read.unwrap_or_else(|err| panic!("{} {cipher}: {err}", oracle.version));
+                    assert_eq!(read.public_key(), public, "{cipher}");
+                    assert_eq!(
+                        PrivateKey::from_encrypted_traditional_pem(theirs.as_bytes(), b"wrong")
+                            .err(),
+                        Some(Error::DecryptionFailed),
+                        "{cipher}"
+                    );
+                } else {
+                    assert_eq!(read.err(), Some(Error::UnsupportedEncryption), "{cipher}");
+                }
                 let ours = key
                     .to_encrypted_traditional_pem_with_iv(cipher, b"secret", &dek_iv(&theirs))
                     .expect("writes");
@@ -116,12 +123,21 @@ fn traditional_files_pass_both_ways_byte_for_byte() {
                     .to_encrypted_traditional_pem(cipher, b"secret", &mut SystemRng)
                     .expect("writes");
                 write(&dir.join("ours.pem"), fresh.as_bytes());
-                let read_back = stdout(
+                let read_back = run(
                     &oracle,
                     &dir,
                     &["pkey", "-in", "ours.pem", "-passin", "pass:secret", "-pubout"],
                 );
-                assert_eq!(read_back, public.to_pem().into_bytes(), "{cipher}");
+                assert_eq!(
+                    read_back.status.success(),
+                    cipher.is_readable(),
+                    "{} {cipher}: {}",
+                    oracle.version,
+                    String::from_utf8_lossy(&read_back.stderr)
+                );
+                if cipher.is_readable() {
+                    assert_eq!(read_back.stdout, public.to_pem().into_bytes(), "{cipher}");
+                }
                 checked += 1;
             }
         }

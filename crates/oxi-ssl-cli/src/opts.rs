@@ -136,12 +136,14 @@ pub enum FileFormat {
     /// DER bytes only.
     Der,
     /// PKCS#12, base64, S/MIME, NSS, text, HTTP, or a name that starts with
-    /// `1`: formats the oracle takes for a key and reads one from as PEM or
-    /// DER, as with no format at all.
+    /// `1`: formats the oracle takes for a key and reads one from in any
+    /// form, as with no format at all.
     Any,
-    /// MSBLOB or PVK, Microsoft's key formats, which oxi-ssl does not read:
-    /// no file decodes in them.
-    Microsoft,
+    /// MSBLOB, any word starting with `m`: Microsoft's PUBLICKEYBLOB or
+    /// PRIVATEKEYBLOB.
+    Msblob,
+    /// PVK: Microsoft's private key file.
+    Pvk,
 }
 
 /// Why a value names no file format, which decides the oracle's message.
@@ -219,10 +221,10 @@ impl FileFormat {
         match value.first() {
             Some(b'd' | b'D') => Ok(Self::Der),
             Some(b's' | b'S' | b't' | b'T' | b'h' | b'H' | b'1') => Ok(Self::Any),
-            Some(b'm' | b'M') => Ok(Self::Microsoft),
+            Some(b'm' | b'M') => Ok(Self::Msblob),
             Some(b'p' | b'P') if exactly(&[b"p", b"pem"]) => Ok(Self::Pem),
             Some(b'p' | b'P') if exactly(&[b"p12", b"pkcs12"]) => Ok(Self::Any),
-            Some(b'p' | b'P') if exactly(&[b"pvk"]) => Ok(Self::Microsoft),
+            Some(b'p' | b'P') if exactly(&[b"pvk"]) => Ok(Self::Pvk),
             Some(b'b' | b'B') if exactly(&[b"b", b"b64", b"base64"]) => Ok(Self::Any),
             Some(b'b' | b'B') => Err(BadFormat::Silent),
             Some(b'n' | b'N') if exactly(&[b"nss"]) => Ok(Self::Any),
@@ -923,13 +925,13 @@ mod tests {
                 Ok(FileFormat::Any),
                 Err(BadFormat::Named),
                 Ok(FileFormat::Any),
-                Ok(FileFormat::Microsoft),
+                Ok(FileFormat::Pvk),
                 Err(BadFormat::Named),
                 Ok(FileFormat::Any),
                 Ok(FileFormat::Any),
                 Ok(FileFormat::Any),
                 Ok(FileFormat::Any),
-                Ok(FileFormat::Microsoft),
+                Ok(FileFormat::Msblob),
                 Ok(FileFormat::Any),
                 Err(BadFormat::Silent),
                 Ok(FileFormat::Any),
