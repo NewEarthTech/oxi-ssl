@@ -8,7 +8,7 @@ A gap is noticeable (ADR 0011) when OpenSSL is more than 1.5 times as fast at so
 
 - **Handshakes.** oxi-ssl spends less CPU per handshake than OpenSSL's `s_server` and `s_time` in 9 of the 12 role and configuration rows, post-quantum and classical, TLS 1.3 and 1.2, and the same (1.03 times) as a client with X25519MLKEM768 and an ML-DSA-65 certificate. A server with an RSA-2048 certificate, the one noticeable gap, took 1.52 and 1.98 times OpenSSL's CPU per handshake (TLS 1.3 and 1.2); after the RSA kernel work (rank 1, landed) it takes 1.34 and 1.42 over TCP at load 41 to 48, about 1.2 and 1.4 by the in-process speedup, so no handshake row is noticeably slower now. RSA-2048 signing is still 88 to 90% of that server's instructions, and TLS 1.2's figure sits close to the line.
 - **Bulk transfer.** This is the gap users feel most. Without AES-NI, which needs `unsafe`, AES-GCM records go 18 to 49 times slower than OpenSSL's; a 64 MiB download over TLS 1.3 with AES-256-GCM costs our client 20.7 CPU seconds per GiB where `openssl s_client` spends 2.2. ChaCha20-Poly1305, whose gap safe code can close, ran 8 to 23 times slower; since work item 4 it seals a 16 KiB record 2.7 to 3.5 times slower than OpenSSL in the default build and 1.5 to 1.8 times in the x86-64-v3 build (load 15 to 50), and sending 64 MiB over TLS costs our server 1.84 CPU seconds per GiB (1.26 in the x86-64-v3 build) against `openssl s_server`'s 1.48. The default build is limited to SSE2, and OpenSSL limited to SSE2 seals slower than it does (487 MB/s against 684). The two bulk prototypes below cut the download's CPU 3.9 times.
-- **Keys and signatures.** ML-KEM, ML-DSA, Ed25519, P-384, P-521, and scrypt are faster than OpenSSL. RSA's private-key operations (1.6 to 1.9 times), RSA-3072 and 4096 verification (1.4 to 1.7), ffdhe3072 agreement (1.5 to 1.6), P-256 (2.4 to 2.7), Ed448 (2.0 to 2.3), SLH-DSA's SHA2 sets (1.6 to 2.7, from SHA-NI), and X25519 agreement (1.6) are noticeably slower. RSA's other public-key operations and ffdhe2048, 4096, and 8192 agreement no longer are, and ffdhe6144 agreement and RSA key generation over many keys sit at the line (1.4 to 1.6 across sessions). The RSA and DH rows still over are within 1.06 to 1.25 of OpenSSL with AVX2, BMI2, and ADX masked, and those instructions make OpenSSL 1.24 to 1.58 times faster than that (the bignum row).
+- **Keys and signatures.** ML-KEM, ML-DSA, Ed25519, Ed448, X448, P-384, P-521, and scrypt are faster than OpenSSL. RSA's private-key operations (1.6 to 1.9 times), RSA-3072 and 4096 verification (1.4 to 1.7), ffdhe3072 agreement (1.5 to 1.6), and SLH-DSA's SHA2 sets (1.6 to 2.7, from SHA-NI) are noticeably slower. P-256 (1.04 to 1.24) and X25519 agreement (1.21), noticeably slower before the curve work (2.4 to 2.7 and 1.6), are not by the minimum of nine runs at load 12 to 19, but they sit closer to the line at higher load: three runs at load 14 to 20 read 1.82 for P-256 agreement and 1.53 for X25519. RSA's other public-key operations and ffdhe2048, 4096, and 8192 agreement no longer are, and ffdhe6144 agreement and RSA key generation over many keys sit at the line (1.4 to 1.6 across sessions). The RSA and DH rows still over are within 1.06 to 1.25 of OpenSSL with AVX2, BMI2, and ADX masked, and those instructions make OpenSSL 1.24 to 1.58 times faster than that (the bignum row).
 - **Command lines.** Short commands run faster, because our startup costs half of OpenSSL's. `dhparam 2048` now takes half of OpenSSL's time on average (10.5 s of CPU against 23.5 s), where it took 1.6 times. Three are noticeably slower: `enc -aes-256-cbc` of 64 MiB (2.9 s against 0.11 s), `dgst -sha256` of 64 MiB (0.72 s against 0.11 s), and signing with SLH-DSA-SHA2-128s (0.58 s against 0.26 s). `enc -chacha20` of 64 MiB was a fourth (0.26 s against 0.06 s) until work item 4 took it to 0.11 s.
 - **The x86-64-v3 build** is faster almost everywhere, by up to 1.5 times (SLH-DSA's SHA2 sets by 1.4 to 1.5, ML-KEM encapsulation by 1.4, SHA-256 by 1.2), and passes every test.
 
@@ -61,14 +61,14 @@ Time on a CPU per operation, minimum of three runs, against `openssl speed` with
 | RSA-2048 sign | 956 µs | 851 µs | 597 µs | 1.60 | 12.6–14.2 |
 | RSA-2048 verify | 20.5 µs | 19.3 µs | 17.0 µs | 1.20 | 12.6–14.2 |
 | RSA-2048 decrypt | 950 µs | 969 µs | 584 µs | 1.63 | 12.6–14.2 |
-| ECDSA P-256 sign | 60.0 µs | 52.9 µs | 25.0 µs | 2.40 | 21.6–32.5 |
-| ECDSA P-256 verify | 173 µs | 161 µs | 73.3 µs | 2.36 | 21.6–32.5 |
-| ECDH P-256 | 149 µs | 135 µs | 54.5 µs | 2.73 | 20.5–32.2 |
-| X25519 agreement | 59.5 µs | 54.1 µs | 37.0 µs | 1.61 | 22.3–30.2 |
-| Ed25519 sign | 23.9 µs | 20.7 µs | 59.2 µs | 0.40 | 20.5–31.4 |
-| Ed25519 verify | 57.7 µs | 53.9 µs | 141 µs | 0.41 | 20.5–31.4 |
-| Ed448 sign | 530 µs | 499 µs | 265 µs | 2.00 | 20.7–31.5 |
-| X448 agreement | 395 µs | 391 µs | 280 µs | 1.41 | 21.1–31.3 |
+| ECDSA P-256 sign | 20.5 µs | 19.9 µs | 16.7 µs | 1.23 | 12.0–18.6 |
+| ECDSA P-256 verify | 53.5 µs | 52.2 µs | 51.2 µs | 1.04 | 12.0–18.6 |
+| ECDH P-256 | 51.1 µs | 52.0 µs | 41.3 µs | 1.24 | 12.0–18.4 |
+| X25519 agreement | 34.9 µs | 34.4 µs | 28.8 µs | 1.21 | 11.9–18.1 |
+| Ed25519 sign | 16.1 µs | 15.2 µs | 38.0 µs | 0.42 | 15.4–17.4 |
+| Ed25519 verify | 38.3 µs | 39.3 µs | 94.3 µs | 0.41 | 15.4–17.4 |
+| Ed448 sign | 163 µs | 153 µs | 194 µs | 0.84 | 12.5–19.0 |
+| X448 agreement | 183 µs | 175 µs | 228 µs | 0.80 | 11.8–18.4 |
 | ffdhe2048 agreement | 351 µs | 321 µs | 272 µs | 1.29 | 10.5–16.4 |
 | ML-KEM-768 encapsulate | 26.5 µs | 19.4 µs | 44.7 µs | 0.59 | 26.0–33.0 |
 | ML-KEM-768 decapsulate | 43.6 µs | 33.7 µs | 66.3 µs | 0.66 | 26.0–33.0 |
@@ -126,9 +126,9 @@ Each label in the table's Limit column names what was measured. Instruction coun
 | AES-NI | The bitsliced AES computes four blocks per pass: 70 of AES-128-GCM's 119 instructions per byte, and 298 per byte in CBC encryption, which chains one block at a time. GHASH, from integer multiplications, is the other 42. OpenSSL's AES-128-GCM runs 3,048 MB/s, 577 with AES-NI and VAES masked, 280 with PCLMULQDQ masked too, and 264 with only SSE2; its CBC encryption runs 1,400 MB/s, and 376 without AES-NI. | AES-NI and PCLMULQDQ are not. The 280 MB/s path uses byte shuffles (SSSE3 `pshufb`), which safe Rust cannot ask for either. Wider bitslicing (8 or 16 blocks a pass, which LLVM can vectorize) and an aggregated GHASH are reachable. |
 | ChaCha20 | Since work item 4, ChaCha20 is three quarters of sealing a 16 KiB record, at 8.8 instructions per byte in the default build, where four blocks share each SSE2 register and every rotation costs a copy, two shifts, and an OR, and 61% at 3.8 in the x86-64-v3 build, where eight blocks share each AVX2 register and `vpshufb` rotates by 16 and 8. Poly1305 is nearly all the rest, at 2.7 instructions per byte. OpenSSL's ChaCha20-Poly1305 runs 2,339 MB/s, 1,149 with AVX2 masked, and 487 with SSSE3, SSE4.1, and AVX masked too, the SSE2 our default build has (load 36 to 38); our default build seals at 684 MB/s. | The default build's gap is OpenSSL picking AVX2 code at run time, which in Rust takes `unsafe`; the safe way around is the x86-64-v3 build (1.5 to 1.8 times OpenSSL on a 16 KiB record and 1.3 to 1.5 on ChaCha20 alone, at load 15 to 50). |
 | bignum | The Montgomery square and product are 81% of an RSA-2048 signature (11.8 million instructions) and 88% of an RSA-4096 one (81.0 million); the half-width blinding inverse is 7.7% and 3.6%, the 32- or 64-word blinding power and fault check 6% and 3%, the window table's reads 3% and 4%. A 16-word Montgomery square takes 3,521 instructions, as many as OpenSSL's own code takes for a 1024-bit one with AVX2, BMI2, and ADX masked (3,540, callgrind over `openssl speed rsa2048`), but runs them 1.29 times more slowly: LLVM moves products ahead of the additions that take them and spills 166 of a square's 392 to the stack, copies each out of `rdx:rax`, and carries into each column's third word through `setb` and `movzx`. From 48 words up, product scanning in loops is 98% of an RSA-3072 or 4096 verification and of ffdhe3072 to 8192 agreement. With AVX2, BMI2, and ADX masked, OpenSSL is 1.24 to 1.58 times slower on these rows than with them, and ours is within 0.87 to 1.25 of it (minimum of nine runs). | Partly. On every row still over the line, ours is within 1.06 to 1.25 of OpenSSL's path without ADX and BMI2, which those instructions make 1.24 to 1.58 times faster; LLVM gives safe code `mulx` only in the x86-64-v3 build (up to 1.23 times faster on these rows) and never `adcx` or `adox`. The 1.06 to 1.25 is the kernel's schedule: seven formulations of the 16-word kernel (carry chains, accumulators, fences, columns out of line, two squares interleaved) took no time off it. |
-| P-256 | Jacobian doubling is 54% of an ECDSA-P-256 verification (1.30 million instructions), additions most of the rest; the comb's mixed additions are 47% of signing, and two Fermat inversions 32%. OpenSSL verifies 13,966 times a second, 11,720 with only SSE2. | Mostly: masking AVX2, BMI2, and ADX costs OpenSSL 16%. |
-| X25519 | The Montgomery ladder is the whole agreement, 535,256 instructions. OpenSSL agrees 25,548 times a second, 19,318 with BMI2 and ADX masked. | Mostly: `mulx` and `adcx` are worth 1.3 times to OpenSSL, and LLVM emits `mulx` itself in the x86-64-v3 build. |
-| curve448 | Field squaring and multiplication are 91% of an Ed448 signature (4.65 million instructions) and 90% of an X448 agreement. OpenSSL's Ed448 and X448 run as fast with only SSE2 as with every feature (3,554 against 3,475 signatures a second), so its code there is portable. | Yes, all of it. |
+| P-256 | Since the curve work below, Jacobian doubling is 62% of an ECDH agreement (756,000 instructions, 1,826 a doubling) and Jacobian additions 25%; the comb's mixed additions are 40% of signing (287,000), the nonce's divsteps 21%, and the field inverse 13%. A field product takes about 180 instructions, held to `mul`'s fixed registers, and LLVM spills around them. OpenSSL agrees 19,489 times a second, 18,791 with only SSE2 and 17,658 with BMI2 and ADX masked (interleaved, load 16 to 27). | Mostly: masking costs OpenSSL 4 to 10% here, and ours runs 1.04 to 1.24 times its time at load 12 to 19. |
+| X25519 | The Montgomery ladder is 93% of an agreement (511,000 instructions) and the inversion the rest. A field product takes 192 instructions and a square 122: LLVM schedules all 25 limb products first and keeps half of them on the stack, and the five other forms measured were slower or no faster. OpenSSL agrees 29,422 times a second, 22,326 with only SSE2 and 23,567 with BMI2 and ADX masked. | Partly: `mulx` and `adcx`, worth 1.25 to 1.3 times to OpenSSL, need `unsafe`. Ours runs 1.21 times OpenSSL's time at load 12 to 18 and 1.53 at load 14 to 20; the ratio rises with load. |
+| curve448 | Field products and squares, about 90% of Ed448 and X448, take about 400 instructions each by Karatsuba since the curve work (870 before): 2.27 million instructions an Ed448 signature, 2.11 million an X448 agreement. OpenSSL's Ed448 and X448 run as fast with only SSE2 as with every feature, so its code there is portable. | Yes, and closed: ours runs 0.80 to 0.97 times OpenSSL's time. |
 | RIPEMD-160 | The compression is 99.9% of a digest, at 77.6 instructions per byte. | Yes: neither side has an instruction for it. |
 | Keccak | SHA-3, SHAKE, and Keccak take 1.1 to 1.5 times OpenSSL's time at 16 KiB, and 0.9 to 1.15 in the x86-64-v3 build. OpenSSL's SHA3-256 runs as fast with only SSE2 (310 MB/s against 295), so its Keccak is portable too. | Yes; the gap is small and below the line except HMAC-SHA3-256 (1.57), whose key setup costs at 16 KiB. |
 | scan | Receiving a 16 KiB TLS 1.3 record scans it for the content type with one constant-time select per byte: 704,000 instructions, 43 a byte, more than ChaCha20-Poly1305's own 37. | Yes: work item 2 takes 45% off a ChaCha20-Poly1305 record. |
@@ -152,17 +152,17 @@ Every gap users would notice that safe code can close, ranked by what users feel
 | 5 | AES-GCM: bitslice eight blocks a pass in 128-bit lanes (sixteen with AVX2), which LLVM vectorizes, and aggregate GHASH's reductions over four blocks. | OpenSSL without AES-NI and PCLMULQDQ runs AES-128-GCM at 280 MB/s, about three times ours; the AES half (60% of the instructions) could halve. Estimate: 1.5 to 2 times. | oxi-ssl-symm | speed only |
 | 6 | AES-CBC encryption and other one-block chains (CFB, OFB, CMAC): a one-block path that does not pay for four lanes. `enc -aes-256-cbc` of 64 MiB takes 2.9 s where OpenSSL takes 0.11 s. | 298 instructions per byte today, 75 in the four-lane modes; a one-block bitsliced round is about a quarter of a four-block one. Estimate: up to 3 times. AES-NI's share stays. | oxi-ssl-symm | speed only |
 | 7 | SHA-256: a message schedule LLVM vectorizes. Felt in `dgst -sha256` of large files and SLH-DSA's SHA2 sets. | OpenSSL with SHA-NI masked runs 566 MB/s, three times our 186; the x86-64-v3 build already gains 1.2 times. Estimate: 1.5 to 2 times. SHA-NI's share stays. | oxi-ssl-hash | speed only |
-| 8 | P-256: signing, verification, and agreement are 2.4 to 2.7 times OpenSSL's. Field arithmetic first (doubling is 54% of verification), then the comb's mixed additions and the two Fermat inversions in signing (47% and 32%). | OpenSSL with only SSE2 signs 34,775 and verifies 11,720 times a second, about twice our 16,700 and 5,780, so most of the gap is code, not instructions. Estimate: 1.5 to 2 times. | oxi-ssl-pkey | speed only |
-| 9 | Curve448: Ed448 at 2.0 to 2.3 times and X448 at 1.4 to 1.8 times OpenSSL's, whose curve448 code is portable. Field multiplication and squaring in fewer, wider limb products. | Field operations are 90% of both; OpenSSL's portable field is about twice ours. Estimate: 1.5 to 2 times. | oxi-ssl-pkey | speed only |
+| 8 | P-256: done on `pqc-slice-perf-ec` (see below): field residues kept below 2^256 with carries folded back in, Jacobian coordinates for ECDH, verification, and the comb (on `min(k, n - k)`), and the nonce inverted by divsteps. What is left is the field product's cost in safe code (the P-256 limit row). | Measured: ECDH 1.17M to 756k instructions, signing 494k to 287k, verification 1.30M to 803k; 1.8 to 2.1 times less CPU in process. | oxi-ssl-pkey | speed only |
+| 9 | Curve448: done on `pqc-slice-perf-ec`: products and squares by Karatsuba over the golden-ratio split. | Measured: every X448 and Ed448 operation takes half the instructions and 2.1 to 2.5 times less CPU; they now run at 0.80 to 0.97 times OpenSSL's time. | oxi-ssl-pkey | speed only |
 | 10 | SHA-512 and SHA-384 (2.1 to 2.2 times, and 1.7 to 1.9 in the x86-64-v3 build), RIPEMD-160 (2.2), and MD5-SHA1 (3.4, its SHA-1 half from SHA-NI): message schedules LLVM vectorizes, and the compression functions' instruction counts. | OpenSSL's SHA-512 with only SSE2 runs 474 MB/s against our 286. Estimate: up to 1.6 times. | oxi-ssl-hash | speed only |
-| 11 | X25519 agreement at 1.6 times (1.46 in the x86-64-v3 build). | `mulx` and `adcx` are worth 1.3 times to OpenSSL, which LLVM gives us only partly; the rest is the ladder's field code. Estimate: 1.2 times. | oxi-ssl-pkey | speed only |
+| 11 | X25519 agreement: tried on `pqc-slice-perf-ec`, not closed. Five forms of the ladder's field code were measured (below) and none beat the radix-2^51 product; the ratio, 1.21 to 1.53, moves with load (the X25519 limit row). | Measured: 535k to 511k instructions, from code layout alone. | oxi-ssl-pkey | speed only |
 
 Two cheap wins that close no noticeable gap today: a TLS client decodes the server's public key twice, once itself and once in path validation, which for an ML-DSA-65 certificate is 18% of the client's handshake instructions (ExpandA runs twice); and HKDF-Expand-Label keys a fresh HMAC for every label, so SHA-384 key setup is 11% of a classical server's handshake.
 
 
 ## Prototypes
 
-Rank 1 has landed. Ranks 2 and 3 are prototyped on branches beside this one, not merged, with the harness commands they were measured with.
+Ranks 1, 8, and 9 have landed, and rank 11 was tried with them. Ranks 2 and 3 are prototyped on branches beside this one, not merged, with the harness commands they were measured with.
 
 **Rank 1, RSA, landed (`pqc-slice-perf-rsa`).** Started from the prototype (`pqc-slice-perf-proto-rsa`, cca60c5), which took RSA-2048 signing from 15.44 to 13.45 million instructions. Every change keeps outputs byte for byte; the counts are the gate's, for RSA-2048 signing.
 
@@ -180,6 +180,19 @@ Rank 1 has landed. Ranks 2 and 3 are prototyped on branches beside this one, not
 - RSA key generation's trial division no longer divides to find each small prime's Barrett multiplier or makes three `subtle` values a prime: 6.1% fewer instructions per RSA-2048 key.
 - Dropped, measured, all but the first in a lab copy of the 16-word kernel by paired runs: a fresh sum per column (0.89 times as fast, in the crate); the carry chain as `u128` sums, as `carrying_mul` and `carrying_add`, and as separate sums of low and high words (the same or up to 66% more instructions, no less time); the square in two passes (0.96); its cross products against a doubled operand (0.99); a compiler fence after each column (1.00) and each column out of line (0.81 to 0.87); the two CRT squares interleaved column by column (1.01); and the column loops at 16 to 32 words (0.61 to 0.93 of the unrolled columns' speed).
 - What limits it now: the bignum row of the limits table.
+
+**Ranks 8, 9, and 11, the curves (`pqc-slice-perf-ec`), landed.** Every change keeps outputs byte for byte: RFC 7748, RFC 8032, Wycheproof, the ECDSA and ECDH vectors, and the oracle round trips pass, and each new formula is tested against the complete one it replaces on the scalars at the edges. Instruction counts are the gate's.
+
+- Curve448's field multiplies by Karatsuba over Hamburg's golden-ratio split (three products of four-limb halves, each column summed in 128 bits from 64-bit operands). The old schoolbook multiplied 128-bit by 128-bit values in a loop over a stack array: about 870 instructions a product or square, now about 400. X448 4.31M to 2.11M instructions, Ed448 signing 4.65M to 2.27M, verification 5.69M to 2.82M.
+- P-256's field keeps residues below 2^256 rather than below p and folds a carry back in as 2^256 mod p, a few shifted additions, so no field operation calls `subtle`; each reduction round moves its multiple of p by shifts. A product went from 257 instructions to about 180, a sum from 78 to about 40: ECDH 1.17M to 930k, verification 1.30M to 1.04M, signing 494k to 419k.
+- ECDH multiplies in Jacobian coordinates over a Jacobian table and adds its last digit by the complete formulas, the one step where the accumulator can equal the entry; verification adds in Jacobian coordinates and branches around the public cases the formulas miss. Before, every window went to Jacobian coordinates and back and added by the complete formulas: ECDH to 801k, verification to 825k.
+- The comb runs on `min(k, n - k)` and adds every entry by the mixed Jacobian addition, 8 products and 3 squares where the complete mixed addition took 13 products; the accumulator can then never equal plus or minus the entry (`ec/point.rs` gives the argument, and the tests take `n - 15 2^240`, which would hit that case on `k` itself). Table rows are read under masks `subtle` makes from the digit's five bits, and P-256's field inverse uses an addition chain: signing to 315k, key generation 397k to 226k.
+- A P-256 nonce is inverted by Bernstein and Yang's constant-time divsteps, 744 steps, 62 at a time on one word: 61k instructions where Fermat's little theorem took 87k to 94k. Signing to 287k. Verification tests public points for zero without `subtle`: 803k.
+- P-384 and P-521 share the field interface, the Jacobian paths, and the comb: 11 to 24% fewer instructions, already faster than OpenSSL.
+- Dropped, measured: a P-256 order reduction by shifts (306 instructions a square against LLVM's 257 for the generic one) and an addition chain for the order inverse (87k against sliding windows' 94k, then replaced by the divsteps); product scanning for P-256 (186 against 179 a product); for curve448, schoolbook with 64-bit operands (533 against 456) and accumulators chained product by product (476); for X25519, the ladder's temporaries in locals (1.7% fewer), one mask to swap both points (no change), and two other product layouts (239 and 259 against 192).
+- CPU time in process (`scripts/perf.py ab`, seven alternating runs, core 13, load 15 to 21, base 25a03e54 against this branch, by minimum and median): ECDH P-256 1.90 and 1.81 times faster, signing 2.13 and 1.77, verification 2.07 and 1.84, key generation 2.36 and 1.91; X448 2.15 and 2.05; Ed448 signing 2.54 and 1.86, verification 2.48 and 2.10; X25519 agreement 1.14 and 1.11; P-384 and P-521 1.06 to 1.56; the TLS 1.3 X25519 and P-256 handshake 1.37 and 1.35 as a client, 1.07 and 1.38 as a server; Ed25519, the control, 0.99 to 1.10.
+- Against OpenSSL: the table's P-256, X25519, Ed448, and X448 rows are the minimum of nine runs at load 12 to 19. A run's figure moved by 50 to 86% at that load, and three runs at load 14 to 20 in the same hour read 1.82 for ECDH, 1.77 for signing, 1.18 for verification, and 1.53 for X25519, so three runs do not reach these rows' minimum; the in-process speedups above are the steadier figure.
+- What limits each now: the P-256, X25519, and curve448 rows of the limits table.
 
 **Rank 2, the content-type scan (`pqc-slice-perf-proto-ctype`, 87008a5), measured with rank 3, ChaCha20-Poly1305 first (`pqc-slice-perf-proto-chacha`, 77f30d4; both together on `pqc-slice-perf-proto-ctype-chacha`, 520e3a0).** The scan keeps the last eight-byte word that holds a nonzero byte, with two `subtle` selects per word, then finds the byte within that word; a new test checks it against a backward search at every length to 40 and every padding position, and the record tests pass. The suite change puts `TLS_CHACHA20_POLY1305_SHA256` first in the default list, which a client offers in that order and a server chooses by.
 
@@ -330,28 +343,28 @@ Generated by `python3 -I scripts/perf.py table` from the runs above: time on a C
 | cipher/AES-256-CBC/decrypt/16384 | 101 MB/s | 104 MB/s | 8,077 MB/s | 79.95 | yes | AES-NI | 21.6–28.8 |
 | cipher/AES-256-CTR/16384 | 116 MB/s | 125 MB/s | 7,874 MB/s | 67.80 | yes | AES-NI | 21.6–28.4 |
 | cipher/ChaCha20/16384 | 921 MB/s | 2,325 MB/s | 3,559 MB/s | 3.86 | yes |  | 45.6–50.2 |
-| pkey/X25519/keygen | 22.8 µs | 19.2 µs | 57.2 µs | 0.40 | no |  | 22.4–30.2 |
-| pkey/X25519/derive | 59.5 µs | 54.1 µs | 37.0 µs | 1.61 | yes | X25519 | 22.3–30.2 |
-| pkey/X448/keygen | 445.0 µs | 462.2 µs | 248.4 µs | 1.79 | yes | curve448 | 21.7–30.9 |
-| pkey/X448/derive | 395.3 µs | 391.2 µs | 279.8 µs | 1.41 | no | curve448 | 21.1–31.3 |
-| sig/Ed25519/keygen | 21.2 µs | 20.5 µs | - | - | - |  | 21.1–31.3 |
-| sig/Ed25519/sign | 23.9 µs | 20.7 µs | 59.2 µs | 0.40 | no |  | 20.5–31.4 |
-| sig/Ed25519/verify | 57.7 µs | 53.9 µs | 140.8 µs | 0.41 | no |  | 20.5–31.4 |
-| sig/Ed448/keygen | 510.1 µs | 477.1 µs | - | - | - | curve448 | 20.5–31.3 |
-| sig/Ed448/sign | 530.0 µs | 498.9 µs | 265.3 µs | 2.00 | yes | curve448 | 20.7–31.5 |
-| sig/Ed448/verify | 645.1 µs | 588.8 µs | 285.9 µs | 2.26 | yes | curve448 | 20.7–31.5 |
-| pkey/ECDH-P-256/keygen | 47.1 µs | 41.3 µs | - | - | - | P-256 | 20.7–32.4 |
-| pkey/ECDH-P-256/derive | 148.7 µs | 134.7 µs | 54.5 µs | 2.73 | yes | P-256 | 20.5–32.2 |
-| sig/ECDSA-P-256/sign | 60.0 µs | 52.9 µs | 25.0 µs | 2.40 | yes | P-256 | 21.6–32.5 |
-| sig/ECDSA-P-256/verify | 173.1 µs | 160.7 µs | 73.3 µs | 2.36 | yes | P-256 | 21.6–32.5 |
-| pkey/ECDH-P-384/keygen | 170.0 µs | 156.5 µs | - | - | - |  | 21.6–33.1 |
-| pkey/ECDH-P-384/derive | 479.0 µs | 419.7 µs | 1.06 ms | 0.45 | no |  | 21.1–33.4 |
-| sig/ECDSA-P-384/sign | 178.5 µs | 183.6 µs | 1.15 ms | 0.16 | no |  | 20.4–34.1 |
-| sig/ECDSA-P-384/verify | 504.5 µs | 553.5 µs | 987.4 µs | 0.51 | no |  | 20.4–34.1 |
-| pkey/ECDH-P-521/keygen | 297.4 µs | 269.3 µs | - | - | - |  | 20.4–33.9 |
-| pkey/ECDH-P-521/derive | 814.0 µs | 839.5 µs | 2.43 ms | 0.33 | no |  | 20.5–33.8 |
-| sig/ECDSA-P-521/sign | 373.2 µs | 326.3 µs | 2.52 ms | 0.15 | no |  | 21.0–33.8 |
-| sig/ECDSA-P-521/verify | 1.06 ms | 1.00 ms | 2.04 ms | 0.52 | no |  | 21.0–33.8 |
+| pkey/X25519/keygen | 17.9 µs | 18.6 µs | 49.3 µs | 0.36 | no |  | 14.3–19.4 |
+| pkey/X25519/derive | 34.9 µs | 34.4 µs | 28.8 µs | 1.21 | no | X25519 | 11.9–18.1 |
+| pkey/X448/keygen | 163.9 µs | 163.1 µs | 183.2 µs | 0.89 | no |  | 11.8–18.1 |
+| pkey/X448/derive | 182.5 µs | 175.3 µs | 227.5 µs | 0.80 | no |  | 11.8–18.4 |
+| sig/Ed25519/keygen | 22.8 µs | 14.9 µs | - | - | - |  | 15.1–17.6 |
+| sig/Ed25519/sign | 16.1 µs | 15.2 µs | 38.0 µs | 0.42 | no |  | 15.4–17.4 |
+| sig/Ed25519/verify | 38.3 µs | 39.3 µs | 94.3 µs | 0.41 | no |  | 15.4–17.4 |
+| sig/Ed448/keygen | 157.7 µs | 157.5 µs | - | - | - | curve448 | 11.8–18.4 |
+| sig/Ed448/sign | 162.8 µs | 152.9 µs | 193.7 µs | 0.84 | no |  | 12.5–19.0 |
+| sig/Ed448/verify | 203.5 µs | 191.0 µs | 209.7 µs | 0.97 | no |  | 12.5–19.0 |
+| pkey/ECDH-P-256/keygen | 16.9 µs | 15.5 µs | - | - | - | P-256 | 12.3–19.0 |
+| pkey/ECDH-P-256/derive | 51.1 µs | 52.0 µs | 41.3 µs | 1.24 | no | P-256 | 12.0–18.4 |
+| sig/ECDSA-P-256/sign | 20.5 µs | 19.9 µs | 16.7 µs | 1.23 | no | P-256 | 12.0–18.6 |
+| sig/ECDSA-P-256/verify | 53.5 µs | 52.2 µs | 51.2 µs | 1.04 | no |  | 12.0–18.6 |
+| pkey/ECDH-P-384/keygen | 124.6 µs | 92.3 µs | - | - | - |  | 14.7–19.2 |
+| pkey/ECDH-P-384/derive | 286.8 µs | 287.8 µs | 1.06 ms | 0.27 | no |  | 14.3–19.9 |
+| sig/ECDSA-P-384/sign | 101.4 µs | 122.0 µs | 1.04 ms | 0.10 | no |  | 14.7–20.0 |
+| sig/ECDSA-P-384/verify | 375.6 µs | 329.4 µs | 880.4 µs | 0.43 | no |  | 14.7–20.0 |
+| pkey/ECDH-P-521/keygen | 161.8 µs | 182.5 µs | - | - | - |  | 15.6–20.0 |
+| pkey/ECDH-P-521/derive | 706.7 µs | 703.5 µs | 2.22 ms | 0.32 | no |  | 16.4–19.7 |
+| sig/ECDSA-P-521/sign | 308.6 µs | 284.0 µs | 2.49 ms | 0.12 | no |  | 16.6–21.9 |
+| sig/ECDSA-P-521/verify | 803.3 µs | 777.5 µs | 1.91 ms | 0.42 | no |  | 16.6–21.9 |
 | pkey/RSA-2048/keygen | 52.95 ms | 51.30 ms | 43.91 ms | 1.21 | no | bignum | 12.6–14.2 |
 | sig/RSA-2048/sign | 956.1 µs | 851.1 µs | 596.7 µs | 1.60 | yes | bignum | 12.6–14.2 |
 | sig/RSA-2048/sign-pss | 913.2 µs | 843.2 µs | - | - | - | bignum | 12.5–14.2 |
