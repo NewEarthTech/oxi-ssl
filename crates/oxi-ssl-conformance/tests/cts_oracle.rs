@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use oxi_ssl::symm::{Aes, BLOCK_SIZE, CtsMode, Error, cbc_cts_decrypt, cbc_cts_encrypt};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 const MAX_LEN: usize = 48;
@@ -59,7 +60,7 @@ fn run_oracle(oracle: &Oracle, args: &[String], input: &[u8], name: &str) -> Out
         .arg(&path)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("run the oracle");
     std::fs::remove_file(&path).expect("remove the input file");
     Outcome {

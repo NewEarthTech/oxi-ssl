@@ -1350,11 +1350,11 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
     let Some(input) = input else {
         let content = write::content(request, &raw);
         let mut ciphertext = Vec::with_capacity(content.len().saturating_add(32));
-        stream.update(&content, &mut ciphertext);
+        let updated = stream.update(&content, &mut ciphertext);
         drop(content);
         drop(raw);
-        let message = stream
-            .finish(&mut ciphertext)
+        let message = updated
+            .and_then(|()| stream.finish(&mut ciphertext))
             .map_err(|error| write::creation_failed(&error, io))?;
         return write::write_framed(request, &message, &ciphertext, io);
     };
@@ -1365,15 +1365,24 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
     let mut out = write::MessageOut::open(request, smime_type(&before), io.stdout, io.stderr)?;
     out.write(request, &frame.head, io.stdout, io.stderr)?;
     let mut ciphertext = Vec::with_capacity(write::SEGMENT + 32);
+    let mut refused = None;
     let stdout = &mut *io.stdout;
-    write::content_pieces(request, input, &mut io.stdin, io.stderr, |piece, stderr| {
-        ciphertext.clear();
-        stream.update(piece, &mut ciphertext);
-        if ciphertext.is_empty() {
-            return Ok(());
-        }
-        write::segment(&mut out, request, &ciphertext, stdout, stderr)
-    })?;
+    let streamed =
+        write::content_pieces(request, input, &mut io.stdin, io.stderr, |piece, stderr| {
+            ciphertext.clear();
+            if let Err(error) = stream.update(piece, &mut ciphertext) {
+                refused = Some(error);
+                return Err(Stop(3));
+            }
+            if ciphertext.is_empty() {
+                return Ok(());
+            }
+            write::segment(&mut out, request, &ciphertext, stdout, stderr)
+        });
+    if let Some(error) = refused {
+        return Err(write::creation_failed(&error, io));
+    }
+    streamed?;
     ciphertext.clear();
     let message = stream
         .finish(&mut ciphertext)

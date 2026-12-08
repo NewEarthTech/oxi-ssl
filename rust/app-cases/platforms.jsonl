@@ -82,3 +82,4 @@
 {"name": "req-dev-zero-newkey-param", "only": "unix", "why": "it reads /dev/zero"}
 {"name": "req-dev-zero-config", "only": "unix", "why": "it reads /dev/zero"}
 {"name": "req-prompt-crlf", "only": "unix", "why": "Windows reads stdin as text, where CRLF ends a line as LF does"}
+{"name": "pkey-passin-file-dev-zero", "only": "unix", "why": "the passphrase file is /dev/zero, which Windows does not have"}

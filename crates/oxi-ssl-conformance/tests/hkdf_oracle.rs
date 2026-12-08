@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use oxi_ssl::hash::{Algorithm, Error, hkdf};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 /// The longest `info` the oracle takes (EVP_KDF-HKDF(7)).
@@ -56,7 +57,10 @@ fn oracle_hkdf(
     for (name, value) in options {
         command.args(["-kdfopt", &format!("hex{name}:{}", to_hex(value))]);
     }
-    let output = command.arg("HKDF").output().expect("run the oracle");
+    let output = command
+        .arg("HKDF")
+        .output_in_time()
+        .expect("run the oracle");
     output.status.success().then_some(output.stdout)
 }
 

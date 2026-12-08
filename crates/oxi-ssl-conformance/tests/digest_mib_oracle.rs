@@ -10,6 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use oxi_ssl::hash::{Algorithm, Hasher};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{oracles, to_hex};
 
 const NEW_DIGESTS: [Algorithm; 10] = [
@@ -69,7 +70,7 @@ fn new_digests_match_the_oracles_on_mib_messages() {
                 .args(["dgst", &format!("-{}", algorithm.name()), "-binary"])
                 .args(messages.iter().map(|(_, path)| path))
                 .stdin(std::process::Stdio::null())
-                .output()
+                .output_in_time()
                 .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
             assert!(
                 output.status.success(),

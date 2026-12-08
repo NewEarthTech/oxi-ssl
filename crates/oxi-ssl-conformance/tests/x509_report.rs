@@ -49,6 +49,7 @@ use oxi_ssl::x509::{
     ValidPolicy, Validity, VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, verify,
     verify_report,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::{self, vectors_dir};
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -289,7 +290,7 @@ fn oracle_errors(oracle: &Oracle, dir: &Path, args: &[&str], target: &str) -> Er
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("verify");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -573,7 +574,7 @@ fn write_notes_pki(oracle: &Oracle, dir: &Path) {
             .env("OPENSSL_CONF", "/dev/null")
             .stdin(Stdio::null())
             .stderr(Stdio::null())
-            .status()
+            .status_in_time()
             .expect("genpkey");
         assert!(status.success());
         PrivateKey::from_pem(&fs::read(&key_file).expect("key"))
@@ -1484,7 +1485,7 @@ fn oracle_printed(oracle: &Oracle, dir: &Path, args: &[&str], target: &str) -> P
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("verify");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -2237,7 +2238,7 @@ fn s_client_lines(oracle: &Oracle, dir: &Path, pair: &Pair) -> Result<Vec<String
             None => client.arg("-no-CAfile"),
         };
         client
-            .output()
+            .output_in_time()
             .map_err(|err| err.to_string())
             .map(|output| {
                 String::from_utf8_lossy(&[output.stdout, output.stderr].concat())

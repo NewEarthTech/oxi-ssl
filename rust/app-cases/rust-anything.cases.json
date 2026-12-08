@@ -1909,6 +1909,10 @@
       "digest": "bfa77c0ff411ce04427917def3247ba59d4e4e49eb48c47669c63cfc00292465",
       "wild": []
     },
+    "crl-octet-string-issuer": {
+      "digest": "4a321ac9e3dfd395327e93181c7bad05d201fde4c10484447a7cf7fa71f92bef",
+      "wild": []
+    },
     "crl-out": {
       "digest": "a18f7c341051bea56b6016699222008664f84cc9a844cb40a6ed3af7e0f759a6",
       "wild": []
@@ -14745,6 +14749,10 @@
       "digest": "55f0b0910c430ba4897a373dba54e70faf03dc879697aa97263e6382f2a6e314",
       "wild": []
     },
+    "pkey-passin-fd0-nul-first": {
+      "digest": "366d95a89b06e0b0757603b26eca86627b7ebcc97454a823e4c33e51e27e21b9",
+      "wild": []
+    },
     "pkey-passin-file": {
       "digest": "37eca4520de39122a28d1507de9d92c971d8e49809dff620f2fe8e7f05e80d82",
       "wild": []
@@ -14755,6 +14763,10 @@
     },
     "pkey-passin-file-crlf": {
       "digest": "503299ec5a359a095daa51c4609ed6820e36537294c381aceb0a0ac7240f1051",
+      "wild": []
+    },
+    "pkey-passin-file-dev-zero": {
+      "digest": "8e4d786b60c21c80b25e42b56b96062387fd3491dbbfe27e8799d71cd3a86675",
       "wild": []
     },
     "pkey-passin-file-empty": {
@@ -14771,6 +14783,18 @@
     },
     "pkey-passin-file-no-newline": {
       "digest": "4dc33fd97d4fb0d5754e5d4399211c77591ed88838fbb217e51e0497aa0c9f3f",
+      "wild": []
+    },
+    "pkey-passin-file-nul-first": {
+      "digest": "5c46cffa7389997606b77b335abdb4a3519a72aa818f8f2f70242c590bbea63f",
+      "wild": []
+    },
+    "pkey-passin-file-nul-first-long": {
+      "digest": "08506e1db7f50e9e3e07a93692d9150d02e8a4966fde3d91c58d59e7fac31166",
+      "wild": []
+    },
+    "pkey-passin-file-nul-first-then-line": {
+      "digest": "4a0365eec12a213d3349a2cfb0785375eeac401da3efe74638ef524ce8b98d62",
       "wild": []
     },
     "pkey-passin-iterations-600k": {
@@ -14817,6 +14841,10 @@
       "digest": "a2361aaf32b706f2764d93395afbd10ff4eb7db24fc1b11d7080e46c40de245c",
       "wild": []
     },
+    "pkey-passin-passout-same-file-nul-second": {
+      "digest": "922ceb8e6c0a0cabaa2c1ce37909c12742a733717eb804a1b2ffaf811e8bdf44",
+      "wild": []
+    },
     "pkey-passin-passout-same-file-one-line": {
       "digest": "d02548e69a858efcf81c33c80a7c2002e8a95be41693e453e6a9a9be6628e74c",
       "wild": []
@@ -14833,6 +14861,10 @@
       "digest": "e8313ffd36acf40c14493d5650295dfc11f2a0361ceab259d9c3a3d377ad99d1",
       "wild": []
     },
+    "pkey-passin-passout-stdin-nul-second": {
+      "digest": "28123ac3243adc8fbf2f8bd355dd3a540c8218989cc502b51f595d3e588247a1",
+      "wild": []
+    },
     "pkey-passin-stdin": {
       "digest": "77f9dd54c3aca2328033fc61384cf82d834efb6697d55f40cbbd3ec951dd2072",
       "wild": []
@@ -14843,6 +14875,10 @@
     },
     "pkey-passin-stdin-empty": {
       "digest": "01d92d0b789c0d0b281e9a167e9345236b796e2ea87c149f04b14b07dc5f55d9",
+      "wild": []
+    },
+    "pkey-passin-stdin-nul-first": {
+      "digest": "ead9a8dae6abdade76f62925fe1630a9e09f0c1caefe176ca353eaf83900f245",
       "wild": []
     },
     "pkey-passin-stdin-then-key": {
@@ -20269,6 +20305,10 @@
       "digest": "5cf8c8c40974136a3ffd5f9e739532c432fff10c503bad68e0e1466d64b1bf93",
       "wild": []
     },
+    "verify-cafile-crl-octet-string-issuer": {
+      "digest": "daf1d0cad2543062568300c86d7dca5ac97357d0a3a1d87bb04d23a012ef2882",
+      "wild": []
+    },
     "verify-cafile-der": {
       "digest": "2a21e931f5360b72535c90cf6f4ac9a685f94423f0bd00802a35673c3bab1304",
       "wild": []
@@ -23635,6 +23675,74 @@
     },
     "x509-ext-list": {
       "digest": "9fc2ede32910fcbc3557ba5dc6622216d346880acda59e3772d4095e251fa3b2",
+      "wild": []
+    },
+    "x509-ext-list-cr-after-colon": {
+      "digest": "f9c6390dd882fc09313ef13d4a480d3bb1eb04fe0840d48d86049c9e49aa4baa",
+      "wild": []
+    },
+    "x509-ext-list-cr-before-comma": {
+      "digest": "caf172c0425dae6a54070f822b0bf95077ab6dc39cb0a43118a6cfb365390acc",
+      "wild": []
+    },
+    "x509-ext-list-cr-eku": {
+      "digest": "131b08812c8f7f1275a69dcc0358e423d56c4ecb04d1fd70d9277f11787611c0",
+      "wild": []
+    },
+    "x509-ext-list-cr-ends-last": {
+      "digest": "007850f7b17b05ecf3d1fa628b98b589e1f4216605392c01131b3d0778e4e04e",
+      "wild": []
+    },
+    "x509-ext-list-cr-in-name": {
+      "digest": "88c8311c571f8dc2a04224d8a285fa163dd9053dd06fb050c16c4bc750a9cb7f",
+      "wild": []
+    },
+    "x509-ext-list-cr-in-value": {
+      "digest": "f4f3a3170e82823972a174850729f6e243a4a90e1db1ff4d7284361ae48320db",
+      "wild": []
+    },
+    "x509-ext-list-cr-policies": {
+      "digest": "1f091a3926f8d96cc15097dc499116b1901bfc4111adf8e4a8ab5cb1bd961c06",
+      "wild": []
+    },
+    "x509-ext-list-cr-policies-leading": {
+      "digest": "81ccdac960fedff7389cb7becc93ffe0abfafc667a458c93c83193c30112af9e",
+      "wild": []
+    },
+    "x509-ext-list-cr-starts-item": {
+      "digest": "3eed9bd79d06daf48720ac92092809b9ce3ef154fb32338ca512dc5429950378",
+      "wild": []
+    },
+    "x509-ext-list-pathlen-one-digit-space": {
+      "digest": "9137a96d299bedad8e18ed2337c0de8bd1091667ed4f94c83106b8f551df557c",
+      "wild": []
+    },
+    "x509-ext-list-pathlen-two-digits-space": {
+      "digest": "5223ebfb958aec923d0f5fbe0067b4901d4ec63b0ff768ca26fe320f242e522c",
+      "wild": []
+    },
+    "x509-ext-list-policies-value": {
+      "digest": "5c1fce3781c3a53d670230f7abf93c852f54bb036ecab263885ad55306ec4075",
+      "wild": []
+    },
+    "x509-ext-list-policy-constraint-two-digits-space": {
+      "digest": "a4fc371ca233f1533badace10f1201110bfe976c1c41bfb2773e34d7ac8fe7c9",
+      "wild": []
+    },
+    "x509-ext-list-tlsfeature-one-digit-space": {
+      "digest": "7c0332cfd6121aa69ace52d11742bf23f246449bc4245c282973e996e6f6fed0",
+      "wild": []
+    },
+    "x509-ext-list-value-one-byte-trailing-space": {
+      "digest": "8b8a853d899cb5d18fdc7638be4bee2ed5474b7915102f43f58a4fedd96d20e3",
+      "wild": []
+    },
+    "x509-ext-list-value-quoted-trailing-space": {
+      "digest": "394771969031fa97aa0fd302129605e679a61731967f6fd9d94cf293dfe7b8d3",
+      "wild": []
+    },
+    "x509-ext-list-value-trailing-space": {
+      "digest": "0502e05899f21273689244733376171f255894e0dfc45928c261f8a58b87cc5e",
       "wild": []
     },
     "x509-ext-none": {

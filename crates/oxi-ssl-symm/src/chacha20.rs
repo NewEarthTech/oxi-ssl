@@ -301,10 +301,11 @@ impl ChaCha20 {
         wiping_stack::<STACK_WORDS, _>(|| self.xor_keystream(data))
     }
 
-    /// [`ChaCha20::apply_keystream`] without the stack wipe. Kept out of
-    /// line: it is a root of the constant-time scan (symm-cores.scan).
+    /// [`ChaCha20::apply_keystream`] without the stack wipe, for
+    /// ChaCha20-Poly1305's sealer too. Kept out of line: it is a root of the
+    /// constant-time scan (symm-cores.scan).
     #[inline(never)]
-    fn xor_keystream(&mut self, mut data: &mut [u8]) -> Result<(), Error> {
+    pub(crate) fn xor_keystream(&mut self, mut data: &mut [u8]) -> Result<(), Error> {
         if data.len() as u64 > self.remaining() {
             return Err(Error::MessageTooLong);
         }

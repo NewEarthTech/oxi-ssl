@@ -76,6 +76,45 @@ pub fn ber_to_der(
     Ok(Zeroizing::new(writer.into_vec()))
 }
 
+/// [`ber_to_der`] of the element at the start of `ber`, which may have
+/// bytes after it, and how many bytes of `ber` the element takes: as many
+/// as its own length octets say, or up to its end-of-contents octets for an
+/// indefinite length. The bytes after it are never read, so a reader of
+/// decrypted bytes can parse them as far as their own encoding goes and
+/// then compare where that ends with where their padding says they end.
+///
+/// ```
+/// use oxi_ssl_asn1::ber_to_der_prefix;
+///
+/// // SEQUENCE { NULL } with an indefinite length, then two bytes of padding.
+/// let ber = [0x30, 0x80, 0x05, 0x00, 0x00, 0x00, 0x02, 0x02];
+/// let (der, read) = ber_to_der_prefix(&ber, &[], 1024)?;
+/// assert_eq!(der.as_slice(), [0x30, 0x02, 0x05, 0x00]);
+/// assert_eq!(read, 6);
+/// // With a definite length, then bytes that are not BER.
+/// let (der, read) = ber_to_der_prefix(&[0x04, 0x01, 0xaa, 0xff], &[], 1024)?;
+/// assert_eq!((der.as_slice(), read), ([0x04, 0x01, 0xaa].as_slice(), 3));
+/// # Ok::<(), oxi_ssl_asn1::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// The errors of [`ber_to_der`] other than [`Error::TrailingData`].
+pub fn ber_to_der_prefix(
+    ber: &[u8],
+    implicit: &[(u32, Tag)],
+    max_len: usize,
+) -> Result<(Zeroizing<Vec<u8>>, usize), Error> {
+    let mut len = Count(0);
+    let read = ber.len() - element(ber, 0, implicit, &mut len)?.len();
+    if len.0 > max_len {
+        return Err(Error::TooLarge);
+    }
+    let mut writer = Writer::with_capacity(len.0);
+    element(&ber[..read], 0, implicit, &mut writer)?;
+    Ok((Zeroizing::new(writer.into_vec()), read))
+}
+
 /// Where the DER goes: a byte count on the first pass, a [`Writer`] on the
 /// second. Both passes run the same code over the same input.
 trait Sink {

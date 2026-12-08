@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{Error, KeyAlgorithm, PrivateKey, PublicKey, RsaPssParameters};
 use oxi_ssl::pkey::rsa;
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -240,7 +241,7 @@ fn oracle_micros_per_key(oracle: &Oracle, pem: &[u8], passin: Option<&str>) -> f
         let start = Instant::now();
         let output = command
             .env("OPENSSL_CONF", "/dev/null")
-            .output()
+            .output_in_time()
             .expect("runs");
         assert!(output.status.success());
         start.elapsed().as_secs_f64()

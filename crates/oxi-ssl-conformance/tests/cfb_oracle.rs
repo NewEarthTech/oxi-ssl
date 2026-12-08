@@ -14,6 +14,7 @@
 use std::process::Stdio;
 
 use oxi_ssl::symm::{Aes, BLOCK_SIZE, Cfb1, Cfb8, Cfb128};
+use oxi_ssl_conformance::ChildDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 /// Every length up to three blocks, then lengths the oracle reads in
@@ -52,7 +53,9 @@ fn run_oracle(oracle: &Oracle, args: &[String], input: &[u8]) -> Option<Vec<u8>>
         .spawn()
         .expect("start the oracle");
     oxi_ssl_conformance::send_input(&mut child, input);
-    let output = child.wait_with_output().expect("wait for the oracle");
+    let output = child
+        .wait_with_output_in_time()
+        .expect("wait for the oracle");
     output.status.success().then_some(output.stdout)
 }
 

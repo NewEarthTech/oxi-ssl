@@ -4,8 +4,18 @@
 # counters beside them are public. The plaintext behind `buffer` is named.
 # release_if branches on the result of the constant-time tag comparison,
 # which opening reveals by failing.
+#
+# ChaCha20Poly1305Sealer, the seal in pieces, is rooted at the bodies its
+# methods run under the stack wipe, as symm-cores roots ChaCha20 and
+# Poly1305: sealer_mac, the one-time key and the associated data, with the
+# key secret; seal_update, with the piece (`buffer`) secret; and
+# seal_finish. Their `self` holds the public lengths and counters beside
+# pointers to the secrets.
 package oxi-ssl-symm
 scope oxi-ssl-symm/src/
 public release_if
 root 16ChaCha20Poly1305NtNtB6_4aead4Aead22seal_in_place_detached:buffer.0
 root 16ChaCha20Poly1305NtNtB6_4aead4Aead22open_in_place_detached:buffer.0
+root 16chacha20poly130510sealer_mac:key
+root 22ChaCha20Poly1305Sealer11seal_update:buffer.0
+root 22ChaCha20Poly1305Sealer11seal_finish

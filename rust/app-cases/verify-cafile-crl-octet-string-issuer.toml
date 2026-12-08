@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["verify", "-CAfile", "bundle.pem", "-untrusted", "verify/int.pem", "verify/leaf.pem"]
+status.code = 1
+fs.sandbox = true
+fs.base = "verify-cafile-crl-octet-string-issuer.in"

@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use oxi_ssl::asn1::DateTime;
+use oxi_ssl::asn1::{DateTime, Reader, Writer};
 use oxi_ssl::cms::{
     Content, ContentInfo, DecryptOptions, DecryptionKey, Error, Limits, VerifyOptions,
 };
@@ -615,4 +615,70 @@ fn recipients_and_password_iterations_are_bounded() {
         limits.max_signers
     );
     assert!(spent < million * 3, "the budget bounds the work: {spent:?}");
+}
+
+/// `der` with the contents `old` of the primitive element that holds them
+/// replaced by `new`, and every length around it written again.
+fn replaced(der: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    let mut reader = Reader::new(der);
+    let mut writer = Writer::new();
+    while let Ok(element) = reader.read_element() {
+        let (tag, contents) = (element.tag(), element.contents());
+        if contents == old {
+            writer.element(tag, new);
+        } else if tag.is_constructed() {
+            writer.element(tag, &replaced(contents, old, new));
+        } else {
+            writer.element(tag, contents);
+        }
+    }
+    writer.into_vec()
+}
+
+/// A CBC ciphertext that is not a whole number of blocks is refused, as
+/// both oracles refuse it ("wrong final block length"), and never decrypted
+/// as far as its whole blocks go: each oracle's password recipient messages
+/// under AES-128, AES-256 and Triple DES, with 3 bytes after the last
+/// block, so that the blocks before them would still give the content.
+#[test]
+fn a_cbc_ciphertext_of_part_of_a_block_more_is_refused() {
+    let password = DecryptionKey::Password(b"fixture");
+    let options = DecryptOptions::default();
+    for version in VERSIONS {
+        for (cipher, block) in [
+            ("aes-128-cbc", 16),
+            ("aes-256-cbc", 16),
+            ("des-ede3-cbc", 8),
+        ] {
+            let path = vectors_dir()
+                .join("oracle")
+                .join(version)
+                .join("cms")
+                .join("enc")
+                .join(cipher)
+                .join("pwri.der");
+            let message = ContentInfo::from_ber(&fs::read(&path).expect("fixture")).expect("parse");
+            let what = format!("{version} {cipher}");
+            assert!(
+                message.decrypt(&password, &options, &mut SystemRng).is_ok(),
+                "{what}"
+            );
+            let Content::EnvelopedData(enveloped) = message.content() else {
+                panic!("{what}: not EnvelopedData");
+            };
+            let ciphertext = enveloped
+                .encrypted_content_info()
+                .encrypted_content()
+                .expect("attached");
+            let longer = [ciphertext, &[0x5a; 3]].concat();
+            assert_eq!(longer.len() % block, 3, "{what}");
+            let der = replaced(&message.to_der().expect("der"), ciphertext, &longer);
+            let changed = ContentInfo::from_ber(&der).expect("parse");
+            assert_eq!(
+                changed.decrypt(&password, &options, &mut SystemRng).err(),
+                Some(Error::BadDecrypt),
+                "{what}"
+            );
+        }
+    }
 }

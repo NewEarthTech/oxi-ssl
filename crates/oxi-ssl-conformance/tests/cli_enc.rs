@@ -25,6 +25,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl_conformance::Oracle;
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 
 /// Every cipher `enc` runs, with its key length and whether it takes an IV:
 /// AES, ChaCha20, ARIA, Camellia, and Triple DES with three keys and two.
@@ -170,7 +171,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -249,7 +250,7 @@ impl Bench {
             let _ = pipe.write_all(stdin.as_bytes());
         }
         child
-            .wait_with_output()
+            .wait_with_output_in_time()
             .unwrap_or_else(|err| panic!("{}: {err}", binary.display()))
     }
 

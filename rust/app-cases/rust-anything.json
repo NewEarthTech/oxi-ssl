@@ -304,6 +304,9 @@
     "crl-in-key": [
       "stderr"
     ],
+    "crl-octet-string-issuer": [
+      "stderr"
+    ],
     "crl-out-dir": [
       "stderr"
     ],
@@ -2512,6 +2515,9 @@
     "pkey-passin-empty": [
       "stderr"
     ],
+    "pkey-passin-fd0-nul-first": [
+      "stderr"
+    ],
     "pkey-passin-file-blank-first-line": [
       "stderr"
     ],
@@ -3614,6 +3620,9 @@
     "verify-cafile-before-castore": [
       "stderr"
     ],
+    "verify-cafile-crl-octet-string-issuer": [
+      "stderr"
+    ],
     "verify-cafile-empty": [
       "stderr"
     ],
@@ -4242,6 +4251,30 @@
       "stderr"
     ],
     "x509-ext-e2-c128": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-before-comma": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-eku": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-in-name": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-policies": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-starts-item": [
+      "stderr"
+    ],
+    "x509-ext-list-pathlen-one-digit-space": [
+      "stderr"
+    ],
+    "x509-ext-list-policies-value": [
+      "stderr"
+    ],
+    "x509-ext-list-tlsfeature-one-digit-space": [
       "stderr"
     ],
     "x509-ext-oid-cn-lower": [
@@ -10466,6 +10499,33 @@
     "kdf-kbkdf-cmac-empty-key",
     "kdf-kbkdf-cmac-des3-empty-key",
     "kdf-kbkdf-hmac-empty-key",
-    "kdf-kbkdf-kmac-empty-key"
+    "kdf-kbkdf-kmac-empty-key",
+    "pkey-passin-file-nul-first",
+    "pkey-passin-file-nul-first-then-line",
+    "pkey-passin-file-nul-first-long",
+    "pkey-passin-file-dev-zero",
+    "pkey-passin-stdin-nul-first",
+    "pkey-passin-fd0-nul-first",
+    "pkey-passin-passout-same-file-nul-second",
+    "pkey-passin-passout-stdin-nul-second",
+    "verify-cafile-crl-octet-string-issuer",
+    "crl-octet-string-issuer",
+    "x509-ext-list-cr-before-comma",
+    "x509-ext-list-cr-starts-item",
+    "x509-ext-list-cr-in-value",
+    "x509-ext-list-cr-after-colon",
+    "x509-ext-list-cr-in-name",
+    "x509-ext-list-cr-ends-last",
+    "x509-ext-list-cr-eku",
+    "x509-ext-list-cr-policies",
+    "x509-ext-list-cr-policies-leading",
+    "x509-ext-list-value-trailing-space",
+    "x509-ext-list-value-one-byte-trailing-space",
+    "x509-ext-list-value-quoted-trailing-space",
+    "x509-ext-list-pathlen-one-digit-space",
+    "x509-ext-list-pathlen-two-digits-space",
+    "x509-ext-list-policy-constraint-two-digits-space",
+    "x509-ext-list-tlsfeature-one-digit-space",
+    "x509-ext-list-policies-value"
   ]
 }

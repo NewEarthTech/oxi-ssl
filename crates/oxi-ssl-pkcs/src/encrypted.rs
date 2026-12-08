@@ -15,7 +15,7 @@ use oxi_ssl_symm::{
     Aes128, Aes192, Aes256, Aria128, Aria192, Aria256, BlockCipher, Camellia128, Camellia192,
     Camellia256, DesEde3, cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len,
 };
-use subtle::Choice;
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroizing;
 
 use crate::{AlgorithmIdentifier, Error};
@@ -608,24 +608,23 @@ impl Pbes2Parameters {
     /// [`Pbes2Parameters::check`] passed, with `passphrase`: the key from
     /// PBKDF2, CBC over the cipher's blocks in a wiped buffer the
     /// ciphertext's length, and the padding checked. Returns the plaintext
-    /// without its padding when the padding checks and whole when it does
-    /// not, with whether it checked, so the caller can read the plaintext
-    /// either way and tell the two apart only after. Nothing here fails, so
-    /// nothing a secret decides comes back as an error, and the length
-    /// leaves through [`release_len`]. Not generic and kept out of line, so
-    /// that the constant-time scans start at it: `pkcs8.scan`, and
-    /// `pkcs12.scan` through the PKCS #12 roots that call it.
+    /// whole, padding and all, with what the padding says, which stays
+    /// secret: the caller reads the plaintext as far as its own encoding
+    /// goes and then asks [`Padding::ends_at`] whether the padding checks
+    /// and ends it there. Nothing here fails, so nothing a secret decides
+    /// comes back as an error. Not generic and kept out of line, so that the
+    /// constant-time scans start at it: `pkcs8.scan`, and `pkcs12.scan`
+    /// through the PKCS #12 roots that call it.
     #[inline(never)]
     pub(crate) fn decrypt(
         &self,
         ciphertext: &[u8],
         passphrase: &[u8],
-    ) -> (Zeroizing<Vec<u8>>, Choice) {
+    ) -> (Zeroizing<Vec<u8>>, Padding) {
         let mut plaintext = Zeroizing::new(ciphertext.to_vec());
         self.cbc(passphrase, &mut plaintext, Direction::Decrypt);
-        let (unpadded, valid) = pkcs7_unpadded_len(&plaintext, self.cipher.block_len());
-        plaintext.truncate(release_len(&unpadded));
-        (plaintext, valid)
+        let padding = Padding::of(&plaintext, self.cipher.block_len());
+        (plaintext, padding)
     }
 
     /// PBES2's encryption (RFC 8018, section 6.2.1) of `plaintext` with
@@ -782,15 +781,44 @@ macro_rules! with_prf_digest {
 }
 use with_prf_digest;
 
-/// A length the constant-time scans take as public: a plaintext's without
-/// its padding, which the reading of its structure shows, from PBES2 and
-/// the PKCS #12 Triple DES schemes; and a password's BMPString's, which its
-/// characters decide and the derivation's work shows anyway. The scans
-/// count every value computed from a secret as secret, so
-/// `scripts/ct-scans/pkcs8.scan` and `pkcs12.scan` name this function with
-/// `declassify`, and the callers read the length here once and pass it on
-/// as a value. Out of line, so the scans see the call, and through
-/// `black_box`, so the compiler cannot see through it and drop the call.
+/// What the PKCS #7 padding at the end of a decrypted buffer says (RFC
+/// 8018, appendix B.2.5): how long the plaintext is without it, and whether
+/// it checks. Both are secret: a reader learns them only through
+/// [`Padding::ends_at`], once it has read the plaintext as far as the
+/// plaintext's own encoding goes, so neither how far it reads nor how long
+/// that takes depends on the padding.
+#[derive(Clone, Copy)]
+pub(crate) struct Padding {
+    len: usize,
+    valid: Choice,
+}
+
+impl Padding {
+    /// The padding of `plaintext` for `block`-byte blocks, checked in
+    /// constant time by oxi-ssl-symm.
+    pub(crate) fn of(plaintext: &[u8], block: usize) -> Self {
+        let (len, valid) = pkcs7_unpadded_len(plaintext, block);
+        Self { len, valid }
+    }
+
+    /// Whether the padding checks and the plaintext without it is exactly
+    /// `end` bytes, where the reading of the plaintext stopped: one
+    /// [`Choice`], folded in constant time, which the caller releases as the
+    /// outcome the decryption shows by failing. Not generic and kept out of
+    /// line, so that `scripts/ct-scans/pkcs8.scan` roots it.
+    #[inline(never)]
+    pub(crate) fn ends_at(self, end: usize) -> Choice {
+        self.valid & self.len.ct_eq(&end)
+    }
+}
+
+/// A length the constant-time scans take as public: a password's
+/// BMPString's, which its characters decide and the derivation's work shows
+/// anyway. The scans count every value computed from a secret as secret,
+/// so `scripts/ct-scans/pkcs12.scan` names this function with `declassify`,
+/// and the callers read the length here once and pass it on as a value. Out
+/// of line, so the scans see the call, and through `black_box`, so the
+/// compiler cannot see through it and drop the call.
 #[inline(never)]
 pub(crate) fn release_len(len: &usize) -> usize {
     core::hint::black_box(*len)
@@ -888,9 +916,10 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// of blocks or its padding does not check, which a wrong passphrase
     /// gives.
     pub fn decrypt(&self, passphrase: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-        let (plaintext, padding_valid) =
+        let (mut plaintext, padding) =
             self.decrypt_at(passphrase, &Reader::new(&[]), DEFAULT_MAX_ITERATIONS)?;
-        if bool::from(padding_valid) {
+        if bool::from(padding.valid) {
+            plaintext.truncate(padding.len);
             Ok(plaintext)
         } else {
             Err(Error::DecryptionFailed)
@@ -899,9 +928,8 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
 
     /// [`EncryptedPrivateKeyInfo::decrypt`] with the parameters read one
     /// level below `depth`, refusing more than `max_iterations` iterations,
-    /// and leaving the padding's verdict to the caller: the plaintext comes
-    /// back without its padding when the padding checks and whole when it
-    /// does not, with whether it checked. Everything that can fail is
+    /// and leaving the padding to the caller: the plaintext comes back
+    /// whole, with what its padding says. Everything that can fail is
     /// checked first, before anything is derived; the decryption itself,
     /// [`Pbes2Parameters::decrypt`], cannot fail.
     pub(crate) fn decrypt_at(
@@ -909,7 +937,7 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
         passphrase: &[u8],
         depth: &Reader<'_>,
         max_iterations: u32,
-    ) -> Result<(Zeroizing<Vec<u8>>, Choice), Error> {
+    ) -> Result<(Zeroizing<Vec<u8>>, Padding), Error> {
         let parameters = Pbes2Parameters::decode(&self.algorithm, depth)?;
         parameters.check(self.encrypted_data, max_iterations)?;
         Ok(parameters.decrypt(self.encrypted_data, passphrase))
@@ -1040,14 +1068,14 @@ mod tests {
         }
     }
 
-    /// The decryption gives the plaintext without its padding and a true
-    /// verdict exactly for the PKCS#7 endings, and the whole plaintext and a
-    /// false verdict for every other: each last byte from 0 to 255, and
+    /// The decryption gives the whole plaintext, and its padding ends it at
+    /// exactly one length for the PKCS#7 endings, the plaintext's without
+    /// them, and at none for every other: each last byte from 0 to 255, and
     /// each padding byte but the last changed in turn, sealed raw so the
     /// padding is whatever the test puts there, over 16-byte and 8-byte
     /// blocks.
     #[test]
-    fn the_padding_alone_decides_the_verdict() {
+    fn the_padding_alone_decides_where_the_plaintext_ends() {
         for cipher in [Pbes2Cipher::Aria192Cbc, Pbes2Cipher::DesEde3Cbc] {
             let parameters = parameters(cipher, Pbkdf2Prf::HMAC_SHA256);
             let block = cipher.block_len();
@@ -1055,28 +1083,31 @@ mod tests {
                 let mut ciphertext = plaintext.to_vec();
                 parameters.seal(b"pass", &mut ciphertext);
                 assert_eq!(parameters.check(&ciphertext, 3), Ok(()));
-                let (plaintext, valid) = parameters.decrypt(&ciphertext, b"pass");
-                (plaintext.to_vec(), bool::from(valid))
+                let (plaintext, padding) = parameters.decrypt(&ciphertext, b"pass");
+                let ends: Vec<usize> = (0..=3 * block)
+                    .filter(|&end| bool::from(padding.ends_at(end)))
+                    .collect();
+                (plaintext.to_vec(), ends)
             };
             for pad in 0..=255u8 {
                 let count = usize::from(pad).clamp(1, block);
                 let mut plaintext = vec![0xa5u8; 2 * block];
                 plaintext[2 * block - count..].fill(pad);
                 if (1..=block).contains(&usize::from(pad)) {
-                    let unpadded = plaintext[..2 * block - usize::from(pad)].to_vec();
+                    let end = 2 * block - usize::from(pad);
                     assert_eq!(
                         opened(&plaintext),
-                        (unpadded, true),
+                        (plaintext.clone(), vec![end]),
                         "{} {pad}",
                         cipher.name()
                     );
                     for at in 2 * block - count..2 * block - 1 {
                         let mut changed = plaintext.clone();
                         changed[at] ^= 1;
-                        assert_eq!(opened(&changed), (changed, false), "{pad}, byte {at}");
+                        assert_eq!(opened(&changed), (changed, vec![]), "{pad}, byte {at}");
                     }
                 } else {
-                    assert_eq!(opened(&plaintext), (plaintext, false), "{pad}");
+                    assert_eq!(opened(&plaintext), (plaintext, vec![]), "{pad}");
                 }
             }
         }
@@ -1136,5 +1167,93 @@ mod tests {
         // A wrong key decrypts the last block to random bytes, which end in
         // valid padding about once in 256 tries; this passphrase does not.
         assert_eq!(info.decrypt(b"wrong").err(), Some(Error::DecryptionFailed));
+    }
+
+    /// A P-256 key, 138 bytes of PKCS #8 whose last block holds 10 bytes of
+    /// its public key and 6 of padding, encrypted under "pass", and the
+    /// ciphertext changed each way a padding oracle attack changes it: the
+    /// padding broken, the padding ending one byte late, the padding ending
+    /// one byte early, and the padding intact with a byte of the public key
+    /// changed two blocks back. Only the last decrypts to padding that
+    /// checks and ends where the PrivateKeyInfo does.
+    fn tampered_keys() -> (Vec<u8>, Vec<(&'static str, Vec<u8>)>) {
+        let key = oxi_ssl_pkey::ec::PrivateKey::from_bytes(oxi_ssl_pkey::ec::Curve::P256, &[7; 32])
+            .expect("scalar");
+        let plaintext = crate::PrivateKey::from(key).to_der();
+        let (len, pad) = (plaintext.len(), 6u8);
+        assert_eq!(len % 16, 16 - usize::from(pad));
+        let parameters = parameters(Pbes2Cipher::Aes128Cbc, Pbkdf2Prf::HMAC_SHA256);
+        let der =
+            EncryptedPrivateKeyInfo::encrypt(&plaintext, b"pass", &parameters).expect("encrypts");
+        let info = EncryptedPrivateKeyInfo::from_der(&der).expect("parses");
+        // XOR on this block lands on the last block of the plaintext.
+        let previous = info.encrypted_data.len() - 32;
+        let changed = |change: &dyn Fn(&mut [u8])| {
+            let mut ciphertext = info.encrypted_data.to_vec();
+            change(&mut ciphertext);
+            EncryptedPrivateKeyInfo {
+                algorithm: info.algorithm.clone(),
+                encrypted_data: &ciphertext,
+            }
+            .to_der()
+        };
+        let tampers = vec![
+            ("bad padding", changed(&|c| c[previous + 15] ^= 0x80)),
+            ("padding of 1", changed(&|c| c[previous + 15] ^= pad ^ 1)),
+            (
+                "padding of 7",
+                changed(&|c| {
+                    for byte in &mut c[previous + 16 - usize::from(pad)..previous + 16] {
+                        *byte ^= pad ^ (pad + 1);
+                    }
+                    c[previous + 15 - usize::from(pad)] ^= plaintext[len - 1] ^ (pad + 1);
+                }),
+            ),
+            ("a key byte", changed(&|c| c[previous - 16] ^= 1)),
+        ];
+        (der, tampers)
+    }
+
+    /// Each change gives the error a wrong passphrase gives, whatever the
+    /// padding says.
+    #[test]
+    fn a_tampered_key_fails_as_a_wrong_passphrase_does() {
+        let (der, tampers) = tampered_keys();
+        assert!(crate::PrivateKey::from_encrypted_der(&der, b"pass").is_ok());
+        assert_eq!(
+            crate::PrivateKey::from_encrypted_der(&der, b"wrong").err(),
+            Some(Error::DecryptionFailed)
+        );
+        for (what, der) in tampers {
+            assert_eq!(
+                crate::PrivateKey::from_encrypted_der(&der, b"pass").err(),
+                Some(Error::DecryptionFailed),
+                "{what}"
+            );
+        }
+    }
+
+    /// And each takes as long: the key inside is read whether or not the
+    /// padding checks. The fastest of 21 interleaved runs of the broken
+    /// padding and of the changed key byte, which noise on a busy machine
+    /// only slows, may differ by a factor of 1.5; reading the key only when
+    /// the padding checked made the second take 8 times as long.
+    #[test]
+    fn a_tampered_key_takes_as_long_whatever_its_padding_says() {
+        let (_, tampers) = tampered_keys();
+        let (bad_padding, key_byte) = (&tampers[0].1, &tampers[3].1);
+        let fastest = |der: &[u8], best: &mut std::time::Duration| {
+            let start = std::time::Instant::now();
+            let read = crate::PrivateKey::from_encrypted_der(der, b"pass");
+            *best = (*best).min(start.elapsed());
+            assert!(read.is_err());
+        };
+        let (mut padding, mut key) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..21 {
+            fastest(bad_padding, &mut padding);
+            fastest(key_byte, &mut key);
+        }
+        let ratio = padding.max(key).as_secs_f64() / padding.min(key).as_secs_f64();
+        assert!(ratio < 1.5, "bad padding {padding:?}, key byte {key:?}");
     }
 }

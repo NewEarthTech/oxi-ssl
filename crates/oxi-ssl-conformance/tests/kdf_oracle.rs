@@ -11,6 +11,7 @@
 use oxi_ssl::hash::{
     Algorithm, Error, argon2, kbkdf, scrypt, sshkdf, sskdf, tls1_prf, x942kdf, x963kdf,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 /// splitmix64, for deterministic inputs.
@@ -39,7 +40,7 @@ fn oracle_kdf(oracle: &Oracle, name: &str, len: usize, options: &[String]) -> Op
     let output = command
         .arg(name)
         .stdin(std::process::Stdio::null())
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     output.status.success().then_some(output.stdout)
 }

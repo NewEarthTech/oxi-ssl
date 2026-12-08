@@ -6,7 +6,9 @@ use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use oxi_ssl_asn1::{BitString, Null, OctetString, Reader, Tag, Writer, ber_to_der};
+use oxi_ssl_asn1::{
+    BitString, Null, OctetString, Reader, Tag, Writer, ber_to_der, ber_to_der_prefix,
+};
 use oxi_ssl_pkey::dh;
 use oxi_ssl_pkey::ec::{self, Curve};
 use oxi_ssl_pkey::rsa::{RsaPrivateKey, RsaPublicKey};
@@ -549,8 +551,15 @@ impl PrivateKey {
     /// [`Error::TooManyIterations`] for more PBKDF2 iterations than
     /// `options.max_iterations`, checked before anything is derived, and
     /// [`Error::DecryptionFailed`] for a wrong passphrase, which is also the
-    /// error when the decrypted bytes are not a PrivateKeyInfo, and the
-    /// errors of [`PrivateKey::from_pkcs8_with`] for the key inside.
+    /// error for every failure once the decryption has run: padding that
+    /// does not check or does not end where the PrivateKeyInfo does,
+    /// decrypted bytes that are not a PrivateKeyInfo, and a key inside that
+    /// [`PrivateKey::from_pkcs8_with`] refuses. A tampered ciphertext so
+    /// shows neither by the error nor by the time taken whether its padding
+    /// checked: the key inside is read either way. PBES2 carries no
+    /// integrity check, though: the DER reader stops at the first byte that
+    /// does not parse, so whoever can alter a ciphertext and time its
+    /// reading learns how far the decrypted bytes parse.
     pub fn from_encrypted_der_with(
         der: &[u8],
         passphrase: &[u8],
@@ -561,18 +570,22 @@ impl PrivateKey {
         let mut reader = Reader::new(&der);
         let (encrypted, depth) = EncryptedPrivateKeyInfo::decode_fields(&mut reader)?;
         reader.finish()?;
-        let (plaintext, padding_valid) =
+        let (plaintext, padding) =
             encrypted.decrypt_at(passphrase, &depth, options.max_iterations)?;
-        // The plaintext is read as a PrivateKeyInfo whether or not its
-        // padding checked, so the time reading takes does not tell the two
-        // apart, and either failure gives the error a wrong passphrase gives.
-        // `ber_to_der` refuses bytes after the PrivateKeyInfo.
-        let plaintext = ber_to_der(&plaintext, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER).ok();
-        let mut inner = depth.encapsulated(plaintext.as_ref().map_or(&[], |der| der.as_slice()))?;
-        match PrivateKeyInfo::decode_fields(&mut inner) {
-            Ok((info, info_depth)) if bool::from(padding_valid) => {
-                Self::from_info(&info, &info_depth, options, rng)
-            }
+        // The PrivateKeyInfo is read as far as its own encoding goes, never
+        // as far as the padding says, and the key inside it whether or not
+        // the padding checks and ends it there, so neither the time taken
+        // nor the error tells the padding's verdict: every failure from here
+        // on is the one a wrong passphrase gives.
+        let read = ber_to_der_prefix(&plaintext, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER).ok();
+        let ends = padding.ends_at(read.as_ref().map_or(0, |(_, len)| *len));
+        let key = read.ok_or(Error::DecryptionFailed).and_then(|(der, _)| {
+            let mut inner = depth.encapsulated(&der)?;
+            let (info, info_depth) = PrivateKeyInfo::decode_fields(&mut inner)?;
+            Self::from_info(&info, &info_depth, options, rng)
+        });
+        match key {
+            Ok(key) if bool::from(ends) => Ok(key),
             _ => Err(Error::DecryptionFailed),
         }
     }

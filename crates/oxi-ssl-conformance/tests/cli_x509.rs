@@ -37,6 +37,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 
 use oxi_ssl_conformance::kat::vectors_dir;
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 use oxi_ssl_conformance::{Oracle, oracles};
 
 const THREADS: usize = 4;
@@ -139,7 +140,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -261,7 +262,7 @@ fn run(binary: &Path, run: &Run) -> Printed {
         let _ = std::io::Write::write_all(&mut stdin, &run.stdin);
     }
     let output = child
-        .wait_with_output()
+        .wait_with_output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
     let mut files = BTreeMap::new();
     for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -942,7 +943,7 @@ fn general_names_of_every_form_print_alike() {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status();
+            .status_in_time();
         assert!(
             status.is_ok_and(|status| status.success()),
             "{label}: the oracle did not sign it"

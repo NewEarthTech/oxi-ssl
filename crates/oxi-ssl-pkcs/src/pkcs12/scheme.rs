@@ -13,13 +13,12 @@ use core::num::NonZeroU32;
 use oxi_ssl_asn1::{ObjectIdentifier, OctetString, Reader, Writer};
 use oxi_ssl_hash::Algorithm;
 use oxi_ssl_rand::Rng;
-use oxi_ssl_symm::{DesEde3, cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len};
-use subtle::Choice;
+use oxi_ssl_symm::{DesEde3, cbc_decrypt_in_place, cbc_encrypt_in_place};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::kdf::{self, ID_IV, ID_KEY};
 use super::{Error, password};
-use crate::encrypted::release_len;
+use crate::encrypted::Padding;
 use crate::{AlgorithmIdentifier, EncryptOptions, Pbes2Parameters};
 
 /// `id-PBES2` (RFC 8018, appendix A.4).
@@ -271,16 +270,16 @@ impl EncryptionScheme {
 
     /// Decrypts `ciphertext`, which [`EncryptionScheme::check`] passed, with
     /// `password`, which an absent password keys as OpenSSL's absent
-    /// password does, and returns the plaintext without its padding when the
-    /// padding checks and whole when it does not, with whether it checked,
-    /// so the caller can read the plaintext either way and tell the two
-    /// apart only after. Nothing here fails, so nothing a secret decides
-    /// comes back as an error.
+    /// password does, and returns the plaintext whole with what its padding
+    /// says, so the caller can read the plaintext as far as its own encoding
+    /// goes and only then ask whether the padding checks and ends it there
+    /// ([`Padding::ends_at`]). Nothing here fails, so nothing a secret
+    /// decides comes back as an error.
     pub(crate) fn decrypt(
         &self,
         ciphertext: &[u8],
         password: Option<&[u8]>,
-    ) -> (Zeroizing<Vec<u8>>, Choice) {
+    ) -> (Zeroizing<Vec<u8>>, Padding) {
         match self {
             Self::Pbes2(parameters) => parameters.decrypt(ciphertext, password.unwrap_or_default()),
             Self::Pkcs12Pbe(parameters) => {
@@ -342,16 +341,15 @@ impl Pkcs12PbeParameters {
     /// derived IV, and its PKCS#7 check. Kept out of line so that a
     /// constant-time scan can start at it.
     #[inline(never)]
-    fn decrypt(&self, ciphertext: &[u8], password: Option<&[u8]>) -> (Zeroizing<Vec<u8>>, Choice) {
+    fn decrypt(&self, ciphertext: &[u8], password: Option<&[u8]>) -> (Zeroizing<Vec<u8>>, Padding) {
         let mut key = Zeroizing::new([0u8; MAX_KEY]);
         let mut iv = Zeroizing::new([0u8; DES_BLOCK]);
         self.derive(password, &mut key, &mut iv);
         let mut plaintext = Zeroizing::new(ciphertext.to_vec());
         let blocks = plaintext.as_chunks_mut::<DES_BLOCK>().0;
         cbc_decrypt_in_place(&DesEde3::new(&key), &mut iv, blocks);
-        let (unpadded, valid) = pkcs7_unpadded_len(&plaintext, DES_BLOCK);
-        plaintext.truncate(release_len(&unpadded));
-        (plaintext, valid)
+        let padding = Padding::of(&plaintext, DES_BLOCK);
+        (plaintext, padding)
     }
 
     /// Encrypts `plaintext` with the padding of RFC 8018, appendix B.2.5:
@@ -465,14 +463,21 @@ impl Encryption {
 mod tests {
     use core::num::NonZeroU32;
 
-    /// [`EncryptionScheme::check`], then [`EncryptionScheme::decrypt`] under "pw".
+    /// [`EncryptionScheme::check`], then [`EncryptionScheme::decrypt`] under
+    /// "pw": the plaintext without its padding when the padding checks, and
+    /// whole when it does not, with whether it checks.
     fn checked(
         scheme: &EncryptionScheme,
         ciphertext: &[u8],
         max_iterations: u32,
-    ) -> Result<(zeroize::Zeroizing<alloc::vec::Vec<u8>>, subtle::Choice), super::Error> {
+    ) -> Result<(alloc::vec::Vec<u8>, bool), super::Error> {
         scheme.check(ciphertext, max_iterations)?;
-        Ok(scheme.decrypt(ciphertext, Some(b"pw")))
+        let (plaintext, padding) = scheme.decrypt(ciphertext, Some(b"pw"));
+        let end = (0..=plaintext.len()).find(|&end| bool::from(padding.ends_at(end)));
+        Ok(match end {
+            Some(end) => (plaintext[..end].to_vec(), true),
+            None => (plaintext.to_vec(), false),
+        })
     }
 
     use super::{DES_BLOCK, EncryptionScheme, Pkcs12PbeCipher, Pkcs12PbeParameters};
@@ -503,8 +508,7 @@ mod tests {
                 &mut chain,
                 ciphertext.as_chunks_mut::<DES_BLOCK>().0,
             );
-            let (plaintext, valid) = checked(&scheme, &ciphertext, 3).expect("whole blocks");
-            (plaintext.to_vec(), bool::from(valid))
+            checked(&scheme, &ciphertext, 3).expect("whole blocks")
         };
         for pad in 0..=255u8 {
             let count = usize::from(pad).clamp(1, DES_BLOCK);
@@ -545,7 +549,7 @@ mod tests {
                 .expect("encrypts");
             assert_eq!(ciphertext.len(), 16 + block);
             let (plaintext, valid) = checked(&scheme, &ciphertext, 3).expect("whole blocks");
-            assert!(bool::from(valid));
+            assert!(valid);
             assert_eq!(plaintext.as_slice(), b"sixteen bytes!!!");
             assert_eq!(
                 checked(&scheme, &ciphertext, 2).err(),
@@ -601,7 +605,7 @@ mod tests {
                 let ciphertext = scheme.encrypt(&plaintext, Some(b"pw")).expect("encrypts");
                 assert_eq!(ciphertext.len(), (len as usize / 8 + 1) * 8);
                 let (decrypted, valid) = checked(&scheme, &ciphertext, 10).expect("decrypts");
-                assert!(bool::from(valid));
+                assert!(valid);
                 assert_eq!(decrypted.as_slice(), plaintext);
                 assert_eq!(
                     checked(&scheme, &ciphertext, 2).err(),

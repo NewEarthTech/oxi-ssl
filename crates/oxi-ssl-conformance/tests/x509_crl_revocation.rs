@@ -24,6 +24,7 @@ use oxi_ssl::x509::{
     TrustStore, VerifyEvent, VerifyOptions, date_time_from_unix, verify, verify_report,
     verify_report_with_lookups,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 
 const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
@@ -516,7 +517,7 @@ fn a_crl_issuer_s_failed_path_reports_its_own_errors() {
                     .current_dir(&dir)
                     .env("OPENSSL_CONF", "/dev/null")
                     .stdin(std::process::Stdio::null())
-                    .output()
+                    .output_in_time()
                     .expect("verify");
                 let text =
                     String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();

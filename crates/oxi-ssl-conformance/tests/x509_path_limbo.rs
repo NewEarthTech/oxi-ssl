@@ -23,6 +23,7 @@ use std::thread;
 use oxi_ssl::x509::{
     Certificate, Purpose, ReferenceIdentity, TrustStore, VerifyOptions, date_time_from_unix, verify,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::{self, Record};
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -768,7 +769,7 @@ fn oracle_verdict(oracle: &Oracle, case: &Case) -> Verdict {
         .current_dir(&dir)
         .env("OPENSSL_CONF", "/dev/null")
         .env("LC_ALL", "C")
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     fs::remove_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
     let stdout = String::from_utf8_lossy(&output.stdout);
