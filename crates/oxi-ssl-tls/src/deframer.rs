@@ -40,6 +40,32 @@ pub(crate) fn append_wiping(buffer: &mut Vec<u8>, start: &mut usize, bytes: &[u8
     buffer.extend_from_slice(bytes);
 }
 
+/// What a record header whose version does not start with 3, which starts
+/// no TLS record, is refused with as the connection goes on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum OtherVersion {
+    /// Before the peer's first record: [`Error::NotTls`], with no alert, as
+    /// the peer does not speak TLS.
+    #[default]
+    First,
+    /// After it: [`Error::UnexpectedRecord`], as 4.1.1 answers one in TLS
+    /// 1.3.
+    Later,
+    /// Once TLS 1.2 is chosen: [`Error::RecordVersion`], as both oracles
+    /// answer one.
+    Tls12,
+}
+
+impl OtherVersion {
+    const fn error(self) -> Error {
+        match self {
+            Self::First => Error::NotTls,
+            Self::Later => Error::UnexpectedRecord,
+            Self::Tls12 => Error::RecordVersion,
+        }
+    }
+}
+
 /// A record header that has arrived with all of its fragment.
 struct Framed {
     content_type: ContentType,
@@ -56,8 +82,13 @@ struct Framed {
 /// limit for its type: 2^14 + 256 bytes for `application_data`, the outer
 /// type of every protected record, and 2^14 for the others
 /// (`record_overflow`). [`finish`](Deframer::finish) refuses a stream that
-/// ends inside a record. The legacy record version is not checked: §5.1
-/// says to ignore it. A protected record's header is its additional data,
+/// ends inside a record. The legacy record version is not checked beyond
+/// its first byte: §5.1 says to ignore it. A header whose version does not
+/// start with 3 starts no TLS record: before the peer's first record the
+/// peer does not speak TLS, and after it the header is refused, once a
+/// connection has chosen TLS 1.2 with `protocol_version` and otherwise with
+/// `unexpected_message`, as 4.1.1 answers it. A protected record's header
+/// is its additional data,
 /// though, so an [`Opener`] refuses one whose version was changed with
 /// `bad_record_mac`, where both oracles answer a version of 0x0301 with
 /// `decode_error` before decrypting (docs/research/tls13-oracle.md).
@@ -68,6 +99,7 @@ pub struct Deframer {
     buffer: Vec<u8>,
     /// Where the first byte not yet returned in a record sits.
     start: usize,
+    other_version: OtherVersion,
 }
 
 impl Deframer {
@@ -90,9 +122,11 @@ impl Deframer {
     ///
     /// # Errors
     ///
-    /// [`Error::NotTls`] for a header whose version does not start with 3,
-    /// [`Error::UnexpectedRecord`] for an unknown content type, and
-    /// [`Error::RecordOverflow`] for a length over the limit of the type.
+    /// For a header whose version does not start with 3, [`Error::NotTls`]
+    /// before the first record, then [`Error::UnexpectedRecord`], or
+    /// [`Error::RecordVersion`] in TLS 1.2; [`Error::UnexpectedRecord`] for
+    /// an unknown content type; and [`Error::RecordOverflow`] for a length
+    /// over the limit of the type.
     pub fn next_record(&mut self) -> Result<Option<Record<'_>>, Error> {
         let Some(framed) = self.next_framed(MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN)? else {
             return Ok(None);
@@ -102,6 +136,12 @@ impl Deframer {
             header: framed.header,
             fragment: &mut self.buffer[framed.fragment],
         }))
+    }
+
+    /// Refuses, from now on, a header whose version does not start with 3
+    /// with [`Error::RecordVersion`]: TLS 1.2 was chosen.
+    pub(crate) fn set_tls12(&mut self) {
+        self.other_version = OtherVersion::Tls12;
     }
 
     /// Checks, when the transport has closed, that no partial record is
@@ -131,7 +171,7 @@ impl Deframer {
             return Ok(None);
         };
         if header[1] != 3 {
-            return Err(Error::NotTls);
+            return Err(self.other_version.error());
         }
         let content_type = ContentType::from_code(header[0]).ok_or(Error::UnexpectedRecord)?;
         let length = usize::from(u16::from_be_bytes([header[3], header[4]]));
@@ -149,6 +189,9 @@ impl Deframer {
         }
         let begin = self.start + HEADER_LEN;
         self.start = begin + length;
+        if self.other_version == OtherVersion::First {
+            self.other_version = OtherVersion::Later;
+        }
         Ok(Some(Framed {
             content_type,
             header,
@@ -272,6 +315,11 @@ impl RecordReader {
     /// [`MessageReader::next_received`] returns.
     pub(crate) fn deliver_change_cipher_spec(&mut self, on: bool) {
         self.deliver_change_cipher_spec = on;
+    }
+
+    /// See [`Deframer::set_tls12`].
+    pub(crate) fn set_tls12(&mut self) {
+        self.deframer.set_tls12();
     }
 
     /// Whether the handshake is in progress: a compatibility
@@ -547,6 +595,11 @@ impl MessageReader {
         self.records.deliver_change_cipher_spec(on);
     }
 
+    /// See [`Deframer::set_tls12`].
+    pub(crate) fn set_tls12(&mut self) {
+        self.records.set_tls12();
+    }
+
     /// See [`RecordReader::skip_early_data`].
     pub fn skip_early_data(&mut self, budget: usize) {
         self.records.skip_early_data(budget);
@@ -745,6 +798,26 @@ mod tests {
             let mut deframer = Deframer::new();
             deframer.push(&[22, version[0], version[1], 0, 1, 1]);
             assert!(deframer.next_record().is_ok(), "{version:?}");
+        }
+    }
+
+    /// The peer speaks TLS once a record has come, so a header of another
+    /// protocol after it is refused as a record: in TLS 1.2 for its
+    /// version, otherwise as unexpected.
+    #[test]
+    fn a_header_of_another_protocol_after_a_record_is_refused() {
+        for (tls12, expected) in [
+            (false, Error::UnexpectedRecord),
+            (true, Error::RecordVersion),
+        ] {
+            let mut deframer = Deframer::new();
+            deframer.push(&[22, 3, 1, 0, 1, 1]);
+            assert!(deframer.next_record().is_ok());
+            if tls12 {
+                deframer.set_tls12();
+            }
+            deframer.push(b"GET /");
+            assert_eq!(deframer.next_record().err(), Some(expected), "{tls12}");
         }
     }
 
