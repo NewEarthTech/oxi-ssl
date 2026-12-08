@@ -181,6 +181,13 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
         M::canonicalize(&self.limbs).ct_eq(&[0; N])
     }
 
+    /// Whether the value is zero, in variable time, for public values: zero
+    /// is the limbs of 0 or, for a modulus whose residues stay below
+    /// `2^(64 N) < 2 M`, of `M`.
+    pub(crate) fn is_zero_vartime(&self) -> bool {
+        self.limbs == [0; N] || self.limbs == M::M
+    }
+
     /// Whether the canonical value is above `(M - 1) / 2`.
     pub(crate) fn is_above_half(&self) -> Choice {
         let mut half = M::M;

@@ -459,10 +459,10 @@ impl<C: Params<N>, const N: usize> Jacobian<C, N> {
     /// either side returns the other, and equal or opposite points, which
     /// make `H` zero, double or give the identity.
     fn add_public(&self, rhs: &Self) -> Self {
-        if bool::from(self.z.is_zero()) {
+        if self.z.is_zero_vartime() {
             return rhs.clone();
         }
-        if bool::from(rhs.z.is_zero()) {
+        if rhs.z.is_zero_vartime() {
             return self.clone();
         }
         let z1z1 = self.z.square();
@@ -478,7 +478,7 @@ impl<C: Params<N>, const N: usize> Jacobian<C, N> {
     /// [`Jacobian::add_public`]: with `Z2 = 1`, `U1 = X1` and `S1 = Y1`,
     /// eight multiplications and three squarings.
     fn add_affine_public(&self, rhs: &Affine<C, N>) -> Self {
-        if bool::from(self.z.is_zero()) {
+        if self.z.is_zero_vartime() {
             return Self {
                 x: rhs.x,
                 y: rhs.y,
@@ -502,8 +502,8 @@ impl<C: Params<N>, const N: usize> Jacobian<C, N> {
         s2: &Fe<C, N>,
         z: &Fe<C, N>,
     ) -> Self {
-        if bool::from(u2.sub(u1).is_zero()) {
-            if bool::from(s2.sub(s1).is_zero()) {
+        if u2.sub(u1).is_zero_vartime() {
+            if s2.sub(s1).is_zero_vartime() {
                 let mut doubled = self.clone();
                 doubled.double();
                 return doubled;
