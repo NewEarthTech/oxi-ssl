@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use oxi_ssl::pkey::x25519::{self, Error, PrivateKey, PublicKey};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::{self, Record};
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
@@ -238,7 +239,7 @@ fn scratch(name: &str) -> PathBuf {
 fn run(oracle: &Oracle, args: &[&str]) -> Option<Vec<u8>> {
     let out = Command::new(&oracle.path)
         .args(args)
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     out.status.success().then_some(out.stdout)
 }

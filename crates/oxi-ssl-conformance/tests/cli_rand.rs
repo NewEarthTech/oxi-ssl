@@ -20,6 +20,7 @@ use std::process::{Command, Output};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::Oracle;
 
 /// Byte counts: every one up to two base64 lines and past, then larger
@@ -62,7 +63,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -104,7 +105,7 @@ fn run(binary: &Path, dir: &Path, args: &[&str]) -> Output {
     Command::new(binary)
         .current_dir(dir)
         .args(args)
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()))
 }
 
@@ -158,7 +159,7 @@ fn supports(oracle: &Oracle, args: &[&str]) -> bool {
         || oracle
             .command()
             .args(["rand", "-n", "1"])
-            .output()
+            .output_in_time()
             .is_ok_and(|output| output.status.success())
 }
 

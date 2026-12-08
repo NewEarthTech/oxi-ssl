@@ -11,6 +11,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use oxi_ssl::hash::{Blake2bMac, Blake2sMac, Error, Kmac128, Kmac256, SipHash};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 /// splitmix64, for deterministic inputs.
@@ -52,7 +53,7 @@ fn oracle_mac(oracle: &Oracle, name: &str, options: &[String], input: &PathBuf) 
     let output = command
         .arg(name)
         .stdin(std::process::Stdio::null())
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     output.status.success().then_some(output.stdout)
 }

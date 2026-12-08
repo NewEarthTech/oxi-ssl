@@ -10,6 +10,7 @@ use std::process::Command;
 
 use oxi_ssl::pkey::ed448::{Error, SigningKey, VerifyingKey};
 use oxi_ssl::rand::{Rng, SystemRng};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::{self, Record};
 use oxi_ssl_conformance::{Oracle, hex, oracles, to_hex};
 
@@ -461,7 +462,7 @@ fn write(name: &str, contents: &[u8]) -> String {
 fn run(oracle: &Oracle, args: &[&str]) -> Option<Vec<u8>> {
     let out = Command::new(&oracle.path)
         .args(args)
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     out.status.success().then_some(out.stdout)
 }

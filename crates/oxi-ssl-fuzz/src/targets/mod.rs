@@ -10,9 +10,11 @@ mod der;
 mod dh;
 mod handshake;
 mod handshake12;
+mod http_response;
 mod keys;
 mod mime;
 mod ocsp;
+mod ocsp_index;
 mod ocsp_responder;
 mod pem;
 mod pkcs12;
@@ -390,6 +392,35 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: ocsp_responder::run,
+    },
+    Target {
+        name: "http-response",
+        about: "what ocsp -url reads from a responder: the status line and headers under the client's line limit, each Content-Type and Content-Length checked, and one DER element under the response cap, which reads the same again and is read as an OCSPResponse",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/http-response/*"],
+        generate: http_response::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: http_response::run,
+    },
+    Target {
+        name: "ocsp-index",
+        about: "the certificate status index ocsp -index reads, and every line's serial number asked about, which reads its revocation date, reason, hold instruction and compromise time",
+        format: Format::Pem,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/ocsp/inputs/index*.txt",
+            "crates/oxi-ssl-fuzz/corpus/ocsp-index/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: ocsp_index::run,
     },
     Target {
         name: "request",

@@ -1,7 +1,8 @@
 //! Known-answer tests for ChaCha20, Poly1305, and ChaCha20-Poly1305: every
 //! test vector of RFC 8439 (sections 2.3.2, 2.4.2, 2.5.2, 2.6.2, and 2.8.2,
 //! and Appendix A), and the Wycheproof ChaCha20-Poly1305 file, honoring each
-//! test's expected result.
+//! test's expected result. Every encryption among them runs a second time
+//! through the sealer, in pieces.
 
 #![forbid(unsafe_code)]
 
@@ -363,4 +364,75 @@ fn wycheproof_chacha20_poly1305() {
         (valid, records.len() - valid),
         (WYCHEPROOF_VALID, WYCHEPROOF_INVALID)
     );
+}
+
+/// The lengths a plaintext is cut into for the sealer, taken in turn from
+/// some start: one byte, a block less one, nothing, a block, a block and
+/// one, a few bytes, four Poly1305 blocks.
+const CUTS: [usize; 7] = [1, 63, 0, 64, 65, 3, 16];
+
+/// `plaintext` sealed through [`ChaCha20Poly1305::sealer`] in pieces of the
+/// lengths [`CUTS`] gives in turn, starting at `start`.
+fn seal_in_pieces(
+    key: &[u8; 32],
+    nonce: &[u8],
+    aad: &[u8],
+    plaintext: &[u8],
+    start: usize,
+) -> (Vec<u8>, Tag) {
+    let mut sealer = ChaCha20Poly1305::new(key)
+        .sealer(nonce, aad)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let mut buffer = plaintext.to_vec();
+    let mut rest = buffer.as_mut_slice();
+    for cut in CUTS.iter().cycle().skip(start) {
+        if rest.is_empty() {
+            break;
+        }
+        let (piece, after) = rest.split_at_mut((*cut).min(rest.len()));
+        sealer.update(piece).unwrap_or_else(|err| panic!("{err}"));
+        rest = after;
+    }
+    (buffer, sealer.finish())
+}
+
+/// RFC 8439 section 2.8.2's example and every valid Wycheproof test, sealed
+/// in pieces from each start in [`CUTS`]: the vector's ciphertext and tag.
+#[test]
+fn encryptions_seal_in_pieces() {
+    let mut vectors = vec![(
+        array::<32>(KEY_80_TO_9F),
+        hex("070000004041424344454647"),
+        hex("50515253c0c1c2c3c4c5c6c7"),
+        hex(SUNSCREEN),
+        hex(
+            "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116",
+        ),
+        hex("1ae10b594f09e26a7e902ecbd0600691"),
+    )];
+    let records = kat::load(WYCHEPROOF_FILE).unwrap_or_else(|err| panic!("{err}"));
+    for record in records.iter().filter(|r| r.get("result") == Some("valid")) {
+        vectors.push((
+            field(record, "key")
+                .try_into()
+                .unwrap_or_else(|_| panic!("line {}: key length", record.line)),
+            field(record, "iv"),
+            field(record, "aad"),
+            field(record, "msg"),
+            field(record, "ct"),
+            field(record, "tag"),
+        ));
+    }
+    assert_eq!(vectors.len(), 1 + WYCHEPROOF_VALID);
+    for (index, (key, nonce, aad, msg, ct, tag)) in vectors.iter().enumerate() {
+        for start in 0..CUTS.len() {
+            let (sealed, sealed_tag) = seal_in_pieces(key, nonce, aad, msg, start);
+            assert_eq!(&sealed, ct, "vector {index}, cuts from {start}");
+            assert_eq!(
+                sealed_tag.as_bytes().as_slice(),
+                tag.as_slice(),
+                "vector {index}, cuts from {start}"
+            );
+        }
+    }
 }

@@ -9,6 +9,7 @@
 use std::process::Stdio;
 
 use oxi_ssl::symm::{Aes, BLOCK_SIZE};
+use oxi_ssl_conformance::ChildDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 /// Keys per key size and direction.
@@ -50,7 +51,9 @@ fn oracle_ecb(oracle: &Oracle, key: &[u8], decrypt: bool, input: &[u8]) -> Vec<u
         .spawn()
         .expect("start the oracle");
     oxi_ssl_conformance::send_input(&mut child, input);
-    let output = child.wait_with_output().expect("wait for the oracle");
+    let output = child
+        .wait_with_output_in_time()
+        .expect("wait for the oracle");
     assert!(
         output.status.success(),
         "{}: {}",

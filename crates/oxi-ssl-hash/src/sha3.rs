@@ -7,13 +7,17 @@
 //! padding and SHAKE appends `1111`. The Keccak functions are the SHA-3
 //! submission's (The Keccak reference, version 3.0, section 1.1): the same
 //! sponges with pad10*1 alone and no domain bits, as Ethereum uses
-//! KECCAK-256.
+//! KECCAK-256. CSHAKE-KECCAK-128 and -256, which OpenSSL also names
+//! KECCAK-KMAC-128 and -256, are the SHAKE sponges with cSHAKE's domain
+//! bits `00`: `KECCAK[c](M || 00, d)`, which KMAC runs over (SP 800-185
+//! appendix A).
 
+use crate::cshake::CSHAKE_SUFFIX;
 use crate::keccak::Sponge;
 use crate::{Digest, Xof, XofReader};
 
 const SHA3_SUFFIX: u8 = 0x06;
-const SHAKE_SUFFIX: u8 = 0x1f;
+pub(crate) const SHAKE_SUFFIX: u8 = 0x1f;
 /// The first bit of pad10*1 alone: the original Keccak has no domain bits.
 const KECCAK_SUFFIX: u8 = 0x01;
 
@@ -118,9 +122,10 @@ sha3!(
     KECCAK_SUFFIX
 );
 
-/// Defines a public SHAKE function over a sponge of rate `$rate`.
+/// Defines a public extendable-output function over a sponge of rate
+/// `$rate`, padded with `$suffix`.
 macro_rules! shake {
-    ($(#[$doc:meta])* $name:ident, $rate:literal) => {
+    ($(#[$doc:meta])* $name:ident, $rate:literal, $suffix:expr) => {
         $(#[$doc])*
         pub struct $name(Sponge<$rate>);
 
@@ -146,7 +151,7 @@ macro_rules! shake {
             }
 
             fn reader(&mut self) -> impl XofReader {
-                self.0.reader(SHAKE_SUFFIX)
+                self.0.reader($suffix)
             }
         }
     };
@@ -155,12 +160,28 @@ macro_rules! shake {
 shake!(
     /// SHAKE128, with a rate of 168 bytes.
     Shake128,
-    168
+    168,
+    SHAKE_SUFFIX
 );
 shake!(
     /// SHAKE256, with a rate of 136 bytes.
     Shake256,
-    136
+    136,
+    SHAKE_SUFFIX
+);
+shake!(
+    /// CSHAKE-KECCAK-128, which OpenSSL also names KECCAK-KMAC-128 and
+    /// KECCAK-KMAC128: `KECCAK[256](M || 00, d)`, with a rate of 168 bytes.
+    KeccakKmac128,
+    168,
+    CSHAKE_SUFFIX
+);
+shake!(
+    /// CSHAKE-KECCAK-256, which OpenSSL also names KECCAK-KMAC-256 and
+    /// KECCAK-KMAC256: `KECCAK[512](M || 00, d)`, with a rate of 136 bytes.
+    KeccakKmac256,
+    136,
+    CSHAKE_SUFFIX
 );
 
 #[cfg(test)]
@@ -169,8 +190,9 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::{
-        KECCAK_SUFFIX, Keccak224, Keccak256, Keccak384, Keccak512, SHA3_SUFFIX, SHAKE_SUFFIX,
-        Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256,
+        CSHAKE_SUFFIX, KECCAK_SUFFIX, Keccak224, Keccak256, Keccak384, Keccak512, KeccakKmac128,
+        KeccakKmac256, SHA3_SUFFIX, SHAKE_SUFFIX, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128,
+        Shake256,
     };
     use crate::{Digest, Xof, XofReader, keccak_f1600};
 
@@ -261,12 +283,12 @@ mod tests {
 
     /// Every message length up to two blocks and a byte, and output read in
     /// pieces of 1, 7, 8, 9, and 13 bytes across three blocks, against the
-    /// reference.
-    fn check_shake<X: Xof>(rate: usize) {
+    /// reference padded with `suffix`.
+    fn check_shake<X: Xof>(rate: usize, suffix: u8) {
         let message = message(2 * rate + 1);
         let mut xof = X::default();
         for len in 0..=message.len() {
-            let expected = reference(rate, SHAKE_SUFFIX, &message[..len], 3 * rate + 5);
+            let expected = reference(rate, suffix, &message[..len], 3 * rate + 5);
             for piece in [1, 7, 8, 9, 13] {
                 xof.update(&message[..len / 2]);
                 xof.update(&message[len / 2..len]);
@@ -283,8 +305,14 @@ mod tests {
 
     #[test]
     fn shake_matches_the_fips_202_sponge_at_every_length_and_read_size() {
-        check_shake::<Shake128>(168);
-        check_shake::<Shake256>(136);
+        check_shake::<Shake128>(168, SHAKE_SUFFIX);
+        check_shake::<Shake256>(136, SHAKE_SUFFIX);
+    }
+
+    #[test]
+    fn keccak_kmac_matches_the_sponge_with_cshake_padding_at_every_length() {
+        check_shake::<KeccakKmac128>(168, CSHAKE_SUFFIX);
+        check_shake::<KeccakKmac256>(136, CSHAKE_SUFFIX);
     }
 
     fn stream<X: Xof>(len: usize) -> Vec<u8> {

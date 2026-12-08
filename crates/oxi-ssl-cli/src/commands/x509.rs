@@ -180,7 +180,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         Some(path) => Some(load_private(
             path,
             request.keyform,
-            passphrase.as_deref(),
+            passphrase.as_deref().map(Vec::as_slice),
             &codecs,
             io,
         )?),
@@ -221,7 +221,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             force_pubkey: force_pubkey.as_ref(),
             csr: csr.as_ref(),
             loaded,
-            passphrase: passphrase.as_deref(),
+            passphrase: passphrase.as_deref().map(Vec::as_slice),
             digest,
         },
         &mut out,
@@ -675,10 +675,10 @@ fn load_extfile(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<(Config
     Ok(Some((config, section)))
 }
 
-fn passphrase(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<Vec<u8>>, Stop> {
+fn passphrase(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<pass::Passphrase>, Stop> {
     let passphrases = pass::fetch("x509", request.passin, None, "Error getting password", io)
         .map_err(|_| Stop(1))?;
-    Ok(passphrases.input.map(|p| p.as_slice().to_vec()))
+    Ok(passphrases.input)
 }
 
 fn load_private(
@@ -1284,13 +1284,21 @@ fn issue(
     };
     let serial = match (request.set_serial, signing.ca, signing.input) {
         (Some(text), _, _) => {
-            // RFC 5280 section 4.1.2.2: a serial number is positive. The
-            // oracle writes zero and negative numbers too.
-            let serial = serial_value(text)
-                .filter(|(negative, magnitude)| !negative && !magnitude.is_empty())
-                .and_then(|(_, magnitude)| SerialNumber::from_unsigned(&magnitude).ok());
-            let Some(serial) = serial else {
+            // RFC 5280 section 4.1.2.2: a serial number is positive and at
+            // most 20 octets. The oracle writes zero, negative and longer
+            // numbers too.
+            let positive = serial_value(text)
+                .filter(|(negative, magnitude)| !negative && !magnitude.is_empty());
+            let Some((_, magnitude)) = positive else {
                 say!(io.stderr, "x509: Serial number must be positive: ", text);
+                return Err(Stop(1));
+            };
+            let Ok(serial) = SerialNumber::from_unsigned(&magnitude) else {
+                say!(
+                    io.stderr,
+                    "x509: Serial number must be at most 20 octets: ",
+                    text
+                );
                 return Err(Stop(1));
             };
             serial
@@ -1973,6 +1981,39 @@ mod tests {
         assert_eq!(code, 0, "{err}");
         assert_eq!(out, format!("serial={}", written), "{err}");
         assert!(written.len() > 30, "{written}");
+    }
+
+    #[test]
+    fn serial_numbers_and_md5_the_library_refuses() {
+        let new = |extra: &[&str]| {
+            let key = file(if extra.contains(&"-md5") {
+                "keys/RSA.pem"
+            } else {
+                "keys/ED25519.pem"
+            });
+            let mut args = vec!["x509", "-new", "-key", &key, "-subj", "/CN=s", "-noout"];
+            args.extend(extra);
+            run(&args, b"")
+        };
+        let long = "99999999999999999999999999999999999999999999999999";
+        let twenty = "0x7f02030405060708090a0b0c0d0e0f1011121314";
+        let twenty_one = "0x8002030405060708090a0b0c0d0e0f1011121314";
+        for (serial, said) in [
+            (long, "at most 20 octets"),
+            (twenty_one, "at most 20 octets"),
+            ("0", "positive"),
+            ("-5", "positive"),
+        ] {
+            let (code, out, err) = new(&["-set_serial", serial]);
+            let want = format!("x509: Serial number must be {said}: {serial}\n");
+            assert_eq!((code, out.as_str(), err.as_str()), (1, "", want.as_str()));
+        }
+        let (code, _, err) = new(&["-set_serial", twenty]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        let (code, out, err) = new(&["-set_serial", "1", "-md5"]);
+        assert_eq!((code, out.as_str(), err.as_str()), (1, "", ""));
+        let (code, _, err) = new(&["-set_serial", "1", "-sha256"]);
+        assert_eq!((code, err.as_str()), (0, ""));
     }
 
     #[test]

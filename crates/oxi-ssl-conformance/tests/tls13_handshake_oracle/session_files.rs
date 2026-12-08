@@ -23,6 +23,7 @@ use super::support::{
     start_client, start_server_for, store,
 };
 use super::{completed, found_oracles, handshake_done, strings};
+use oxi_ssl_conformance::CommandDeadline;
 
 /// The server's certificate, an RSA key's, self-signed for `localhost`.
 const IDENTITY: &str = "self/rsa_pss_rsae";
@@ -107,7 +108,7 @@ fn sess_id_text(oracle: &Oracle, file: &Path) -> String {
         .command()
         .args(["sess_id", "-noout", "-text", "-in"])
         .arg(file)
-        .output()
+        .output_in_time()
         .expect("sess_id runs");
     assert!(
         output.status.success(),

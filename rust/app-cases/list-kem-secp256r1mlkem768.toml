@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-kem-algorithms", "-select", "SecP256r1MLKEM768"]
+status.code = 0
+fs.sandbox = true

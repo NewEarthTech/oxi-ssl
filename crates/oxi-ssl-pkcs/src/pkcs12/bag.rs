@@ -6,11 +6,12 @@ use core::fmt;
 
 use oxi_ssl_asn1::{Class, Element, ObjectIdentifier, OctetString, Reader, Tag, Writer};
 use oxi_ssl_rand::Rng;
-use subtle::{Choice, ConstantTimeEq};
+use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use super::Error;
 use super::scheme::EncryptionScheme;
+use crate::encrypted::Padding;
 use crate::{
     AlgorithmIdentifier, DecodeOptions, EncryptedPrivateKeyInfo, PrivateKey, PrivateKeyInfo,
 };
@@ -472,25 +473,29 @@ fn open_key(
     max_iterations: u32,
 ) -> Result<KeyBag, Error> {
     scheme.check(info.encrypted_data, max_iterations)?;
-    let (plaintext, valid) = scheme.decrypt(info.encrypted_data, password);
-    key_from_plaintext(plaintext, valid)
+    let (plaintext, padding) = scheme.decrypt(info.encrypted_data, password);
+    key_from_plaintext(plaintext, padding)
 }
 
-/// The decrypted bytes of a shrouded key read as a PrivateKeyInfo whatever
-/// the padding said, then refused when the padding failed: a wrong password,
-/// bad padding, and bytes of the wrong structure give one error. The DER's
-/// tags and lengths decide how far the reading goes, as in every PKCS #8
-/// reader; the key's bytes are copied and not looked at. This is the one
-/// place the padding's verdict decides anything, and
+/// The decrypted bytes of a shrouded key read as a PrivateKeyInfo as far as
+/// their own encoding goes, never as far as the padding says, then refused
+/// unless the padding checks and ends them there: a wrong password, bad
+/// padding, and bytes of the wrong structure give one error, after the same
+/// reading. The DER's tags and lengths decide how far the reading goes, as
+/// in every PKCS #8 reader; the key's bytes are copied and not looked at.
+/// This is the one place the padding's verdict decides anything, and
 /// `scripts/ct-scans/pkcs12.scan` names it public. It takes the plaintext's
 /// buffer and wipes it on the way out.
 #[inline(never)]
-fn key_from_plaintext(plaintext: Zeroizing<Vec<u8>>, valid: Choice) -> Result<KeyBag, Error> {
-    let checked = oxi_ssl_asn1::ber_to_der(&plaintext, &[(1, Tag::BIT_STRING)], MAX_KEY_DER)
-        .ok()
+fn key_from_plaintext(plaintext: Zeroizing<Vec<u8>>, padding: Padding) -> Result<KeyBag, Error> {
+    let read =
+        oxi_ssl_asn1::ber_to_der_prefix(&plaintext, &[(1, Tag::BIT_STRING)], MAX_KEY_DER).ok();
+    let ends = padding.ends_at(read.as_ref().map_or(0, |(_, len)| *len));
+    let checked = read
+        .map(|(der, _)| der)
         .filter(|der| PrivateKeyInfo::from_der(der).is_ok());
     match checked {
-        Some(der) if bool::from(valid) => Ok(KeyBag { der }),
+        Some(der) if bool::from(ends) => Ok(KeyBag { der }),
         _ => Err(Error::DecryptionFailed),
     }
 }

@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 use oxi_ssl::hash::{Algorithm, Error, pbkdf2};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 const ITERATIONS: [u32; 3] = [1, 2, 1000];
@@ -52,7 +53,7 @@ fn oracle_pbkdf2(
         .args(["-kdfopt", &format!("hexsalt:{}", to_hex(salt))])
         .args(["-kdfopt", &format!("iter:{iterations}")])
         .arg("PBKDF2")
-        .output()
+        .output_in_time()
         .expect("run the oracle");
     output.status.success().then_some(output.stdout)
 }

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-cipher-algorithms", "-select", "ChaCha20-Poly1305"]
+status.code = 0
+fs.sandbox = true

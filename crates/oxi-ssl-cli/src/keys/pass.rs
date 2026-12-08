@@ -6,7 +6,10 @@
 //! into a `String`. A file, a descriptor, and stdin give their first line
 //! as C's `fgets` reads it into the oracle's 1,024-byte buffer: at most
 //! 1,023 bytes, ending after a newline, which is dropped, as is anything
-//! from a NUL on. When `-passin` and `-passout` name the same file,
+//! from a NUL on. A file and `stdin` count what `fgets` read as the
+//! length of that C string, so a line that starts with a NUL reads as no
+//! line at all; a descriptor counts the bytes it read, so only its end
+//! gives no line. When `-passin` and `-passout` name the same file,
 //! descriptor, or stdin, the input passphrase is its first line and the
 //! output passphrase the next. `stdin` takes one line and leaves the rest
 //! of stdin for the command; `fd:` reads ahead, as the oracle's buffered
@@ -196,6 +199,7 @@ fn read(
     io: &mut Io<'_>,
 ) -> Result<Passphrase, Vec<Vec<u8>>> {
     let failed = || vec![READ_FAILED.as_bytes().to_vec()];
+    let counts_c_string = matches!(source, Source::Stdin | Source::File(_));
     let line = match source {
         Source::Pass(text) => return Ok(Zeroizing::new(text.to_vec())),
         Source::Env(name) => {
@@ -224,8 +228,8 @@ fn read(
         }
     };
     match line {
-        Ok(Some(line)) => Ok(c_string(&line)),
-        Ok(None) | Err(_) => Err(failed()),
+        Ok(Some(line)) if !(counts_c_string && line.first() == Some(&0)) => Ok(c_string(&line)),
+        Ok(_) | Err(_) => Err(failed()),
     }
 }
 
@@ -615,6 +619,27 @@ mod tests {
         });
         assert_eq!(got, Some((Some(b"in".to_vec()), Some(b"out".to_vec()))));
         assert_eq!(rest, b"DATA");
+    }
+
+    #[test]
+    fn a_line_that_starts_with_a_nul_is_none_but_on_a_descriptor() {
+        let input = |source: &'static [u8], stdin: &'static [u8]| {
+            with_io(stdin, |io| {
+                fetch("pkey", Some(source), None, "Error", io)
+                    .ok()
+                    .and_then(|p| p.input.map(|p| p.to_vec()))
+            })
+            .0
+        };
+        assert_eq!(input(b"stdin", b"\0\n"), None);
+        assert_eq!(input(b"stdin", b"\0secret\n"), None);
+        assert_eq!(input(b"stdin", b"\n"), Some(Vec::new()));
+        assert_eq!(input(b"stdin", b"s\0\n"), Some(b"s".to_vec()));
+        assert_eq!(input(b"fd:0", b"\0\n"), Some(Vec::new()));
+        let second = with_io(b"secret\n\0\n", |io| {
+            fetch("pkey", Some(b"stdin"), Some(b"stdin"), "Error", io).is_ok()
+        });
+        assert!(!second.0);
     }
 
     #[test]

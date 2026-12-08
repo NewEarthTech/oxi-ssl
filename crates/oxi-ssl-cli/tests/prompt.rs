@@ -28,6 +28,8 @@ use rustix::termios::{
     InputModes, LocalModes, OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr,
 };
 
+mod common;
+
 /// How long any one step may take.
 const DEADLINE: Duration = Duration::from_secs(20);
 
@@ -252,10 +254,11 @@ impl Session {
         } else {
             pid.to_string()
         };
-        let status = Command::new("kill")
+        let kill = Command::new("kill")
             .args(["-s", signal, "--", &target])
-            .status()
+            .spawn()
             .unwrap_or_else(|err| panic!("kill: {err}"));
+        let status = common::finish(kill, "kill").status;
         assert!(status.success(), "kill -s {signal} {target}: {status}");
     }
 
@@ -470,10 +473,11 @@ fn the_settings_come_back_under_job_control() {
             command.starts_with(&started).then_some(pid)
         })
         .unwrap_or_else(|| panic!("no command among {holders:?}"));
-    let status = Command::new("kill")
+    let kill = Command::new("kill")
         .args(["-s", "TERM", command])
-        .status()
+        .spawn()
         .unwrap_or_else(|err| panic!("kill: {err}"));
+    let status = common::finish(kill, "kill").status;
     assert!(status.success(), "kill -s TERM {command}: {status}");
     session.wait("the settings back", |session| {
         Settings::of(&session.terminal) == before
@@ -497,10 +501,11 @@ fn the_settings_come_back_without_the_guard() {
         .split_whitespace()
         .next()
         .unwrap_or_else(|| panic!("no guard"));
-    let status = Command::new("kill")
+    let kill = Command::new("kill")
         .args(["-s", "KILL", guard])
-        .status()
+        .spawn()
         .unwrap_or_else(|err| panic!("kill: {err}"));
+    let status = common::finish(kill, "kill").status;
     assert!(status.success(), "kill -s KILL {guard}: {status}");
     session.type_keys(b"secret\n");
     let (code, screen, after) = session.finish();

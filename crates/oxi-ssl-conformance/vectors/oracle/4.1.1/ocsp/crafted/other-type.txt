@@ -1,0 +1,3 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: 1.2.3.4 (unknown response type)

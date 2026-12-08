@@ -20,6 +20,7 @@ use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::x509::Certificate;
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -422,7 +423,7 @@ fn decrypt_there(
     let output = command
         .env("OPENSSL_CONF", &config)
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     if output.status.success() {
         Ok(fs::read(&out).unwrap_or_default())

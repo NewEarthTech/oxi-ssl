@@ -64,7 +64,7 @@ fn run(oracle: &Oracle, dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()))
 }
 
@@ -331,6 +331,7 @@ impl Verdict {
 }
 
 use Verdict::{Read, ReadBefore41, Refused};
+use oxi_ssl_conformance::CommandDeadline;
 
 /// The form of a hand-built key file, which says how each side reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2566,10 +2567,12 @@ fn crafted_slow_files_are_refused_quickly() {
             pkcs8,
             Error::InvalidPrivateKey,
         ));
+        // Once decrypted, a key that is refused gives the error a wrong
+        // passphrase gives, so that it shows nothing of the plaintext.
         files.push((
             format!("{name}, as encrypted PKCS#8"),
             encrypted,
-            Error::InvalidPrivateKey,
+            Error::DecryptionFailed,
         ));
     }
     let prf256 = prf_identifier(Pbkdf2Prf::HMAC_SHA256);

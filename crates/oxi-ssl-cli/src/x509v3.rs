@@ -219,11 +219,13 @@ const fn kind(name: &'static str, oid: &'static str, build: Builder) -> Kind {
     Kind { name, oid, build }
 }
 
+/// C's `isspace` in the C locale.
+fn is_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+}
+
 fn skip_spaces(text: &[u8], mut at: usize) -> usize {
-    while text
-        .get(at)
-        .is_some_and(|&byte| matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
-    {
+    while text.get(at).is_some_and(|&byte| is_space(byte)) {
         at += 1;
     }
     at
@@ -233,7 +235,7 @@ fn trim(text: &[u8]) -> &[u8] {
     let start = skip_spaces(text, 0);
     let end = text
         .iter()
-        .rposition(|&byte| !matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
+        .rposition(|&byte| !is_space(byte))
         .map_or(start, |last| last + 1);
     &text[start..end.max(start)]
 }
@@ -245,28 +247,50 @@ pub fn object(text: &[u8]) -> Option<ObjectIdentifier> {
 }
 
 /// A name-value list (OpenSSL's `X509V3_parse_list`): items split at
-/// commas, each `name` or `name:value`, names trimmed, values with their
-/// leading white space dropped.
+/// commas, each `name` or `name:value`, the first colon ending the name,
+/// and each name and value stripped by [`strip`]. A CR or LF ends the
+/// scan, so the item it falls in runs to the end of the text, commas and
+/// colons included.
 fn parse_list(text: &[u8]) -> Result<Items> {
+    let scanned = text
+        .iter()
+        .position(|&byte| matches!(byte, b'\r' | b'\n'))
+        .unwrap_or(text.len());
     let mut items = Vec::new();
-    for item in text.split(|&byte| byte == b',') {
-        let (name, value) = match item.iter().position(|&byte| byte == b':') {
-            Some(colon) => {
-                let value = &item[colon + 1..];
-                let value = &value[skip_spaces(value, 0)..];
-                if value.is_empty() {
-                    return Err(ExtError::Check);
-                }
-                (trim(&item[..colon]), Some(value.to_vec()))
+    let mut name = None;
+    let mut start = 0;
+    for (at, &byte) in text[..scanned].iter().enumerate() {
+        let piece = &text[start..at];
+        match (name.take(), byte) {
+            (None, b':') => name = Some(strip(piece)?.to_vec()),
+            (None, b',') => items.push((strip(piece)?.to_vec(), None)),
+            (Some(named), b',') => items.push((named, Some(strip(piece)?.to_vec()))),
+            (named, _) => {
+                name = named;
+                continue;
             }
-            None => (trim(item), None),
-        };
-        if name.is_empty() {
-            return Err(ExtError::Check);
         }
-        items.push((name.to_vec(), value));
+        start = at + 1;
     }
+    let rest = strip(&text[start..])?.to_vec();
+    items.push(match name {
+        Some(name) => (name, Some(rest)),
+        None => (rest, None),
+    });
     Ok(items)
+}
+
+/// A list item's name or value as the oracle strips it: white space off
+/// its start, then off its end back to its second byte, so a value whose
+/// only byte that is not white space is its first keeps the white space
+/// after it.
+fn strip(text: &[u8]) -> Result<&[u8]> {
+    let text = &text[skip_spaces(text, 0)..];
+    match text.iter().rposition(|&byte| !is_space(byte)) {
+        None => Err(ExtError::Check),
+        Some(0) => Ok(text),
+        Some(last) => Ok(&text[..=last]),
+    }
 }
 
 /// The items of a multi-valued extension: a section's lines for
@@ -940,11 +964,11 @@ fn implicit(der: &[u8], tag: Tag) -> Vec<u8> {
 fn certificate_policies(input: &Input<'_>, _: &mut Build<'_>) -> Result<Option<Vec<u8>>> {
     let mut ia5org = false;
     let mut policies = Vec::new();
-    for item in input.value.split(|&byte| byte == b',') {
-        let item = trim(item);
-        if item.is_empty() {
+    for (item, value) in parse_list(input.value)? {
+        if value.is_some() {
             return Err(ExtError::Check);
         }
+        let item = item.as_slice();
         if item == b"ia5org" {
             ia5org = true;
         } else if let Some(section) = item.strip_prefix(b"@") {
@@ -1434,7 +1458,9 @@ fn primitive(
 
 #[cfg(test)]
 mod tests {
-    use super::{Build, ExtError, MAX_GENERATED, build, integer, ip_address, named_bits};
+    use super::{
+        Build, ExtError, MAX_GENERATED, build, integer, ip_address, named_bits, parse_list,
+    };
     use crate::config::Config;
 
     struct NoEnvironment;
@@ -1500,6 +1526,47 @@ mod tests {
         assert_eq!(ip_address(b"1::2::3"), None);
         assert_eq!(ip_address(b"12345::"), None);
         assert_eq!(ip_address(b"1:2:3:4:5:6:1.2.3.4").map(|a| a[15]), Some(4));
+    }
+
+    #[test]
+    fn lists_end_at_a_cr_and_strip_back_to_the_second_byte() {
+        let items = |text: &[u8]| {
+            parse_list(text).map(|items| {
+                items
+                    .into_iter()
+                    .map(|(name, value)| (String::from_utf8(name), value.map(String::from_utf8)))
+                    .map(|(name, value)| (name.unwrap_or_default(), value.and_then(Result::ok)))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let pair = |name: &str, value: Option<&str>| (name.to_string(), value.map(str::to_string));
+        assert_eq!(
+            items(b" DNS : ab \t, DNS:a \t"),
+            Ok(vec![pair("DNS", Some("ab")), pair("DNS", Some("a \t"))])
+        );
+        assert_eq!(
+            items(b"digitalSignature\r,keyCertSign"),
+            Ok(vec![pair("digitalSignature\r,keyCertSign", None)])
+        );
+        assert_eq!(
+            items(b"DNS:a,\rDNS:b"),
+            Ok(vec![pair("DNS", Some("a")), pair("DNS:b", None)])
+        );
+        assert_eq!(
+            items(b"DNS:a\r,DNS:b \n"),
+            Ok(vec![pair("DNS", Some("a\r,DNS:b"))])
+        );
+        assert_eq!(
+            items(b"DNS:\ra,DNS:b"),
+            Ok(vec![pair("DNS", Some("a,DNS:b"))])
+        );
+        assert_eq!(
+            items(b"DNS:a,DNS:b\r "),
+            Ok(vec![pair("DNS", Some("a")), pair("DNS", Some("b\r "))])
+        );
+        for refused in [&b"DNS:a,\r "[..], b"DNS:a,", b"DNS: ,b", b" :a", b""] {
+            assert_eq!(items(refused), Err(ExtError::Check), "{refused:?}");
+        }
     }
 
     #[test]

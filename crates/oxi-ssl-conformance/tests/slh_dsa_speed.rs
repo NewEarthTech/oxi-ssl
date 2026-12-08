@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use oxi_ssl::pkey::slh_dsa::{ParameterSet, SigningKey};
 use oxi_ssl::rand::SystemRng;
+use oxi_ssl_conformance::CommandDeadline;
 
 const SECONDS: u64 = 3;
 
@@ -95,7 +96,7 @@ fn slh_dsa_speed_next_to_openssl_speed() {
             .command()
             .env("OPENSSL_CONF", "/dev/null")
             .args(["speed", "-seconds", &SECONDS.to_string(), set.name()])
-            .output()
+            .output_in_time()
             .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
         let stdout = String::from_utf8_lossy(&out.stdout);
         let line = stdout

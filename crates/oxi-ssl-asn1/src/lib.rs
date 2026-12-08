@@ -34,7 +34,7 @@ mod tag;
 mod time;
 mod writer;
 
-pub use ber::ber_to_der;
+pub use ber::{ber_to_der, ber_to_der_prefix};
 pub use bit_string::BitString;
 pub use error::Error;
 pub use integer::Integer;

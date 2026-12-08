@@ -9,6 +9,7 @@ use std::process::Stdio;
 
 use oxi_ssl::bignum::{Uint, prime};
 use oxi_ssl::rand::{self, Rng};
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 fn oracles_or_skip(test: &str) -> Vec<Oracle> {
@@ -55,7 +56,7 @@ fn oracle_says_prime(oracle: &Oracle, value: &Uint) -> bool {
         .command()
         .args(["prime", "-hex", &hex_of(value)])
         .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     assert!(
         out.status.success(),

@@ -20,6 +20,7 @@ use oxi_ssl::hash::{
     Keccak512, Md5, Md5Sha1, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224,
     Sha256, Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256,
 };
+use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, to_hex};
 
 /// Every message length up to this one is tested.
@@ -99,7 +100,7 @@ fn listed(oracle: &Oracle) -> Vec<Algorithm> {
     let output = oracle
         .command()
         .args(["list", "-digest-algorithms"])
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     assert!(
         output.status.success(),
@@ -136,7 +137,7 @@ fn oracle_digests(
         .args(options)
         .arg("-binary")
         .args(&messages.names)
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     assert!(
         output.status.success(),

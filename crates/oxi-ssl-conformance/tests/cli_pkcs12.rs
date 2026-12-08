@@ -30,6 +30,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use oxi_ssl_conformance::kat::vectors_dir;
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 use oxi_ssl_conformance::{Oracle, oracles};
 
 /// The key types of the fixtures, each with its certificate under the
@@ -178,7 +179,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -243,7 +244,7 @@ fn run(program: &Path, args: &[OsString], dir: &Path, stdin: &[u8]) -> Ran {
         std::thread::sleep(Duration::from_millis(5));
     }
     let out = child
-        .wait_with_output()
+        .wait_with_output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", program.display()));
     let stderr = String::from_utf8_lossy(&out.stderr)
         .lines()

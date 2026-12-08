@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use oxi_ssl::ocsp::{CertStatus, OcspResponse, ResponseStatus};
 
@@ -42,6 +42,17 @@ fn ocsp(args: &[&str]) -> (u8, String, String) {
         .chain(args.iter().copied())
         .collect();
     run(&all, b"")
+}
+
+/// [`ocsp`] on a thread of its own, under [`DEADLINE`], for a command that
+/// waits on a peer.
+fn ocsp_within_deadline(args: &[&str]) -> (u8, String, String) {
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+    let (sender, done) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(ocsp(&strings(&args)));
+    });
+    done.recv_timeout(DEADLINE).expect("the command ends")
 }
 
 /// The responder options over the fixture CA and index.
@@ -85,7 +96,14 @@ fn statuses_print_after_the_response_verifies() {
         &leaf18,
         "-no_nonce",
     ]);
-    let update = "\tThis Update: Dec  7 01:02:22 2026 GMT\n";
+    let response =
+        OcspResponse::from_der(&std::fs::read(fixture("responses/ca.der")).expect("read"))
+            .expect("a response");
+    let this_update = response.basic().expect("basic").responses()[0].this_update();
+    let update = format!(
+        "\tThis Update: {}\n",
+        crate::certtext::date(&this_update, crate::certtext::DateFormat::default())
+    );
     assert_eq!(
         (code, out, err.as_str()),
         (
@@ -178,6 +196,35 @@ fn responder_errors_print_on_stdout() {
     );
     let (code, _, err) = ocsp(&["-respin", &response, "-noverify", "-ignore_err"]);
     assert_eq!((code, err.as_str()), (1, "Error parsing response\n"));
+}
+
+/// A successful response whose basic response does not read is written
+/// out and its status printed before the command fails, as both oracles do,
+/// the type's line left unended as theirs is.
+#[test]
+fn a_basic_response_that_does_not_read_is_written_and_its_status_printed() {
+    let file = scratch("unreadable.der");
+    let path = file.to_string_lossy().into_owned();
+    let response = fixture("crafted/basic-not-der.der");
+    let (code, out, err) = ocsp(&[
+        "-respin",
+        &response,
+        "-noverify",
+        "-resp_text",
+        "-respout",
+        &path,
+    ]);
+    let written = std::fs::read(&file).expect("written");
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (
+            1,
+            "OCSP Response Data:\n    OCSP Response Status: successful (0x0)\n    Response Type: Basic OCSP Response",
+            "Error parsing response\n"
+        )
+    );
+    assert_eq!(written, std::fs::read(&response).expect("fixture"));
 }
 
 /// The index answers a request offline, the way the oracle's does.
@@ -333,9 +380,24 @@ fn index_lines_that_do_not_read_are_reported() {
             "invalid revocation date bad\n"
         )
     );
-    let (code, out, err) = answer("R\t36Z\t260301000000Z,bogus\t10\tunknown\t/CN=a\n");
-    assert_eq!((code, err.as_str()), (0, "invalid reason code bogus\n"));
-    assert!(out.contains("Cert Status: revoked") && !out.contains("Revocation Reason"));
+    for (reason, said) in [
+        ("bogus", "invalid reason code bogus\n"),
+        ("keyTime", "missing compromised time\n"),
+        ("CAkeyTime", "missing compromised time\n"),
+        ("holdInstruction", "missing hold instruction\n"),
+    ] {
+        let (code, out, err) = answer(&format!(
+            "R\t36Z\t260301000000Z,{reason}\t10\tunknown\t/CN=a\n"
+        ));
+        assert_eq!((code, err.as_str()), (0, said));
+        assert!(out.contains("Cert Status: revoked") && !out.contains("Revocation Reason"));
+    }
+    let (code, out, _) = answer("R\t36Z\t260301000000+0130\t10\tunknown\t/CN=a\n");
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("Revocation Time: Feb 28 22:30:00 2026 GMT\n"),
+        "{out}"
+    );
     let (code, _, err) = answer("V\t36Z\t\t10\tunknown\n");
     let _ = std::fs::remove_file(&index);
     assert_eq!(
@@ -621,6 +683,73 @@ fn silent_clients_hold_up_only_their_readers() {
     assert_eq!(server.finish().0, 0);
 }
 
+/// More clients that send nothing than the server has readers hold it up
+/// only until their first bytes are due, not for the whole deadline.
+#[test]
+fn idle_clients_hold_the_server_only_until_their_first_bytes_are_due() {
+    let server = Server::start(&["-nrequest", "1"]);
+    let _idle: Vec<TcpStream> = (0..super::serve::READERS + 8)
+        .map(|_| server.connect())
+        .collect();
+    let started = Instant::now();
+    let reply = server.exchange(&post(&request()));
+    assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(20), "{took:?}");
+    assert_eq!(server.finish().0, 0);
+}
+
+/// `-multi` asks for at most [`MOST_READERS`](super::serve::MOST_READERS)
+/// readers: a request behind that many clients that each send a byte and
+/// stop waits for their deadline.
+#[test]
+fn multi_reads_at_most_the_most_readers_at_once() {
+    let server = Server::start(&["-multi", "2147483647", "-timeout", "10"]);
+    let _slow: Vec<TcpStream> = (0..super::serve::MOST_READERS)
+        .map(|_| {
+            let mut stream = server.connect();
+            stream.write_all(b"P").expect("sends");
+            stream
+        })
+        .collect();
+    let started = Instant::now();
+    let reply = server.exchange(&post(&request()));
+    assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
+    let took = started.elapsed();
+    assert!(took > Duration::from_secs(5), "{took:?}");
+}
+
+/// The request with an empty list `scripts/ocsp-fixtures.sh` writes.
+const EMPTY_REQUEST: &[u8] = b"\x30\x04\x30\x02\x30\x00";
+
+/// An answer that is not successful ends the server with its status
+/// printed, as both oracles end; under `-ignore_err` it goes on.
+#[test]
+fn an_answer_that_is_not_successful_ends_the_server() {
+    let server = Server::start(&[]);
+    let reply = server.exchange(&post(EMPTY_REQUEST));
+    assert!(reply.starts_with(b"HTTP/1.0 200 OK\r\n"));
+    assert_eq!(carried(&reply).status(), ResponseStatus::MalformedRequest);
+    let (code, out, _) = server.finish();
+    assert_eq!(code, 1);
+    assert!(
+        out.ends_with("\nResponder Error: malformedrequest (1)\n"),
+        "{out}"
+    );
+    let server = Server::start(&["-ignore_err", "-nrequest", "2"]);
+    let unknown = std::fs::read(fixture("requests/unknown-hash.der")).expect("request");
+    let reply = server.exchange(&post(&unknown));
+    assert_eq!(carried(&reply).status(), ResponseStatus::InternalError);
+    let reply = server.exchange(&post(&request()));
+    assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
+    let (code, out, _) = server.finish();
+    assert_eq!(code, 0);
+    assert!(
+        out.ends_with("\nResponder Error: internalerror (2)\n"),
+        "{out}"
+    );
+}
+
 /// With `-multi`, a silent client holds up only its own reader.
 #[test]
 fn multi_answers_past_a_silent_client() {
@@ -654,12 +783,11 @@ fn a_taken_port_says_so() {
     );
 }
 
-/// The client posts as the oracles do and reads the reply.
-#[test]
-fn the_client_posts_and_reads_a_response() {
+/// A responder that answers one request with an HTTP 200 carrying `body`:
+/// its port, and the head of the request it read.
+fn responder(body: Vec<u8>) -> (u16, mpsc::Receiver<Vec<u8>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
     let port = listener.local_addr().expect("address").port();
-    let response = std::fs::read(fixture("responses/ca-no-nonce.der")).expect("response");
     let (sender, received) = mpsc::channel();
     std::thread::spawn(move || {
         let Ok((mut stream, _)) = listener.accept() else {
@@ -674,12 +802,20 @@ fn the_client_posts_and_reads_a_response() {
         let _ = stream.write_all(
             &[
                 b"HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\n\r\n".as_slice(),
-                &response,
+                &body,
             ]
             .concat(),
         );
         let _ = sender.send(head);
     });
+    (port, received)
+}
+
+/// The client posts as the oracles do and reads the reply.
+#[test]
+fn the_client_posts_and_reads_a_response() {
+    let response = std::fs::read(fixture("responses/ca-no-nonce.der")).expect("response");
+    let (port, received) = responder(response);
     let (ca, leaf16) = (certs("ca"), certs("leaf16"));
     let url = format!("http://127.0.0.1:{port}/p?q");
     let (code, out, err) = ocsp(&[
@@ -706,14 +842,54 @@ fn the_client_posts_and_reads_a_response() {
     assert!(out.starts_with(&format!("{leaf16}: good\n")));
 }
 
+/// Both oracles read the response in the exchange, so a reply that is no
+/// OCSPResponse is an error querying the responder, and one whose basic
+/// response does not read fails later.
+#[test]
+fn a_reply_that_is_no_response_is_an_error_querying_the_responder() {
+    let ca = certs("ca");
+    let query = |body: Vec<u8>| {
+        let (port, received) = responder(body);
+        let url = format!("http://127.0.0.1:{port}/");
+        let outcome = ocsp_within_deadline(&[
+            "-url",
+            &url,
+            "-no_proxy",
+            "127.0.0.1",
+            "-issuer",
+            &ca,
+            "-serial",
+            "16",
+            "-no_nonce",
+        ]);
+        received.recv_timeout(DEADLINE).expect("a request");
+        outcome
+    };
+    assert_eq!(
+        query(b"\x30\x03\x02\x01\x05".to_vec()),
+        (
+            1,
+            String::new(),
+            "Error querying OCSP responder\n".to_string()
+        )
+    );
+    let unreadable = std::fs::read(fixture("crafted/basic-not-der.der")).expect("response");
+    assert_eq!(
+        query(unreadable),
+        (1, String::new(), "Error parsing response\n".to_string())
+    );
+}
+
+/// The client waits no longer than `-timeout` for a silent responder; the
+/// test waits on it under a deadline of its own.
 #[test]
 fn a_client_gives_up_on_a_silent_responder() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
     let port = listener.local_addr().expect("address").port();
     let url = format!("http://127.0.0.1:{port}/");
     let ca = certs("ca");
-    let started = std::time::Instant::now();
-    let (code, _, err) = ocsp(&[
+    let started = Instant::now();
+    let (code, _, err) = ocsp_within_deadline(&[
         "-url",
         &url,
         "-timeout",

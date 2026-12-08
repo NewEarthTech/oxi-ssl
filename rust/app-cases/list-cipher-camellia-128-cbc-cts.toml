@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-cipher-algorithms", "-select", "CAMELLIA-128-CBC-CTS"]
+status.code = 0
+fs.sandbox = true

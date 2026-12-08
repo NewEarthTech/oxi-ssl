@@ -4,8 +4,10 @@
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use oxi_ssl_asn1::{Integer, ObjectIdentifier, OctetString, Reader, Tag, Writer, ber_to_der};
-use subtle::{Choice, ConstantTimeEq};
+use oxi_ssl_asn1::{
+    Integer, ObjectIdentifier, OctetString, Reader, Tag, Writer, ber_to_der, ber_to_der_prefix,
+};
+use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use super::bag::{
@@ -16,6 +18,7 @@ use super::mac::{MacData, MacParameters};
 use super::scheme::{EncryptionScheme, MAX_ITERATIONS};
 use super::{Error, Limits, password};
 use crate::AlgorithmIdentifier;
+use crate::encrypted::Padding;
 
 /// `id-data` (RFC 5652, section 4).
 const DATA: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.7.1");
@@ -535,8 +538,8 @@ impl Safe<'_> {
                 ciphertext,
             } => {
                 let scheme = scheme_of(algorithm)?;
-                let (plaintext, valid) = open_safe(pfx, &scheme, ciphertext, password)?;
-                bags_from_plaintext(&plaintext, valid, pfx.limits.max_size, &mut budget).map(
+                let (plaintext, padding) = open_safe(pfx, &scheme, ciphertext, password)?;
+                bags_from_plaintext(&plaintext, padding, pfx.limits.max_size, &mut budget).map(
                     |bags| SafeContents {
                         encryption: Some(scheme),
                         bags,
@@ -552,48 +555,48 @@ impl Safe<'_> {
 
 /// The content of an encrypted safe, `ciphertext` under `scheme`,
 /// decrypted with `password` once its iterations are charged to `pfx`'s
-/// budget: the plaintext, whole or without its padding, and whether the
-/// padding checked. The part of [`Safe::contents`] that a secret reaches,
-/// kept out of line between the reading of the file's bytes and of the
-/// plaintext so that a constant-time scan can start at it.
+/// budget: the plaintext, whole, and what its padding says. The part of
+/// [`Safe::contents`] that a secret reaches, kept out of line between the
+/// reading of the file's bytes and of the plaintext so that a
+/// constant-time scan can start at it.
 #[inline(never)]
 fn open_safe(
     pfx: &Pfx,
     scheme: &EncryptionScheme,
     ciphertext: &[u8],
     password: Option<&[u8]>,
-) -> Result<(Zeroizing<Vec<u8>>, Choice), Error> {
+) -> Result<(Zeroizing<Vec<u8>>, Padding), Error> {
     pfx.charge(scheme.iterations().get())?;
     scheme.check(ciphertext, pfx.limits.max_iterations)?;
-    let (plaintext, valid) = scheme.decrypt(ciphertext, password);
-    Ok((plaintext, valid))
+    let (plaintext, padding) = scheme.decrypt(ciphertext, password);
+    Ok((plaintext, padding))
 }
 
-/// The decrypted bytes of a safe read as a SafeContents whatever the
-/// padding said, then refused when the padding failed, so that a wrong
-/// password, bad padding, and bytes of the wrong structure give one error;
-/// a limit the bags pass is told as itself when the padding checked. The
-/// DER's tags and lengths decide the reading, as for any SafeContents; the
-/// keys inside, in key bags or shrouded, are copied and not looked at. This
-/// is the one place the padding's verdict decides anything, and
-/// `scripts/ct-scans/pkcs12.scan` names it public.
+/// The decrypted bytes of a safe read as a SafeContents as far as their own
+/// encoding goes, never as far as the padding says, then refused unless the
+/// padding checks and ends them there, so that a wrong password, bad
+/// padding, and bytes of the wrong structure give one error after the same
+/// reading; a limit the bags pass is told as itself when the padding
+/// checks. The DER's tags and lengths decide the reading, as for any
+/// SafeContents; the keys inside, in key bags or shrouded, are copied and
+/// not looked at. This is the one place the padding's verdict decides
+/// anything. It runs outside the roots of `scripts/ct-scans/pkcs12.scan`,
+/// which counts the heap as secret, so that no DER reader is reached from
+/// one; the verdict itself is folded by [`Padding::ends_at`], which
+/// `pkcs8.scan` roots.
 #[inline(never)]
 fn bags_from_plaintext(
     plaintext: &[u8],
-    valid: Choice,
+    padding: Padding,
     max_size: usize,
     budget: &mut BagBudget<'_>,
 ) -> Result<Vec<SafeBag>, Error> {
-    let bags = ber_to_der(plaintext, &[], max_size)
-        .map_err(too_large)
-        .and_then(|der| decode_safe_contents(&der, budget));
+    let read = ber_to_der_prefix(plaintext, &[], max_size).map_err(too_large);
+    let ends = padding.ends_at(read.as_ref().map_or(0, |(_, len)| *len));
+    let bags = read.and_then(|(der, _)| decode_safe_contents(&der, budget));
     match bags {
-        Ok(bags) if bool::from(valid) => Ok(bags),
-        Err(error @ (Error::TooManyBags | Error::NestingTooDeep | Error::TooLarge))
-            if bool::from(valid) =>
-        {
-            Err(error)
-        }
+        Ok(bags) if bool::from(ends) => Ok(bags),
+        Err(error @ (Error::TooManyBags | Error::NestingTooDeep)) if bool::from(ends) => Err(error),
         _ => Err(Error::DecryptionFailed),
     }
 }
@@ -713,7 +716,7 @@ mod tests {
 
     use super::{Pfx, Safe, SafeContent, SafeContents, write};
     use crate::pkcs12::bag::{BagValue, OtherBag, SafeBag, encode_safe_contents};
-    use crate::pkcs12::{EncryptionScheme, Error, Limits};
+    use crate::pkcs12::{EncryptionScheme, Error, Limits, MacAlgorithm, MacParameters};
     use crate::{Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf};
 
     /// A safe whose decrypted bytes are a whole SafeContents but end in
@@ -749,9 +752,9 @@ mod tests {
         let ciphertext = scheme.encrypt(&extended, Some(b"pw")).expect("encrypts");
         let cut = ciphertext[..der.len()].to_vec();
         scheme.check(&cut, 1).expect("whole blocks");
-        let (plaintext, valid) = scheme.decrypt(&cut, Some(b"pw"));
+        let (plaintext, padding) = scheme.decrypt(&cut, Some(b"pw"));
         assert_eq!(plaintext.as_slice(), der);
-        assert!(!bool::from(valid));
+        assert!(!bool::from(padding.ends_at(der.len())));
         let file = write(
             &[SafeContents {
                 encryption: None,
@@ -773,5 +776,40 @@ mod tests {
             safe.contents(Some(b"pw")).err(),
             Some(Error::DecryptionFailed)
         );
+    }
+
+    /// A wrong password costs one MAC derivation when it is all ASCII and
+    /// two when it holds a byte outside ASCII, whose legacy form is tried
+    /// too, as [`Pfx::resolve_password`] says: under a budget of two
+    /// derivations, the right password still opens the file after a wrong
+    /// ASCII one, and no longer does after a wrong one outside ASCII.
+    #[test]
+    fn a_wrong_ascii_password_derives_once() {
+        let mac = MacParameters {
+            algorithm: MacAlgorithm::Hmac(oxi_ssl_hash::Algorithm::Sha256),
+            salt: vec![3; 16],
+            iterations: NonZeroU32::new(10).expect("nonzero"),
+        };
+        let safes = [SafeContents {
+            encryption: None,
+            bags: vec![],
+        }];
+        let file = write(&safes, Some(&mac), Some(b"pw")).expect("writes");
+        let limits = Limits {
+            max_total_iterations: 2 * 10,
+            ..Limits::default()
+        };
+        let pfx = Pfx::from_der(&file, &limits).expect("reads");
+        assert_eq!(
+            pfx.resolve_password(b"wrong").err(),
+            Some(Error::MacMismatch)
+        );
+        assert!(pfx.resolve_password(b"pw").is_ok());
+        let pfx = Pfx::from_der(&file, &limits).expect("reads");
+        assert_eq!(
+            pfx.resolve_password("wr\u{f6}ng".as_bytes()).err(),
+            Some(Error::MacMismatch)
+        );
+        assert_eq!(pfx.resolve_password(b"pw").err(), Some(Error::WorkLimit));
     }
 }

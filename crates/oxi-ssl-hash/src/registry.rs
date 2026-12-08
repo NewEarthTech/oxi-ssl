@@ -1,6 +1,129 @@
-//! The MACs and key derivation functions of this crate under the names
-//! OpenSSL gives them, for `openssl mac` and `openssl kdf`, as
-//! [`Algorithm`](crate::Algorithm) names the digests.
+//! The digests, MACs and key derivation functions of this crate under the
+//! names OpenSSL gives them, for `openssl dgst`, `openssl mac` and `openssl
+//! kdf`.
+
+use crate::Algorithm;
+
+/// A message digest, by the names `openssl dgst` and `openssl list
+/// -digest-algorithms` give it: every [`Algorithm`], and six digests that
+/// are not.
+///
+/// An [`Algorithm`] is a hash function HMAC, the KDFs and the signatures
+/// take, or refuse as an XOF, all alike. These six are names for `dgst` and
+/// `list`, which OpenSSL's other users of a digest each treat their own
+/// way: cSHAKE and CSHAKE-KECCAK are XOFs with a default output length,
+/// NULL has no output, and ML-DSA-MU needs a public key
+/// ([`MlDsaMu`](crate::MlDsaMu)).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MessageDigest {
+    /// A hash function of [`Algorithm`].
+    Hash(Algorithm),
+    /// cSHAKE128 ([`CShake128`](crate::CShake128)), with no function name
+    /// or customization string, as `dgst` runs it: SHAKE128 with a default
+    /// length.
+    CShake128,
+    /// cSHAKE256 ([`CShake256`](crate::CShake256)), as `dgst` runs it.
+    CShake256,
+    /// CSHAKE-KECCAK-128 ([`KeccakKmac128`](crate::KeccakKmac128)).
+    KeccakKmac128,
+    /// CSHAKE-KECCAK-256 ([`KeccakKmac256`](crate::KeccakKmac256)).
+    KeccakKmac256,
+    /// NULL, whose digest of anything is empty.
+    Null,
+    /// ML-DSA-MU ([`MlDsaMu`](crate::MlDsaMu)), which `dgst` names but
+    /// cannot compute, having no key to give it.
+    MlDsaMu,
+}
+
+impl MessageDigest {
+    /// The six that are not an [`Algorithm`], in the order `openssl list
+    /// -digest-algorithms` prints them.
+    pub const OTHERS: [MessageDigest; 6] = [
+        Self::KeccakKmac128,
+        Self::KeccakKmac256,
+        Self::CShake128,
+        Self::CShake256,
+        Self::Null,
+        Self::MlDsaMu,
+    ];
+
+    /// Every digest: each [`Algorithm`] in its order, then [`OTHERS`].
+    ///
+    /// [`OTHERS`]: MessageDigest::OTHERS
+    pub fn all() -> impl Iterator<Item = MessageDigest> {
+        Algorithm::ALL
+            .iter()
+            .copied()
+            .map(Self::Hash)
+            .chain(Self::OTHERS)
+    }
+
+    /// The names OpenSSL 4.1.1 gives one of [`OTHERS`], its own first; an
+    /// [`Algorithm`]'s are [`Algorithm::from_name`]'s.
+    ///
+    /// [`OTHERS`]: MessageDigest::OTHERS
+    fn other_names(self) -> &'static [&'static str] {
+        match self {
+            Self::Hash(_) => &[],
+            Self::CShake128 => &["CSHAKE-128", "CSHAKE128"],
+            Self::CShake256 => &["CSHAKE-256", "CSHAKE256"],
+            Self::KeccakKmac128 => &["CSHAKE-KECCAK-128", "KECCAK-KMAC-128", "KECCAK-KMAC128"],
+            Self::KeccakKmac256 => &["CSHAKE-KECCAK-256", "KECCAK-KMAC-256", "KECCAK-KMAC256"],
+            Self::Null => &["NULL"],
+            Self::MlDsaMu => &["ML-DSA-MU"],
+        }
+    }
+
+    /// The name `openssl dgst` prints for it, such as "SHA2-256" or
+    /// "CSHAKE-KECCAK-128".
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hash(algorithm) => algorithm.name(),
+            other => other.other_names()[0],
+        }
+    }
+
+    /// The digest `name` refers to, ignoring ASCII case: any name
+    /// [`Algorithm::from_name`] takes, or one OpenSSL 4.1.1 gives one of
+    /// [`OTHERS`].
+    ///
+    /// [`OTHERS`]: MessageDigest::OTHERS
+    pub fn from_name(name: &str) -> Option<Self> {
+        Algorithm::from_name(name).map(Self::Hash).or_else(|| {
+            Self::OTHERS.into_iter().find(|digest| {
+                digest
+                    .other_names()
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(name))
+            })
+        })
+    }
+
+    /// Whether it is an extendable-output function.
+    pub fn is_xof(self) -> bool {
+        match self {
+            Self::Hash(algorithm) => algorithm.is_xof(),
+            Self::CShake128 | Self::CShake256 | Self::KeccakKmac128 | Self::KeccakKmac256 => true,
+            Self::Null | Self::MlDsaMu => false,
+        }
+    }
+
+    /// The length `openssl dgst` prints without `-xoflen`, in bytes:
+    /// `None` for SHAKE128 and SHAKE256, which since OpenSSL 3.4 have no
+    /// default, and twice the security strength for cSHAKE and
+    /// CSHAKE-KECCAK.
+    pub fn default_output_len(self) -> Option<usize> {
+        match self {
+            Self::Hash(Algorithm::Shake128 | Algorithm::Shake256) => None,
+            Self::Hash(algorithm) => Some(algorithm.output_len()),
+            Self::CShake128 | Self::KeccakKmac128 => Some(32),
+            Self::CShake256 | Self::KeccakKmac256 => Some(64),
+            Self::Null => Some(0),
+            Self::MlDsaMu => Some(crate::MlDsaMu::OUTPUT_LEN),
+        }
+    }
+}
 
 /// A MAC this crate implements, by the names `openssl list
 /// -mac-algorithms` gives it.
@@ -168,7 +291,66 @@ impl Kdf {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kdf, Mac};
+    use super::{Kdf, Mac, MessageDigest};
+    use crate::Algorithm;
+
+    #[test]
+    fn every_digest_name_finds_its_digest_in_any_case() {
+        for digest in MessageDigest::OTHERS {
+            for name in digest.other_names() {
+                assert_eq!(
+                    MessageDigest::from_name(&name.to_ascii_lowercase()),
+                    Some(digest),
+                    "{name}"
+                );
+            }
+        }
+        assert_eq!(
+            MessageDigest::from_name("sha256"),
+            Some(MessageDigest::Hash(Algorithm::Sha256))
+        );
+        assert_eq!(
+            MessageDigest::from_name("keccak-kmac128").map(MessageDigest::name),
+            Some("CSHAKE-KECCAK-128")
+        );
+        assert_eq!(MessageDigest::from_name("CSHAKE"), None);
+        assert_eq!(MessageDigest::from_name("ML-DSA-44"), None);
+    }
+
+    #[test]
+    fn every_digest_is_listed_once_with_a_name_of_its_own() {
+        let mut names: alloc::vec::Vec<&str> =
+            MessageDigest::all().map(MessageDigest::name).collect();
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!((count, names.len()), (Algorithm::ALL.len() + 6, count));
+    }
+
+    #[test]
+    fn output_lengths_follow_openssl_dgst() {
+        let lengths: alloc::vec::Vec<(&str, bool, Option<usize>)> =
+            [Algorithm::Sha256, Algorithm::Shake128, Algorithm::Shake256]
+                .map(MessageDigest::Hash)
+                .into_iter()
+                .chain(MessageDigest::OTHERS)
+                .map(|digest| (digest.name(), digest.is_xof(), digest.default_output_len()))
+                .collect();
+        assert_eq!(
+            lengths,
+            [
+                ("SHA2-256", false, Some(32)),
+                ("SHAKE-128", true, None),
+                ("SHAKE-256", true, None),
+                ("CSHAKE-KECCAK-128", true, Some(32)),
+                ("CSHAKE-KECCAK-256", true, Some(64)),
+                ("CSHAKE-128", true, Some(32)),
+                ("CSHAKE-256", true, Some(64)),
+                ("NULL", false, Some(0)),
+                ("ML-DSA-MU", false, Some(64)),
+            ]
+        );
+    }
 
     #[test]
     fn every_name_finds_its_entry_in_any_case() {

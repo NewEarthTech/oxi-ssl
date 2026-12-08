@@ -6,7 +6,10 @@
 //! their stdout and exit codes must match byte for byte. The runs cover every
 //! digest each oracle lists, SHAKE at several output lengths, HMAC through
 //! `-hmac` and `-mac HMAC`, the output formats, the default digest, and the
-//! digest commands such as `oxi-ssl sha2-256`.
+//! digest commands such as `oxi-ssl sha2-256`. The six digests OpenSSL 4.0
+//! added to `dgst` but not to the hash functions other commands take
+//! (cSHAKE, CSHAKE-KECCAK, NULL and ML-DSA-MU) are compared with 4.1
+//! oracles, failures included.
 //!
 //! `CARGO_BIN_EXE_oxi-ssl` exists only for tests of the package that owns
 //! the binary, so this test builds `oxi-ssl` with the cargo that built the
@@ -21,7 +24,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
-use oxi_ssl::hash::Algorithm;
+use oxi_ssl::hash::{Algorithm, MessageDigest};
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 use oxi_ssl_conformance::{Oracle, to_hex};
 
 /// Every file length from 0 to this one is digested.
@@ -72,7 +76,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -133,7 +137,7 @@ fn run(binary: &Path, args: &[String], stdin: &[u8]) -> Output {
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
     oxi_ssl_conformance::send_input(&mut child, stdin);
     child
-        .wait_with_output()
+        .wait_with_output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()))
 }
 
@@ -183,7 +187,7 @@ fn listed(oracle: &Oracle) -> Vec<Algorithm> {
     let output = oracle
         .command()
         .args(["list", "-digest-algorithms"])
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
     let text = String::from_utf8_lossy(&output.stdout);
     let provided = text.find("Provided:").map_or(&*text, |at| &text[at..]);
@@ -415,6 +419,102 @@ fn default_digest_and_digest_commands_match() {
     );
 }
 
+/// Stderr without the oracle's error-stack lines, which oxi-ssl does not
+/// print.
+fn readable(stderr: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .filter(|line| {
+            let hex = line.bytes().take_while(u8::is_ascii_hexdigit).count();
+            !(hex > 0 && line[hex..].starts_with(":error:"))
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// Runs `args` through a 4.1 oracle and oxi-ssl over `stdin`, or over every
+/// file with no `stdin`, and asserts that the exit codes, stdout, and the
+/// readable stderr lines match, for a run that fails as well as one that
+/// does not.
+fn compare_all(oracle: &Oracle, args: &[String], stdin: Option<&[u8]>) -> usize {
+    let mut full = args.to_vec();
+    if stdin.is_none() {
+        full.extend(files().names.iter().cloned());
+    }
+    let input = stdin.unwrap_or_default();
+    let theirs = run(&oracle.path, &full, input);
+    let ours = run(oxi_ssl(), &full, input);
+    assert_eq!(
+        (
+            ours.status.code(),
+            to_hex(&ours.stdout),
+            readable(&ours.stderr)
+        ),
+        (
+            theirs.status.code(),
+            to_hex(&theirs.stdout),
+            readable(&theirs.stderr)
+        ),
+        "{}: {args:?}",
+        oracle.version
+    );
+    1
+}
+
+/// cSHAKE, CSHAKE-KECCAK, NULL and ML-DSA-MU against each 4.1 oracle: each
+/// over every file and stdin, under its name as a command, with and without
+/// `-xoflen`, in each output format, and through `-hmac`, which takes only
+/// NULL. ML-DSA-MU, which needs a key `dgst` cannot give, fails on every
+/// input that is not empty. OpenSSL 3.5 has none of them but KECCAK-KMAC,
+/// which it prints under another name.
+#[test]
+fn the_digests_beyond_the_hash_functions_match_4_1() {
+    let oracles: Vec<Oracle> = oxi_ssl_conformance::oracles()
+        .into_iter()
+        .filter(|oracle| {
+            let target = oracle.at_least(4, 1);
+            if !target {
+                eprintln!(
+                    "SKIP: dgst beyond the hash functions: {} is older than 4.1",
+                    oracle.version
+                );
+            }
+            target
+        })
+        .collect();
+    if oracles.is_empty() {
+        eprintln!("SKIP: dgst beyond the hash functions: no 4.1 oracle");
+        return;
+    }
+    for oracle in &oracles {
+        let mut compared = 0;
+        for digest in MessageDigest::OTHERS {
+            let name = format!("-{}", digest.name().to_ascii_lowercase());
+            let line = |extra: &[&str]| {
+                let mut line = vec!["dgst".to_string(), name.clone()];
+                line.extend(args(extra));
+                line
+            };
+            compared += compare_all(oracle, &line(&[]), None)
+                + compare_all(oracle, &line(&[]), Some(b"abc"))
+                + compare_all(oracle, &line(&[]), Some(b""))
+                + compare_all(oracle, &[digest.name().to_ascii_lowercase()], None)
+                + compare_all(oracle, &line(&["-hmac", "key"]), None)
+                + compare_all(oracle, &line(&["-hmac", "key"]), Some(b"abc"));
+            for format in [&["-c"][..], &["-r"], &["-binary"], &["-c", "-r", "-hex"]] {
+                compared += compare_all(oracle, &line(format), Some(&files().longest));
+            }
+            for len in XOF_LENGTHS.iter().map(usize::to_string).chain(["0".into()]) {
+                compared += compare_all(oracle, &line(&["-xoflen", &len]), Some(b"abc"));
+            }
+        }
+        println!(
+            "dgst beyond the hash functions: {}: {compared} comparisons",
+            oracle.version
+        );
+    }
+}
+
 /// Command lines whose arguments are bytes that are not UTF-8, and files
 /// that do not open, run in a folder of such files. The oracle takes every
 /// argument as the bytes given, so the exit code, stdout, and the readable
@@ -427,7 +527,7 @@ mod byte_arguments {
     use std::path::{Path, PathBuf};
     use std::process::Output;
 
-    use super::{Oracle, fs, oxi_ssl};
+    use super::{CommandDeadline, Oracle, fs, oxi_ssl};
 
     /// The files of the folder the commands run in, by their names.
     const FILES: &[(&[u8], &[u8])] = &[
@@ -480,7 +580,7 @@ mod byte_arguments {
             .current_dir(dir)
             .env("OPENSSL_CONF", "/dev/null")
             .args(args.iter().map(|arg| OsStr::from_bytes(arg)))
-            .output()
+            .output_in_time()
             .unwrap_or_else(|err| panic!("{}: {err}", binary.display()))
     }
 

@@ -6,25 +6,20 @@
 //! sides must print alike (docs/research/cli-utils.md).
 //!
 //! The binary is built as in cli_dgst.rs: `CARGO_BIN_EXE_oxi-ssl` exists
-//! only for tests of the package that owns it. Every child runs under a
-//! deadline.
+//! only for tests of the package that owns it. Every child runs under the
+//! conformance crate's deadline.
 
 #![forbid(unsafe_code)]
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 use oxi_ssl::bignum::Uint;
-use oxi_ssl_conformance::Oracle;
-
-/// How long one child may run.
-const DEADLINE: Duration = Duration::from_secs(120);
+use oxi_ssl_conformance::{CommandDeadline, Oracle};
 
 /// The `oxi-ssl` binary, built on first use.
 fn oxi_ssl() -> &'static Path {
@@ -45,7 +40,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(oxi_ssl_conformance::BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -98,70 +93,28 @@ struct Ran {
     stderr: Vec<u8>,
 }
 
-/// Runs `binary` in `dir` with `stdin`, under [`DEADLINE`].
-fn run(binary: &Path, dir: &Path, args: &[&str], stdin: &[u8]) -> Ran {
-    let mut child = Command::new(binary)
+/// Runs `binary` in `dir`, stdin closed, under the conformance crate's
+/// deadline.
+fn run(binary: &Path, dir: &Path, args: &[&str]) -> Ran {
+    let output = Command::new(binary)
         .current_dir(dir)
         .args(args)
         .env(
             "OPENSSL_CONF",
             if cfg!(windows) { "NUL" } else { "/dev/null" },
         )
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
-    let mut input = child.stdin.take();
-    let feed = stdin.to_vec();
-    let writer = std::thread::spawn(move || {
-        if let Some(input) = input.as_mut() {
-            let _ = input.write_all(&feed);
-        }
-    });
-    let reader = |stream: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            if let Some(mut stream) = stream {
-                let _ = stream.read_to_end(&mut bytes);
-            }
-            bytes
-        })
-    };
-    let out = reader(
-        child
-            .stdout
-            .take()
-            .map(|s| Box::new(s) as Box<dyn Read + Send>),
-    );
-    let err = reader(
-        child
-            .stderr
-            .take()
-            .map(|s| Box::new(s) as Box<dyn Read + Send>),
-    );
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap_or_else(|e| panic!("wait: {e}")) {
-            break status;
-        }
-        if started.elapsed() > DEADLINE {
-            let _ = child.kill();
-            panic!("{} {args:?} ran past {DEADLINE:?}", binary.display());
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    let _ = writer.join();
-    let stderr = err.join().unwrap_or_default();
-    let stderr: Vec<u8> = stderr
+    let stderr: Vec<u8> = output
+        .stderr
         .split_inclusive(|&b| b == b'\n')
         .filter(|line| !is_stack_line(line))
         .flatten()
         .copied()
         .collect();
     Ran {
-        code: status.code(),
-        stdout: out.join().unwrap_or_default(),
+        code: output.status.code(),
+        stdout: output.stdout,
         stderr,
     }
 }
@@ -213,8 +166,8 @@ fn random_salts_hash_as_the_other_side_hashes_them() {
             for password in ["pw", "", "a much longer password, past one digest's length"] {
                 if password.is_empty() && matches!(scheme, "-5" | "-6") {
                     // SHA-crypt refuses an empty password on both sides.
-                    let theirs = run(&oracle.path, &dir, &["passwd", scheme, password], b"");
-                    let ours = run(oxi_ssl(), &dir, &["passwd", scheme, password], b"");
+                    let theirs = run(&oracle.path, &dir, &["passwd", scheme, password]);
+                    let ours = run(oxi_ssl(), &dir, &["passwd", scheme, password]);
                     assert_eq!((&ours, ours.code), (&theirs, Some(1)), "{}", oracle.version);
                     compared += 1;
                     continue;
@@ -223,18 +176,13 @@ fn random_salts_hash_as_the_other_side_hashes_them() {
                     (oxi_ssl(), oracle.path.as_path()),
                     (oracle.path.as_path(), oxi_ssl()),
                 ] {
-                    let drawn = run(drawer, &dir, &["passwd", scheme, password], b"");
+                    let drawn = run(drawer, &dir, &["passwd", scheme, password]);
                     assert_eq!(drawn.code, Some(0), "{scheme}: {drawn:?}");
                     let hash = text(&drawn.stdout);
                     let (salt, len) = salt_of(scheme, hash.trim_end());
                     assert_eq!(salt.len(), len, "{scheme}: {hash}");
                     assert!(salt.chars().all(|c| ALPHABET.contains(c)), "{hash}");
-                    let again = run(
-                        checker,
-                        &dir,
-                        &["passwd", scheme, "-salt", &salt, password],
-                        b"",
-                    );
+                    let again = run(checker, &dir, &["passwd", scheme, "-salt", &salt, password]);
                     assert_eq!(text(&again.stdout), hash, "{}: {scheme}", oracle.version);
                     compared += 1;
                 }
@@ -267,7 +215,7 @@ fn half(prime: &str) -> String {
 /// What `prime` says of a decimal number: its upper-case hex, and whether
 /// it is prime.
 fn verdict(binary: &Path, dir: &Path, number: &str) -> (String, bool) {
-    let checked = run(binary, dir, &["prime", number], b"");
+    let checked = run(binary, dir, &["prime", number]);
     let line = text(&checked.stdout);
     let hex = line.split(' ').next().unwrap_or_default().to_string();
     (hex, line.ends_with(") is prime\n"))
@@ -302,7 +250,7 @@ fn generated_primes_pass_the_other_sides_check() {
                 if safe {
                     args.push("-safe");
                 }
-                let made = run(generator, &dir, &args, b"");
+                let made = run(generator, &dir, &args);
                 assert_eq!(made.code, Some(0), "{args:?}: {made:?}");
                 let prime = text(&made.stdout).trim_end().to_string();
                 let (hex, is_prime) = verdict(checker, &dir, &prime);
@@ -483,10 +431,10 @@ fn random_ber_prints_as_the_oracle_prints_it() {
             }
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             fs::write(dir.join("in.der"), &data).unwrap_or_else(|err| panic!("{err}"));
-            let theirs = run(&oracle.path, &dir, &args, b"");
+            let theirs = run(&oracle.path, &dir, &args);
             let their_out = fs::read(dir.join("out.der")).ok();
             let _ = fs::remove_file(dir.join("out.der"));
-            let ours = run(oxi_ssl(), &dir, &args, b"");
+            let ours = run(oxi_ssl(), &dir, &args);
             let our_out = fs::read(dir.join("out.der")).ok();
             let _ = fs::remove_file(dir.join("out.der"));
             assert_eq!(
@@ -669,7 +617,7 @@ fn existing_links_end_as_the_oracles_do() {
                 let mut args = vec!["rehash"];
                 args.extend_from_slice(scenario.options);
                 args.push("d");
-                let ran = run(binary, &dir, &args, b"");
+                let ran = run(binary, &dir, &args);
                 results.push((ran, listing(&folder)));
             }
             assert_eq!(results.get(1), results.first(), "{}", oracle.version);
@@ -702,7 +650,7 @@ fn an_unwritable_folder_is_skipped() {
                 eprintln!("SKIP: rehash unwritable: this user writes any folder");
                 return 1;
             }
-            let ran = run(binary, &dir, &["rehash", "-v", "ro", "rw"], b"");
+            let ran = run(binary, &dir, &["rehash", "-v", "ro", "rw"]);
             results.push((ran, listing(&dir.join("ro")), listing(&dir.join("rw"))));
         }
         assert_eq!(results.get(1), results.first(), "{}", oracle.version);

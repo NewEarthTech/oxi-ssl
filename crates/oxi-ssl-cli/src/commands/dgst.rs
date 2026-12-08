@@ -1,7 +1,10 @@
 //! `dgst`: the digest or HMAC of each file, or of stdin (openssl-dgst(1)).
 //!
 //! The digest is an option the table does not list, such as `-sha256` or
-//! `-2.16.840.1.101.3.4.2.1`: any name [`Algorithm::from_name`] accepts.
+//! `-2.16.840.1.101.3.4.2.1`: any name [`MessageDigest::from_name`]
+//! accepts. cSHAKE and CSHAKE-KECCAK print their default length unless
+//! `-xoflen` sets another, NULL prints nothing, and ML-DSA-MU, which needs
+//! a key `dgst` cannot give it, fails on any input, as with the oracle.
 //! The oracle takes one such option and resolves it once the whole command
 //! line is read, so `-digest sha256`, which it does not accept, fails the
 //! same way.
@@ -19,9 +22,10 @@ use std::borrow::Cow;
 use std::io::{BufWriter, Read, Write};
 
 use oxi_ssl::hash::{
-    Algorithm, Blake2b512, Blake2s256, Digest, Hasher, Hmac, Keccak224, Keccak256, Keccak384,
-    Keccak512, Md5, Md5Sha1, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224,
-    Sha256, Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256, Shake128, Shake256, Xof, XofReader,
+    Algorithm, Blake2b512, Blake2s256, CShake128, CShake256, Digest, Hasher, Hmac, Keccak224,
+    Keccak256, Keccak384, Keccak512, KeccakKmac128, KeccakKmac256, Md5, Md5Sha1, MessageDigest,
+    Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha256_192, Sha384,
+    Sha512, Sha512_224, Sha512_256, Shake128, Shake256, Xof, XofReader,
 };
 use zeroize::Zeroizing;
 
@@ -177,7 +181,12 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
 /// Runs `dgst` under the name `command`, which prefixes its usage errors,
 /// with the digest `preset` until an option names another, as `sha256`
 /// runs it.
-pub fn run_as(command: &str, preset: Option<Algorithm>, args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
+pub fn run_as(
+    command: &str,
+    preset: Option<MessageDigest>,
+    args: &[Vec<u8>],
+    io: &mut Io<'_>,
+) -> u8 {
     let mut random = RandomState::default();
     let code = match digest(command, preset, args, &mut random, io) {
         Ok(code) | Err(code) => code,
@@ -189,7 +198,7 @@ pub fn run_as(command: &str, preset: Option<Algorithm>, args: &[Vec<u8>], io: &m
 /// that stopped early, after saying why.
 fn digest(
     command: &str,
-    preset: Option<Algorithm>,
+    preset: Option<MessageDigest>,
     args: &[Vec<u8>],
     random: &mut RandomState,
     io: &mut Io<'_>,
@@ -205,7 +214,7 @@ fn digest(
     let algorithm = match options.digest {
         Some(name) => match std::str::from_utf8(name)
             .ok()
-            .and_then(Algorithm::from_name)
+            .and_then(MessageDigest::from_name)
         {
             Some(algorithm) => Some(algorithm),
             None => {
@@ -231,8 +240,8 @@ fn digest(
         algorithm,
         io,
     )?;
-    let label = algorithm.map_or("SHA256", Algorithm::name);
-    let algorithm = algorithm.unwrap_or(Algorithm::Sha256);
+    let label = algorithm.map_or("SHA256", MessageDigest::name);
+    let algorithm = algorithm.unwrap_or(MessageDigest::Hash(Algorithm::Sha256));
     let function = match &key {
         Some(key) => match hmac(algorithm) {
             Some(new) => Function::Hmac(new, key.as_slice()),
@@ -367,7 +376,7 @@ fn mac_key(
     hmac: Option<Zeroizing<Vec<u8>>>,
     mac: Option<&[u8]>,
     macopts: &[&[u8]],
-    algorithm: Option<Algorithm>,
+    algorithm: Option<MessageDigest>,
     io: &mut Io<'_>,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, u8> {
     let Some(mac) = mac else {
@@ -531,14 +540,20 @@ fn coreutils_name(name: &[u8]) -> (&'static [u8], Cow<'_, [u8]>) {
 /// Starts an HMAC with a key.
 type NewHmac = fn(&[u8]) -> Box<dyn State>;
 
-/// How to start an HMAC over `algorithm`; `None` for an XOF, which HMAC
-/// cannot use.
-fn hmac(algorithm: Algorithm) -> Option<NewHmac> {
+/// How to start an HMAC over `digest`; `None` for an XOF, which HMAC
+/// cannot use, and for ML-DSA-MU, which has no key. HMAC over NULL, whose
+/// every digest is empty, is empty too, as the oracle gives it.
+fn hmac(digest: MessageDigest) -> Option<NewHmac> {
     fn new<D: Digest + 'static>(key: &[u8]) -> Box<dyn State> {
         let mut mac = Box::new(Hmac::<D>::default());
         mac.set_key(key);
         mac
     }
+    let algorithm = match digest {
+        MessageDigest::Hash(algorithm) => algorithm,
+        MessageDigest::Null => return Some(|_| Box::new(Null)),
+        _ => return None,
+    };
     Some(match algorithm {
         Algorithm::Sha1 => new::<Sha1>,
         Algorithm::Sha224 => new::<Sha224>,
@@ -568,34 +583,61 @@ fn hmac(algorithm: Algorithm) -> Option<NewHmac> {
 /// What `dgst` computes over each input.
 #[derive(Clone, Copy)]
 enum Function<'k> {
-    Digest(Algorithm),
+    Digest(MessageDigest),
     Hmac(NewHmac, &'k [u8]),
 }
 
 impl Function<'_> {
     fn start(self) -> Box<dyn State> {
         match self {
-            Self::Digest(Algorithm::Shake128) => Box::new(Shake(Shake128::default())),
-            Self::Digest(Algorithm::Shake256) => Box::new(Shake(Shake256::default())),
-            Self::Digest(algorithm) => Box::new(Hasher::new(algorithm)),
+            Self::Digest(digest) => start(digest),
             Self::Hmac(new, key) => new(key),
         }
     }
 }
 
+/// A fresh state for `digest`.
+fn start(digest: MessageDigest) -> Box<dyn State> {
+    fn extendable<X: Xof + 'static>(xof: X, digest: MessageDigest) -> Box<dyn State> {
+        Box::new(Extendable {
+            xof,
+            default_len: digest.default_output_len(),
+        })
+    }
+    match digest {
+        MessageDigest::Hash(Algorithm::Shake128) => extendable(Shake128::default(), digest),
+        MessageDigest::Hash(Algorithm::Shake256) => extendable(Shake256::default(), digest),
+        MessageDigest::Hash(algorithm) => Box::new(Hasher::new(algorithm)),
+        MessageDigest::CShake128 => extendable(CShake128::default(), digest),
+        MessageDigest::CShake256 => extendable(CShake256::default(), digest),
+        MessageDigest::KeccakKmac128 => extendable(KeccakKmac128::default(), digest),
+        MessageDigest::KeccakKmac256 => extendable(KeccakKmac256::default(), digest),
+        MessageDigest::Null => Box::new(Null),
+        // ML-DSA-MU. `MessageDigest` is non-exhaustive, so a digest added
+        // later lands here too until it gets a state of its own; the
+        // oracle comparison of every listed digest in `cli_dgst.rs` would
+        // then fail.
+        _ => Box::new(Keyless),
+    }
+}
+
+/// Input a digest refuses: ML-DSA-MU's, which `dgst` has no key for.
+struct Refused;
+
 /// A digest or HMAC under way.
 trait State {
-    fn update(&mut self, data: &[u8]);
+    fn update(&mut self, data: &[u8]) -> Result<(), Refused>;
 
     /// Finishes in place and returns the output; `None` for an XOF given no
-    /// length.
+    /// length, or a digest that cannot finish.
     fn finish(&mut self, xoflen: Option<usize>) -> Option<Finished<'_>>;
 }
 
-/// A fixed-length digest; SHAKE is a [`Shake`].
+/// A fixed-length digest; the XOFs are [`Extendable`].
 impl State for Hasher {
-    fn update(&mut self, data: &[u8]) {
+    fn update(&mut self, data: &[u8]) -> Result<(), Refused> {
         Hasher::update(self, data);
+        Ok(())
     }
 
     fn finish(&mut self, _: Option<usize>) -> Option<Finished<'_>> {
@@ -606,8 +648,9 @@ impl State for Hasher {
 }
 
 impl<D: Digest> State for Hmac<D> {
-    fn update(&mut self, data: &[u8]) {
+    fn update(&mut self, data: &[u8]) -> Result<(), Refused> {
         Hmac::update(self, data);
+        Ok(())
     }
 
     fn finish(&mut self, _: Option<usize>) -> Option<Finished<'_>> {
@@ -617,16 +660,49 @@ impl<D: Digest> State for Hmac<D> {
     }
 }
 
-/// SHAKE128 or SHAKE256, whose output streams out however long it is.
-struct Shake<X>(X);
+/// An XOF, whose output streams out however long it is: `-xoflen` long,
+/// or its default length, which SHAKE does not have.
+struct Extendable<X> {
+    xof: X,
+    default_len: Option<usize>,
+}
 
-impl<X: Xof> State for Shake<X> {
-    fn update(&mut self, data: &[u8]) {
-        self.0.update(data);
+impl<X: Xof> State for Extendable<X> {
+    fn update(&mut self, data: &[u8]) -> Result<(), Refused> {
+        self.xof.update(data);
+        Ok(())
     }
 
     fn finish(&mut self, xoflen: Option<usize>) -> Option<Finished<'_>> {
-        xoflen.map(|len| Finished::Xof(Box::new(self.0.reader()), len))
+        xoflen
+            .or(self.default_len)
+            .map(|len| Finished::Xof(Box::new(self.xof.reader()), len))
+    }
+}
+
+/// NULL, and HMAC over it: no output, whatever the input.
+struct Null;
+
+impl State for Null {
+    fn update(&mut self, _: &[u8]) -> Result<(), Refused> {
+        Ok(())
+    }
+
+    fn finish(&mut self, _: Option<usize>) -> Option<Finished<'_>> {
+        Some(Finished::Fixed(Vec::new()))
+    }
+}
+
+/// ML-DSA-MU with no key: it refuses any input and cannot finish.
+struct Keyless;
+
+impl State for Keyless {
+    fn update(&mut self, _: &[u8]) -> Result<(), Refused> {
+        Err(Refused)
+    }
+
+    fn finish(&mut self, _: Option<usize>) -> Option<Finished<'_>> {
+        None
     }
 }
 
@@ -713,17 +789,21 @@ impl Job<'_> {
         let mut state = self.function.start();
         let mut buf = vec![0u8; CHUNK];
         loop {
-            match input.read(&mut buf) {
+            let read = match input.read(&mut buf) {
                 Ok(0) => break,
-                Ok(n) => state.update(buf.get(..n).unwrap_or_default()),
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => {
-                    say!(err, "Read error in ", name);
-                    return Ok(1);
-                }
+                Ok(n) => state
+                    .update(buf.get(..n).unwrap_or_default())
+                    .map_err(|Refused| ()),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => Ok(()),
+                Err(_) => Err(()),
+            };
+            if read.is_err() {
+                say!(err, "Read error in ", name);
+                return Ok(1);
             }
         }
-        // The oracle fails an XOF with no length without a word.
+        // The oracle fails an XOF with no length, and ML-DSA-MU given no
+        // input, without a word.
         let Some(output) = state.finish(self.xoflen) else {
             return Ok(1);
         };

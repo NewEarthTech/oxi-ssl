@@ -24,6 +24,7 @@ use oxi_ssl::symm::{
     Aria, BlockCipher, Camellia, CbcDecryptor, CbcEncryptor, Cfb, Cfb1, Cfb8, Ctr, CtsMode, DesEde,
     DesEde3, Ofb, Padding, cbc_cts_decrypt, cbc_cts_encrypt,
 };
+use oxi_ssl_conformance::ChildDeadline;
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
 /// Lengths the oracle reads in more than one piece.
@@ -113,7 +114,9 @@ fn run_oracle(oracle: &Oracle, args: &[String], input: &[u8]) -> Outcome {
         .spawn()
         .expect("start the oracle");
     oxi_ssl_conformance::send_input(&mut child, input);
-    let output = child.wait_with_output().expect("wait for the oracle");
+    let output = child
+        .wait_with_output_in_time()
+        .expect("wait for the oracle");
     Outcome {
         output: output.stdout,
         succeeded: output.status.success(),

@@ -20,7 +20,7 @@
 //! options; `-x509_strict`, the Suite B modes and `-allow_proxy_certs`,
 //! which `verify` lacks too; and the provider options.
 
-mod index;
+pub mod index;
 mod serve;
 #[cfg(test)]
 mod tests;
@@ -399,9 +399,15 @@ fn run_inner(
         let Some(request) = &request else {
             return Ok(0);
         };
-        match post.send(request.to_der()) {
-            Ok(der) => read_response(&der, io)?,
-            Err(_) => {
+        // Both oracles read the response as part of the exchange, so one
+        // that is no OCSPResponse is an error querying the responder.
+        match post
+            .send(request.to_der())
+            .ok()
+            .and_then(|der| OcspResponse::from_der(&der).ok())
+        {
+            Some(response) => response,
+            None => {
                 say!(io.stderr, "Error querying OCSP responder");
                 return Err(Stop(1));
             }
@@ -570,12 +576,11 @@ impl<'a> Settings<'a> {
     fn private_key(&self, file: &[u8], what: &str, io: &mut Io<'_>) -> Result<PrivateKey, Stop> {
         let passphrases = pass::fetch("ocsp", self.passin, None, pass::PASSWORD_FAILURE, io)
             .map_err(|Reported| Stop(1))?;
-        let passphrase = passphrases.input.map(|p| p.as_slice().to_vec());
         let source = KeySource {
             path: Some(file),
             format: None,
             description: None,
-            passphrase: passphrase.as_deref(),
+            passphrase: passphrases.input.as_deref().map(Vec::as_slice),
         };
         source
             .private_key_as(what, &KeyCodecs::default(), io)

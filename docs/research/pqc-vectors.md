@@ -10,7 +10,7 @@ Every claim about which function a vector feeds and what it expects was checked 
 
 - ML-KEM: all 75 ACVP keyGen tests, all 165 plain and 261 `-tr1` encapDecap tests (the full upstream sets, before trimming) and every record of the 12 Wycheproof ML-KEM files matched.
 - ML-DSA: all 75 ACVP keyGen tests, all 720 sigGen tests (plain and `-tr1`, before trimming), all 180 sigVer tests, and every record of the 9 Wycheproof ML-DSA files matched.
-- SLH-DSA: all 120 plain keyGen tests, the 120 `-tr1` keyGen tests of the 12 FIPS 205 sets, the 24 sigGen and 42 sigVer tests of `SHA2-128s` and `SHAKE-128s` kept before the pre-hash cover (below) matched; the 19 tests the cover added were checked only by oxi-ssl's own tests. For the six SP 800-230 `-24` sets, all 42 kept sigVer tests matched. The 6 kept `-24` sigGen tests were checked in part: the randomizer R (the first n bytes of the signature) equals PRF_msg(SK.prf, PK.seed, M) and the signature verifies under the key. Their full signatures and the `-24` keyGen roots were not recomputed, because each needs the root of a 2^22-leaf XMSS tree, which is out of reach for a Python model; their key layout was checked.
+- SLH-DSA: all 120 plain keyGen tests, the 120 `-tr1` keyGen tests of the 12 FIPS 205 sets, the 24 sigGen and 42 sigVer tests of `SHA2-128s` and `SHAKE-128s` kept before the pre-hash cover (below) matched; the 19 tests the cover added were checked only by oxi-ssl's own tests. For the six SP 800-230 `-24` sets, all 42 kept sigVer tests matched. The 6 kept `-24` sigGen tests were checked in part: the randomizer R (the first n bytes of the signature) equals PRF_msg(SK.prf, PK.seed, M) and the signature verifies under the key. Their full signatures and the `-24` keyGen roots were not recomputed, because each needs the root of a 2^22-leaf XMSS tree, which is out of reach for a Python model; their key layout was checked. The 70 sigVer tests of the ten other FIPS 205 sets are checked by oxi-ssl's own test only.
 - CCTV: the ML-KEM 10 000-test hashes and the ML-DSA 100-iteration and field-operation hashes were reproduced. The larger counts (1 000 000 for ML-KEM; 10 000 and 60 000 000 for ML-DSA) were not run.
 
 ## Conventions shared by all files
@@ -156,6 +156,23 @@ Tests verification.
 - Metadata: `reason`, `sk`, and `additionalRandomness` (present on every record, sometimes empty).
 
 Trim: one test of each group for each reason, for the smallest set of each FIPS 205 family and each SP 800-230 family. The two FIPS 205 files also keep the first passing test of each `hashAlg` not yet kept (`--cover hashAlg`). Upstream has passing pre-hash tests for only two functions per set (SHA2-256 and SHA3-256 for SHA2-128s, SHA2-512/224 and SHA3-224 for SHAKE-128s), and both are kept.
+
+### SLH-DSA-sigVer-FIPS205.{SHA2,SHAKE}-{128f,192s,192f,256s,256f}.kat (7 records each)
+
+The ten other FIPS 205 sets, so every set verifies an ACVP signature. Each file keeps one test of each of the seven reasons from the set's external pure group, whose `slh_verify` (Algorithm 24) builds M′ and runs `slh_verify_internal`. The modifications reach what changes from set to set: the FORS trees (k, a), the hypertree (d, h′) and the two length bounds. The internal and pre-hash interfaces do not depend on the set, and the two 128s files above check them for each hash family. All three groups of every set at one test per reason would take about 13 MB; these ten take 4.8 MB. The source, `SLH-DSA-sigVer-FIPS205/internalProjection.json` at the pinned commit, has sha256 `fc63f0985992bad1e68d24a74b3eec2b82199b4a94b06ba7195b61c44ec092d0`.
+
+| File | sha256 |
+|---|---|
+| SLH-DSA-sigVer-FIPS205.SHA2-128f.kat | `85290672d749310071f07a25eace024a36b39a4e90bb2d31a2f6c9de2651f152` |
+| SLH-DSA-sigVer-FIPS205.SHA2-192s.kat | `41ddf4437ba2d296d08638d66d3e56ba7ccf4368fde66ba5cbc7552e7ee0268e` |
+| SLH-DSA-sigVer-FIPS205.SHA2-192f.kat | `dd2b1ddb75faa6b1c38f9f79c19ee7809f347167639ea98b3434571419cb0aad` |
+| SLH-DSA-sigVer-FIPS205.SHA2-256s.kat | `58884ad06e4f6bdd1e527e99afeed73fcd636cf14639718fbb4c6cbb5a148bf3` |
+| SLH-DSA-sigVer-FIPS205.SHA2-256f.kat | `261aed388e490b264904f42b0b10ecc6244fc8ee94cb63c1136aea7076e54d84` |
+| SLH-DSA-sigVer-FIPS205.SHAKE-128f.kat | `0551fe55cc2ffab76b1eda584a3dc0a222575d28da735b72ef6fa938182912e6` |
+| SLH-DSA-sigVer-FIPS205.SHAKE-192s.kat | `fe28f3f19e71c83a4d616cc79908feb7a12fd2e6f14498eb7e0767ebb8ce27ce` |
+| SLH-DSA-sigVer-FIPS205.SHAKE-192f.kat | `4d9e029ead7561eb9ffd2539d148672dc8c47f8d2fa3c8293cdf73bbcc93ad98` |
+| SLH-DSA-sigVer-FIPS205.SHAKE-256s.kat | `3e8c35e020bf1605a765b118dc02c5c9716037179313919ca63ce8d053381a73` |
+| SLH-DSA-sigVer-FIPS205.SHAKE-256f.kat | `87f25d3871ecd7adea830d390f7065ad0cc0c7914aca3692732419549c5f5baf` |
 
 ### The SP 800-230 `-24` sets
 
@@ -367,6 +384,8 @@ These are the same tests with the expanded private key in `privateKey` (FIPS 204
 | acvp/SLH-DSA-sigGen-FIPS205-tr1.internal.kat | 18 | 728 KB |
 | acvp/SLH-DSA-sigVer-FIPS205.SHA2-128s.kat | 22 | 528 KB |
 | acvp/SLH-DSA-sigVer-FIPS205.SHAKE-128s.kat | 22 | 516 KB |
+| acvp/SLH-DSA-sigVer-FIPS205.SHA2-{128f,192s,192f,256s,256f}.kat | 7 each | 284, 296, 544, 476, 740 KB |
+| acvp/SLH-DSA-sigVer-FIPS205.SHAKE-{128f,192s,192f,256s,256f}.kat | 7 each | 300, 312, 556, 480, 732 KB |
 | acvp/SLH-DSA-sigVer-FIPS205-tr1.SHA2-128-24.kat | 21 | 172 KB |
 | acvp/SLH-DSA-sigVer-FIPS205-tr1.SHAKE-128-24.kat | 21 | 172 KB |
 | cctv/ML-KEM-accumulated.kat | 6 | 4 KB |
