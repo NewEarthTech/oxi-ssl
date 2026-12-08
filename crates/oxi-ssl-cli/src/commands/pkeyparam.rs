@@ -81,8 +81,8 @@ struct PkeyparamRequest<'a> {
     providers: Providers,
 }
 
-/// The parameters `pkeyparam` read.
-enum Parameters {
+/// The parameters `pkeyparam` read, and `genpkey -paramfile`.
+pub(super) enum Parameters {
     Dh(DhParameters),
     Ec(EcParameters),
 }
@@ -186,7 +186,7 @@ fn convert(request: &PkeyparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
 
 /// The parameters of the first PEM block in `bytes` that holds DH, DHX,
 /// or EC parameters, as the oracle reads them: PEM only.
-fn decode(bytes: &[u8]) -> Option<Parameters> {
+pub(super) fn decode(bytes: &[u8]) -> Option<Parameters> {
     oxi_ssl::pem::decode_all(bytes)
         .ok()?
         .iter()
