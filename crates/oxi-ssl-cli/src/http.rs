@@ -55,8 +55,8 @@ impl Url {
     /// `https://` (lowercase), user information and a fragment dropped, a
     /// query kept in the path, an IPv6 host in brackets, and a port of at
     /// most 65,535 digits' worth of value; `None` for anything else. A CR,
-    /// LF or NUL stays in it: the request writers refuse it ([`Head`]), as
-    /// both oracles do.
+    /// LF or NUL stays in it: the request writers refuse it, as both
+    /// oracles do.
     pub fn parse(text: &[u8]) -> Option<Self> {
         let text = std::str::from_utf8(text).ok()?;
         let (tls, rest) = match text.split_once("://") {
@@ -170,7 +170,7 @@ impl Post<'_> {
     /// # Errors
     ///
     /// [`ClientError::Malformed`] when the path, the `Host` header, or a
-    /// header's name or value holds a CR, LF or NUL ([`Head`]).
+    /// header's name or value holds a CR, LF or NUL.
     pub fn message(&self, body: &[u8]) -> Result<Vec<u8>, ClientError> {
         let proxied = self.proxy.is_some();
         let mut head = Head::request("POST", self.host, self.port, self.path, proxied)?;
