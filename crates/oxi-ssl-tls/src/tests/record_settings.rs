@@ -241,6 +241,17 @@ fn a_server_ignores_max_fragment_length_beside_record_size_limit() {
 }
 
 #[test]
+fn a_tls12_server_takes_max_fragment_length_beside_record_size_limit() {
+    // It answers no record_size_limit, so the fragment length is the only
+    // limit either side has.
+    let (client, server) = exchange(pair12_with(|c| {
+        c.max_fragment_length(512).record_size_limit(16_385)
+    }));
+    assert_eq!(longest_content12(&client), 512);
+    assert_eq!(longest_content12(&server), 512);
+}
+
+#[test]
 fn a_client_s_max_fragment_length_out_of_range_is_illegal_parameter() {
     for (data, error) in [
         (alloc::vec![0u8], Error::IllegalParameter),

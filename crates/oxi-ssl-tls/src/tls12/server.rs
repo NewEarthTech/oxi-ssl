@@ -44,10 +44,9 @@ use crate::config::{CertifiedKey, ClientAuth};
 use crate::connection::{Context, Phase};
 use crate::extension::{
     self, ALPN, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET, Extensions,
-    MAX_FRAGMENT_LENGTH, RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET,
-    SIGNATURE_ALGORITHMS, STATUS_REQUEST, SUPPORTED_GROUPS, read_empty, read_group_list,
-    read_max_fragment_length, read_protocols, read_scheme_list, read_server_name,
-    read_status_request, write_protocols,
+    MAX_FRAGMENT_LENGTH, RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, SIGNATURE_ALGORITHMS,
+    STATUS_REQUEST, SUPPORTED_GROUPS, read_empty, read_group_list, read_max_fragment_length,
+    read_protocols, read_scheme_list, read_server_name, read_status_request, write_protocols,
 };
 use crate::group::KeyShare;
 use crate::message::{CertificateVerify, ClientHello, encode, encode_finished, kind};
@@ -98,8 +97,9 @@ struct ClientOffer<'h> {
     ticket: Option<&'h [u8]>,
     /// Whether the client asks for an OCSP response (RFC 6066 §8).
     status_request: bool,
-    /// The client's `max_fragment_length` code and length, which the
-    /// server takes unless a `record_size_limit` came too (RFC 8449 §5).
+    /// The client's `max_fragment_length` code and length. A server of TLS
+    /// 1.2 answers no `record_size_limit`, so it takes this one beside it
+    /// (RFC 8449 §5 sets it aside only where the other is answered).
     max_fragment_length: Option<(u8, usize)>,
 }
 
@@ -171,8 +171,7 @@ impl<'h> ClientOffer<'h> {
         let max_fragment_length = extensions
             .get(MAX_FRAGMENT_LENGTH)
             .map(read_max_fragment_length)
-            .transpose()?
-            .filter(|_| extensions.get(RECORD_SIZE_LIMIT).is_none());
+            .transpose()?;
         Ok(Self {
             suites,
             secure_renegotiation,
