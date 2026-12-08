@@ -247,7 +247,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "key-wrap",
-        about: "AES key unwrapping, KW and KWP, at every key size, written back",
+        about: "key unwrapping, AES's KW and KWP at every key size and Triple DES's, written back",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/key-wrap/*"],
         generate: symm::seeds,
