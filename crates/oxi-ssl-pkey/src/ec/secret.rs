@@ -11,18 +11,19 @@ use super::residue::Modulus;
 use crate::reveal::reveal;
 
 /// Runs `f`, which computes with secrets, then zeroes the stack it used
-/// (`crate::stack::wiping_stack`): 8192, 9728, and 13,312 bytes for P-256,
-/// P-384, and P-521. Each covers one and a half times the deepest stack the
-/// curve's operations use in a release build on x86-64 (4864, 6144, and 7680
-/// bytes, measured to 256 bytes by painting the stack; deterministic signing
-/// is the deepest) and one and a quarter times the static bound on thumbv7em
-/// (4980, 6292, and 10,468 bytes, from `scripts/stack-bound.py`). The wipe
-/// writes all of its region, so it is also most of the free stack a caller
-/// needs (the module documentation, "Stack").
+/// (`crate::stack::wiping_stack`): 8192, 9856, and 13,312 bytes for P-256,
+/// P-384, and P-521. Each covers one and a quarter times the static bound on
+/// thumbv7em (6348, 7836, and 9468 bytes, from `scripts/stack-bound.py`;
+/// deterministic signing is the deepest) and one and a half times the
+/// deepest stack the curve's operations used in a release build on x86-64
+/// when it was last measured, before the Jacobian arithmetic (4864, 6144,
+/// and 7680 bytes, to 256 bytes, by painting the stack). The wipe writes all
+/// of its region, so it is also most of the free stack a caller needs (the
+/// module documentation, "Stack").
 pub(crate) fn wiping_stack<T>(curve: Curve, f: impl FnOnce() -> T) -> T {
     match curve {
         Curve::P256 => crate::stack::wiping_stack::<1024, T>(f),
-        Curve::P384 => crate::stack::wiping_stack::<1216, T>(f),
+        Curve::P384 => crate::stack::wiping_stack::<1232, T>(f),
         Curve::P521 => crate::stack::wiping_stack::<1664, T>(f),
     }
 }
