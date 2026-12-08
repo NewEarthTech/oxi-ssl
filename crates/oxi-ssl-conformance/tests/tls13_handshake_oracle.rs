@@ -259,6 +259,7 @@ fn www(suite: Option<CipherSuite>, groups: &str, identity: Vec<String>) -> Vec<S
 /// What one session with `s_client` found.
 struct AsServer {
     suite: Option<CipherSuite>,
+    group: Option<NamedGroup>,
     stdout: Vec<u8>,
     peer_scheme: Option<SignatureScheme>,
     retried: bool,
@@ -337,6 +338,7 @@ fn as_server(
     same_keylog(&lines.lines(), &oracle_keylog(&keylog), &what);
     AsServer {
         suite,
+        group,
         stdout,
         peer_scheme,
         retried,
@@ -633,12 +635,116 @@ fn hello_retry_requests_both_roles() {
             );
             assert!(run.retried && run.suite == Some(suite), "{tag}");
         }
+        // An FFDHE share asked for, both roles: oxi-ssl's client shares
+        // x25519 and lists ffdhe2048 to `-groups ffdhe2048`, and `s_client
+        // -groups x25519:ffdhe3072`, sharing x25519, meets a server of
+        // ffdhe3072 alone.
+        let config = client_config(self_verifier(MATRIX_SCHEME))
+            .groups(&[NamedGroup::X25519, NamedGroup::Ffdhe2048])
+            .key_shares(&[NamedGroup::X25519]);
+        let args = www(None, "ffdhe2048", identity());
+        let run = as_client(oracle, &dir, "hrr-ffdhe2048", args, config, get_page);
+        assert!(run.retried && run.group == Some(NamedGroup::Ffdhe2048));
+        let config =
+            server_config(self_certified(MATRIX_SCHEME)).groups(&[NamedGroup::Ffdhe3072]);
+        let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
+        args.extend(strings(&["-groups", "x25519:ffdhe3072"]));
+        let run = as_server(
+            oracle,
+            &dir,
+            "hrr-ffdhe3072",
+            args,
+            config,
+            b"ping\n".to_vec(),
+            ping_pong,
+        );
+        assert!(run.retried);
         eprintln!(
-            "{}: 7 handshakes with a HelloRetryRequest, and the oracle's {echoed}-byte cookie echoed",
+            "{}: 9 handshakes with a HelloRetryRequest, and the oracle's {echoed}-byte cookie echoed",
             oracle.version
         );
     }
-    completed(&found, 7, "hello_retry_requests_both_roles");
+    completed(&found, 9, "hello_retry_requests_both_roles");
+}
+
+/// The group each side picks when a client lists FFDHE groups among
+/// others, against each oracle in both roles: the oracle's server with its
+/// default groups and oxi-ssl's client, and oxi-ssl's server, default or
+/// set as `-groups` sets OpenSSL's, and `s_client`. Each expected group,
+/// and whether a HelloRetryRequest came first, is what the oracle's server
+/// answers its own client with (docs/research/tls13-oracle.md, "FFDHE").
+#[test]
+fn ffdhe_among_other_groups_both_roles() {
+    use NamedGroup::{Ffdhe2048, Ffdhe3072, X25519, X25519MlKem768};
+    let (found, _one_at_a_time) = found_oracles("ffdhe_among_other_groups_both_roles");
+    let as_client_cases: [(&[NamedGroup], &[NamedGroup], NamedGroup, bool); 4] = [
+        (&[Ffdhe2048, X25519], &[Ffdhe2048], X25519, true),
+        (&[X25519, Ffdhe2048], &[X25519], X25519, false),
+        (&[Ffdhe3072, Ffdhe2048], &[Ffdhe3072], Ffdhe3072, false),
+        (&[Ffdhe2048], &[Ffdhe2048], Ffdhe2048, false),
+    ];
+    type Server = fn(ServerConfigBuilder) -> ServerConfigBuilder;
+    let as_server_cases: [(&str, Server, &str, NamedGroup, bool); 7] = [
+        ("default", |s| s, "ffdhe2048:x25519", X25519, true),
+        ("default", |s| s, "ffdhe2048", Ffdhe2048, false),
+        ("default", |s| s, "", X25519MlKem768, false),
+        ("ffdhe2048", |s| s.groups(&[Ffdhe2048]), "", Ffdhe2048, true),
+        (
+            "x25519/ffdhe2048",
+            |s| s.group_tuples(&[&[X25519], &[Ffdhe2048]]),
+            "ffdhe2048:x25519",
+            X25519,
+            true,
+        ),
+        (
+            "x25519:ffdhe2048",
+            |s| s.groups(&[X25519, Ffdhe2048]),
+            "ffdhe2048:x25519",
+            Ffdhe2048,
+            false,
+        ),
+        (
+            "ffdhe2048:ffdhe3072",
+            |s| s.groups(&[Ffdhe2048, Ffdhe3072]),
+            "*ffdhe3072:*ffdhe2048",
+            Ffdhe3072,
+            false,
+        ),
+    ];
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        for (at, (groups, shares, group, retried)) in as_client_cases.into_iter().enumerate() {
+            let tag = format!("ffdhe-mixed-client-{at}");
+            let config = client_config(self_verifier(MATRIX_SCHEME))
+                .groups(groups)
+                .key_shares(shares);
+            let mut args = strings(&["-tls1_3", "-www"]);
+            args.extend(server_identity(MATRIX_SCHEME));
+            let run = as_client(oracle, &dir, &tag, args, config, get_page);
+            assert_eq!((run.group, run.retried), (Some(group), retried), "{tag}");
+        }
+        for (at, (server, set, client, group, retried)) in as_server_cases.into_iter().enumerate()
+        {
+            let tag = format!("ffdhe-mixed-server-{at}");
+            let config = set(server_config(self_certified(MATRIX_SCHEME)));
+            let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
+            if !client.is_empty() {
+                args.extend(strings(&["-groups", client]));
+            }
+            let run = as_server(
+                oracle,
+                &dir,
+                &tag,
+                args,
+                config,
+                b"ping\n".to_vec(),
+                ping_pong,
+            );
+            let picked = run.group.map(|group| (group, run.retried));
+            assert_eq!(picked, Some((group, retried)), "{tag}: server {server}");
+        }
+    }
+    completed(&found, 11, "ffdhe_among_other_groups_both_roles");
 }
 
 #[test]

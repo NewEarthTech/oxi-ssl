@@ -1244,13 +1244,15 @@ fn full_lines(connection: &Connection, offer: &Offer, settings: &Settings, io: &
             .copied()
             .filter(|&code| {
                 NamedGroup::from_code(code).is_some_and(|group| match &settings.groups {
-                    Some(list) => list.groups.contains(&group) || list.dhe.contains(&group),
-                    // The TLS 1.3 groups, and the DHE suites' ffdhe2048
-                    // and ffdhe3072.
-                    None => {
-                        group.is_supported()
-                            || matches!(group, NamedGroup::Ffdhe2048 | NamedGroup::Ffdhe3072)
-                    }
+                    Some(list) => list.tuples.iter().flatten().any(|&ours| ours == group),
+                    // The groups oxi-ssl runs, of the FFDHE groups the
+                    // default ffdhe2048 and ffdhe3072.
+                    None => match group.kind() {
+                        GroupKind::Ffdhe(_) => {
+                            matches!(group, NamedGroup::Ffdhe2048 | NamedGroup::Ffdhe3072)
+                        }
+                        _ => group.is_supported(),
+                    },
                 })
             })
             .collect();

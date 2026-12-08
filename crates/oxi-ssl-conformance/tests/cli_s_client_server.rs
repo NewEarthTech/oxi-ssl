@@ -1892,12 +1892,39 @@ fn every_tls13_group_and_suite() {
         "secp256r1",
         "secp384r1",
         "secp521r1",
+        "ffdhe2048",
+        "ffdhe3072",
+        "ffdhe4096",
+        "ffdhe6144",
+        "ffdhe8192",
     ] {
         let mut server = identity("mldsa65");
         server.extend(strings(&["-brief", "-tls1_3", "-groups", group]));
         let mut client = trusting("mldsa65");
         client.extend(strings(&["-brief", "-tls1_3", "-groups", group]));
         cases.push(Case::new(&format!("group/{group}"), server, client, PING));
+    }
+    // The group a server picks from FFDHE groups among others: its own
+    // `-groups`, `/` ending a tuple, or its default, against the client's.
+    for (name, server_groups, client_groups) in [
+        ("ffdhe-share-and-x25519", "", "ffdhe2048:x25519"),
+        ("x25519-share-and-ffdhe", "", "x25519:ffdhe2048"),
+        ("ffdhe-server-default-client", "ffdhe2048", ""),
+        ("one-tuple", "x25519:ffdhe2048", "ffdhe2048:x25519"),
+        ("two-tuples", "x25519/ffdhe2048", "ffdhe2048:x25519"),
+        ("client-order-in-a-tuple", "ffdhe2048:ffdhe3072", "*ffdhe3072:*ffdhe2048"),
+        ("ffdhe4096-to-default", "", "ffdhe4096"),
+    ] {
+        let mut server = identity("mldsa65");
+        server.extend(strings(&["-brief", "-tls1_3"]));
+        let mut client = trusting("mldsa65");
+        client.extend(strings(&["-brief", "-tls1_3"]));
+        for (args, groups) in [(&mut server, server_groups), (&mut client, client_groups)] {
+            if !groups.is_empty() {
+                args.extend(strings(&["-groups", groups]));
+            }
+        }
+        cases.push(Case::new(&format!("groups/{name}"), server, client, PING));
     }
     for suite in [
         "TLS_AES_128_GCM_SHA256",
@@ -2432,6 +2459,30 @@ fn a_peer_that_does_not_speak_tls() {
             cases.push((case, role, peer));
         }
     }
+    // Malformed ffdhe2048 shares, each way: the side refuses with
+    // illegal_parameter, as both oracles do.
+    let mut ffdhe_client = suite.clone();
+    ffdhe_client.extend(strings(&["-groups", "ffdhe2048"]));
+    let ffdhe_peers: [(Respond, Respond); 7] = [
+        (ffdhe_client_hello::<0>, ffdhe_server_hello::<0>),
+        (ffdhe_client_hello::<1>, ffdhe_server_hello::<1>),
+        (ffdhe_client_hello::<2>, ffdhe_server_hello::<2>),
+        (ffdhe_client_hello::<3>, ffdhe_server_hello::<3>),
+        (ffdhe_client_hello::<4>, ffdhe_server_hello::<4>),
+        (ffdhe_client_hello::<5>, ffdhe_server_hello::<5>),
+        (ffdhe_client_hello::<6>, ffdhe_server_hello::<6>),
+    ];
+    for (name, (to_server, to_client)) in BAD_FFDHE_SHARES.iter().zip(ffdhe_peers) {
+        for (role, respond) in [(Role::Server, to_server), (Role::Client, to_client)] {
+            let case = Case::new(
+                &format!("not-tls/ffdhe-share-{name}-to-{role:?}").to_lowercase(),
+                server.clone(),
+                ffdhe_client.clone(),
+                PING,
+            );
+            cases.push((case, role, Peer::Raw(respond)));
+        }
+    }
     for version in [Tls13, Tls12] {
         let flag = match version {
             Tls13 => "-tls1_3",
@@ -2657,6 +2708,101 @@ fn client_hello() -> Vec<u8> {
     handshake_record(1, &body)
 }
 
+/// The malformed ffdhe2048 shares of the `not-tls/ffdhe-share-*` cases:
+/// `Y` of 0, 1, `p - 1`, `p`, and `2^2048 - 1`, above `p`, at the length of
+/// `p`, and 2 in a byte less and a byte more (RFC 9846 §4.3.8.1).
+const BAD_FFDHE_SHARES: [&str; 7] = ["0", "1", "p-1", "p", "above-p", "short", "long"];
+
+/// The `which`-th of [`BAD_FFDHE_SHARES`].
+fn bad_ffdhe_share(which: usize) -> Vec<u8> {
+    let p = oxi_ssl::pkey::dh::Group::Ffdhe2048.p();
+    let n = p.len();
+    let small = |value: u8, len: usize| {
+        let mut out = vec![0; len];
+        out[len - 1] = value;
+        out
+    };
+    let mut p_minus_1 = p.to_vec();
+    p_minus_1[n - 1] -= 1;
+    match which {
+        0 => vec![0; n],
+        1 => small(1, n),
+        2 => p_minus_1,
+        3 => p.to_vec(),
+        4 => vec![0xff; n],
+        5 => small(2, n - 1),
+        _ => small(2, n + 1),
+    }
+}
+
+/// A key_share extension of one entry, `group` and `share`, for a
+/// ClientHello (`client`, inside a list) or a ServerHello.
+fn key_share_extension(group: u16, share: &[u8], client: bool) -> Vec<u8> {
+    let share_len = u16::try_from(share.len()).expect("short").to_be_bytes();
+    let mut entry = group.to_be_bytes().to_vec();
+    entry.extend(share_len);
+    entry.extend_from_slice(share);
+    let mut data = Vec::new();
+    if client {
+        data.extend(u16::try_from(entry.len()).expect("short").to_be_bytes());
+    }
+    data.extend(entry);
+    let mut extension = vec![0x00, 0x33];
+    extension.extend(u16::try_from(data.len()).expect("short").to_be_bytes());
+    extension.extend(data);
+    extension
+}
+
+/// A ClientHello like [`client_hello`] that lists ffdhe2048 alone and
+/// shares it with the `K`-th of [`BAD_FFDHE_SHARES`].
+fn ffdhe_client_hello<const K: usize>(_: &[u8]) -> Vec<u8> {
+    let mut extensions = vec![
+        0x00, 0x2b, 0x00, 0x03, 0x02, 0x03, 0x04, // supported_versions
+        0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x01, 0x00, // supported_groups
+        0x00, 0x0d, 0x00, 0x06, 0x00, 0x04, 0x04, 0x03, 0x08, 0x07, // signature_algorithms
+    ];
+    extensions.extend(key_share_extension(0x0100, &bad_ffdhe_share(K), true));
+    let mut body = vec![3, 3];
+    body.extend([0; 32]);
+    body.push(32);
+    body.extend(0..32);
+    body.extend([0x00, 0x02, 0x13, 0x01, 0x01, 0x00]);
+    body.extend(
+        u16::try_from(extensions.len())
+            .expect("short")
+            .to_be_bytes(),
+    );
+    body.extend(extensions);
+    handshake_record(1, &body)
+}
+
+/// A ServerHello answering the ClientHello `hello` with TLS 1.3,
+/// TLS_AES_128_GCM_SHA256 and ffdhe2048, the `K`-th of
+/// [`BAD_FFDHE_SHARES`] as the server's share and the client's session ID
+/// echoed, under 0x0303.
+fn ffdhe_server_hello<const K: usize>(hello: &[u8]) -> Vec<u8> {
+    let session_id = hello
+        .get(43..)
+        .and_then(|rest| rest.get(1..=usize::from(*rest.first()?)))
+        .unwrap_or_default();
+    let mut extensions = vec![0x00, 0x2b, 0x00, 0x02, 0x03, 0x04]; // supported_versions
+    extensions.extend(key_share_extension(0x0100, &bad_ffdhe_share(K), false));
+    let mut body = vec![3, 3];
+    body.extend(1..=32);
+    body.push(u8::try_from(session_id.len()).expect("short"));
+    body.extend_from_slice(session_id);
+    body.extend([0x13, 0x01, 0x00]);
+    body.extend(
+        u16::try_from(extensions.len())
+            .expect("short")
+            .to_be_bytes(),
+    );
+    body.extend(extensions);
+    let mut record = handshake_record(2, &body);
+    record[2] = 3;
+    record
+}
+
 /// A plaintext handshake record under 0x0301 holding one message.
 fn handshake_record(msg_type: u8, body: &[u8]) -> Vec<u8> {
     let len = u32::try_from(body.len()).expect("short").to_be_bytes();
@@ -2838,7 +2984,9 @@ fn answer(mut stream: TcpStream, respond: Respond, after_record: bool) -> String
             Err(_) => break "closed the connection",
         }
     };
-    if !after_record && bytes.first() == Some(&22) {
+    // A server's answer to a ClientHello varies, but an alert it sends
+    // instead does not.
+    if !after_record && bytes.first() == Some(&22) && sent.first() != Some(&21) {
         return format!("{ended}\n");
     }
     let hex: String = sent.iter().map(|byte| format!("{byte:02x}")).collect();

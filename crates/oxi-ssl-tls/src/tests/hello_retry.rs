@@ -31,6 +31,19 @@ fn group_retry() -> Pair {
     )
 }
 
+/// A client with an x25519 share and ffdhe2048 as well, against a server
+/// that takes only ffdhe2048.
+fn ffdhe_retry() -> Pair {
+    pair_with(
+        ml_dsa_key(30),
+        |c| {
+            c.groups(&[NamedGroup::X25519, NamedGroup::Ffdhe2048])
+                .key_shares(&[NamedGroup::X25519])
+        },
+        |s| s.groups(&[NamedGroup::Ffdhe2048]),
+    )
+}
+
 /// A server that answers every first ClientHello with a cookie, and asks
 /// for no share.
 fn cookie_retry() -> Pair {
@@ -136,6 +149,18 @@ fn the_second_client_hello_holds_one_share_of_the_group_asked_for() {
         *share_data(hello) = shares(&[(NamedGroup::X25519, alloc::vec![9; 32])]);
     });
     assert_eq!((extra, other), (REFUSED, REFUSED));
+}
+
+#[test]
+fn an_ffdhe_retry_is_answered_once_with_a_share_of_its_group() {
+    // The share the server asked for goes on; the first ClientHello's
+    // share again, or none, is refused, never asked for a second time.
+    assert_eq!(second_hello(ffdhe_retry(), |_| {}), Ok(()));
+    let again = second_hello(ffdhe_retry(), |hello| {
+        *share_data(hello) = shares(&[(NamedGroup::X25519, alloc::vec![9; 32])]);
+    });
+    let none = second_hello(ffdhe_retry(), |hello| *share_data(hello) = shares(&[]));
+    assert_eq!((again, none), (REFUSED, REFUSED));
 }
 
 #[test]

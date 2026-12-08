@@ -132,16 +132,13 @@ fn expected(table: &str, oracle: &str) -> String {
         .collect()
 }
 
-/// The TLS groups oxi-ssl runs: none of brainpool and SM2, and in TLS 1.3
-/// none of FFDHE.
-fn expected_groups(oracle: &str, tls12: bool) -> String {
+/// The TLS groups oxi-ssl runs: none of brainpool and SM2.
+fn expected_groups(oracle: &str) -> String {
     let kept: Vec<&str> = oracle
         .trim_end()
         .split(':')
         .filter(|group| {
-            !group.starts_with("brainpool")
-                && !group.starts_with("curveSM2")
-                && (tls12 || !group.starts_with("ffdhe"))
+            !group.starts_with("brainpool") && !group.starts_with("curveSM2")
         })
         .collect();
     format!("{}\n", kept.join(":"))
@@ -175,17 +172,17 @@ fn every_table_is_the_oracles_without_what_oxi_ssl_leaves_out() {
                 oracle.version
             );
         }
-        for (args, tls12) in [
-            (&["-tls-groups"][..], false),
-            (&["-all-tls-groups"], false),
-            (&["-tls-groups", "-tls1_2"], true),
-            (&["-all-tls-groups", "-tls1_2"], true),
-            (&["-all-tls-groups", "-tls1_3"], false),
+        for args in [
+            &["-tls-groups"][..],
+            &["-all-tls-groups"],
+            &["-tls-groups", "-tls1_2"],
+            &["-all-tls-groups", "-tls1_2"],
+            &["-all-tls-groups", "-tls1_3"],
         ] {
             let theirs = list(&oracle.path, args);
             assert_eq!(
                 list(oxi_ssl(), args),
-                expected_groups(&theirs, tls12),
+                expected_groups(&theirs),
                 "{args:?} against {}",
                 oracle.version
             );

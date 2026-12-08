@@ -20,16 +20,6 @@ use oxi_ssl_rand::Rng;
 
 use crate::{Error, NamedGroup};
 
-/// The FFDHE groups of RFC 7919 a configuration may name, with the
-/// `oxi_ssl_pkey::dh` group of each.
-const FFDHE: [(NamedGroup, dh::Group); 5] = [
-    (NamedGroup::Ffdhe2048, dh::Group::Ffdhe2048),
-    (NamedGroup::Ffdhe3072, dh::Group::Ffdhe3072),
-    (NamedGroup::Ffdhe4096, dh::Group::Ffdhe4096),
-    (NamedGroup::Ffdhe6144, dh::Group::Ffdhe6144),
-    (NamedGroup::Ffdhe8192, dh::Group::Ffdhe8192),
-];
-
 /// The groups a client takes from a server: the FFDHE groups, and the MODP
 /// groups of RFC 3526 of 2048 bits or more, which a server that does not
 /// know RFC 7919 picks (OpenSSL 3.5's picks the one as long as its key).
@@ -49,21 +39,12 @@ const TAKEN: [dh::Group; 10] = [
     dh::Group::Modp8192,
 ];
 
-/// The `oxi_ssl_pkey::dh` group of an FFDHE named group, or `None` for any
-/// other group.
-pub(crate) fn ffdhe(group: NamedGroup) -> Option<dh::Group> {
-    FFDHE
-        .iter()
-        .find(|(named, _)| *named == group)
-        .map(|(_, group)| *group)
-}
-
 /// The named group of an FFDHE group, or `None` for a MODP group.
 pub(crate) fn named(group: dh::Group) -> Option<NamedGroup> {
-    FFDHE
+    NamedGroup::ALL
         .iter()
-        .find(|(_, dh)| *dh == group)
-        .map(|(named, _)| *named)
+        .copied()
+        .find(|named| named.ffdhe() == Some(group))
 }
 
 /// Whether `code` is in the range RFC 7919 §2 reserves for FFDHE groups,
@@ -73,8 +54,9 @@ pub(crate) const fn is_ffdhe_code(code: u16) -> bool {
 }
 
 /// The group of a server's `dh_p` and `dh_g`, if the client takes it: one
-/// of [`TAKEN`], and, when the client offered FFDHE groups, `offered`, an
-/// FFDHE group among them or a MODP group (RFC 7919 §3).
+/// of [`TAKEN`], an FFDHE group among those the client `offered` or a MODP
+/// group (RFC 7919 §3). A client offers DHE suites only with an FFDHE
+/// group, and lists them all.
 ///
 /// # Errors
 ///
@@ -84,15 +66,15 @@ pub(crate) const fn is_ffdhe_code(code: u16) -> bool {
 pub(crate) fn server_group(
     p: &[u8],
     g: &[u8],
-    offered: Option<&[NamedGroup]>,
+    offered: &[NamedGroup],
 ) -> Result<dh::Group, Error> {
     let group = dh::Params::new(p, g, None)
         .ok()
         .and_then(|params| params.group())
         .filter(|group| TAKEN.contains(group))
         .ok_or(Error::InsufficientSecurity)?;
-    match (named(group), offered) {
-        (Some(group), Some(offered)) if !offered.contains(&group) => Err(Error::IllegalParameter),
+    match named(group) {
+        Some(group) if !offered.contains(&group) => Err(Error::IllegalParameter),
         _ => Ok(group),
     }
 }
@@ -149,7 +131,7 @@ impl Ephemeral {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ephemeral, ffdhe, is_ffdhe_code, named, peer_key, server_group};
+    use super::{Ephemeral, is_ffdhe_code, named, peer_key, server_group};
     use crate::test_support::TestRng;
     use crate::{Error, NamedGroup};
     use oxi_ssl_pkey::dh;
@@ -229,6 +211,13 @@ mod tests {
 
     #[test]
     fn a_client_takes_the_named_safe_prime_groups_of_2048_bits_or_more() {
+        let every = [
+            NamedGroup::Ffdhe2048,
+            NamedGroup::Ffdhe3072,
+            NamedGroup::Ffdhe4096,
+            NamedGroup::Ffdhe6144,
+            NamedGroup::Ffdhe8192,
+        ];
         for group in [
             dh::Group::Ffdhe2048,
             dh::Group::Ffdhe3072,
@@ -241,7 +230,7 @@ mod tests {
             dh::Group::Modp6144,
             dh::Group::Modp8192,
         ] {
-            assert_eq!(server_group(group.p(), group.g(), None), Ok(group));
+            assert_eq!(server_group(group.p(), group.g(), &every), Ok(group));
         }
         for group in [
             dh::Group::Modp1536,
@@ -250,7 +239,7 @@ mod tests {
             dh::Group::Dh2048_256,
         ] {
             assert_eq!(
-                server_group(group.p(), group.g(), None),
+                server_group(group.p(), group.g(), &every),
                 Err(Error::InsufficientSecurity),
                 "{group}"
             );
@@ -258,28 +247,28 @@ mod tests {
         // A prime of its own: ffdhe2048's with another generator.
         let p = dh::Group::Ffdhe2048.p();
         assert_eq!(
-            server_group(p, &[5], None),
+            server_group(p, &[5], &every),
             Err(Error::InsufficientSecurity)
         );
         assert_eq!(
-            server_group(&p[1..], &[2], None),
+            server_group(&p[1..], &[2], &every),
             Err(Error::InsufficientSecurity)
         );
         // Offered FFDHE groups bind the server to them, not to MODP.
         let offered = [NamedGroup::Ffdhe2048];
         let ffdhe3072 = dh::Group::Ffdhe3072;
         assert_eq!(
-            server_group(ffdhe3072.p(), ffdhe3072.g(), Some(&offered)),
+            server_group(ffdhe3072.p(), ffdhe3072.g(), &offered),
             Err(Error::IllegalParameter)
         );
         let modp = dh::Group::Modp2048;
-        assert_eq!(server_group(modp.p(), modp.g(), Some(&offered)), Ok(modp));
+        assert_eq!(server_group(modp.p(), modp.g(), &offered), Ok(modp));
     }
 
     #[test]
     fn named_and_ffdhe_map_the_five_groups_both_ways() {
         for &group in NamedGroup::ALL {
-            match ffdhe(group) {
+            match group.ffdhe() {
                 Some(dh) => assert_eq!(named(dh), Some(group)),
                 None => assert!(!is_ffdhe_code(group.code()) || group.code() > 0x0104),
             }
