@@ -144,7 +144,7 @@ fn a_server_picks_by_tuple_then_by_the_clients_order_as_openssl_does() {
     // (docs/research/tls13-oracle.md, "FFDHE"), with the oracle's answer:
     // the group, and whether it came after a HelloRetryRequest.
     let retry = true;
-    let cases: [Case; 14] = [
+    let cases: [Case; 16] = [
         // An FFDHE share alone, in the default tuple of FFDHE groups.
         (&[Ffdhe2048], &[Ffdhe2048], Some((Ffdhe2048, !retry))),
         (&[Ffdhe3072], &[Ffdhe3072], Some((Ffdhe3072, !retry))),
@@ -172,6 +172,13 @@ fn a_server_picks_by_tuple_then_by_the_clients_order_as_openssl_does() {
         ),
         (&[Secp256r1, X25519], &[Secp256r1], Some((Secp256r1, !retry))),
         (&[Secp521r1, X448], &[Secp521r1], Some((Secp521r1, !retry))),
+        // The share wins over a group the client lists before it there.
+        (&[X25519, Secp256r1], &[Secp256r1], Some((Secp256r1, !retry))),
+        (
+            &[Ffdhe2048, Ffdhe3072],
+            &[Ffdhe3072],
+            Some((Ffdhe3072, !retry)),
+        ),
         // The stronger tuple without a share: a HelloRetryRequest.
         (&[X448, X25519], &[X448], Some((X25519, retry))),
         (&[X448, Secp256r1], &[X448], Some((Secp256r1, retry))),
@@ -209,10 +216,15 @@ fn a_server_of_one_tuple_takes_the_clients_share_and_tuples_rank_it() {
         Ok((X25519, true))
     );
     // `-groups ffdhe2048:ffdhe3072` against a client sharing x448 and
-    // listing ffdhe3072: a HelloRetryRequest for it.
+    // listing ffdhe3072: a HelloRetryRequest for it; and against one that
+    // lists x448, ffdhe3072, and ffdhe2048 and shares ffdhe2048, that.
     assert_eq!(
         picked(&[X448, Ffdhe3072], &[X448], one),
         Ok((Ffdhe3072, true))
+    );
+    assert_eq!(
+        picked(&[X448, Ffdhe3072, Ffdhe2048], &[Ffdhe2048], one),
+        Ok((Ffdhe2048, false))
     );
 }
 

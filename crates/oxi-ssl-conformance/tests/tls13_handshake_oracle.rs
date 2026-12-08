@@ -677,15 +677,17 @@ fn hello_retry_requests_both_roles() {
 fn ffdhe_among_other_groups_both_roles() {
     use NamedGroup::{Ffdhe2048, Ffdhe3072, X25519, X25519MlKem768};
     let (found, _one_at_a_time) = found_oracles("ffdhe_among_other_groups_both_roles");
-    let as_client_cases: [(&[NamedGroup], &[NamedGroup], NamedGroup, bool); 4] = [
+    let as_client_cases: [(&[NamedGroup], &[NamedGroup], NamedGroup, bool); 5] = [
         (&[Ffdhe2048, X25519], &[Ffdhe2048], X25519, true),
         (&[X25519, Ffdhe2048], &[X25519], X25519, false),
         (&[Ffdhe3072, Ffdhe2048], &[Ffdhe3072], Ffdhe3072, false),
         (&[Ffdhe2048], &[Ffdhe2048], Ffdhe2048, false),
+        (&[Ffdhe2048, Ffdhe3072], &[Ffdhe3072], Ffdhe3072, false),
     ];
     type Server = fn(ServerConfigBuilder) -> ServerConfigBuilder;
-    let as_server_cases: [(&str, Server, &str, NamedGroup, bool); 7] = [
+    let as_server_cases: [(&str, Server, &str, NamedGroup, bool); 8] = [
         ("default", |s| s, "ffdhe2048:x25519", X25519, true),
+        ("default", |s| s, "ffdhe2048:*ffdhe3072", Ffdhe3072, false),
         ("default", |s| s, "ffdhe2048", Ffdhe2048, false),
         ("default", |s| s, "", X25519MlKem768, false),
         ("ffdhe2048", |s| s.groups(&[Ffdhe2048]), "", Ffdhe2048, true),
@@ -744,7 +746,7 @@ fn ffdhe_among_other_groups_both_roles() {
             assert_eq!(picked, Some((group, retried)), "{tag}: server {server}");
         }
     }
-    completed(&found, 11, "ffdhe_among_other_groups_both_roles");
+    completed(&found, 13, "ffdhe_among_other_groups_both_roles");
 }
 
 #[test]
