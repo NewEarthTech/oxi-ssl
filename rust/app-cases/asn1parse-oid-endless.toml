@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-oid", "/dev/zero", "-inform", "DER", "-in", "cms/receipt/all.der"]
+status.code = 0
+fs.sandbox = true

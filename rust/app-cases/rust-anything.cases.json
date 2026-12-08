@@ -469,12 +469,12 @@
       "digest": "e0e17258b8dd90d4a820c04287d7242ac76bc0f01643f9bd6036584c21ae8fa5",
       "wild": []
     },
-    "asn1parse-inform-der-6981": {
-      "digest": "2c54e0b2f16fa2b9772ea3d364beb7750d0f884b9d4a94989fe535eb5d7793c9",
-      "wild": []
-    },
     "asn1parse-inform-empty": {
       "digest": "2c3cb4e4c1fb9857899da77b829bed09af7d0d1eee12211103cf18e2ac0949ed",
+      "wild": []
+    },
+    "asn1parse-inform-mixed-case": {
+      "digest": "2c54e0b2f16fa2b9772ea3d364beb7750d0f884b9d4a94989fe535eb5d7793c9",
       "wild": []
     },
     "asn1parse-inform-msblob": {
@@ -557,6 +557,14 @@
       "digest": "a7f50ae74ab882a0738d907da51a351b526d9bec32da72550c3acf2cd65d8537",
       "wild": []
     },
+    "asn1parse-object-586": {
+      "digest": "799faf073fb6baad1d975bf4cdbf8f083c81536290d870280b59b29013f62124",
+      "wild": []
+    },
+    "asn1parse-object-587": {
+      "digest": "0c4717db5a96a04894e6cfa59ab5f842a46e88b5db41787ba6f1e17eab4a7d27",
+      "wild": []
+    },
     "asn1parse-offset": {
       "digest": "a3d115ae8a57419703696c64b5bd2d2eac692bea27991189574029aa6f37dc0c",
       "wild": []
@@ -599,6 +607,10 @@
     },
     "asn1parse-oid-comment-first": {
       "digest": "8f90c9c68f237f797b26c385d7e7d71b622735e4c82495c1c5ef6c1203e1ba54",
+      "wild": []
+    },
+    "asn1parse-oid-endless": {
+      "digest": "c44073b5bba402f59702fc57a7246bcf40e75a4f62c39c613ed46be52c63b7a5",
       "wild": []
     },
     "asn1parse-oid-garbage": {
@@ -2887,6 +2899,10 @@
     },
     "cms-verify-receipt-ed25519": {
       "digest": "59e8ed5761583724fe7c7835b8a796637c1b2374c1b84e2b65e96c9d88c77c81",
+      "wild": []
+    },
+    "cms-verify-receipt-endless": {
+      "digest": "b163744793c7f31fa953b9e58c5fde06ff3d43c8ce1e1f4ff7c4e09642dc794f",
       "wild": []
     },
     "cms-verify-receipt-enveloped": {

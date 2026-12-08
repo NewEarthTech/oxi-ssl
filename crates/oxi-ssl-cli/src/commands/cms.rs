@@ -1581,11 +1581,15 @@ fn sign_receipt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Resu
 fn verify_receipt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), Stop> {
     let (message, _) = read_message(request, io)?;
     let file = request.receipt_file.unwrap_or_default();
-    let Ok(bytes) = std::fs::read(crate::opts::path(file)) else {
+    let read = std::fs::File::open(crate::opts::path(file)).and_then(|opened| {
+        let size = opened.metadata().map_or(0, |metadata| metadata.len());
+        crate::keys::file::read_input(opened, size)
+    });
+    let Ok(bytes) = read else {
         say!(io.stderr, "Can't open receipt file ", file);
         return Err(Stop(2));
     };
-    let receipt = read_receipt(request, bytes).map_err(|why| {
+    let receipt = read_receipt(request, bytes.to_vec()).map_err(|why| {
         say!(io.stderr, "Error reading receipt Content Info");
         if !why.is_empty() {
             reason(io, "asn1 encoding", why, "");

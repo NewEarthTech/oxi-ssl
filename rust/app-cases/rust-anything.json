@@ -532,6 +532,9 @@
     "cms-verify-receipt-ed25519": [
       "stderr"
     ],
+    "cms-verify-receipt-endless": [
+      "stderr"
+    ],
     "cms-verify-receipt-enveloped": [
       "stderr"
     ],
@@ -10295,6 +10298,7 @@
     "cms-verify-receipt-no-content",
     "cms-verify-receipt-enveloped",
     "cms-verify-receipt-unreadable",
+    "cms-verify-receipt-endless",
     "cms-rctform",
     "cms-rctform-smime",
     "cms-resign",
@@ -11944,7 +11948,7 @@
     "asn1parse-der-empty",
     "asn1parse-inform-der",
     "asn1parse-inform-d",
-    "asn1parse-inform-der-6981",
+    "asn1parse-inform-mixed-case",
     "asn1parse-inform-pem",
     "asn1parse-inform-p",
     "asn1parse-inform-b",
@@ -12228,6 +12232,9 @@
     "passwd-5-empty-password",
     "passwd-6-empty-password-stdin",
     "passwd-1-empty-password",
-    "asn1parse-ber-tagged-long-names"
+    "asn1parse-ber-tagged-long-names",
+    "asn1parse-object-586",
+    "asn1parse-object-587",
+    "asn1parse-oid-endless"
   ]
 }
