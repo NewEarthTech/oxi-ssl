@@ -545,7 +545,28 @@ struct Common {
     message_callback: Option<Arc<dyn MessageCallback>>,
     psk_ke: bool,
     record_size_limit: Option<u16>,
+    /// The most content this side puts in one record it sends, from 512
+    /// to 2^14, as `SSL_CTX_set_max_send_fragment` sets.
+    max_send_fragment: u16,
+    /// TLS 1.3's record padding.
+    padding: Padding,
 }
+
+/// TLS 1.3's record padding (§5.4): each protected record's
+/// `TLSInnerPlaintext` is padded with zeros to a multiple of a block, one
+/// for application data and one for handshake messages and alerts, as
+/// `SSL_CTX_set_block_padding_ex` pads; a block of 0 or 1 pads nothing. A
+/// record is never padded past what may be sent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Padding {
+    pub(crate) application: u16,
+    pub(crate) handshake: u16,
+}
+
+/// The most a record padding block may be: 2^14.
+const MAX_PADDING_BLOCK: u16 = 1 << 14;
+/// The least `max_send_fragment`, as OpenSSL takes it.
+const MIN_SEND_FRAGMENT: u16 = 512;
 
 impl Default for Common {
     fn default() -> Self {
@@ -563,6 +584,8 @@ impl Default for Common {
             message_callback: None,
             psk_ke: false,
             record_size_limit: None,
+            max_send_fragment: 1 << 14,
+            padding: Padding::default(),
         }
     }
 }
@@ -596,7 +619,18 @@ impl Common {
         let limit_ok = self.record_size_limit.is_none_or(|limit| {
             (crate::extension::MIN_RECORD_SIZE_LIMIT..=MAX_RECORD_SIZE_LIMIT).contains(&limit)
         });
-        if versions_ok && tls12_ok && suites_ok && groups_ok && schemes_ok && alpn_ok && limit_ok {
+        let send_ok = (MIN_SEND_FRAGMENT..=1 << 14).contains(&self.max_send_fragment)
+            && self.padding.application <= MAX_PADDING_BLOCK
+            && self.padding.handshake <= MAX_PADDING_BLOCK;
+        if versions_ok
+            && tls12_ok
+            && suites_ok
+            && groups_ok
+            && schemes_ok
+            && alpn_ok
+            && limit_ok
+            && send_ok
+        {
             Ok(())
         } else {
             Err(Error::InvalidConfig)
@@ -605,6 +639,12 @@ impl Common {
 }
 
 impl Common {
+    /// What the record writer of a connection under this configuration
+    /// starts with: the most content in a record, and the padding.
+    pub(crate) fn writer_settings(&self) -> (usize, Padding) {
+        (usize::from(self.max_send_fragment), self.padding)
+    }
+
     pub(crate) fn offers(&self, version: ProtocolVersion) -> bool {
         self.versions.contains(&version)
     }
@@ -663,6 +703,8 @@ impl fmt::Debug for Common {
             .field("message_callback", &self.message_callback.is_some())
             .field("psk_ke", &self.psk_ke)
             .field("record_size_limit", &self.record_size_limit)
+            .field("max_send_fragment", &self.max_send_fragment)
+            .field("padding", &self.padding)
             .finish()
     }
 }
@@ -686,6 +728,10 @@ pub struct ClientConfig {
     psk: Option<Arc<ExternalPsk>>,
     tls12_session_tickets: bool,
     status_request: bool,
+    /// The `max_fragment_length` code to offer (RFC 6066 §4), 1 to 4.
+    max_fragment_length: Option<u8>,
+    grease: bool,
+    fallback_scsv: bool,
 }
 
 impl ClientConfig {
@@ -713,6 +759,9 @@ impl ClientConfig {
                 psk: None,
                 tls12_session_tickets: true,
                 status_request: false,
+                max_fragment_length: None,
+                grease: false,
+                fallback_scsv: false,
             },
         }
     }
@@ -850,6 +899,23 @@ impl ClientConfig {
     pub(crate) fn record_size_limit(&self) -> Option<u16> {
         self.common.record_size_limit
     }
+
+    pub(crate) fn writer_settings(&self) -> (usize, Padding) {
+        self.common.writer_settings()
+    }
+
+    /// The `max_fragment_length` code the client offers, 1 to 4.
+    pub(crate) fn max_fragment_length(&self) -> Option<u8> {
+        self.max_fragment_length
+    }
+
+    pub(crate) fn grease(&self) -> bool {
+        self.grease
+    }
+
+    pub(crate) fn fallback_scsv(&self) -> bool {
+        self.fallback_scsv
+    }
 }
 
 impl fmt::Debug for ClientConfig {
@@ -866,6 +932,9 @@ impl fmt::Debug for ClientConfig {
             .field("psk", &self.psk)
             .field("tls12_session_tickets", &self.tls12_session_tickets)
             .field("status_request", &self.status_request)
+            .field("max_fragment_length", &self.max_fragment_length)
+            .field("grease", &self.grease)
+            .field("fallback_scsv", &self.fallback_scsv)
             .finish_non_exhaustive()
     }
 }
@@ -1043,6 +1112,64 @@ impl ClientConfigBuilder {
         self
     }
 
+    /// The most content the client puts in one record it sends, its
+    /// ClientHello included, from 512 to 2^14 (2^14 by default), as
+    /// `s_client -max_send_frag` sets.
+    pub fn max_send_fragment(mut self, len: u16) -> Self {
+        self.config.common.max_send_fragment = len;
+        self
+    }
+
+    /// TLS 1.3's record padding (§5.4): each protected record the client
+    /// sends is padded with zeros to a multiple of `application` bytes for
+    /// application data and of `handshake` bytes for handshake messages
+    /// and alerts, up to 2^14 each; 0 or 1 pads nothing, the default. A
+    /// record is never padded past what the peer takes. As `s_client
+    /// -record_padding` pads.
+    pub fn record_padding(mut self, application: u16, handshake: u16) -> Self {
+        self.config.common.padding = Padding {
+            application,
+            handshake,
+        };
+        self
+    }
+
+    /// Offers `max_fragment_length` (RFC 6066 §4) of `len` bytes, 512,
+    /// 1024, 2048, or 4096, as `s_client -maxfraglen` does. A server that
+    /// agrees answers with the same length, and from then on neither side
+    /// sends a record of more content; a record of more from the server is
+    /// refused with `record_overflow`, and an answer of another length with
+    /// `illegal_parameter`.
+    pub fn max_fragment_length(mut self, len: u16) -> Self {
+        self.config.max_fragment_length = match len {
+            512 => Some(1),
+            1024 => Some(2),
+            2048 => Some(3),
+            4096 => Some(4),
+            _ => Some(0),
+        };
+        self
+    }
+
+    /// Sends GREASE values (RFC 8701) in each ClientHello, as `s_client
+    /// -grease` does: a reserved value first among the suites, the groups,
+    /// the versions and the key shares, last among the signature schemes,
+    /// and two reserved extensions, drawn anew for each connection. A
+    /// server that answers with one is refused, as RFC 8701 §3.1 asks.
+    pub fn grease(mut self, on: bool) -> Self {
+        self.config.grease = on;
+        self
+    }
+
+    /// Sends `TLS_FALLBACK_SCSV` (RFC 7507) last among the suites, as
+    /// `s_client -fallback_scsv` does, for a client that retries with a
+    /// lower version than it would offer: a server of a higher version
+    /// then refuses it with `inappropriate_fallback`.
+    pub fn fallback_scsv(mut self, on: bool) -> Self {
+        self.config.fallback_scsv = on;
+        self
+    }
+
     /// The pre-shared key for the TLS 1.2 PSK, ECDHE_PSK, and RSA_PSK
     /// suites, which the client offers only with one (RFC 4279). The
     /// server's identity hint, if it sends one, is passed over, as
@@ -1090,8 +1217,10 @@ impl ClientConfigBuilder {
     /// [`Error::InvalidConfig`] for an empty or repeating list of suites,
     /// groups, or schemes; a group or scheme this crate does not implement;
     /// a key share for a group not offered; an ALPN name of 0 or over 255
-    /// bytes; a server name that is empty or not ASCII; or a
-    /// `record_size_limit` outside 64 to 2^14 + 1.
+    /// bytes; a server name that is empty or not ASCII; a
+    /// `record_size_limit` outside 64 to 2^14 + 1; a `max_send_fragment`
+    /// outside 512 to 2^14; a padding block over 2^14; or a
+    /// `max_fragment_length` other than 512, 1024, 2048, and 4096.
     pub fn build(self) -> Result<ClientConfig, Error> {
         let config = self.config;
         config.common.check()?;
@@ -1106,7 +1235,8 @@ impl ClientConfigBuilder {
             .server_name
             .as_deref()
             .is_none_or(|name| !name.is_empty() && name.len() <= 0xfff0 && name.is_ascii());
-        if !shares_ok || !name_ok {
+        let fragment_ok = config.max_fragment_length != Some(0);
+        if !shares_ok || !name_ok || !fragment_ok {
             return Err(Error::InvalidConfig);
         }
         Ok(config)
@@ -1190,6 +1320,26 @@ pub struct ServerConfig {
     session_cache: Option<Arc<dyn SessionCache>>,
     prefer_psk_ke: bool,
     ocsp_stapler: Option<Arc<dyn OcspStapler>>,
+    unknown_name: UnknownName,
+}
+
+/// What a server does with a client's `server_name` that names none of
+/// the names it has certificates for (RFC 6066 §3), when it has some: a
+/// client that sends no name is served the default certificates whatever
+/// this says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UnknownName {
+    /// Serve the default certificates, with no alert.
+    #[default]
+    Serve,
+    /// Serve them after a warning-level `unrecognized_name` alert in TLS
+    /// 1.2, as `s_server -servername` does; TLS 1.3 has no warning alerts
+    /// (§6), so there it serves them with none.
+    Warn,
+    /// Refuse the handshake with a fatal `unrecognized_name`, as `s_server
+    /// -servername_fatal` does.
+    Refuse,
 }
 
 impl ServerConfig {
@@ -1216,6 +1366,7 @@ impl ServerConfig {
                 client_auth: ClientAuth::None,
                 post_handshake_auth: ClientAuth::None,
                 hello_retry_cookie: false,
+                unknown_name: UnknownName::Serve,
                 num_tickets: DEFAULT_TICKETS,
                 ticket_lifetime: DEFAULT_TICKET_LIFETIME,
                 ticket_keys: None,
@@ -1300,6 +1451,7 @@ impl ServerConfig {
         &self,
         server_name: Option<&str>,
     ) -> Result<CertificateChoice<'_>, Error> {
+        self.check_name(server_name)?;
         let named = server_name.and_then(|name| {
             self.certificates
                 .by_name
@@ -1325,6 +1477,34 @@ impl ServerConfig {
         } else {
             Error::MissingExtension
         })
+    }
+
+    /// Whether the client sent a name and the server has names, none of
+    /// them the client's.
+    fn name_unknown(&self, server_name: Option<&str>) -> bool {
+        server_name.is_some_and(|name| {
+            !self.certificates.by_name.is_empty()
+                && !self
+                    .certificates
+                    .by_name
+                    .iter()
+                    .any(|(known, _)| known.eq_ignore_ascii_case(name))
+        })
+    }
+
+    /// [`Error::UnrecognizedName`] for a name the server does not know,
+    /// when it refuses one.
+    pub(crate) fn check_name(&self, server_name: Option<&str>) -> Result<(), Error> {
+        if self.unknown_name == UnknownName::Refuse && self.name_unknown(server_name) {
+            return Err(Error::UnrecognizedName);
+        }
+        Ok(())
+    }
+
+    /// Whether a server of TLS 1.2 warns before its ServerHello that it
+    /// does not know the client's name.
+    pub(crate) fn warns_of_name(&self, server_name: Option<&str>) -> bool {
+        self.unknown_name == UnknownName::Warn && self.name_unknown(server_name)
     }
 
     pub(crate) fn client_auth(&self) -> &ClientAuth {
@@ -1363,6 +1543,10 @@ impl ServerConfig {
 
     pub(crate) fn record_size_limit(&self) -> Option<u16> {
         self.common.record_size_limit
+    }
+
+    pub(crate) fn writer_settings(&self) -> (usize, Padding) {
+        self.common.writer_settings()
     }
 
     /// The ticket keys, when the server sends tickets.
@@ -1450,6 +1634,7 @@ impl fmt::Debug for ServerConfig {
             .field("client_auth", &self.client_auth)
             .field("post_handshake_auth", &self.post_handshake_auth)
             .field("hello_retry_cookie", &self.hello_retry_cookie)
+            .field("unknown_name", &self.unknown_name)
             .field("num_tickets", &self.num_tickets)
             .field("ticket_lifetime", &self.ticket_lifetime)
             .field("ticket_keys", &self.ticket_keys)
@@ -1604,6 +1789,14 @@ impl ServerConfigBuilder {
         self
     }
 
+    /// What the server does with a client's name that none of the names
+    /// of [`certificates_for_name`](ServerConfigBuilder::certificates_for_name)
+    /// matches: by default it serves its default certificates.
+    pub fn unknown_name(mut self, unknown_name: UnknownName) -> Self {
+        self.config.unknown_name = unknown_name;
+        self
+    }
+
     /// Whether every handshake starts with a HelloRetryRequest that
     /// carries a cookie, which the second ClientHello must echo (§4.3.2),
     /// as `s_server -stateless` does.
@@ -1711,6 +1904,26 @@ impl ServerConfigBuilder {
     /// to the client's limit.
     pub fn record_size_limit(mut self, limit: u16) -> Self {
         self.config.common.record_size_limit = Some(limit);
+        self
+    }
+
+    /// The most content the server puts in one record it sends, its
+    /// ServerHello included, from 512 to 2^14 (2^14 by default), as
+    /// `s_server -max_send_frag` sets. A client's `max_fragment_length`
+    /// lowers it further for that connection.
+    pub fn max_send_fragment(mut self, len: u16) -> Self {
+        self.config.common.max_send_fragment = len;
+        self
+    }
+
+    /// TLS 1.3's record padding, as
+    /// [`ClientConfigBuilder::record_padding`] describes, as `s_server
+    /// -record_padding` pads.
+    pub fn record_padding(mut self, application: u16, handshake: u16) -> Self {
+        self.config.common.padding = Padding {
+            application,
+            handshake,
+        };
         self
     }
 

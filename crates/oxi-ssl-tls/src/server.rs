@@ -42,12 +42,13 @@ use crate::connection::{
     Context, EARLY_DATA_SKIP, EarlyData, EarlySkip, Phase, RecordWriter, Session, Traffic,
 };
 use crate::extension::{
-    self, ALPN, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry, OfferedPsks,
-    POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_KEY_EXCHANGE_MODES, PskModes, RECORD_SIZE_LIMIT,
-    SERVER_NAME, SIGNATURE_ALGORITHMS, STATUS_REQUEST, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS12,
-    TLS13, offers_tls13, read_client_shares, read_cookie, read_empty, read_group_list,
-    read_offered_psks, read_protocols, read_psk_modes, read_record_size_limit, read_scheme_list,
-    read_server_name, read_status_request, read_supported_versions, write_protocols,
+    self, ALPN, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry, MAX_FRAGMENT_LENGTH,
+    OfferedPsks, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_KEY_EXCHANGE_MODES, PskModes,
+    RECORD_SIZE_LIMIT, SERVER_NAME, SIGNATURE_ALGORITHMS, STATUS_REQUEST, SUPPORTED_GROUPS,
+    SUPPORTED_VERSIONS, TLS12, TLS13, offers_tls13, read_client_shares, read_cookie, read_empty,
+    read_group_list, read_max_fragment_length, read_offered_psks, read_protocols, read_psk_modes,
+    read_record_size_limit, read_scheme_list, read_server_name, read_status_request,
+    read_supported_versions, write_protocols,
 };
 use crate::group;
 use crate::message::{
@@ -146,6 +147,9 @@ struct Choice<'h> {
     post_handshake_auth: bool,
     /// The client's `record_size_limit`.
     record_size_limit: Option<u16>,
+    /// The client's `max_fragment_length` code and length, which the
+    /// server takes unless a `record_size_limit` came too (RFC 8449 §5).
+    max_fragment_length: Option<(u8, usize)>,
     /// Whether the client asks for OCSP responses (RFC 6066 §8).
     status_request: bool,
 }
@@ -241,6 +245,7 @@ impl WaitClientHello {
             None => None,
         };
         let choice = choose(&self.config, &hello, extensions, self.retry.as_ref())?;
+        self.config.check_name(choice.server_name.as_deref())?;
         let resumed = match &offered {
             Some(offered) => find_psk(&self.config, offered, &choice, cx.now, cx.rng)?,
             None => None,
@@ -442,6 +447,11 @@ impl WaitClientHello {
                     extension::write(w, PRE_SHARED_KEY, |w| w.u16(resumed.index as u16));
                 }
             })?;
+        // An agreed `max_fragment_length` holds every record from the
+        // ServerHello on (RFC 6066 §4).
+        if let Some((_, len)) = choice.max_fragment_length {
+            cx.out.set_fragment_limit(len);
+        }
         cx.out.plaintext_handshake(&server_hello)?;
         transcript.add(&server_hello);
         if !hello.session_id.is_empty() {
@@ -491,6 +501,9 @@ impl WaitClientHello {
                 }
                 if let Some(limit) = own_limit {
                     extension::write(w, RECORD_SIZE_LIMIT, |w| w.u16(limit));
+                }
+                if let Some((code, _)) = choice.max_fragment_length {
+                    extension::write(w, MAX_FRAGMENT_LENGTH, |w| w.u8(code));
                 }
                 if early_accepted {
                     extension::write(w, EARLY_DATA, |_| {});
@@ -544,6 +557,9 @@ impl WaitClientHello {
             main,
         };
         let read_limit = own_limit.map(usize::from);
+        // The client learns of an agreed `max_fragment_length` from the
+        // EncryptedExtensions, so its 0-RTT records are not held to it.
+        let read_fragment_limit = choice.max_fragment_length.map(|(_, len)| len);
         if let Some(early_traffic) = early_traffic {
             cx.read_key = Some(early_traffic.traffic_keys()?);
             let allowed = resumed
@@ -557,10 +573,12 @@ impl WaitClientHello {
                 finish,
                 client_handshake: client,
                 read_limit,
+                read_fragment_limit,
             }));
         }
         cx.read_key = Some(client.traffic_keys()?);
         cx.read_limit = read_limit;
+        cx.read_fragment_limit = read_fragment_limit;
         drop(client);
         if choice.early_data && first_hello {
             let configured = usize::try_from(config.max_early_data()).unwrap_or(usize::MAX);
@@ -898,6 +916,11 @@ fn choose<'h>(
         .get(RECORD_SIZE_LIMIT)
         .map(read_record_size_limit)
         .transpose()?;
+    let max_fragment_length = extensions
+        .get(MAX_FRAGMENT_LENGTH)
+        .map(read_max_fragment_length)
+        .transpose()?
+        .filter(|_| record_size_limit.is_none());
     let status_request = extensions
         .get(STATUS_REQUEST)
         .map(read_status_request)
@@ -914,6 +937,7 @@ fn choose<'h>(
         early_data: early_data.is_some(),
         post_handshake_auth: post_handshake_auth.is_some(),
         record_size_limit,
+        max_fragment_length,
         status_request,
     })
 }
@@ -1034,6 +1058,8 @@ pub(crate) struct WaitEndOfEarlyData {
     /// The `record_size_limit` the server sent, which holds the client's
     /// records once they leave the 0-RTT key.
     read_limit: Option<usize>,
+    /// The agreed `max_fragment_length`, which holds them too.
+    read_fragment_limit: Option<usize>,
 }
 
 impl WaitEndOfEarlyData {
@@ -1044,6 +1070,7 @@ impl WaitEndOfEarlyData {
         self.finish.transcript.add(encoded);
         cx.read_key = Some(self.client_handshake.traffic_keys()?);
         cx.read_limit = self.read_limit;
+        cx.read_fragment_limit = self.read_fragment_limit;
         cx.session.early_open = false;
         Ok(server_phase(WaitClientFinished {
             finish: self.finish,

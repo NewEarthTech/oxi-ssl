@@ -123,7 +123,7 @@ fn zero_rtt_data_is_taken_read_apart_and_keyed_as_both_sides_log() {
     assert_eq!(a, b);
     let mut c = [0u8; 32];
     client
-        .export_keying_material(b"label", b"ctx", &mut c)
+        .export_keying_material(b"label", Some(b"ctx"), &mut c)
         .expect("exporter");
     assert_ne!(a, c, "the early exporter is not the main one");
     client.send(b"one rtt").expect("sends");

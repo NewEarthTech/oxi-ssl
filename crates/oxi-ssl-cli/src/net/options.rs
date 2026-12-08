@@ -6,7 +6,7 @@
 //! is the one reported: `Call to SSL_CONF_cmd(-cipher, BOGUS) failed`.
 
 use oxi_ssl::tls::{
-    CipherSuite, ClientConfigBuilder, ExternalPsk, NamedGroup, ProtocolVersion,
+    CipherSuite, ClientConfigBuilder, Connection, ExternalPsk, NamedGroup, ProtocolVersion,
     ServerConfigBuilder, SignatureScheme, Tls12CipherSuite,
 };
 use zeroize::Zeroizing;
@@ -63,7 +63,7 @@ pub struct Tls<'a> {
     /// The `-no_` protocol flags given.
     disabled: Vec<Proto>,
     /// `-cipher`, `-ciphersuites`, `-groups`, `-curves`, `-sigalgs`,
-    /// `-min_protocol` and `-max_protocol`, in order.
+    /// `-min_protocol`, `-max_protocol` and `-record_padding`, in order.
     conf: Vec<(&'static str, &'a [u8])>,
     /// `-alpn`.
     pub alpn: Option<&'a [u8]>,
@@ -87,6 +87,21 @@ pub struct Tls<'a> {
     /// `-prefer_no_dhe_kex`: a server's preference for `psk_ke` when both
     /// sides allow it.
     pub prefer_no_dhe_kex: bool,
+    /// `-keymatexport`: the exporter label.
+    pub keymatexport: Option<&'a [u8]>,
+    /// `-keymatexportlen`, which the option table holds positive.
+    pub keymatexportlen: Option<&'a [u8]>,
+    /// `-max_send_frag`, which the option table holds positive.
+    pub max_send_frag: Option<i64>,
+    /// `-split_send_frag`. It and `-max_pipelines` change nothing, as
+    /// OpenSSL 4.0 dropped pipelining (SSL_CTX_set_max_send_fragment(3)),
+    /// and `-read_buf` is not kept at all, but the first two are checked
+    /// as it checks them.
+    pub split_send_frag: Option<i64>,
+    /// `-max_pipelines`.
+    pub max_pipelines: Option<i64>,
+    /// `-maxfraglen`, a client's, checked as it is read.
+    pub maxfraglen: Option<u16>,
 }
 
 /// What the list options set; `None` leaves the library's default.
@@ -103,6 +118,9 @@ pub struct Settings {
     pub groups: Option<Groups>,
     /// `-sigalgs`.
     pub sigalgs: Option<Vec<SignatureScheme>>,
+    /// `-record_padding`: the block for application data, and for
+    /// handshake messages and alerts.
+    pub padding: Option<(u16, u16)>,
 }
 
 impl<'a> Tls<'a> {
@@ -118,7 +136,11 @@ impl<'a> Tls<'a> {
         }
         match name {
             "cipher" | "ciphersuites" | "groups" | "curves" | "sigalgs" | "min_protocol"
-            | "max_protocol" => self.conf.push((name, value)),
+            | "max_protocol" | "record_padding" => self.conf.push((name, value)),
+            "max_send_frag" => self.max_send_frag = Some(crate::verification::number(value)),
+            "split_send_frag" => self.split_send_frag = Some(crate::verification::number(value)),
+            "max_pipelines" => self.max_pipelines = Some(crate::verification::number(value)),
+            "read_buf" => {}
             "alpn" => self.alpn = Some(value),
             "psk" => self.psk = Some(value),
             "psk_identity" => self.psk_identity = Some(value),
@@ -129,6 +151,8 @@ impl<'a> Tls<'a> {
             "no_ems" => self.no_ems = true,
             "allow_no_dhe_kex" => self.allow_no_dhe_kex = true,
             "prefer_no_dhe_kex" => self.prefer_no_dhe_kex = true,
+            "keymatexport" => self.keymatexport = Some(value),
+            "keymatexportlen" => self.keymatexportlen = Some(value),
             // SSLv3 is never spoken.
             "no_ssl3" => {}
             _ => return false,
@@ -168,6 +192,7 @@ impl<'a> Tls<'a> {
                     names::groups(value).map(|list| settings.groups = Some(list))
                 }
                 "sigalgs" => names::sigalgs(value).map(|list| settings.sigalgs = Some(list)),
+                "record_padding" => record_padding(value).map(|pad| settings.padding = Some(pad)),
                 "min_protocol" => Proto::from_name(value).map(|bound| min = bound),
                 _ => Proto::from_name(value).map(|bound| max = bound),
             };
@@ -196,6 +221,39 @@ impl<'a> Tls<'a> {
         Ok(settings)
     }
 
+    /// The oracle's checks of `-max_send_frag` (512 to 2^14),
+    /// `-split_send_frag` (1 to the first) and `-max_pipelines` (1 to 32),
+    /// in that order, once the list options are applied.
+    ///
+    /// # Errors
+    ///
+    /// The oracle's line for the first that fails.
+    pub fn fragments(&self, command: &str) -> Result<(), String> {
+        let most = self.max_send_frag.unwrap_or(MAX_FRAGMENT);
+        if let Some(len) = self.max_send_frag
+            && !(512..=MAX_FRAGMENT).contains(&len)
+        {
+            return Err(format!(
+                "{command}: Max send fragment size {len} is out of permitted range"
+            ));
+        }
+        if let Some(len) = self.split_send_frag
+            && !(1..=most).contains(&len)
+        {
+            return Err(format!(
+                "{command}: Split send fragment size {len} is out of permitted range"
+            ));
+        }
+        if let Some(count) = self.max_pipelines
+            && !(1..=32).contains(&count)
+        {
+            return Err(format!(
+                "{command}: Max pipelines {count} is out of permitted range"
+            ));
+        }
+        Ok(())
+    }
+
     /// The pre-shared key `-psk` gives, under `-psk_identity` or
     /// `default_identity`.
     ///
@@ -214,6 +272,79 @@ impl<'a> Tls<'a> {
         let identity = self.psk_identity.unwrap_or(default_identity);
         ExternalPsk::new(identity, &key).map(Some).map_err(|_| None)
     }
+
+    /// The block `-keymatexport` adds to the full output: the label, the
+    /// length (`-keymatexportlen`, 20 by default), and the keying material
+    /// in upper-case hex, or `Error` where the exporter refuses the label
+    /// or the length, as the oracle prints.
+    pub fn keying_material(&self, connection: &Connection) -> Vec<Vec<u8>> {
+        let Some(label) = self.keymatexport else {
+            return Vec::new();
+        };
+        let len = self.keymatexportlen.map_or(20, crate::verification::number);
+        let mut lines = vec![
+            b"Keying material exporter:".to_vec(),
+            [b"    Label: '".as_slice(), label, b"'"].concat(),
+            format!("    Length: {len} bytes").into_bytes(),
+        ];
+        let mut material = Zeroizing::new(Vec::new());
+        let size = usize::try_from(len).unwrap_or(0);
+        let exported = material.try_reserve_exact(size).is_ok() && {
+            material.resize(size, 0);
+            connection
+                .export_keying_material(label, None, &mut material)
+                .is_ok()
+        };
+        if exported {
+            let mut line = b"    Keying material: ".to_vec();
+            for byte in material.iter() {
+                line.extend(format!("{byte:02X}").bytes());
+            }
+            lines.push(line);
+        } else {
+            lines.push(b"    Error".to_vec());
+        }
+        lines
+    }
+}
+
+/// The most content in one record, 2^14.
+const MAX_FRAGMENT: i64 = 1 << 14;
+
+/// A `-record_padding` value, `N` or `N,M`: the block for application data,
+/// and for handshake messages and alerts, `N` for both without `M`. Each is
+/// read as C's `strtol` reads base 0 (white space, `+`, then `0x` for hex,
+/// `0` for octal, or decimal, and the rest passed over), with `M` after the
+/// first comma, as the oracle reads them; a sign `-`, no digit, or a block
+/// over 2^14 fails.
+fn record_padding(value: &[u8]) -> Option<(u16, u16)> {
+    let block = |text: &[u8]| -> Option<u16> {
+        let text = text.trim_ascii_start();
+        let text = text.strip_prefix(b"+").unwrap_or(text);
+        let (radix, digits) = match text {
+            [b'0', b'x' | b'X', next, ..] if next.is_ascii_hexdigit() => (16, &text[2..]),
+            [b'0', ..] => (8, text),
+            _ => (10, text),
+        };
+        let len = digits
+            .iter()
+            .take_while(|&&c| char::from(c).is_digit(radix))
+            .count();
+        if len == 0 {
+            return None;
+        }
+        let number = digits[..len].iter().fold(0u64, |n, &c| {
+            n.saturating_mul(u64::from(radix))
+                .saturating_add(u64::from(char::from(c).to_digit(radix).unwrap_or(0)))
+        });
+        u16::try_from(number).ok().filter(|&n| n <= 1 << 14)
+    };
+    let application = block(value)?;
+    let handshake = match value.iter().position(|&c| c == b',') {
+        Some(comma) => block(&value[comma + 1..])?,
+        None => application,
+    };
+    Some((application, handshake))
 }
 
 /// Sets what `settings` gives on a client.
@@ -236,6 +367,15 @@ pub fn client(
     }
     if let Some(schemes) = &settings.sigalgs {
         builder = builder.signature_schemes(schemes);
+    }
+    if let Some((application, handshake)) = settings.padding {
+        builder = builder.record_padding(application, handshake);
+    }
+    if let Some(len) = tls.max_send_frag.and_then(|len| u16::try_from(len).ok()) {
+        builder = builder.max_send_fragment(len);
+    }
+    if let Some(len) = tls.maxfraglen {
+        builder = builder.max_fragment_length(len);
     }
     // `-prefer_no_dhe_kex` changes nothing on a client: the server picks.
     builder
@@ -264,6 +404,12 @@ pub fn server(
     }
     if let Some(schemes) = &settings.sigalgs {
         builder = builder.signature_schemes(schemes);
+    }
+    if let Some((application, handshake)) = settings.padding {
+        builder = builder.record_padding(application, handshake);
+    }
+    if let Some(len) = tls.max_send_frag.and_then(|len| u16::try_from(len).ok()) {
+        builder = builder.max_send_fragment(len);
     }
     builder
         .encrypt_then_mac(!tls.no_etm)
@@ -332,6 +478,61 @@ mod tests {
             error.as_deref(),
             Some("Call to SSL_CONF_cmd(-groups, bogus) failed")
         );
+    }
+
+    #[test]
+    fn record_padding_reads_as_the_oracle_reads_it() {
+        use super::record_padding;
+        for (value, read) in [
+            (&b"512"[..], Some((512, 512))),
+            (b"100,7", Some((100, 7))),
+            (b"0x10", Some((16, 16))),
+            (b"016", Some((14, 14))),
+            (b"16x", Some((16, 16))),
+            (b"16x,100", Some((16, 100))),
+            (b"16,32,64", Some((16, 32))),
+            (b" +16", Some((16, 16))),
+            (b"0x,100", Some((0, 100))),
+            (b"1e3", Some((1, 1))),
+            (b"16384,16384", Some((16384, 16384))),
+            (b"", None),
+            (b"x", None),
+            (b"-1", None),
+            (b"-0", None),
+            (b"16,", None),
+            (b",16", None),
+            (b"16,x", None),
+            (b"16385", None),
+            (b"16,0x4001", None),
+            (b"99999999999999999999", None),
+        ] {
+            assert_eq!(
+                record_padding(value),
+                read,
+                "{}",
+                String::from_utf8_lossy(value)
+            );
+        }
+    }
+
+    #[test]
+    fn the_fragment_checks_run_in_the_oracle_s_order() {
+        let check = |options: &[(&'static str, &[u8])]| tls(options).fragments("s_client").err();
+        assert_eq!(check(&[("max_send_frag", b"512")]), None);
+        assert_eq!(
+            check(&[("max_pipelines", b"99"), ("max_send_frag", b"1")]).as_deref(),
+            Some("s_client: Max send fragment size 1 is out of permitted range")
+        );
+        assert_eq!(
+            check(&[("max_send_frag", b"512"), ("split_send_frag", b"1024")]).as_deref(),
+            Some("s_client: Split send fragment size 1024 is out of permitted range")
+        );
+        assert_eq!(check(&[("split_send_frag", b"16384")]), None);
+        assert_eq!(
+            check(&[("max_pipelines", b"33"), ("read_buf", b"1")]).as_deref(),
+            Some("s_client: Max pipelines 33 is out of permitted range")
+        );
+        assert_eq!(check(&[("max_pipelines", b"32")]), None);
     }
 
     #[test]

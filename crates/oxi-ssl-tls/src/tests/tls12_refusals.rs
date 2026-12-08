@@ -36,7 +36,7 @@ fn unhex(text: &str) -> Vec<u8> {
 
 /// The keys of one TLS 1.2 session, from its key log line and its
 /// ServerHello.
-struct Keys {
+pub(crate) struct Keys {
     suite: Tls12CipherSuite,
     master: MasterSecret,
     client_random: [u8; 32],
@@ -45,7 +45,12 @@ struct Keys {
 }
 
 impl Keys {
-    fn of(pair: &Pair, server_flight: &[u8], suite: Tls12CipherSuite, etm: bool) -> Self {
+    pub(crate) fn of(
+        pair: &Pair,
+        server_flight: &[u8],
+        suite: Tls12CipherSuite,
+        etm: bool,
+    ) -> Self {
         let line = pair.client_log.sorted().pop().expect("CLIENT_RANDOM");
         let fields: Vec<&str> = line.split(' ').collect();
         assert_eq!(fields[0], "CLIENT_RANDOM");
@@ -61,7 +66,7 @@ impl Keys {
 
     /// A sealer of records written by the client (`client`) or the
     /// server, from sequence number 0.
-    fn sealer(&self, client: bool) -> Sealer12 {
+    pub(crate) fn sealer(&self, client: bool) -> Sealer12 {
         let block = self
             .master
             .key_block(self.suite, &self.client_random, &self.server_random)

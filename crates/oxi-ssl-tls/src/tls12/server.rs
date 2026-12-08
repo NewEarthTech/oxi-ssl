@@ -38,14 +38,16 @@ use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::alert::{Alert, AlertDescription};
 use crate::codec::{CodeSet, U16List, Writer};
 use crate::config::{CertifiedKey, ClientAuth};
 use crate::connection::{Context, Phase};
 use crate::extension::{
     self, ALPN, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET, Extensions,
-    RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, SIGNATURE_ALGORITHMS, STATUS_REQUEST,
-    SUPPORTED_GROUPS, read_empty, read_group_list, read_protocols, read_scheme_list,
-    read_server_name, read_status_request, write_protocols,
+    MAX_FRAGMENT_LENGTH, RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET,
+    SIGNATURE_ALGORITHMS, STATUS_REQUEST, SUPPORTED_GROUPS, read_empty, read_group_list,
+    read_max_fragment_length, read_protocols, read_scheme_list, read_server_name,
+    read_status_request, write_protocols,
 };
 use crate::group::KeyShare;
 use crate::message::{CertificateVerify, ClientHello, encode, encode_finished, kind};
@@ -96,6 +98,9 @@ struct ClientOffer<'h> {
     ticket: Option<&'h [u8]>,
     /// Whether the client asks for an OCSP response (RFC 6066 §8).
     status_request: bool,
+    /// The client's `max_fragment_length` code and length, which the
+    /// server takes unless a `record_size_limit` came too (RFC 8449 §5).
+    max_fragment_length: Option<(u8, usize)>,
 }
 
 impl<'h> ClientOffer<'h> {
@@ -163,6 +168,11 @@ impl<'h> ClientOffer<'h> {
             .map(read_status_request)
             .transpose()?
             .unwrap_or(false);
+        let max_fragment_length = extensions
+            .get(MAX_FRAGMENT_LENGTH)
+            .map(read_max_fragment_length)
+            .transpose()?
+            .filter(|_| extensions.get(RECORD_SIZE_LIMIT).is_none());
         Ok(Self {
             suites,
             secure_renegotiation,
@@ -175,7 +185,18 @@ impl<'h> ClientOffer<'h> {
             encrypt_then_mac,
             ticket,
             status_request,
+            max_fragment_length,
         })
+    }
+
+    /// Answers an agreed `max_fragment_length`, which holds every record
+    /// both ways from the ServerHello on (RFC 6066 §4).
+    fn answer_fragment_length(&self, answered: &mut Vec<(u16, Vec<u8>)>, cx: &mut Context<'_>) {
+        if let Some((code, len)) = self.max_fragment_length {
+            answered.push((MAX_FRAGMENT_LENGTH, alloc::vec![code]));
+            cx.out.set_fragment_limit(len);
+            cx.read_fragment_limit = Some(len);
+        }
     }
 }
 
@@ -188,6 +209,12 @@ pub(crate) fn respond(
     cx: &mut Context<'_>,
 ) -> Result<Phase, Error> {
     let offer = ClientOffer::read(&config, hello)?;
+    // A name the server does not know, before anything else it answers.
+    config.check_name(offer.server_name.as_deref())?;
+    if config.warns_of_name(offer.server_name.as_deref()) {
+        cx.out
+            .alert(Alert::warning(AlertDescription::UnrecognizedName))?;
+    }
     let empty = Extensions::default();
     let alpn = choose_alpn(&config, hello.extensions.as_ref().unwrap_or(&empty))?;
     match find_session(&config, hello, &offer, cx)? {
@@ -285,6 +312,7 @@ fn resume(
     if let Some(protocol) = alpn {
         answered.push((ALPN, alpn_extension(protocol)?));
     }
+    offer.answer_fragment_length(&mut answered, cx);
     let server_hello = encode_server_hello(&server_random, hello.session_id, suite, &answered)?;
     let mut core = Core {
         config,
@@ -507,6 +535,7 @@ fn full_handshake(
     if let Some(protocol) = alpn {
         answered.push((ALPN, alpn_extension(protocol)?));
     }
+    offer.answer_fragment_length(&mut answered, cx);
     let session_id = match &issue {
         Issue::Cache(id) => &id[..],
         _ => &[],

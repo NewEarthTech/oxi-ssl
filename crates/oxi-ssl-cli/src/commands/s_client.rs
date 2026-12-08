@@ -59,7 +59,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 73] = [
+const HEAD: [Entry; 83] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -163,6 +163,16 @@ const HEAD: [Entry; 73] = [
         "File to send output of -msg or -trace, instead of stdout",
     ),
     Entry::opt("keylogfile", Value::OutFile, "Write TLS secrets to file"),
+    Entry::opt(
+        "keymatexport",
+        Value::Str,
+        "Export keying material using label",
+    ),
+    Entry::opt(
+        "keymatexportlen",
+        Value::Positive,
+        "Export len bytes of keying material; default 20",
+    ),
     Entry::flag("nocommands", "Do not use interactive command letters"),
     Entry::opt(
         "servername",
@@ -228,6 +238,38 @@ const HEAD: [Entry; 73] = [
         "Specify the maximum protocol version to be used",
     ),
     Entry::flag("no_middlebox", "Disable TLSv1.3 middlebox compat mode"),
+    Entry::flag("fallback_scsv", "Send the fallback SCSV"),
+    Entry::flag("grease", "Send GREASE values in ClientHello (RFC 8701)"),
+    Entry::opt(
+        "maxfraglen",
+        Value::Positive,
+        "Enable Maximum Fragment Length Negotiation (len values: 512, 1024, 2048 and 4096)",
+    ),
+    Entry::opt(
+        "max_send_frag",
+        Value::Positive,
+        "Maximum Size of send frames ",
+    ),
+    Entry::opt(
+        "split_send_frag",
+        Value::Positive,
+        "Size used to split data for encrypt pipelines",
+    ),
+    Entry::opt(
+        "max_pipelines",
+        Value::Positive,
+        "Maximum number of encrypt/decrypt pipelines to be used",
+    ),
+    Entry::opt(
+        "read_buf",
+        Value::Positive,
+        "Default read buffer size to be used for connections",
+    ),
+    Entry::opt(
+        "record_padding",
+        Value::Str,
+        "Block size to pad (D)TLS 1.3 records to.",
+    ),
     Entry::flag("no_etm", "Disable Encrypt-then-Mac extension"),
     Entry::flag("no_ems", "Disable Extended master secret extension"),
     Entry::flag(
@@ -256,7 +298,7 @@ const TAIL: [Entry; 5] = [
     Entry::Param("host:port", "Where to connect; same as -connect option"),
 ];
 
-const ENTRIES: [Entry; 103] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 113] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,6 +345,8 @@ struct Request<'a> {
     status: bool,
     /// `-ocsp_check_leaf` or `-ocsp_check_all`.
     ocsp_check: Option<Required>,
+    grease: bool,
+    fallback_scsv: bool,
 }
 
 impl Request<'_> {
@@ -375,6 +419,8 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         enable_pha: false,
         status: false,
         ocsp_check: None,
+        grease: false,
+        fallback_scsv: false,
     };
     let usage =
         |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("s_client", &SPEC, error, io));
@@ -425,6 +471,20 @@ fn option<'a>(
         return Ok(());
     }
     match name {
+        "maxfraglen" => {
+            let len = crate::verification::number(value);
+            match u16::try_from(len) {
+                Ok(len @ (512 | 1024 | 2048 | 4096)) => request.tls.maxfraglen = Some(len),
+                // The oracle's line has no newline before the hint.
+                _ => {
+                    let line =
+                        format!("s_client: Max Fragment Len {len} is out of permitted values");
+                    let _ = std::io::Write::write_all(&mut *io.stderr, line.as_bytes());
+                    say!(io.stderr, "s_client: Use -help for summary.");
+                    return Err(Stop(1));
+                }
+            }
+        }
         "connect" => request.target = target_of(value, &request.target),
         "host" => request.target.host = String::from_utf8_lossy(value).into_owned(),
         "port" => request.target.port = String::from_utf8_lossy(value).into_owned(),
@@ -461,6 +521,8 @@ fn option<'a>(
         "nocommands" => request.nocommands = true,
         "enable_pha" => request.enable_pha = true,
         "status" => request.status = true,
+        "grease" => request.grease = true,
+        "fallback_scsv" => request.fallback_scsv = true,
         "ocsp_check_leaf" => {
             request.status = true;
             if request.ocsp_check.is_none() {
@@ -576,6 +638,10 @@ fn prepare(
         say!(io.stderr, line);
         Stop(1)
     })?;
+    request.tls.fragments("s_client").map_err(|line| {
+        say!(io.stderr, line);
+        Stop(1)
+    })?;
     let alpn = match request.tls.alpn {
         Some(value) => Some(names::alpn(value).ok_or_else(|| {
             say!(io.stderr, "Error parsing -alpn argument");
@@ -651,7 +717,9 @@ fn prepare(
         .session_store(sessions.clone())
         .tls12_session_tickets(!request.tls.no_ticket)
         .post_handshake_auth(request.enable_pha)
-        .early_data(request.early_data.is_some());
+        .early_data(request.early_data.is_some())
+        .grease(request.grease)
+        .fallback_scsv(request.fallback_scsv);
     builder = options::client(&settings, &request.tls, builder);
     if let Some(alpn) = &alpn {
         let protocols: Vec<&[u8]> = alpn.iter().map(Vec::as_slice).collect();
@@ -862,7 +930,9 @@ fn connection(
         verdict.failure.map_or(0, |failure| u64::from(failure.code)),
         std::sync::atomic::Ordering::Relaxed,
     );
-    if connection.server_extensions_read() && setup.sni.is_none() {
+    // The oracle says so of a name it left out, not of one `-noservername`
+    // asked it to leave out.
+    if connection.server_extensions_read() && setup.sni.is_none() && !request.noservername {
         say!(io.stderr, "Can't use SSL_get_servername");
     }
     for line in &verdict.lines {
@@ -1212,6 +1282,9 @@ fn full_summary(
         };
         say!(io.stdout, early);
         say!(io.stdout, format!("Verify return code: {code} ({text})"));
+    }
+    for line in request.tls.keying_material(connection) {
+        say!(io.stdout, line);
     }
     say!(io.stdout, "---");
     say!(io.stdout, "ECH: NOT CONFIGURED: -103");

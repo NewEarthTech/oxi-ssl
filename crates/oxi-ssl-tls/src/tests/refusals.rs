@@ -77,6 +77,7 @@ pub(crate) fn rewrite_client_hello(
 }
 
 /// The parts of a ClientHello to rewrite.
+#[derive(Clone)]
 pub(crate) struct ClientHelloParts {
     pub(crate) legacy_version: u16,
     pub(crate) random: [u8; 32],

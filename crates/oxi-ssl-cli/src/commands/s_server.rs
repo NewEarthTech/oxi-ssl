@@ -27,7 +27,7 @@ use std::time::Duration;
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
     AntiReplay, CertifiedKey, ClientAuth, Connection, GroupKind, NamedGroup, ProtocolVersion,
-    ServerConfig, SignatureScheme,
+    ServerConfig, SignatureScheme, UnknownName,
 };
 use oxi_ssl::x509::Purpose;
 use oxi_ssl::x509::name::NameOptions;
@@ -38,7 +38,7 @@ use crate::keys::codec::KeyCodecs;
 use crate::keys::file::KeySource;
 use crate::keys::pass;
 use crate::net::address::{self, HostPort};
-use crate::net::hello::{self, Offer};
+use crate::net::hello::{self, Listed, Offer};
 use crate::net::input::{self, Event};
 use crate::net::keylog::KeyLogFile;
 use crate::net::link::{self, Link};
@@ -60,7 +60,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 84] = [
+const HEAD: [Entry; 92] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -152,6 +152,10 @@ const HEAD: [Entry; 84] = [
         Value::Str,
         "Servername for HostName TLS extension",
     ),
+    Entry::flag(
+        "servername_fatal",
+        "On servername mismatch send fatal alert (default warning alert)",
+    ),
     Entry::flag("crlf", "Convert LF from terminal into CRLF"),
     Entry::flag("quiet", "No server output"),
     Entry::flag("www", "Respond to a 'GET /' with a status page"),
@@ -213,6 +217,16 @@ const HEAD: [Entry; 84] = [
         "File to send output of -msg or -trace, instead of stdout",
     ),
     Entry::opt("keylogfile", Value::OutFile, "Write TLS secrets to file"),
+    Entry::opt(
+        "keymatexport",
+        Value::Str,
+        "Export keying material using label",
+    ),
+    Entry::opt(
+        "keymatexportlen",
+        Value::Positive,
+        "Export len bytes of keying material; default 20",
+    ),
     Entry::Section("Server identity options"),
     Entry::opt("psk_identity", Value::Str, "PSK identity to expect"),
     Entry::opt("psk_hint", Value::Str, "PSK identity hint to use"),
@@ -248,6 +262,31 @@ const HEAD: [Entry; 84] = [
     Entry::flag("no_tls1_2", "Just disable TLSv1.2"),
     Entry::flag("no_tls1_3", "Just disable TLSv1.3"),
     Entry::flag("no_ticket", "Disable use of TLS session tickets"),
+    Entry::opt(
+        "max_send_frag",
+        Value::Positive,
+        "Maximum Size of send frames ",
+    ),
+    Entry::opt(
+        "split_send_frag",
+        Value::Positive,
+        "Size used to split data for encrypt pipelines",
+    ),
+    Entry::opt(
+        "max_pipelines",
+        Value::Positive,
+        "Maximum number of encrypt/decrypt pipelines to be used",
+    ),
+    Entry::opt(
+        "read_buf",
+        Value::Positive,
+        "Default read buffer size to be used for connections",
+    ),
+    Entry::opt(
+        "record_padding",
+        Value::Str,
+        "Block size to pad (D)TLS 1.3 records to.",
+    ),
     Entry::opt(
         "sigalgs",
         Value::Str,
@@ -297,7 +336,7 @@ const HEAD: [Entry; 84] = [
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 109] = join(&[&HEAD, &VALIDATION]);
+const ENTRIES: [Entry; 117] = join(&[&HEAD, &VALIDATION]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,6 +358,9 @@ struct Request<'a> {
     pass: Option<&'a [u8]>,
     nocert: bool,
     servername: Option<&'a [u8]>,
+    /// `-servername_fatal`: refuse an unknown name, where the oracle
+    /// otherwise warns of it in TLS 1.2.
+    servername_fatal: bool,
     verify: Option<(i64, bool)>,
     names: NameOptions,
     trust: Trust<'a>,
@@ -424,6 +466,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         pass: None,
         nocert: false,
         servername: None,
+        servername_fatal: false,
         verify: None,
         names: NameOptions::new(),
         trust: Trust::default(),
@@ -510,6 +553,7 @@ fn option<'a>(
         "pass" => request.pass = Some(value),
         "nocert" => request.nocert = true,
         "servername" => request.servername = Some(value),
+        "servername_fatal" => request.servername_fatal = true,
         "verify" | "Verify" => {
             let required = name == "Verify";
             request.verify = Some((number(), required));
@@ -717,6 +761,10 @@ fn prepare(
         say!(io.stderr, line);
         Stop(1)
     })?;
+    request.tls.fragments("s_server").map_err(|line| {
+        say!(io.stderr, line);
+        Stop(1)
+    })?;
     let alpn = match request.tls.alpn {
         Some(value) => Some(names::alpn(value).ok_or(Stop(1))?),
         None => None,
@@ -793,7 +841,13 @@ fn prepare(
         .unwrap_or_default();
     let mut builder = ServerConfig::builder(certified);
     if let (Some(name), Some(second)) = (request.servername, second) {
-        builder = builder.certificates_for_name(&String::from_utf8_lossy(name), vec![second]);
+        builder = builder
+            .certificates_for_name(&String::from_utf8_lossy(name), vec![second])
+            .unknown_name(if request.servername_fatal {
+                UnknownName::Refuse
+            } else {
+                UnknownName::Warn
+            });
     }
     builder = options::server(&settings, &request.tls, builder);
     if let Some(alpn) = &alpn {
@@ -1020,7 +1074,7 @@ fn connection(
                 say!(io.stdout, line);
             }
         }
-        Output::Full => full_lines(&connection, &offer, &setup.settings, io),
+        Output::Full => full_lines(&connection, &offer, &setup.settings, &request.tls, io),
         Output::Quiet => {}
     }
     let early = early_data(&mut connection);
@@ -1077,7 +1131,7 @@ fn brief_lines(
         say!(
             io.stderr,
             "Client cipher list: ",
-            hello::names(&offer.suites, hello::offered_suite_name)
+            hello::listed(&offer.suites, Listed::Suites)
         );
     }
     let suite = connection
@@ -1095,7 +1149,7 @@ fn brief_lines(
         say!(
             io.stderr,
             "Signature Algorithms: ",
-            hello::names(sigalgs, hello::sigalg_name)
+            hello::listed(sigalgs, Listed::Sigalgs)
         );
     }
     if let Some(scheme) = connection
@@ -1141,7 +1195,7 @@ fn brief_lines(
         say!(
             io.stderr,
             "Supported groups: ",
-            hello::names(groups, hello::group_name)
+            hello::listed(groups, Listed::Groups)
         );
     }
     if version == ProtocolVersion::Tls13 {
@@ -1188,7 +1242,13 @@ fn temp_key(group: NamedGroup) -> String {
 }
 
 /// The full output's lines about the connection, on stdout.
-fn full_lines(connection: &Connection, offer: &Offer, settings: &Settings, io: &mut Io<'_>) {
+fn full_lines(
+    connection: &Connection,
+    offer: &Offer,
+    settings: &Settings,
+    tls: &Tls<'_>,
+    io: &mut Io<'_>,
+) {
     let shared: Vec<u16> = offer.suites.clone();
     if !shared.is_empty() {
         say!(
@@ -1201,7 +1261,7 @@ fn full_lines(connection: &Connection, offer: &Offer, settings: &Settings, io: &
         say!(
             io.stdout,
             "Signature Algorithms: ",
-            hello::names(sigalgs, hello::sigalg_name)
+            hello::listed(sigalgs, Listed::Sigalgs)
         );
         let ours: Vec<u16> = sigalgs
             .iter()
@@ -1237,7 +1297,7 @@ fn full_lines(connection: &Connection, offer: &Offer, settings: &Settings, io: &
         say!(
             io.stdout,
             "Supported groups: ",
-            hello::names(groups, hello::group_name)
+            hello::listed(groups, Listed::Groups)
         );
         let ours: Vec<u16> = groups
             .iter()
@@ -1276,6 +1336,9 @@ fn full_lines(connection: &Connection, offer: &Offer, settings: &Settings, io: &
         say!(io.stdout, "Secure Renegotiation IS supported");
     } else {
         say!(io.stdout, "This TLS version forbids renegotiation.");
+    }
+    for line in tls.keying_material(connection) {
+        say!(io.stdout, line);
     }
 }
 
