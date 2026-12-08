@@ -6896,6 +6896,33 @@
 {"name": "asn1parse-genstr-gentime", "args": ["asn1parse", "-genstr", "GENTIME:20260101000000Z"]}
 {"name": "asn1parse-genstr-bmp", "args": ["asn1parse", "-genstr", "BMP:ab"]}
 {"name": "asn1parse-genstr-universal", "args": ["asn1parse", "-genstr", "UNIV:ab"]}
+{"name": "asn1parse-genstr-utctime-bad", "args": ["asn1parse", "-genstr", "UTC:20260101"]}
+{"name": "asn1parse-genstr-oid-leading-zero", "args": ["asn1parse", "-genstr", "OID:1.2.03.4"]}
+{"name": "asn1parse-genstr-oid-final-dot", "args": ["asn1parse", "-genstr", "OID:1.2.3.4."]}
+{"name": "asn1parse-genstr-utctime-offset", "args": ["asn1parse", "-genstr", "UTC:260101000000-1259"]}
+{"name": "asn1parse-genstr-utctime-offset-no-seconds", "args": ["asn1parse", "-genstr", "UTC:2601010000+0100"]}
+{"name": "asn1parse-genstr-utctime-z-no-seconds", "args": ["asn1parse", "-genstr", "UTC:2601010000Z"]}
+{"name": "asn1parse-genstr-utctime-offset-13", "args": ["asn1parse", "-genstr", "UTC:260101000000+1300"]}
+{"name": "asn1parse-genstr-utctime-feb-29", "args": ["asn1parse", "-genstr", "UTC:260229000000Z"]}
+{"name": "asn1parse-genstr-utctime-leap-2048", "args": ["asn1parse", "-genstr", "UTC:480229000000Z"]}
+{"name": "asn1parse-genstr-utctime-1950-feb-29", "args": ["asn1parse", "-genstr", "UTC:500229000000Z"]}
+{"name": "asn1parse-genstr-utctime-second-60", "args": ["asn1parse", "-genstr", "UTC:260101000060Z"]}
+{"name": "asn1parse-genstr-utctime-space", "args": ["asn1parse", "-genstr", "UTC: 260101000000Z"]}
+{"name": "asn1parse-genstr-gentime-fraction", "args": ["asn1parse", "-genstr", "GENTIME:20260101000000.123Z"]}
+{"name": "asn1parse-genstr-gentime-empty-fraction", "args": ["asn1parse", "-genstr", "GENTIME:20260101000000.Z"]}
+{"name": "asn1parse-genstr-gentime-z-no-seconds", "args": ["asn1parse", "-genstr", "GENTIME:202601010000Z"]}
+{"name": "asn1parse-genstr-gentime-offset-no-seconds", "args": ["asn1parse", "-genstr", "GENTIME:202601010000-0100"]}
+{"name": "asn1parse-genstr-gentime-1900-feb-29", "args": ["asn1parse", "-genstr", "GENTIME:19000229000000Z"]}
+{"name": "asn1parse-genstr-gentime-2000-feb-29", "args": ["asn1parse", "-genstr", "GENTIME:20000229000000Z"]}
+{"name": "asn1parse-genstr-gentime-bad", "args": ["asn1parse", "-genstr", "GENTIME:20260101"]}
+{"name": "asn1parse-genstr-oid-spaces", "args": ["asn1parse", "-genstr", "OID:1 2 3"]}
+{"name": "asn1parse-genstr-oid-empty-arc", "args": ["asn1parse", "-genstr", "OID:1.2..3"]}
+{"name": "asn1parse-genstr-oid-two-final-dots", "args": ["asn1parse", "-genstr", "OID:1.2.3.4.."]}
+{"name": "asn1parse-genstr-oid-final-space", "args": ["asn1parse", "-genstr", "OID:2.5.4.3 "]}
+{"name": "asn1parse-genstr-oid-first-arc-zero-pad", "args": ["asn1parse", "-genstr", "OID:01.2.3"]}
+{"name": "asn1parse-genstr-oid-one-arc-dot", "args": ["asn1parse", "-genstr", "OID:1."]}
+{"name": "asn1parse-genstr-oid-second-arc-040", "args": ["asn1parse", "-genstr", "OID:0.040"]}
+{"name": "asn1parse-genstr-oid-tab", "args": ["asn1parse", "-genstr", "OID:1\t2.3"]}
 {"name": "ec-der-inform-pem-file", "args": ["ec", "-in", "keys/P-256.pem", "-inform", "DER"]}
 {"name": "ec-folder", "args": ["ec", "-in", "keys"]}
 {"name": "ec-bad-inform", "args": ["ec", "-in", "keys/P-256.pem", "-inform", "PVK"]}

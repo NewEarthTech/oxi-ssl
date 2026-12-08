@@ -67,6 +67,18 @@
     "asn1parse-genstr-empty": [
       "stderr"
     ],
+    "asn1parse-genstr-gentime-1900-feb-29": [
+      "stderr"
+    ],
+    "asn1parse-genstr-gentime-bad": [
+      "stderr"
+    ],
+    "asn1parse-genstr-gentime-empty-fraction": [
+      "stderr"
+    ],
+    "asn1parse-genstr-gentime-z-no-seconds": [
+      "stderr"
+    ],
     "asn1parse-genstr-hex-bad": [
       "stderr"
     ],
@@ -85,6 +97,18 @@
     "asn1parse-genstr-offset": [
       "stderr"
     ],
+    "asn1parse-genstr-oid-first-arc-zero-pad": [
+      "stderr"
+    ],
+    "asn1parse-genstr-oid-one-arc-dot": [
+      "stderr"
+    ],
+    "asn1parse-genstr-oid-second-arc-040": [
+      "stderr"
+    ],
+    "asn1parse-genstr-oid-tab": [
+      "stderr"
+    ],
     "asn1parse-genstr-sequence-no-config": [
       "stderr"
     ],
@@ -92,6 +116,27 @@
       "stderr"
     ],
     "asn1parse-genstr-unknown-type": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-1950-feb-29": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-bad": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-feb-29": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-offset-13": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-second-60": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-space": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-z-no-seconds": [
       "stderr"
     ],
     "asn1parse-in-missing": [
@@ -11742,6 +11787,33 @@
     "asn1parse-genstr-gentime",
     "asn1parse-genstr-bmp",
     "asn1parse-genstr-universal",
+    "asn1parse-genstr-utctime-bad",
+    "asn1parse-genstr-oid-leading-zero",
+    "asn1parse-genstr-oid-final-dot",
+    "asn1parse-genstr-utctime-offset",
+    "asn1parse-genstr-utctime-offset-no-seconds",
+    "asn1parse-genstr-utctime-z-no-seconds",
+    "asn1parse-genstr-utctime-offset-13",
+    "asn1parse-genstr-utctime-feb-29",
+    "asn1parse-genstr-utctime-leap-2048",
+    "asn1parse-genstr-utctime-1950-feb-29",
+    "asn1parse-genstr-utctime-second-60",
+    "asn1parse-genstr-utctime-space",
+    "asn1parse-genstr-gentime-fraction",
+    "asn1parse-genstr-gentime-empty-fraction",
+    "asn1parse-genstr-gentime-z-no-seconds",
+    "asn1parse-genstr-gentime-offset-no-seconds",
+    "asn1parse-genstr-gentime-1900-feb-29",
+    "asn1parse-genstr-gentime-2000-feb-29",
+    "asn1parse-genstr-gentime-bad",
+    "asn1parse-genstr-oid-spaces",
+    "asn1parse-genstr-oid-empty-arc",
+    "asn1parse-genstr-oid-two-final-dots",
+    "asn1parse-genstr-oid-final-space",
+    "asn1parse-genstr-oid-first-arc-zero-pad",
+    "asn1parse-genstr-oid-one-arc-dot",
+    "asn1parse-genstr-oid-second-arc-040",
+    "asn1parse-genstr-oid-tab",
     "ec-der-inform-pem-file",
     "ec-folder",
     "ec-bad-inform",

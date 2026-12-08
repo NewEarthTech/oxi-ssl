@@ -325,6 +325,34 @@
       "digest": "c26b014ac915605c7f37b7e060ccd854083bcf4b72c2abe418f20c61e7a7ee15",
       "wild": []
     },
+    "asn1parse-genstr-gentime-1900-feb-29": {
+      "digest": "ea81c039d763cb59036ede2b30f07d519d04257ee4335beab6473f45d563593a",
+      "wild": []
+    },
+    "asn1parse-genstr-gentime-2000-feb-29": {
+      "digest": "9ef7c84553f5a2e84d9e527c7bda7b23aa78731fcbfd25c7f8baceeb0bd912bf",
+      "wild": []
+    },
+    "asn1parse-genstr-gentime-bad": {
+      "digest": "3984fdf364e551b5f4c8ec6526f2b6cb453425ee9d6449b195aa0d31d93c4d0d",
+      "wild": []
+    },
+    "asn1parse-genstr-gentime-empty-fraction": {
+      "digest": "0d3d6aa82dd86001fa695f67ad5e324d22fe0ff4158fe28bc2ed34819ec6d1f1",
+      "wild": []
+    },
+    "asn1parse-genstr-gentime-fraction": {
+      "digest": "649a05437a703ccbcbc42dae626ac29a24830e613cdc8405a37dc64e68c1d8d6",
+      "wild": []
+    },
+    "asn1parse-genstr-gentime-offset-no-seconds": {
+      "digest": "480076755aeaa9bc6a5a2289aca6aab399a9a84deff9f6fa0257be726623650e",
+      "wild": []
+    },
+    "asn1parse-genstr-gentime-z-no-seconds": {
+      "digest": "24b71ac12688d8e3760a2e731cb4a329912092e43d870ed8f660ecbc875ce82e",
+      "wild": []
+    },
     "asn1parse-genstr-hex-bad": {
       "digest": "28d669a6d3151c6d10db53d5f928d3808a4337cef699197acfd92dd37fbcae66",
       "wild": []
@@ -385,8 +413,48 @@
       "digest": "802e1d04cb8f050af4a54a6292191db33e099c0c779905238a4018c0a44d57a7",
       "wild": []
     },
+    "asn1parse-genstr-oid-empty-arc": {
+      "digest": "8037ffbaa8c6cdd5a30f61fe160157add3454c7e9b8bf64267dc1537516bbcfb",
+      "wild": []
+    },
+    "asn1parse-genstr-oid-final-dot": {
+      "digest": "2f32a8c9ee762c4940fc82266dc2186e5798840a8bcaf0badf924889cbf34e75",
+      "wild": []
+    },
+    "asn1parse-genstr-oid-final-space": {
+      "digest": "ffc68a96348d74c9a550974a4c9d563904288ba357e135b08fe0b807872ddc2a",
+      "wild": []
+    },
+    "asn1parse-genstr-oid-first-arc-zero-pad": {
+      "digest": "6bba3b2d753985e117a30c0ce163e501f73e94c0d1fd6c4c2052d9d610ec1514",
+      "wild": []
+    },
+    "asn1parse-genstr-oid-leading-zero": {
+      "digest": "b340aceeea8be0e61e6b9ecc1f32e9822498cab31a491aa0ab6587919b438578",
+      "wild": []
+    },
     "asn1parse-genstr-oid-name": {
       "digest": "28fa921e995db6c4b972d7a4fe0c03b4edff6fe32d5034e860a57c342712750f",
+      "wild": []
+    },
+    "asn1parse-genstr-oid-one-arc-dot": {
+      "digest": "3be6471a6595e82d920e436940e332141fc85f03d9b9bef1354ed60811daefb6",
+      "wild": []
+    },
+    "asn1parse-genstr-oid-second-arc-040": {
+      "digest": "a3cc4e61b44ba0d4dda9d503def92d33cf9cdb1087f8f92184b96a093a75112c",
+      "wild": []
+    },
+    "asn1parse-genstr-oid-spaces": {
+      "digest": "cdac4e62db613b0c24764387cfe1353213a11edf35ff91a2f98af57613510d5b",
+      "wild": []
+    },
+    "asn1parse-genstr-oid-tab": {
+      "digest": "3275e8cc5eeff4467cd6be03385aadbff1f053829052b7401104f97ef82b20ed",
+      "wild": []
+    },
+    "asn1parse-genstr-oid-two-final-dots": {
+      "digest": "9872e9b0c6eec77e7bf9e655058a82a8b069464d2e9215e2e3fc5ae0a207fcb9",
       "wild": []
     },
     "asn1parse-genstr-out": {
@@ -427,6 +495,46 @@
     },
     "asn1parse-genstr-utctime": {
       "digest": "36a5eb90d1503fa7bfe8df8a909b9847f2c12634281528c74a421bc4ef7dbfde",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-1950-feb-29": {
+      "digest": "836d916f20941dc13acf0c13fc0dee468f93ec0e3645e5018f666d75d7e8659b",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-bad": {
+      "digest": "adb88d5fb3184a9b6007e41df6c22911a19229b9d304682649b3d11eded63466",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-feb-29": {
+      "digest": "485025b616d14a3fcbf8b142adf332035f2e8388effb983d4224953c05f21787",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-leap-2048": {
+      "digest": "c64f9410df594b712e0437348546a7856d17af3e06db7d5aebe8a47c05d20047",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-offset": {
+      "digest": "a49ef64185258bc5cc6aa8295a8348f94950e8ab6b39d88b709a44602e8efde2",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-offset-13": {
+      "digest": "f6fe88f37929f4ba7f565ca02051eca1e3eddaecc6df7fef76f2f03ad7c5ea26",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-offset-no-seconds": {
+      "digest": "5a22a03e074bf0f3af220f646b10d465eb30d6278f3f2f8de5add8be78314bdf",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-second-60": {
+      "digest": "6f416438998721f04a8ce8b2beb2c4e3a049b7938cfc5aaaff8d91f0ccc7a83e",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-space": {
+      "digest": "9ba13798b37b42754aa01da2c1d50e60454ece9de88c2e1d8428956a0e688be0",
+      "wild": []
+    },
+    "asn1parse-genstr-utctime-z-no-seconds": {
+      "digest": "8b91479e39c6f6c182db5f9d8b7c267626639434974c498f2f14507c6d8f73b6",
       "wild": []
     },
     "asn1parse-genstr-utf8": {
