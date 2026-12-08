@@ -236,3 +236,6 @@ T3K12	kdf-ciphers	hash	oxi-ssl-hash/src/krb5kdf.rs	after	1	folded ^= folded >> 1
 T3C1	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	after	1	subkeys(cipher, keys, double_be_64);	keys.k1[0]
 T3C2	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	before	2	update(cipher, running, pending_len, data)	data.first().copied().unwrap_or(0)	hits: 2
 T3C3	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	before	2	finish(cipher, keys, running, pending_len, tag);	running.chain[0]	hits: 2
+W1	passwd	cli	oxi-ssl-cli/src/commands/passwd/crypt.rs	after	1	state.finalize_into(&mut alternate);	alternate[0]
+W2	passwd	cli	oxi-ssl-cli/src/commands/passwd/crypt.rs	after	1	state.finalize_into(&mut a);	a.as_ref().first().copied().unwrap_or(0)
+W3	passwd	cli	oxi-ssl-cli/src/commands/passwd/crypt.rs	after	1	let s = ds.as_ref().get(..salt.len()).unwrap_or_default();	s.first().copied().unwrap_or(0)
