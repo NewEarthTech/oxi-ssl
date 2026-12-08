@@ -272,6 +272,11 @@ fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         };
         for entry in entries.flatten() {
             let path = entry.path();
+            // The recorder keeps no symbolic link, such as the hash links
+            // `rehash` makes, so a replay compares none.
+            if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
+                continue;
+            }
             if path.is_dir() {
                 walk(root, &path, files);
             } else if let Ok(bytes) = fs::read(&path) {

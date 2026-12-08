@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["rsa", "-in", "keys/RSA.trad.des-ede3-cbc.pem", "-passin", "env:PW", "-modulus", "-noout"]
+env.add.PW = "secret"
+status.code = 0
+fs.sandbox = true

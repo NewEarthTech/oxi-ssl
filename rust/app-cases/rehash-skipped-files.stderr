@@ -1,0 +1,6 @@
+rehash: warning: skipping chain.pem, it does not contain exactly one certificate or CRL in PEM format
+rehash: warning: skipping empty.crl, it does not contain exactly one certificate or CRL in PEM format
+rehash: warning: skipping garbage.pem, it does not contain exactly one certificate or CRL in PEM format
+rehash: warning: skipping duplicate certificate in headers.pem
+rehash: warning: skipping pub.pem, it does not contain exactly one certificate or CRL in PEM format
+[..]

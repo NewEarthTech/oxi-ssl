@@ -1,0 +1,5 @@
+    0:d=0  hl=2 l=inf  cons: OCTET STRING      
+    2:d=1  hl=2 l=   1 prim:  OCTET STRING      :a
+    5:d=1  hl=2 l=   1 prim:  OCTET STRING      :b
+    8:d=1  hl=2 l=   0 prim:  EOC               
+[..]

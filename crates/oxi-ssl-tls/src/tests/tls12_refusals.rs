@@ -813,26 +813,27 @@ fn content_for(padding: u8) -> Vec<u8> {
     (0..len).map(|i| i as u8).collect()
 }
 
-/// A connection over CBC with MAC then encrypt, and its keys.
-fn cbc_session(seed: u64) -> (Connection, Keys) {
+/// A connection over `suite`, a CBC suite, with MAC then encrypt, and its
+/// keys.
+fn cbc_session(suite: Tls12CipherSuite, seed: u64) -> (Connection, Keys) {
     let pair = pair_with(
-        key_for(CBC),
+        key_for(suite),
         |c| {
             c.protocol_versions(TLS12)
-                .tls12_cipher_suites(&[CBC])
+                .tls12_cipher_suites(&[suite])
                 .encrypt_then_mac(false)
         },
         |s| s,
     );
     let (mut client, mut server, pair) = connect(pair, seed);
     let flights = run(&mut client, &mut server);
-    let keys = Keys::of(&pair, &flights.server_first, CBC, false);
+    let keys = Keys::of(&pair, &flights.server_first, suite, false);
     (server, keys)
 }
 
 #[test]
 fn every_cbc_padding_length_opens() {
-    let (mut server, keys) = cbc_session(106);
+    let (mut server, keys) = cbc_session(CBC, 106);
     for padding in 0..=255u8 {
         let content = content_for(padding);
         let record = cbc_record(&keys, 1 + u64::from(padding), &content, padding, |_| {});
@@ -871,13 +872,31 @@ fn a_cbc_record_with_bad_padding_a_bad_mac_or_no_room_is_bad_record_mac() {
         }),
     ];
     for (index, (what, padding, change)) in cases.into_iter().enumerate() {
-        let (mut server, keys) = cbc_session(107 + index as u64);
+        let (mut server, keys) = cbc_session(CBC, 107 + index as u64);
         let content = content_for(padding);
         let record = cbc_record(&keys, 1, &content, padding, change);
         assert_eq!(
             server.receive(&record, NOW).expect_err(what),
             Error::BadRecordMac,
             "{what}"
+        );
+    }
+}
+
+#[test]
+fn a_mac_then_encrypt_record_of_the_iv_and_a_mac_alone_is_bad_record_mac() {
+    // No room for a padding byte: any peer can send one, as the MAC is
+    // checked after decrypting, under SHA-256's MAC of 32 bytes and
+    // SHA-384's of 48.
+    for (suite, mac_len) in [(CBC, 32), (Tls12CipherSuite::EcdheEcdsaAes256CbcSha384, 48)] {
+        let (mut server, _) = cbc_session(suite, 145);
+        let fragment = alloc::vec![0x22u8; 16 + mac_len];
+        assert_eq!(
+            server
+                .receive(&record(23, &fragment), NOW)
+                .expect_err("refused"),
+            Error::BadRecordMac,
+            "{suite:?}"
         );
     }
 }
@@ -976,7 +995,7 @@ fn a_cbc_record_that_is_not_whole_blocks_is_refused_whatever_it_holds() {
     // A plaintext of content and its MAC alone, in whole blocks, with one
     // more byte after the ciphertext: read as padding of length 0, it would
     // make the record's MAC check out.
-    let (mut server, keys) = cbc_session(143);
+    let (mut server, keys) = cbc_session(CBC, 143);
     let RecordCipher::AesCbc { mac, .. } = CBC.record_cipher() else {
         panic!("CBC");
     };
@@ -1008,13 +1027,19 @@ fn a_cbc_record_that_is_not_whole_blocks_is_refused_whatever_it_holds() {
     );
 }
 
-#[test]
-fn an_encrypt_then_mac_record_with_bad_padding_under_a_good_mac_is_refused() {
-    let pair = pair_of(CBC);
-    let (mut client, mut server, pair) = connect(pair, 144);
+/// A connection over CBC with encrypt-then-MAC, and its keys.
+fn etm_session(seed: u64) -> (Connection, Keys) {
+    let (mut client, mut server, pair) = connect(pair_of(CBC), seed);
     let flights = run(&mut client, &mut server);
     assert!(server.encrypt_then_mac());
     let keys = Keys::of(&pair, &flights.server_first, CBC, true);
+    (server, keys)
+}
+
+/// An encrypt-then-MAC record under `keys`, written by the client at
+/// sequence 1: an IV, `plain` encrypted under it, which may be empty, and
+/// a good MAC over both.
+fn etm_record(keys: &Keys, plain: &[u8]) -> Vec<u8> {
     let RecordCipher::AesCbc { mac, .. } = CBC.record_cipher() else {
         panic!("CBC");
     };
@@ -1023,9 +1048,7 @@ fn an_encrypt_then_mac_record_with_bad_padding_under_a_good_mac_is_refused() {
         .key_block(CBC, &keys.client_random, &keys.server_random)
         .expect("key block");
     let direction = block.direction(true);
-    // Content and padding of three bytes, one of them wrong.
-    let mut plain = alloc::vec![0x42u8; 29];
-    plain.extend([2, 7, 2]);
+    let mut plain = plain.to_vec();
     let iv = [0x22u8; 16];
     cbc::encrypt(&Aes::new(direction.key).expect("key"), &iv, &mut plain);
     let mut fragment = iv.to_vec();
@@ -1038,9 +1061,31 @@ fn an_encrypt_then_mac_record_with_bad_padding_under_a_good_mac_is_refused() {
     let mut tag = alloc::vec![0u8; mac_key.len()];
     mac_key.mac(&[&header, &fragment], &mut tag);
     fragment.extend(tag);
+    record(23, &fragment)
+}
+
+#[test]
+fn an_encrypt_then_mac_record_with_bad_padding_under_a_good_mac_is_refused() {
+    let (mut server, keys) = etm_session(144);
+    // Content and padding of three bytes, one of them wrong.
+    let mut plain = alloc::vec![0x42u8; 29];
+    plain.extend([2, 7, 2]);
     assert_eq!(
         server
-            .receive(&record(23, &fragment), NOW)
+            .receive(&etm_record(&keys, &plain), NOW)
+            .expect_err("refused"),
+        Error::BadRecordMac
+    );
+}
+
+#[test]
+fn an_encrypt_then_mac_record_of_the_iv_alone_under_a_good_mac_is_refused() {
+    // No block for the padding: only a peer that holds the MAC key can
+    // send one.
+    let (mut server, keys) = etm_session(146);
+    assert_eq!(
+        server
+            .receive(&etm_record(&keys, &[]), NOW)
             .expect_err("refused"),
         Error::BadRecordMac
     );

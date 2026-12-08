@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["asn1parse", "-inform", "B64", "-in", "a.b64"]
+status.code = 0
+fs.sandbox = true
+fs.base = "asn1parse-b64.in"

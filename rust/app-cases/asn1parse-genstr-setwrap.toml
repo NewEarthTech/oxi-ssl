@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-genstr", "SETWRAP,INT:1"]
+status.code = 0
+fs.sandbox = true

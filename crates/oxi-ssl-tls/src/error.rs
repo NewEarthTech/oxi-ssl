@@ -121,15 +121,21 @@ pub enum Error {
     ConnectionClosed,
     /// A record arrived that is not allowed where it arrived: an unknown
     /// content type, application data before record protection, a
-    /// plaintext handshake or alert record after it, or a protected record
-    /// whose inner content type is unknown or `change_cipher_spec` (§5).
+    /// plaintext handshake or alert record after it, a protected record
+    /// whose inner content type is unknown or `change_cipher_spec` (§5), or,
+    /// after the peer's first record and outside TLS 1.2, a header whose
+    /// version does not start with 3, as 4.1.1 refuses one.
     UnexpectedRecord,
-    /// The peer's bytes start no TLS record: a record header whose version
-    /// does not start with 3, such as the start of an HTTP request (no TLS
-    /// record has a version below 0x0300, Appendix D.5). The peer does not
-    /// speak TLS, so no alert is sent, as both oracles send none; the
-    /// alert this names is protocol_version.
+    /// The peer's first bytes start no TLS record: a record header whose
+    /// version does not start with 3, such as the start of an HTTP request
+    /// (no TLS record has a version below 0x0300, Appendix D.5). The peer
+    /// does not speak TLS, so no alert is sent, as both oracles send none;
+    /// the alert this names is protocol_version.
     NotTls,
+    /// A TLS 1.2 record header whose version does not start with 3, after
+    /// the peer's first record: both oracles refuse one with
+    /// protocol_version (RFC 5246 §6.2.1).
+    RecordVersion,
     /// A `change_cipher_spec` record arrived outside the handshake, or with
     /// content other than the single byte 1 (§5, Appendix E.4).
     InvalidChangeCipherSpec,
@@ -275,7 +281,7 @@ impl Error {
             | Self::KeyExchange
             | Self::HandshakeIncomplete
             | Self::ConnectionClosed => AlertDescription::InternalError,
-            Self::NotTls => AlertDescription::ProtocolVersion,
+            Self::NotTls | Self::RecordVersion => AlertDescription::ProtocolVersion,
             Self::UnexpectedRecord
             | Self::InvalidChangeCipherSpec
             | Self::EmptyRecord
@@ -353,6 +359,7 @@ impl core::fmt::Display for Error {
             Self::ConnectionClosed => "connection closed",
             Self::UnexpectedRecord => "unexpected record type",
             Self::NotTls => "peer does not speak TLS",
+            Self::RecordVersion => "record of another version",
             Self::InvalidChangeCipherSpec => "invalid change_cipher_spec record",
             Self::EmptyRecord => "empty handshake or alert record",
             Self::MissingContentType => "protected record has no content type",
@@ -448,6 +455,7 @@ mod tests {
             (Error::ConnectionClosed, A::InternalError),
             (Error::UnexpectedRecord, A::UnexpectedMessage),
             (Error::NotTls, A::ProtocolVersion),
+            (Error::RecordVersion, A::ProtocolVersion),
             (Error::InvalidChangeCipherSpec, A::UnexpectedMessage),
             (Error::EmptyRecord, A::UnexpectedMessage),
             (Error::MissingContentType, A::UnexpectedMessage),
@@ -484,6 +492,6 @@ mod tests {
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 69, "a row per variant");
+        assert_eq!(table.len(), 70, "a row per variant");
     }
 }

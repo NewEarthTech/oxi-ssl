@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["prime", "-in", "c.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "prime-in-lines.in"

@@ -1,7 +1,8 @@
 //! Encrypted private keys: EncryptedPrivateKeyInfo (RFC 5958, section 3)
 //! under PBES2 (RFC 8018, section 6.2) with PBKDF2 (section 5.2) and AES,
 //! Triple DES, Camellia, or ARIA in CBC mode, as `openssl pkcs8 -topk8 -v2`
-//! and `genpkey -<cipher>` write them.
+//! and `genpkey -<cipher>` write them, or with scrypt (RFC 7914, section 7)
+//! in place of PBKDF2, as `pkcs8 -topk8 -scrypt` writes them.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -9,7 +10,7 @@ use core::fmt;
 use core::num::NonZeroU32;
 
 use oxi_ssl_asn1::{Null, ObjectIdentifier, OctetString, Reader, Tag, Writer};
-use oxi_ssl_hash::{Algorithm, pbkdf2};
+use oxi_ssl_hash::{Algorithm, pbkdf2, scrypt};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
     Aes128, Aes192, Aes256, Aria128, Aria192, Aria256, BlockCipher, Camellia128, Camellia192,
@@ -24,6 +25,8 @@ use crate::{AlgorithmIdentifier, Error};
 const PBES2: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.5.13");
 /// `id-PBKDF2` (RFC 8018, appendix A.2).
 const PBKDF2: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.5.12");
+/// `id-scrypt` (RFC 7914, section 7).
+pub(crate) const SCRYPT: ObjectIdentifier = ObjectIdentifier::from_dotted("1.3.6.1.4.1.11591.4.11");
 
 /// The salt and IV lengths OpenSSL draws, and its iteration count.
 const SALT_LEN: usize = 16;
@@ -224,7 +227,7 @@ impl Pbes2Cipher {
         })
     }
 
-    fn from_oid(oid: &ObjectIdentifier) -> Option<Self> {
+    pub(crate) fn from_oid(oid: &ObjectIdentifier) -> Option<Self> {
         Self::ALL.into_iter().find(|cipher| cipher.oid() == *oid)
     }
 }
@@ -497,7 +500,10 @@ impl Pbes2Parameters {
     ///   keyLength INTEGER (1..MAX) OPTIONAL,
     ///   prf AlgorithmIdentifier {{PBKDF2-PRFs}} DEFAULT algid-hmacWithSHA1 }
     /// ```
-    fn decode(algorithm: &AlgorithmIdentifier<'_>, depth: &Reader<'_>) -> Result<Self, Error> {
+    pub(crate) fn decode(
+        algorithm: &AlgorithmIdentifier<'_>,
+        depth: &Reader<'_>,
+    ) -> Result<Self, Error> {
         if *algorithm.oid() != PBES2 {
             return Err(Error::UnsupportedEncryption);
         }
@@ -664,56 +670,20 @@ impl Pbes2Parameters {
     /// of its exact length and is copied only into the cipher's key
     /// schedule, and the CBC itself is oxi-ssl-symm's core.
     fn cbc(&self, passphrase: &[u8], buffer: &mut [u8], direction: Direction) {
-        let iv = &self.iv;
-        match self.cipher {
-            Pbes2Cipher::Aes128Cbc => {
-                let cipher = Aes128::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-            Pbes2Cipher::Aes192Cbc => {
-                let cipher = Aes192::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-            Pbes2Cipher::Aes256Cbc => {
-                let cipher = Aes256::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-            Pbes2Cipher::DesEde3Cbc => {
-                let cipher = DesEde3::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-            Pbes2Cipher::Camellia128Cbc => {
-                let cipher = Camellia128::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-            Pbes2Cipher::Camellia192Cbc => {
-                let cipher = Camellia192::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-            Pbes2Cipher::Camellia256Cbc => {
-                let cipher = Camellia256::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-            Pbes2Cipher::Aria128Cbc => {
-                let cipher = Aria128::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-            Pbes2Cipher::Aria192Cbc => {
-                let cipher = Aria192::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-            Pbes2Cipher::Aria256Cbc => {
-                let cipher = Aria256::new(&self.key(passphrase));
-                run(&cipher, iv, buffer, direction);
-            }
-        }
+        cbc_keyed(
+            self.cipher,
+            passphrase,
+            &self.iv,
+            buffer,
+            direction,
+            |passphrase, key| self.key(passphrase, key),
+        );
     }
 
-    /// PBES2's `N`-byte key from `passphrase`, by PBKDF2 under the
-    /// parameters, in a wiped buffer. Each PRF's hash runs as the generic
-    /// PBKDF2 that `scripts/ct-scans/hash.scan` roots.
-    fn key<const N: usize>(&self, passphrase: &[u8]) -> Zeroizing<[u8; N]> {
-        let mut key = Zeroizing::new([0u8; N]);
+    /// PBES2's key from `passphrase`, by PBKDF2 under the parameters, into
+    /// `key`, a wiped buffer of the cipher's key length. Each PRF's hash
+    /// runs as the generic PBKDF2 that `scripts/ct-scans/hash.scan` roots.
+    fn key(&self, passphrase: &[u8], key: &mut [u8]) {
         // PBKDF2 refuses only no iterations and keys past 2^32 - 1 blocks of
         // its PRF, which parsed parameters never hold, and every PRF is a
         // hash with a fixed output, so the derivation cannot fail.
@@ -721,10 +691,293 @@ impl Pbes2Parameters {
             passphrase,
             &self.salt,
             self.iterations.get(),
-            &mut *key,
+            key,
         ));
-        key
     }
+}
+
+/// CBC under `cipher` from `iv` over `buffer` in place, its key derived
+/// from `passphrase` by `derive` into a wiped buffer of its exact length
+/// and copied only into the cipher's key schedule; the CBC itself is
+/// oxi-ssl-symm's core.
+fn cbc_keyed(
+    cipher: Pbes2Cipher,
+    passphrase: &[u8],
+    iv: &[u8],
+    buffer: &mut [u8],
+    direction: Direction,
+    derive: impl FnOnce(&[u8], &mut [u8]),
+) {
+    match cipher {
+        Pbes2Cipher::Aes128Cbc => {
+            let cipher = Aes128::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Aes192Cbc => {
+            let cipher = Aes192::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Aes256Cbc => {
+            let cipher = Aes256::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::DesEde3Cbc => {
+            let cipher = DesEde3::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Camellia128Cbc => {
+            let cipher = Camellia128::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Camellia192Cbc => {
+            let cipher = Camellia192::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Camellia256Cbc => {
+            let cipher = Camellia256::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Aria128Cbc => {
+            let cipher = Aria128::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Aria192Cbc => {
+            let cipher = Aria192::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Aria256Cbc => {
+            let cipher = Aria256::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+    }
+}
+
+/// An `N`-byte key `derive` fills from `passphrase`, in a wiped buffer.
+fn keyed<const N: usize>(
+    passphrase: &[u8],
+    derive: impl FnOnce(&[u8], &mut [u8]),
+) -> Zeroizing<[u8; N]> {
+    let mut key = Zeroizing::new([0u8; N]);
+    derive(passphrase, &mut *key);
+    key
+}
+
+/// The parameters of PBES2 with scrypt in place of PBKDF2 (RFC 7914,
+/// section 7), parsed whole: scrypt's salt and cost, and the cipher and its
+/// IV. The key length is the cipher's.
+///
+/// ```text
+/// scrypt-params ::= SEQUENCE {
+///   salt OCTET STRING,
+///   costParameter INTEGER (1..MAX),
+///   blockSize INTEGER (1..MAX),
+///   parallelizationParameter INTEGER (1..MAX),
+///   keyLength INTEGER (1..MAX) OPTIONAL }
+/// ```
+///
+/// Building the value by hand gives the deterministic encryption of
+/// [`EncryptedPrivateKeyInfo::encrypt_with_scheme`](crate::EncryptedPrivateKeyInfo::encrypt_with_scheme).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScryptParameters {
+    /// The scrypt salt.
+    pub salt: Vec<u8>,
+    /// N, r, and p.
+    pub params: scrypt::Params,
+    /// The cipher.
+    pub cipher: Pbes2Cipher,
+    /// The CBC initialization vector, one block of the cipher.
+    pub iv: Vec<u8>,
+}
+
+impl ScryptParameters {
+    /// The parameters of a PBES2 identifier whose key derivation is
+    /// scrypt, each nested element one level below `depth`.
+    pub(crate) fn decode(
+        algorithm: &AlgorithmIdentifier<'_>,
+        depth: &Reader<'_>,
+    ) -> Result<Self, Error> {
+        if *algorithm.oid() != PBES2 {
+            return Err(Error::UnsupportedEncryption);
+        }
+        let parameters = algorithm.parameters().ok_or(Error::InvalidParameters)?;
+        let mut outer = depth.encapsulated(parameters)?;
+        let mut fields = outer.read_sequence()?;
+        outer.finish()?;
+        let kdf = AlgorithmIdentifier::decode(&mut fields)?;
+        let scheme = AlgorithmIdentifier::decode(&mut fields)?;
+        let depth = fields.clone();
+        fields.finish()?;
+        if *kdf.oid() != SCRYPT {
+            return Err(Error::UnsupportedEncryption);
+        }
+        let cipher = Pbes2Cipher::from_oid(scheme.oid()).ok_or(Error::UnsupportedEncryption)?;
+        let mut outer = depth.encapsulated(kdf.parameters().ok_or(Error::InvalidParameters)?)?;
+        let mut kdf_fields = outer.read_sequence()?;
+        outer.finish()?;
+        let salt = kdf_fields.read::<OctetString>()?.as_bytes().to_vec();
+        let n = kdf_fields.read::<u64>()?;
+        let r = u32::try_from(kdf_fields.read::<u64>()?).map_err(|_| Error::InvalidParameters)?;
+        let p = u32::try_from(kdf_fields.read::<u64>()?).map_err(|_| Error::InvalidParameters)?;
+        if let Some(key_len) = kdf_fields.read_optional::<u64>()?
+            && usize::try_from(key_len).ok() != Some(cipher.key_len())
+        {
+            return Err(Error::InvalidParameters);
+        }
+        kdf_fields.finish()?;
+        let mut outer = depth.encapsulated(scheme.parameters().ok_or(Error::InvalidParameters)?)?;
+        let iv = outer.read::<OctetString>()?.as_bytes().to_vec();
+        outer.finish()?;
+        let params = scrypt::Params { n, r, p };
+        if iv.len() != cipher.block_len() || !valid_scrypt(&params) {
+            return Err(Error::InvalidParameters);
+        }
+        Ok(Self {
+            salt,
+            params,
+            cipher,
+            iv,
+        })
+    }
+
+    /// Writes the encryptionAlgorithm identifier as OpenSSL does: no
+    /// keyLength.
+    pub fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            w.write(&PBES2);
+            w.sequence(|w| {
+                w.sequence(|w| {
+                    w.write(&SCRYPT);
+                    w.sequence(|w| {
+                        w.write(&OctetString::new(&self.salt));
+                        w.write(&self.params.n);
+                        w.write(&u64::from(self.params.r));
+                        w.write(&u64::from(self.params.p));
+                    });
+                });
+                w.sequence(|w| {
+                    w.write(&self.cipher.oid());
+                    w.write(&OctetString::new(&self.iv));
+                });
+            });
+        });
+    }
+
+    /// Refuses, before anything is derived, what [`ScryptParameters::decrypt`]
+    /// cannot decrypt or would take longer than `limits` allow: scrypt's
+    /// cost over the limits gives [`Error::TooManyIterations`], an IV that is
+    /// not one block of the cipher [`Error::InvalidParameters`], and a
+    /// ciphertext that is not a whole, nonzero number of blocks
+    /// [`Error::DecryptionFailed`].
+    pub(crate) fn check(&self, ciphertext: &[u8], limits: &scrypt::Limits) -> Result<(), Error> {
+        self.check_cost(limits)?;
+        let block = self.cipher.block_len();
+        if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(block) {
+            return Err(Error::DecryptionFailed);
+        }
+        Ok(())
+    }
+
+    /// The checks of [`ScryptParameters::check`] that do not look at the
+    /// ciphertext.
+    fn check_cost(&self, limits: &scrypt::Limits) -> Result<(), Error> {
+        if !valid_scrypt(&self.params) || self.iv.len() != self.cipher.block_len() {
+            return Err(Error::InvalidParameters);
+        }
+        if self.params.memory() > u128::from(limits.max_memory)
+            || self.params.work() > u128::from(limits.max_work)
+        {
+            return Err(Error::TooManyIterations);
+        }
+        Ok(())
+    }
+
+    /// The decryption of `ciphertext`, which [`ScryptParameters::check`]
+    /// passed under `limits`, with `passphrase`, as
+    /// [`Pbes2Parameters::decrypt`] runs it with scrypt's key: the plaintext
+    /// whole, with what its padding says. Not generic and kept out of line.
+    /// No scan starts here yet (`scripts/ct-plants.tsv`, K10): rooting
+    /// `oxi_ssl_hash::scrypt::derive`, which the call needs, makes the scan
+    /// count the lengths its stack-wiping closure carries as secret. scrypt
+    /// itself reads its memory at addresses the passphrase decides, as RFC
+    /// 7914 defines it (`oxi_ssl_hash::scrypt`).
+    #[inline(never)]
+    pub(crate) fn decrypt(
+        &self,
+        ciphertext: &[u8],
+        passphrase: &[u8],
+        limits: &scrypt::Limits,
+    ) -> (Zeroizing<Vec<u8>>, Padding) {
+        let mut plaintext = Zeroizing::new(ciphertext.to_vec());
+        self.cbc(passphrase, limits, &mut plaintext, Direction::Decrypt);
+        let padding = Padding::of(&plaintext, self.cipher.block_len());
+        (plaintext, padding)
+    }
+
+    /// The encryption of `plaintext` with `passphrase`, as
+    /// [`Pbes2Parameters::encrypt`] runs it with scrypt's key, under
+    /// OpenSSL's default limits.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParameters`] for scrypt parameters RFC 7914 refuses,
+    /// or an IV that is not one block of the cipher, and
+    /// [`Error::TooManyIterations`] for a cost over the default limits.
+    pub(crate) fn encrypt(&self, plaintext: &[u8], passphrase: &[u8]) -> Result<Vec<u8>, Error> {
+        let limits = scrypt::Limits::default();
+        self.check_cost(&limits)?;
+        let block = self.cipher.block_len();
+        let pad = block - plaintext.len() % block;
+        let mut ciphertext = Vec::with_capacity(plaintext.len() + pad);
+        ciphertext.extend_from_slice(plaintext);
+        ciphertext.resize(plaintext.len() + pad, pad as u8);
+        self.seal(passphrase, &limits, &mut ciphertext);
+        Ok(ciphertext)
+    }
+
+    /// The CBC encryption of [`ScryptParameters::encrypt`], on the padded
+    /// plaintext in `buffer`. Not generic and kept out of line, so that the
+    /// constant-time scan starts at it.
+    #[inline(never)]
+    fn seal(&self, passphrase: &[u8], limits: &scrypt::Limits, buffer: &mut [u8]) {
+        self.cbc(passphrase, limits, buffer, Direction::Encrypt);
+    }
+
+    fn cbc(
+        &self,
+        passphrase: &[u8],
+        limits: &scrypt::Limits,
+        buffer: &mut [u8],
+        direction: Direction,
+    ) {
+        cbc_keyed(
+            self.cipher,
+            passphrase,
+            &self.iv,
+            buffer,
+            direction,
+            |passphrase, key| {
+                // `check` has passed the parameters and the limits, and the
+                // key is at most 32 bytes, so the derivation fails only when
+                // the memory cannot be allocated, which leaves the key zero
+                // and the decryption failing as a wrong passphrase does.
+                let _ = scrypt::derive(passphrase, &self.salt, &self.params, limits, key);
+            },
+        );
+    }
+}
+
+/// RFC 7914's rules on N, r, and p, which OpenSSL checks: N a power of
+/// two above 1 and below 2^(16 r), r and p at least 1, and `p r` below
+/// 2^30.
+fn valid_scrypt(params: &scrypt::Params) -> bool {
+    let (n, r, p) = (params.n, params.r, params.p);
+    let n_fits = u64::from(r) >= 4 || n < 1 << (16 * r);
+    n >= 2
+        && n.is_power_of_two()
+        && r > 0
+        && p > 0
+        && n_fits
+        && u64::from(p) * u64::from(r) < 1 << 30
 }
 
 /// Which way CBC runs.
@@ -799,6 +1052,15 @@ impl Padding {
     pub(crate) fn of(plaintext: &[u8], block: usize) -> Self {
         let (len, valid) = pkcs7_unpadded_len(plaintext, block);
         Self { len, valid }
+    }
+
+    /// What a mode with no padding says: the plaintext is all `len`
+    /// bytes, which are as public as the ciphertext's length.
+    pub(crate) fn whole(len: usize) -> Self {
+        Self {
+            len,
+            valid: Choice::from(1),
+        }
     }
 
     /// Whether the padding checks and the plaintext without it is exactly
@@ -961,6 +1223,58 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
         let mut writer = Writer::new();
         writer.sequence(|w| {
             parameters.encode(w);
+            w.write(&OctetString::new(&ciphertext));
+        });
+        Ok(writer.into_vec())
+    }
+
+    /// The DER of an EncryptedPrivateKeyInfo holding `private_key_info`
+    /// encrypted under `passphrase` with `scheme`, with no randomness of its
+    /// own: PBES2 with PBKDF2 or scrypt, or a PKCS #12 scheme over Triple
+    /// DES, as `openssl pkcs8 -topk8 -v2`, `-scrypt`, and `-v1` write them.
+    /// The PKCS #12 schemes key from the passphrase's BMPString, as OpenSSL
+    /// keys them in a PKCS#8 file too.
+    ///
+    /// ```
+    /// use std::num::NonZeroU32;
+    ///
+    /// use oxi_ssl_pkcs::pkcs12::{EncryptionScheme, Pkcs12PbeCipher, Pkcs12PbeParameters};
+    /// use oxi_ssl_pkcs::{EncryptedPrivateKeyInfo, PrivateKey};
+    /// use oxi_ssl_pkey::ed25519::SigningKey;
+    ///
+    /// let key = PrivateKey::from(SigningKey::from_seed(&[7; 32]));
+    /// let scheme = EncryptionScheme::Pkcs12Pbe(Pkcs12PbeParameters {
+    ///     cipher: Pkcs12PbeCipher::DesEde3Cbc,
+    ///     salt: vec![1; 8],
+    ///     iterations: NonZeroU32::new(2048).expect("nonzero"),
+    /// });
+    /// let der = EncryptedPrivateKeyInfo::encrypt_with_scheme(&key.to_der(), b"secret", &scheme)?;
+    /// let read = PrivateKey::from_encrypted_der(&der, b"secret")?;
+    /// assert_eq!(read.public_key(), key.public_key());
+    /// # Ok::<(), oxi_ssl_pkcs::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParameters`] for parameters no reader takes: an
+    /// iteration count above 2^31 − 1, scrypt parameters RFC 7914 refuses,
+    /// or an IV that is not one block of the cipher;
+    /// [`Error::TooManyIterations`] for scrypt's cost over OpenSSL's
+    /// default limits.
+    pub fn encrypt_with_scheme(
+        private_key_info: &[u8],
+        passphrase: &[u8],
+        scheme: &crate::pkcs12::EncryptionScheme,
+    ) -> Result<Vec<u8>, Error> {
+        if scheme.iterations().get() > MAX_ITERATIONS {
+            return Err(Error::InvalidParameters);
+        }
+        let ciphertext = scheme
+            .encrypt(private_key_info, Some(passphrase))
+            .map_err(Error::from)?;
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            scheme.encode(w);
             w.write(&OctetString::new(&ciphertext));
         });
         Ok(writer.into_vec())

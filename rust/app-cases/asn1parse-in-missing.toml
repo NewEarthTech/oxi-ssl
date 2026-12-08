@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-in", "missing.pem"]
+status.code = 1
+fs.sandbox = true

@@ -51,6 +51,89 @@ pub(crate) fn write_parameters(writer: &mut Writer, curve: Curve) {
     writer.element(Tag::OBJECT_IDENTIFIER, curve.oid());
 }
 
+/// The PEM label of EC parameters.
+const EC_PARAMETERS_LABEL: &str = "EC PARAMETERS";
+
+/// EC domain parameters on their own, as `openssl ecparam` and `pkeyparam`
+/// read and write them: SEC 1's ECParameters, of which RFC 5480 allows
+/// only the named curve.
+///
+/// ```text
+/// ECParameters ::= CHOICE {
+///   namedCurve      OBJECT IDENTIFIER,
+///   implicitCurve   NULL,
+///   specifiedCurve  SpecifiedECDomain }
+/// ```
+///
+/// ```
+/// use oxi_ssl_pkcs::EcParameters;
+/// use oxi_ssl_pkey::ec::Curve;
+///
+/// let params = EcParameters::from_pem(
+///     b"-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n",
+/// )?;
+/// assert_eq!(params.curve(), Curve::P256);
+/// assert_eq!(EcParameters::new(Curve::P256).to_der(), [6, 8, 42, 134, 72, 206, 61, 3, 1, 7]);
+/// # Ok::<(), oxi_ssl_pkcs::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EcParameters {
+    curve: Curve,
+}
+
+impl EcParameters {
+    /// The parameters that name `curve`.
+    pub fn new(curve: Curve) -> Self {
+        Self { curve }
+    }
+
+    /// The curve they name.
+    pub fn curve(&self) -> Curve {
+        self.curve
+    }
+
+    /// Reads DER that holds ECParameters and nothing after them.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] when `der` is not one element,
+    /// [`Error::ExplicitParameters`] for a specified curve, which RFC 5480
+    /// forbids, [`Error::UnsupportedCurve`] for a curve oxi-ssl does not
+    /// implement, and [`Error::InvalidParameters`] for anything else, the
+    /// implicit curve among them.
+    pub fn from_der(der: &[u8]) -> Result<Self, Error> {
+        let mut reader = Reader::new(der);
+        let curve = curve_from_parameters(reader.read_element()?)?;
+        reader.finish()?;
+        Ok(Self { curve })
+    }
+
+    /// Reads the first `EC PARAMETERS` block of PEM text that decodes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingPemBlock`] when the text has no such block,
+    /// [`Error::Pem`] when none decodes, and the errors of
+    /// [`EcParameters::from_der`].
+    pub fn from_pem(text: &[u8]) -> Result<Self, Error> {
+        Self::from_der(crate::key::pem_block(text, EC_PARAMETERS_LABEL)?.contents())
+    }
+
+    /// The DER: the curve's object identifier.
+    pub fn to_der(&self) -> Vec<u8> {
+        let mut writer = Writer::new();
+        write_parameters(&mut writer, self.curve);
+        writer.into_vec()
+    }
+
+    /// [`EcParameters::to_der`] in an `EC PARAMETERS` PEM block, as
+    /// OpenSSL writes it.
+    pub fn to_pem(&self) -> alloc::string::String {
+        let mut pem = oxi_ssl_pem::encode(EC_PARAMETERS_LABEL, &self.to_der());
+        core::mem::take(&mut *pem)
+    }
+}
+
 /// Decodes a point in any of the three forms.
 pub(crate) fn decode_point(
     curve: Curve,
