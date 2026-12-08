@@ -97,10 +97,14 @@ const CASES: [(&str, Answer); 18] = [
 /// Cases whose answer the responder builds from the number in the path,
 /// each answer ending in the CRL that revokes: `statlen-N`, a status line
 /// of N bytes with its line end; `hdrlen-N`, one header line of N bytes;
-/// `hdr-N`, N header lines; `chain-N`, N redirections before the CRL.
+/// `hdr-N`, N header lines; `chain-N`, N redirections before the CRL;
+/// `trailing` and `trailing-length`, four bytes after the CRL, without and
+/// with a Content-Length that covers them.
 /// Both oracles refuse a line of 1,024 bytes and a 255th header line,
 /// and follow 49 redirections but not 50.
-const BUILT: [&str; 8] = [
+const BUILT: [&str; 10] = [
+    "trailing",
+    "trailing-length",
     "chain-49",
     "chain-50",
     "statlen-1023",
@@ -114,7 +118,7 @@ const BUILT: [&str; 8] = [
 /// Leaves whose distribution point names no case of its own: the file
 /// each is written to, and its URI. Both oracles read a URI up to its
 /// first NUL, and send nothing for one that holds a CR or LF.
-const URIS: [(&str, &str); 5] = [
+const URIS: [(&str, &str); 6] = [
     ("uri-cr", "http://{host}/revoked\rX-Injected: 1"),
     ("uri-lf", "http://{host}/revoked\nX-Injected: 1"),
     (
@@ -123,6 +127,11 @@ const URIS: [(&str, &str); 5] = [
     ),
     ("uri-nul", "http://{host}/revoked\0tail"),
     ("uri-nul-missing", "http://{host}/missing\0tail"),
+    // Both oracles pass over an https URI to the first http one.
+    (
+        "uri-https-first",
+        "https://{host}/good|http://{host}/revoked",
+    ),
 ];
 
 /// Runs with CRLs beside the download: a name, the leaf, and the options
@@ -253,6 +262,84 @@ fn ca_extensions(key: &PrivateKey) -> [Extension; 3] {
     ]
 }
 
+/// One CRL distribution point whose full name is the URIs `uris` holds,
+/// parted by `|`.
+fn points(uris: &str) -> Extension {
+    Extension::from_value(
+        false,
+        &CrlDistributionPoints(vec![DistributionPoint {
+            distribution_point: Some(DistributionPointName::FullName(
+                uris.split('|')
+                    .map(|uri| GeneralName::Uri(uri.to_string()))
+                    .collect(),
+            )),
+            reasons: None,
+            crl_issuer: None,
+        }]),
+    )
+}
+
+/// A second path, `sroot` to `sint` to a leaf, whose root and
+/// intermediate share one key and each name a distribution point: the
+/// leaf's CRL is clean, and the intermediate's carries a signature that
+/// fails. Under `-crl_check_all` both oracles download both and report the
+/// signature (8), which takes each download and its signature verdict
+/// kept apart, though one key signed both.
+struct Shared {
+    root: Certificate,
+    int: Certificate,
+    leaf: Certificate,
+    leaf_crl: Vec<u8>,
+    int_crl: Vec<u8>,
+}
+
+impl Shared {
+    fn new(host: &str) -> Self {
+        let (shared, leaf_key) = (key(7), key(8));
+        let validity = Validity::new(date(2026), date(2036));
+        let issue = |serial: u64, (issuer, subject): (&str, &str), public: &PrivateKey, uri| {
+            let mut builder = CertificateBuilder::new(
+                serial.into(),
+                name(issuer),
+                validity,
+                name(subject),
+                &public.public_key(),
+            );
+            if subject != "sleaf" {
+                for extension in ca_extensions(public) {
+                    builder = builder.extension(extension);
+                }
+            }
+            if let Some(uri) = uri {
+                builder = builder.extension(points(uri));
+            }
+            builder
+                .sign_deterministic(&shared, algorithm(&shared))
+                .expect("certificate")
+        };
+        let int_uri = format!("http://{host}/shared-int-crl");
+        let leaf_uri = format!("http://{host}/shared-leaf-crl");
+        let crl = |issuer: &str| {
+            CrlBuilder::new(name(issuer), date(2026))
+                .next_update(date(2036))
+                .sign_deterministic(&shared, algorithm(&shared))
+                .expect("crl")
+                .into_der()
+        };
+        let mut int_crl = crl("sroot");
+        if let Some(last) = int_crl.last_mut() {
+            *last ^= 1;
+        }
+        Self {
+            root: issue(1, ("sroot", "sroot"), &shared, None),
+            int: issue(2, ("sroot", "sint"), &shared, Some(&int_uri)),
+            leaf: issue(3, ("sint", "sleaf"), &leaf_key, Some(&leaf_uri)),
+            leaf_crl: crl("sint"),
+            int_crl,
+        }
+    }
+}
+
 /// The responder's chain: root and int, and a leaf for `uri`.
 struct Chain {
     root: Certificate,
@@ -295,19 +382,11 @@ impl Chain {
         }
     }
 
-    /// A leaf, serial 4, whose one CRL distribution point is `uri`.
-    fn leaf(&self, uri: &str) -> Certificate {
+    /// A leaf, serial 4, whose one CRL distribution point names the URIs
+    /// `uris` holds, parted by `|`.
+    fn leaf(&self, uris: &str) -> Certificate {
         let leaf_key = key(3);
-        let points = Extension::from_value(
-            false,
-            &CrlDistributionPoints(vec![DistributionPoint {
-                distribution_point: Some(DistributionPointName::FullName(vec![GeneralName::Uri(
-                    uri.to_string(),
-                )])),
-                reasons: None,
-                crl_issuer: None,
-            }]),
-        );
+        let points = points(uris);
         CertificateBuilder::new(
             4.into(),
             name("int"),
@@ -403,20 +482,42 @@ fn answer(mut stream: TcpStream, heads: &Heads, port: u16, reply: &impl Fn(&Aske
     let _ = stream.write_all(&reply(&asked));
 }
 
-/// What the responder answers for `CASES`.
-fn reply_case(chain: &Chain, asked: &Asked<'_>) -> Vec<u8> {
+/// A `200` answer carrying `der`.
+fn ok(der: &[u8]) -> Vec<u8> {
+    let mut out = format!("HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n", der.len()).into_bytes();
+    out.extend_from_slice(der);
+    out
+}
+
+/// What the responder answers for `CASES`, `BUILT` and the shared path.
+fn reply_case(chain: &Chain, shared: &Shared, asked: &Asked<'_>) -> Vec<u8> {
     let (path, port) = (asked.path, asked.port);
+    match path {
+        "shared-leaf-crl" => return ok(&shared.leaf_crl),
+        "shared-int-crl" => return ok(&shared.int_crl),
+        // Four bytes after the CRL: left unread without a Content-Length,
+        // and refused when one covers them, in both oracles.
+        "trailing" | "trailing-length" => {
+            let der = chain.crl(Crl::Revoking).to_der().to_vec();
+            let length = if path == "trailing" {
+                String::new()
+            } else {
+                format!("Content-Length: {}\r\n", der.len() + 4)
+            };
+            let mut out = format!("HTTP/1.0 200 OK\r\n{length}\r\n").into_bytes();
+            out.extend_from_slice(&der);
+            out.extend_from_slice(b"JUNK");
+            return out;
+        }
+        _ => {}
+    }
     if path == "proxy-only" {
         let crl = chain.crl(if asked.proxied {
             Crl::Revoking
         } else {
             Crl::Clean
         });
-        let der = crl.to_der();
-        let mut out =
-            format!("HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n", der.len()).into_bytes();
-        out.extend_from_slice(der);
-        return out;
+        return ok(crl.to_der());
     }
     if let Some((kind, count)) = path.split_once('-')
         && let Ok(count) = count.parse::<usize>()
@@ -609,13 +710,25 @@ fn downloads_as_the_oracles_do() {
     ] {
         fs::write(dir.join(format!("{file}.pem")), chain.leaf(&uri).to_pem()).expect("leaf");
     }
+    let shared = Shared::new(&host);
+    for (file, certificate) in [
+        ("sroot", &shared.root),
+        ("sint", &shared.int),
+        ("shared", &shared.leaf),
+    ] {
+        fs::write(dir.join(format!("{file}.pem")), certificate.to_pem()).expect("shared");
+    }
     let unreachable = chain.leaf(&format!("http://127.0.0.1:{closed_port}/x.crl"));
     fs::write(dir.join("unreachable.pem"), unreachable.to_pem()).expect("leaf");
     let heads: Heads = Arc::default();
     let stop = Arc::new(AtomicBool::new(false));
     let server = {
         let (chain, heads, stop) = (Arc::clone(&chain), Arc::clone(&heads), Arc::clone(&stop));
-        thread::spawn(move || serve(listener, heads, stop, |asked| reply_case(&chain, asked)))
+        thread::spawn(move || {
+            serve(listener, heads, stop, |asked| {
+                reply_case(&chain, &shared, asked)
+            });
+        })
     };
 
     let binary = oxi_ssl();
@@ -649,6 +762,17 @@ fn downloads_as_the_oracles_do() {
     // A proxy, as both oracles take it from the environment: the leaf
     // `via-proxy` names a host that does not resolve, and `proxy-only`
     // is answered with the CRL that revokes only through the proxy.
+    runs.push(Run::new(
+        "shared-key-two-downloads",
+        "shared",
+        &[
+            "-crl_check_all",
+            "-CAfile",
+            "sroot.pem",
+            "-untrusted",
+            "sint.pem",
+        ],
+    ));
     let proxy = format!("http://127.0.0.1:{port}");
     for (label, leaf, env) in [
         ("proxy", "via-proxy", vec![("http_proxy", proxy.clone())]),
