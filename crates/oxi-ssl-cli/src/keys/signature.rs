@@ -102,6 +102,8 @@ struct RsaParams {
     /// The parameters are for verifying, which takes `auto` salt lengths
     /// on a restricted key.
     verifying: bool,
+    /// The parameters are for `-verifyrecover`, which refuses PSS.
+    recovering: bool,
 }
 
 /// The EdDSA variants of RFC 8032, which `instance` picks.
@@ -132,6 +134,14 @@ impl SignatureParams {
             params.rsa.digest = parameters.map(|restricted| restricted.digest());
             params.rsa.mgf1 = parameters.map(|restricted| restricted.mgf1_digest());
         }
+        params
+    }
+
+    /// The settings `-verifyrecover` starts from with `key`: those of
+    /// verifying, and PSS refused, which recovers nothing.
+    pub fn for_recovery(key: &PublicKey) -> Self {
+        let mut params = Self::for_key(key, true);
+        params.rsa.recovering = true;
         params
     }
 
@@ -308,6 +318,7 @@ impl RsaParams {
                 self.digest = Some(digest);
             }
             b"rsa_padding_mode" => match value {
+                b"pss" if self.recovering => return None,
                 b"pss" => {
                     self.padding = Padding::Pss;
                     self.digest.get_or_insert(Algorithm::Sha1);
@@ -554,6 +565,84 @@ fn rsa_verify(key: &RsaPublicKey, params: &RsaParams, input: &[u8], signature: &
         Padding::X931 => params
             .digest
             .is_some_and(|digest| key.verify_x931(digest, input, signature).is_ok()),
+    }
+}
+
+/// What `signature` recovers under `key` (`-verifyrecover`): the whole
+/// block with no padding; the PKCS#1 v1.5 payload, or with a digest set
+/// its DigestInfo's digest; or the ANSI X9.31 digest. `None` when the
+/// signature does not check, as the oracle's verification would refuse it.
+fn rsa_recover(key: &RsaPublicKey, params: &RsaParams, signature: &[u8]) -> Option<Vec<u8>> {
+    match params.padding {
+        Padding::None => key.verify_raw(signature).ok(),
+        Padding::Pkcs1 => {
+            let block = key.verify_raw(signature).ok()?;
+            let payload = pkcs1_payload(&block)?;
+            match params.digest {
+                None => Some(payload.to_vec()),
+                Some(digest) => payload
+                    .strip_prefix(digest_info_prefix(digest)?)
+                    .filter(|value| value.len() == digest.output_len())
+                    .map(<[u8]>::to_vec),
+            }
+        }
+        Padding::X931 => x931_recover(key, params.digest?, signature),
+        Padding::Pss => None,
+    }
+}
+
+/// The data of a PKCS#1 v1.5 signature block: `00 01`, at least 8 bytes
+/// of `ff`, `00`, then the data.
+fn pkcs1_payload(block: &[u8]) -> Option<&[u8]> {
+    let rest = block.strip_prefix(&[0x00, 0x01])?;
+    let padding = rest.iter().take_while(|&&byte| byte == 0xff).count();
+    if padding < MIN_PADDING {
+        return None;
+    }
+    rest.get(padding..)?.strip_prefix(&[0x00])
+}
+
+/// The digest an ANSI X9.31 signature holds: the block is `s^e mod n` when
+/// its last four bits are 12 and `n` less that otherwise, and the digest
+/// sits before its last two bytes. The whole signature is then checked
+/// against that digest, which settles every other byte of the block.
+fn x931_recover(key: &RsaPublicKey, digest: Algorithm, signature: &[u8]) -> Option<Vec<u8>> {
+    let k = key.size();
+    let pad = k.checked_sub(signature.len())?;
+    let padded = [&vec![0u8; pad][..], signature].concat();
+    let recovered = key.verify_raw(&padded).ok()?;
+    let block = if recovered.last()? & 0x0f == 0x0c {
+        recovered
+    } else {
+        sub_be(&key.n(), &recovered)?
+    };
+    let end = k.checked_sub(2)?;
+    let candidate = block.get(end.checked_sub(digest.output_len())?..end)?;
+    key.verify_x931(digest, candidate, signature).ok()?;
+    Some(candidate.to_vec())
+}
+
+/// `a - b` for big-endian numbers of the same length with `a >= b`.
+fn sub_be(a: &[u8], b: &[u8]) -> Option<Vec<u8>> {
+    if a.len() != b.len() {
+        return None;
+    }
+    let mut out = vec![0u8; a.len()];
+    let mut borrow = 0u16;
+    for ((slot, &x), &y) in out.iter_mut().zip(a).zip(b).rev() {
+        let diff = 0x100 + u16::from(x) - u16::from(y) - borrow;
+        *slot = (diff & 0xff) as u8;
+        borrow = u16::from(diff < 0x100);
+    }
+    (borrow == 0).then_some(out)
+}
+
+/// What `signature` recovers under an RSA key, as [`rsa_recover`] gives
+/// it; `None` for every other key.
+pub fn recover(key: &PublicKey, params: &SignatureParams, signature: &[u8]) -> Option<Vec<u8>> {
+    match key {
+        PublicKey::Rsa(key) => rsa_recover(key, &params.rsa, signature),
+        _ => None,
     }
 }
 

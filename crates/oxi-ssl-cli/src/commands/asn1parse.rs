@@ -118,6 +118,13 @@ struct Request<'a> {
     dump: Dump,
 }
 
+/// The lines `asn1parse -i -dump` prints for `data`, which `pkeyutl
+/// -asn1parse` prints for its output, ending in `Error in encoding` where
+/// the DER stops parsing.
+pub(super) fn indented_dump(data: &[u8], out: &mut Vec<u8>) {
+    ber::print(data, true, Dump::All, &OidTable::default(), out);
+}
+
 /// Runs `asn1parse`.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let request = match parse(args) {
