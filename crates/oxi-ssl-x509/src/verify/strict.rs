@@ -30,7 +30,8 @@ pub(crate) struct Marks {
     /// basicConstraints: whether it asserts cA, and whether it gives a
     /// pathLenConstraint.
     basic_constraints: Option<(bool, bool)>,
-    /// subjectAltName: whether it is empty.
+    /// subjectAltName: whether its first element is an empty SEQUENCE,
+    /// whatever follows it, as 4.1.1 reads it.
     subject_alt_name: Option<bool>,
     /// authorityKeyIdentifier: whether it gives a key identifier, an
     /// issuer, and a serial number.
@@ -42,7 +43,8 @@ impl Marks {
         let value = |oid: &ObjectIdentifier| extensions.get(oid).map(Extension::value);
         Self {
             basic_constraints: value(&BasicConstraints::OID).and_then(basic_constraints),
-            subject_alt_name: value(&SubjectAltName::OID).map(|value| value == [0x30, 0x00]),
+            subject_alt_name: value(&SubjectAltName::OID)
+                .map(|value| value.starts_with(&[0x30, 0x00])),
             authority_key_id: value(&AuthorityKeyIdentifier::OID).and_then(authority_key_id),
         }
     }
