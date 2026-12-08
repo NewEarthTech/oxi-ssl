@@ -30,7 +30,7 @@ mod verify;
 mod version;
 mod x509;
 
-use oxi_ssl::hash::Algorithm;
+use oxi_ssl::hash::MessageDigest;
 
 use crate::Io;
 use zeroize::Zeroizing;
@@ -162,7 +162,7 @@ pub const CIPHER_COMMANDS: &[&str] = enc::COMMANDS;
 
 /// The digest commands `help` and `list -digest-commands` show, in the
 /// oracle's order. Each runs `dgst` with its digest chosen; so does every
-/// other name `Algorithm::from_name` accepts, as with the oracle.
+/// other name `MessageDigest::from_name` accepts, as with the oracle.
 pub const DIGEST_COMMANDS: &[&str] = &[
     "sha1",
     "sha224",
@@ -208,9 +208,9 @@ pub fn dispatch(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         return (command.run)(rest, io);
     }
     if let Ok(name) = std::str::from_utf8(name)
-        && let Some(algorithm) = Algorithm::from_name(name)
+        && let Some(digest) = MessageDigest::from_name(name)
     {
-        return dgst::run_as(name, Some(algorithm), rest, io);
+        return dgst::run_as(name, Some(digest), rest, io);
     }
     if enc::is_command(name)
         && let Ok(command) = std::str::from_utf8(name)

@@ -1,0 +1,6 @@
+Legacy:
+  id-aes128-CCM
+  id-aes128-CCM
+Provided:
+  { 2.16.840.1.101.3.4.1.7, aes-128-ccm, id-aes128-CCM } @ default
+[..]

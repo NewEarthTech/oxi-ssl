@@ -14,7 +14,7 @@
 
 use std::io::Read;
 
-use oxi_ssl::hash::{Algorithm, Hasher};
+use oxi_ssl::hash::{Algorithm, Hasher, MessageDigest};
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 
 use super::{Format, Options, Style, coreutils_name, hex_pair, strerror};
@@ -37,7 +37,7 @@ pub(super) struct SignRequest<'a> {
     signature: Option<&'a [u8]>,
     sigopts: &'a [&'a [u8]],
     /// The digest named, by an option or by the command's name.
-    digest: Option<Algorithm>,
+    digest: Option<MessageDigest>,
     /// The `-passin` passphrase that decrypts an encrypted private key.
     passphrase: Option<&'a [u8]>,
     /// `-hmac`, its kin, or `-mac` came too.
@@ -55,7 +55,7 @@ impl<'a> SignRequest<'a> {
     pub(super) fn new(
         options: &'a Options<'a>,
         key: &'a [u8],
-        digest: Option<Algorithm>,
+        digest: Option<MessageDigest>,
         passphrase: Option<&'a [u8]>,
     ) -> Self {
         Self {
@@ -111,7 +111,7 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
     let signs = KeyType::of(algorithm).is_some_and(|row| row.can(Operation::Sign));
     let digest = match request.digest {
         _ if !signs => None,
-        Some(digest) if signs_digest => Some(digest),
+        Some(MessageDigest::Hash(digest)) if signs_digest => Some(digest),
         None if signs_digest => Some(params.default_digest()),
         None => None,
         Some(_) => return Err(fail(io, "Error setting context")),

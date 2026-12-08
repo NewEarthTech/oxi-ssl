@@ -6155,3 +6155,66 @@
 {"name": "x509-ext-list-policy-constraint-two-digits-space", "args": ["x509", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=new", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z", "-extfile", "e.cnf", "-outform", "DER", "-out", "c.der", "-extensions", "e"], "files": {"e.cnf": "[e]\npolicyConstraints = requireExplicitPolicy:12 ,inhibitPolicyMapping:2\n"}}
 {"name": "x509-ext-list-tlsfeature-one-digit-space", "args": ["x509", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=new", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z", "-extfile", "e.cnf", "-outform", "DER", "-out", "c.der", "-extensions", "e"], "files": {"e.cnf": "[e]\ntlsfeature = 5 ,17\n"}}
 {"name": "x509-ext-list-policies-value", "args": ["x509", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=new", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z", "-extfile", "e.cnf", "-outform", "DER", "-out", "c.der", "-extensions", "e"], "files": {"e.cnf": "[e]\ncertificatePolicies = 1.2.3:x\n"}}
+{"name": "dgst-null", "args": ["dgst", "-NULL"], "stdin": "abc"}
+{"name": "dgst-null-file", "args": ["dgst", "-null", "keys/msg.txt"]}
+{"name": "dgst-null-coreutils", "args": ["dgst", "-NULL", "-r", "keys/msg.txt"]}
+{"name": "dgst-null-hmac", "args": ["dgst", "-NULL", "-hmac", "key", "keys/msg.txt"]}
+{"name": "dgst-null-xoflen", "args": ["dgst", "-NULL", "-xoflen", "5"], "stdin": "abc"}
+{"name": "dgst-null-sign-ec", "args": ["dgst", "-NULL", "-sign", "keys/P-256.pem", "keys/msg.txt"]}
+{"name": "dgst-cshake128", "args": ["dgst", "-CSHAKE-128"], "stdin": "abc"}
+{"name": "dgst-cshake128-as-cshake128", "args": ["dgst", "-cshake128"], "stdin": "abc"}
+{"name": "dgst-cshake256", "args": ["dgst", "-CSHAKE-256", "keys/msg.txt"]}
+{"name": "dgst-cshake256-xoflen-5", "args": ["dgst", "-CSHAKE-256", "-xoflen", "5"], "stdin": "abc"}
+{"name": "dgst-cshake128-hmac", "args": ["dgst", "-CSHAKE-128", "-hmac", "key"], "stdin": "abc"}
+{"name": "dgst-cshake128-sign-ec", "args": ["dgst", "-CSHAKE-128", "-sign", "keys/P-256.pem", "keys/msg.txt"]}
+{"name": "dgst-keccak-kmac-128", "args": ["dgst", "-KECCAK-KMAC-128"], "stdin": "abc"}
+{"name": "dgst-keccak-kmac-128-as-cshake-keccak-128", "args": ["dgst", "-CSHAKE-KECCAK-128"], "stdin": ""}
+{"name": "dgst-keccak-kmac256-xoflen-7-colons", "args": ["dgst", "-keccak-kmac256", "-xoflen", "7", "-c"], "stdin": "abc"}
+{"name": "dgst-ml-dsa-mu", "args": ["dgst", "-ML-DSA-MU"], "stdin": "abc"}
+{"name": "dgst-ml-dsa-mu-empty", "args": ["dgst", "-ML-DSA-MU"], "stdin": ""}
+{"name": "dgst-ml-dsa-mu-files", "args": ["dgst", "-ML-DSA-MU", "keys/msg.txt", "keys/msg.txt"]}
+{"name": "dgst-ml-dsa-mu-hmac", "args": ["dgst", "-ML-DSA-MU", "-hmac", "key"], "stdin": "abc"}
+{"name": "dgst-ml-dsa-mu-xoflen", "args": ["dgst", "-ML-DSA-MU", "-xoflen", "5"], "stdin": "abc"}
+{"name": "dgst-ml-dsa-mu-sign-ml-dsa", "args": ["dgst", "-ML-DSA-MU", "-sign", "keys/ML-DSA-65.pem", "keys/msg.txt"]}
+{"name": "dgst-as-null", "args": ["null"], "stdin": "abc"}
+{"name": "dgst-as-cshake-256", "args": ["cshake-256", "-xoflen", "16"], "stdin": "abc"}
+{"name": "dgst-as-ml-dsa-mu", "args": ["ml-dsa-mu", "keys/msg.txt"]}
+{"name": "list-mac-algorithms", "args": ["list", "-mac-algorithms"]}
+{"name": "list-mac-algorithms-select-kmac128", "args": ["list", "-mac-algorithms", "-select", "kmac128"]}
+{"name": "list-mac-algorithms-select-gmac-oid", "args": ["list", "-mac-algorithms", "-select", "1.0.9797.3.4"]}
+{"name": "list-mac-algorithms-select-bogus", "args": ["list", "-mac-algorithms", "-select", "bogus"]}
+{"name": "list-kdf-algorithms", "args": ["list", "-kdf-algorithms"]}
+{"name": "list-kdf-algorithms-select-x942kdf", "args": ["list", "-kdf-algorithms", "-select", "x942kdf"]}
+{"name": "list-kdf-algorithms-select-id-scrypt", "args": ["list", "-kdf-algorithms", "-select", "id-scrypt"]}
+{"name": "list-kdf-algorithms-select-hkdf-sha384", "args": ["list", "-kdf-algorithms", "-select", "HKDF-SHA384"]}
+{"name": "list-kdf-and-mac-select-cmac", "args": ["list", "-mac-algorithms", "-kdf-algorithms", "-select", "CMAC"]}
+{"name": "list-key-exchange-x25519", "args": ["list", "-key-exchange-algorithms", "-select", "X25519"]}
+{"name": "list-key-exchange-dh-alias", "args": ["list", "-key-exchange-algorithms", "-select", "dhKeyAgreement"]}
+{"name": "list-key-exchange-ecdh", "args": ["list", "-key-exchange-algorithms", "-select", "ECDH"]}
+{"name": "list-key-exchange-bogus", "args": ["list", "-key-exchange-algorithms", "-select", "bogus"]}
+{"name": "list-kem-algorithms-rsa", "args": ["list", "-kem-algorithms", "-select", "RSA"]}
+{"name": "list-kem-x25519mlkem768", "args": ["list", "-kem-algorithms", "-select", "X25519MLKEM768"]}
+{"name": "list-kem-secp256r1mlkem768", "args": ["list", "-kem-algorithms", "-select", "SecP256r1MLKEM768"]}
+{"name": "list-kem-secp384r1mlkem1024", "args": ["list", "-kem-algorithms", "-select", "SecP384r1MLKEM1024"]}
+{"name": "list-signature-rsa-sha256", "args": ["list", "-signature-algorithms", "-select", "rsa-sha256"]}
+{"name": "list-signature-sha512-224-with-rsa", "args": ["list", "-signature-algorithms", "-select", "sha512-224WithRSAEncryption"]}
+{"name": "list-signature-rsa-sha3-512", "args": ["list", "-signature-algorithms", "-select", "RSA-SHA3-512"]}
+{"name": "list-signature-ripemd160-with-rsa", "args": ["list", "-signature-algorithms", "-select", "ripemd160WithRSA"]}
+{"name": "list-signature-ed25519ph", "args": ["list", "-signature-algorithms", "-select", "ED25519ph"]}
+{"name": "list-signature-ed25519ctx", "args": ["list", "-signature-algorithms", "-select", "ED25519ctx"]}
+{"name": "list-signature-ed448ph", "args": ["list", "-signature-algorithms", "-select", "ED448ph"]}
+{"name": "list-signature-ecdsa-with-sha384", "args": ["list", "-signature-algorithms", "-select", "ecdsa-with-SHA384"]}
+{"name": "list-signature-ecdsa-sha3-256", "args": ["list", "-signature-algorithms", "-select", "ECDSA-SHA3-256"]}
+{"name": "list-cipher-aes-128-gcm", "args": ["list", "-cipher-algorithms", "-select", "aes-128-gcm"]}
+{"name": "list-cipher-id-aes128-ccm", "args": ["list", "-cipher-algorithms", "-select", "id-aes128-CCM"]}
+{"name": "list-cipher-id-aes256-wrap-pad", "args": ["list", "-cipher-algorithms", "-select", "id-aes256-wrap-pad"]}
+{"name": "list-cipher-aes128-wrap-inv", "args": ["list", "-cipher-algorithms", "-select", "AES128-WRAP-INV"]}
+{"name": "list-cipher-aes-128-xts", "args": ["list", "-cipher-algorithms", "-select", "AES-128-XTS"]}
+{"name": "list-cipher-aes-128-ofb", "args": ["list", "-cipher-algorithms", "-select", "AES-128-OFB"]}
+{"name": "list-cipher-aes-256-cfb1", "args": ["list", "-cipher-algorithms", "-select", "AES-256-CFB1"]}
+{"name": "list-cipher-aes-128-siv", "args": ["list", "-cipher-algorithms", "-select", "AES-128-SIV"]}
+{"name": "list-cipher-aes-256-gcm-siv", "args": ["list", "-cipher-algorithms", "-select", "AES-256-GCM-SIV"]}
+{"name": "list-cipher-aria-192-ccm", "args": ["list", "-cipher-algorithms", "-select", "ARIA-192-CCM"]}
+{"name": "list-cipher-camellia-128-cbc-cts", "args": ["list", "-cipher-algorithms", "-select", "CAMELLIA-128-CBC-CTS"]}
+{"name": "list-cipher-chacha20-poly1305", "args": ["list", "-cipher-algorithms", "-select", "ChaCha20-Poly1305"]}
+{"name": "list-tls1-2-alone", "args": ["list", "-tls1_2"]}

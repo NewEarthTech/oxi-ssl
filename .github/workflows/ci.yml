@@ -15,14 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo fmt --all --check
 
   clippy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   test:
@@ -38,7 +38,7 @@ jobs:
       # pinned releases; the runner's own `openssl` is not an oracle.
       OXI_SSL_ORACLES: none
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install ${{ matrix.rust }} --profile minimal && rustup default ${{ matrix.rust }}
       - run: cargo test --workspace --no-fail-fast
 
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: install OpenSSL 4 and 3 as oracles
         run: |
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
@@ -71,9 +71,9 @@ jobs:
       CRATES: >-
         oxi-ssl oxi-ssl-bignum oxi-ssl-asn1 oxi-ssl-pem oxi-ssl-hash
         oxi-ssl-symm oxi-ssl-rand oxi-ssl-pkey oxi-ssl-x509 oxi-ssl-pkcs
-        oxi-ssl-tls
+        oxi-ssl-tls oxi-ssl-cms oxi-ssl-ocsp
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup target add i686-unknown-linux-musl
       - name: clippy
         run: |
@@ -99,7 +99,7 @@ jobs:
     env:
       OXI_SSL_ORACLES: none
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: install the baseline's toolchain and valgrind
         run: |
           toolchain=$(sed -n 's/^# rustc \([0-9.]*\) .*/\1/p' crates/oxi-ssl-bench/baseline.tsv)
@@ -118,11 +118,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup target add thumbv7em-none-eabi
       - name: check core crates without std
         run: |
-          for c in oxi-ssl-bignum oxi-ssl-asn1 oxi-ssl-pem oxi-ssl-hash oxi-ssl-symm oxi-ssl-rand oxi-ssl-pkey oxi-ssl-x509 oxi-ssl-pkcs oxi-ssl-tls; do
+          for c in oxi-ssl oxi-ssl-bignum oxi-ssl-asn1 oxi-ssl-pem oxi-ssl-hash oxi-ssl-symm oxi-ssl-rand oxi-ssl-pkey oxi-ssl-x509 oxi-ssl-pkcs oxi-ssl-tls oxi-ssl-cms oxi-ssl-ocsp; do
             cargo check -p "$c" --no-default-features
             cargo check -p "$c" --no-default-features --target thumbv7em-none-eabi
           done
@@ -131,7 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: ./scripts/policy-gates.sh
       - uses: EmbarkStudios/cargo-deny-action@v2
 
@@ -139,7 +139,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup target add riscv64gc-unknown-linux-gnu
       - run: ./scripts/ct-check.sh
 
@@ -147,7 +147,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo doc --workspace --no-deps
 
   # Every fuzz target for a minute of CPU time (CONTRIBUTING.md, Fuzzing).
@@ -159,7 +159,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: "1.100"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install 1.100 --profile minimal
       - run: ./scripts/fuzz.sh all 60
       - if: failure()

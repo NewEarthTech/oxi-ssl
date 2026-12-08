@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dgst", "-keccak-kmac256", "-xoflen", "7", "-c"]
+status.code = 0
+fs.sandbox = true
