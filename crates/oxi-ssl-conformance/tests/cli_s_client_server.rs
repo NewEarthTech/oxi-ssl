@@ -217,6 +217,23 @@ const DIFFERENCES: &[Difference] = &[
         RECORD_VERSION,
     ),
     differs(
+        "not-tls/after-handshake-*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
+            Mask::Line("-----END SSL SESSION PARAMETERS-----"),
+        ]),
+        SERVER_SESSION,
+    ),
+    differs(
+        "not-tls/after-handshake-*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[Mask::Line("ERROR"), Mask::Line("DONE")]),
+        FAILED_AFTER_HANDSHAKE,
+    ),
+    differs(
         "full-*",
         Role::Client,
         Part::Page,
@@ -398,6 +415,11 @@ const ALERT_VERSION: &str = "the library's records after the ClientHello carry 0
 /// ignored for all purposes"), and goes on, where both oracles' servers
 /// refuse the record and close the connection.
 const RECORD_VERSION: &str = "the library ignores legacy_record_version after the ClientHello";
+/// A connection that fails after the handshake: the library's server
+/// prints `DONE` before `shutting down SSL`, as for one the client ended,
+/// where the oracle's prints `ERROR`.
+const FAILED_AFTER_HANDSHAKE: &str =
+    "the library's server prints DONE for a connection that failed after the handshake";
 /// The `-www` page the server sends describes the client's ClientHello:
 /// the suites, schemes and groups the TLS library offers.
 const PAGE: &str = "the server's page describes the library's ClientHello";
@@ -2334,6 +2356,9 @@ const NOT_TLS_WAIT: Duration = Duration::from_secs(10);
 /// The first bytes of an HTTP request.
 const HTTP_REQUEST: &[u8] = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
 
+/// An alert record of version 4.3, which starts no TLS record.
+const VERSION_4_ALERT: &[u8] = &[21, 4, 3, 0, 2, 2, 42];
+
 /// A handshake record header that claims 18,433 bytes, more than any
 /// record may hold (2^14 + 2048), and some bytes after it.
 const OVERSIZED_HEADER: &[u8] = &[
@@ -2348,11 +2373,17 @@ const OVERSIZED_HEADER: &[u8] = &[
 /// client's ServerHello followed by an alert in the clear, which both
 /// oracles' clients answer with unexpected_message, and a server's
 /// ClientHello followed by a `change_cipher_spec` under record version
-/// 0x0301, which both oracles' servers refuse ([`RECORD_VERSION`]). The
-/// peer waits [`NOT_TLS_WAIT`] for the side to close, so a side that waits
-/// for a record that never ends shows in `Part::Answer`.
+/// 0x0301, which both oracles' servers refuse ([`RECORD_VERSION`]). Last,
+/// a peer that finishes a handshake of TLS 1.3 or TLS 1.2 with the TLS
+/// library and then sends an HTTP request or an alert of version 4.3:
+/// past its first record a peer speaks TLS, so both oracles answer with
+/// an alert, unexpected_message in TLS 1.3 and protocol_version in TLS
+/// 1.2, which the library reads. The peer waits [`NOT_TLS_WAIT`] for the
+/// side to close, so a side that waits for a record that never ends shows
+/// in `Part::Answer`.
 #[test]
 fn a_peer_that_does_not_speak_tls() {
+    use oxi_ssl::tls::ProtocolVersion::{Tls12, Tls13};
     let _guard = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -2371,22 +2402,26 @@ fn a_peer_that_does_not_speak_tls() {
     let mut client = suite.clone();
     client.extend(strings(&["-groups", "x25519"]));
     let both = [Role::Client, Role::Server];
-    let peers: [(&str, &[Role], Respond); 4] = [
-        ("http-request", &both, |_| HTTP_REQUEST.to_vec()),
-        ("oversized-header", &both, |_| OVERSIZED_HEADER.to_vec()),
+    let peers: [(&str, &[Role], Peer); 4] = [
+        ("http-request", &both, Peer::Raw(|_| HTTP_REQUEST.to_vec())),
+        (
+            "oversized-header",
+            &both,
+            Peer::Raw(|_| OVERSIZED_HEADER.to_vec()),
+        ),
         (
             "clear-alert-after-server-hello",
             &[Role::Client],
-            server_hello_then_clear_alert,
+            Peer::Raw(server_hello_then_clear_alert),
         ),
         (
             "record-version-0301-after-client-hello",
             &[Role::Server],
-            |_| [client_hello(), vec![20, 3, 1, 0, 1, 1]].concat(),
+            Peer::Raw(|_| [client_hello(), vec![20, 3, 1, 0, 1, 1]].concat()),
         ),
     ];
     let mut cases = Vec::new();
-    for (name, roles, respond) in peers {
+    for (name, roles, peer) in peers {
         for &role in roles {
             let case = Case::new(
                 &format!("not-tls/{name}-to-{role:?}").to_lowercase(),
@@ -2394,7 +2429,36 @@ fn a_peer_that_does_not_speak_tls() {
                 client.clone(),
                 PING,
             );
-            cases.push((case, role, respond));
+            cases.push((case, role, peer));
+        }
+    }
+    for version in [Tls13, Tls12] {
+        let flag = match version {
+            Tls13 => "-tls1_3",
+            _ => "-tls1_2",
+        };
+        let mut options = vec![flag.to_string()];
+        options.extend(match version {
+            Tls13 => suite.clone(),
+            _ => strings(&["-cipher", "ECDHE-ECDSA-AES128-GCM-SHA256"]),
+        });
+        let mut server = identity("ed25519");
+        server.extend(options.clone());
+        let mut client = options.clone();
+        client.extend(strings(&["-groups", "x25519"]));
+        for (name, bytes) in [
+            ("http-request", HTTP_REQUEST),
+            ("version-4-alert", VERSION_4_ALERT),
+        ] {
+            for role in both {
+                let case = Case::new(
+                    &format!("not-tls/after-handshake-{name}{flag}-to-{role:?}").to_lowercase(),
+                    server.clone(),
+                    client.clone(),
+                    PING,
+                );
+                cases.push((case, role, Peer::AfterHandshake(version, bytes)));
+            }
         }
     }
     for oracle in &found {
@@ -2403,9 +2467,9 @@ fn a_peer_that_does_not_speak_tls() {
             cases: cases.iter().map(|(case, ..)| case.clone()).collect(),
             ..Tally::default()
         };
-        for (case, role, respond) in &cases {
-            let reference = not_tls(case, *role, &oracle.path, *respond, &dir);
-            let run = not_tls(case, *role, ours, *respond, &dir);
+        for (case, role, peer) in &cases {
+            let reference = not_tls(case, *role, &oracle.path, *peer, &dir);
+            let run = not_tls(case, *role, ours, *peer, &dir);
             tally.runs += 2;
             tally.compare(case, *role, oracle, &reference, &run);
             let pairing = Pairing {
@@ -2422,6 +2486,151 @@ fn a_peer_that_does_not_speak_tls() {
 /// What a peer sends, given the first record the side under test sent:
 /// a client's ClientHello, or nothing for a server.
 type Respond = fn(&[u8]) -> Vec<u8>;
+
+/// A peer that does not speak TLS, or stops speaking it.
+#[derive(Clone, Copy)]
+enum Peer {
+    /// Sends what [`Respond`] makes.
+    Raw(Respond),
+    /// Finishes a handshake of this version with the TLS library, as the
+    /// other side, then sends the bytes outside it.
+    AfterHandshake(oxi_ssl::tls::ProtocolVersion, &'static [u8]),
+}
+
+/// Takes any server certificate: the peer checks how the side answers
+/// bytes after the handshake, not who it is.
+struct AnyCertificate;
+
+impl oxi_ssl::tls::CertificateVerifier for AnyCertificate {
+    fn verify(
+        &self,
+        _end_entity: &oxi_ssl::x509::Certificate,
+        _intermediates: &[oxi_ssl::x509::Certificate],
+        _ocsp_responses: &[Option<Vec<u8>>],
+        _server_name: Option<&str>,
+        _now: oxi_ssl::tls::UnixTime,
+    ) -> Result<(), oxi_ssl::tls::Error> {
+        Ok(())
+    }
+}
+
+/// The time now, as the TLS library takes it.
+fn unix_now() -> oxi_ssl::tls::UnixTime {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    oxi_ssl::tls::UnixTime(now)
+}
+
+/// A connection of the TLS library in `role`, the other side of the side
+/// under test, of `version` alone, the cases' pinned suite and X25519: a
+/// server with their Ed25519 identity, whose signatures have one length,
+/// or a client that takes any certificate.
+fn library_peer(role: Role, version: oxi_ssl::tls::ProtocolVersion) -> oxi_ssl::tls::Connection {
+    use oxi_ssl::tls::{
+        CertifiedKey, CipherSuite, ClientConfig, Connection, ServerConfig, Tls12CipherSuite,
+    };
+    let rng = || Box::new(oxi_ssl::rand::SystemRng);
+    let suites = [CipherSuite::Aes128GcmSha256];
+    let groups = [oxi_ssl::tls::NamedGroup::X25519];
+    let tls12 = [Tls12CipherSuite::EcdheEcdsaAes128GcmSha256];
+    match role {
+        Role::Client => {
+            let read = |path: String| fs::read(&path).unwrap_or_else(|err| panic!("{path}: {err}"));
+            let certified = CertifiedKey::new(
+                vec![
+                    oxi_ssl::x509::Certificate::from_pem(&read(fixture("self/ed25519.pem")))
+                        .expect("a certificate"),
+                ],
+                oxi_ssl::pkcs::PrivateKey::from_pem(&read(fixture("self/ed25519.key")))
+                    .expect("a key"),
+            )
+            .expect("a certified key");
+            let config = ServerConfig::builder(vec![certified])
+                .protocol_versions(&[version])
+                .cipher_suites(&suites)
+                .tls12_cipher_suites(&tls12)
+                .groups(&groups)
+                .num_tickets(0)
+                .build()
+                .expect("a server");
+            Connection::server(std::sync::Arc::new(config), rng())
+        }
+        Role::Server => {
+            let config = ClientConfig::builder(std::sync::Arc::new(AnyCertificate))
+                .protocol_versions(&[version])
+                .cipher_suites(&suites)
+                .tls12_cipher_suites(&tls12)
+                .groups(&groups)
+                .key_shares(&groups)
+                .build()
+                .expect("a client");
+            Connection::client(std::sync::Arc::new(config), rng(), unix_now()).expect("a client")
+        }
+    }
+}
+
+/// Finishes `connection`'s handshake with the side at the other end of
+/// `stream`, then sends `bytes` there outside TLS, and says what that side
+/// did: the alert it sent, which `connection` reads, and whether it closed
+/// the connection within [`NOT_TLS_WAIT`].
+fn after_handshake(
+    mut stream: TcpStream,
+    mut connection: oxi_ssl::tls::Connection,
+    bytes: &[u8],
+) -> String {
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+    let mut buf = [0u8; 1 << 16];
+    let start = Instant::now();
+    while connection.is_handshaking() {
+        if stream.write_all(&connection.take_output()).is_err() {
+            return "closed the connection in the handshake\n".to_string();
+        }
+        if start.elapsed() > START {
+            return "did not finish the handshake\n".to_string();
+        }
+        match stream.read(&mut buf) {
+            Ok(0) => return "closed the connection in the handshake\n".to_string(),
+            Ok(n) => {
+                if let Err(error) = connection.receive(&buf[..n], unix_now()) {
+                    return format!("failed the handshake: {error:?}\n");
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    let _ = stream.write_all(&connection.take_output());
+    let _ = stream.write_all(bytes);
+    let mut alert = "no alert".to_string();
+    let start = Instant::now();
+    let ended = loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break "closed the connection",
+            Ok(n) => {
+                if let Err(error) = connection.receive(&buf[..n], unix_now()) {
+                    alert = match error {
+                        oxi_ssl::tls::Error::PeerAlert(description) => {
+                            format!("alert {description:?}")
+                        }
+                        other => format!("{other:?}"),
+                    };
+                }
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                if start.elapsed() > NOT_TLS_WAIT {
+                    break "kept the connection open";
+                }
+            }
+            Err(_) => break "closed the connection",
+        }
+    };
+    format!("{alert}\n{ended}\n")
+}
 
 /// A ClientHello of TLS 1.3 alone that a server of the pinned suite and an
 /// ECDSA P-256 certificate answers: TLS_AES_128_GCM_SHA256, X25519 with
@@ -2491,10 +2700,12 @@ fn server_hello_then_clear_alert(hello: &[u8]) -> Vec<u8> {
     flight
 }
 
-/// One run of `binary` in `role` against a peer that does not speak TLS,
-/// which sends what `respond` makes (of the client's first record, when
-/// `binary` is the client) and reads what comes back.
-fn not_tls(case: &Case, role: Role, binary: &Path, respond: Respond, dir: &Path) -> Run {
+/// One run of `binary` in `role` against `peer`, which sends what it sends
+/// (of the client's first record, when `binary` is the client and the
+/// peer [`Peer::Raw`]) and reads what comes back. A client against a peer
+/// that finishes the handshake keeps its stdin open until the peer is
+/// done.
+fn not_tls(case: &Case, role: Role, binary: &Path, peer: Peer, dir: &Path) -> Run {
     let mut result = Run::default();
     match role {
         Role::Server => {
@@ -2516,7 +2727,12 @@ fn not_tls(case: &Case, role: Role, binary: &Path, respond: Respond, dir: &Path)
             };
             result.answer = stream.map_or_else(
                 || "no connection\n".to_string(),
-                |stream| answer(stream, respond, false),
+                |stream| match peer {
+                    Peer::Raw(respond) => answer(stream, respond, false),
+                    Peer::AfterHandshake(version, bytes) => {
+                        after_handshake(stream, library_peer(role, version), bytes)
+                    }
+                },
             );
             let (code, out, err) = process.finish();
             result.server_code = code;
@@ -2526,21 +2742,31 @@ fn not_tls(case: &Case, role: Role, binary: &Path, respond: Respond, dir: &Path)
         Role::Client => {
             let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
             let port = listener.local_addr().expect("address").port();
+            let done = dir.join(format!("peer-done-{port}"));
+            let _ = fs::remove_file(&done);
+            let hold = matches!(peer, Peer::AfterHandshake(..)).then(|| done.clone());
             let peer = thread::spawn(move || {
                 listener.set_nonblocking(true).expect("non-blocking");
                 let start = Instant::now();
-                loop {
+                let said = loop {
                     match listener.accept() {
                         Ok((stream, _)) => {
                             stream.set_nonblocking(false).expect("blocking");
-                            break answer(stream, respond, true);
+                            break match peer {
+                                Peer::Raw(respond) => answer(stream, respond, true),
+                                Peer::AfterHandshake(version, bytes) => {
+                                    after_handshake(stream, library_peer(role, version), bytes)
+                                }
+                            };
                         }
                         Err(_) if start.elapsed() < START => {
                             thread::sleep(Duration::from_millis(20));
                         }
                         Err(_) => break "no connection\n".to_string(),
                     }
-                }
+                };
+                let _ = fs::write(&done, b"");
+                said
             });
             let client = &case.clients[0];
             let mut command = command(binary);
@@ -2549,7 +2775,7 @@ fn not_tls(case: &Case, role: Role, binary: &Path, respond: Respond, dir: &Path)
                 .args(["s_client", "-connect", &format!("127.0.0.1:{port}")])
                 .args(&client.args);
             let (code, out, err) =
-                Process::client(&mut command, client.stdin.clone(), None).finish();
+                Process::client(&mut command, client.stdin.clone(), hold).finish();
             result.answer = peer
                 .join()
                 .unwrap_or_else(|_| "peer panicked\n".to_string());
@@ -2838,6 +3064,30 @@ impl StapleFiles {
             "int.der",
             &respond(&ca, &ca_key, &int, &ca, CertStatus::Good, window, false),
         );
+        // Good statuses signed by certificates that chain to `ca` but may
+        // not sign them: for leaf16, the leaf itself, `noeku`, which `ca`
+        // issued without id-kp-OCSPSigning, and `int`, which did not issue
+        // leaf16; for `int`, `int-resp`, which `int` delegated, not `ca`.
+        for (name, signer, subject, issuer) in [
+            ("leaf-self-signed.der", "leaf16", &leaf, &ca),
+            ("noeku.der", "noeku", &leaf, &ca),
+            ("int-signed.der", "int", &leaf, &ca),
+            ("int-by-int-resp.der", "int-resp", &int, &ca),
+            ("leaf-int-by-int-resp.der", "int-resp", &leaf_int, &int),
+        ] {
+            write(
+                name,
+                &respond(
+                    &certificate(&format!("certs/{signer}.pem")),
+                    &private_key(&format!("keys/{signer}.pem")),
+                    subject,
+                    issuer,
+                    CertStatus::Good,
+                    window,
+                    true,
+                ),
+            );
+        }
         // OCSPResponse { responseStatus tryLater }, and bytes that are none.
         write("trylater.der", &[0x30, 0x03, 0x0a, 0x01, 0x03]);
         write("garbage.der", b"garbage!");
@@ -3216,6 +3466,19 @@ fn ocsp_stapling_checks() {
             staple_client(version, &["-ocsp_check_leaf"]),
             PING,
         ));
+        // Good statuses whose signer chains to `ca` but is not leaf16's
+        // responder, so only the responder's authorization refuses them.
+        // TLS 1.2's check fails before any status comes.
+        if version == "-tls1_3" {
+            for name in ["leaf-self-signed", "noeku", "int-signed"] {
+                cases.push(Case::new(
+                    &format!("staple-check/{name}{version}"),
+                    staple_server(version, &file(&format!("{name}.der"))),
+                    staple_client(version, &["-ocsp_check_leaf"]),
+                    PING,
+                ));
+            }
+        }
         // The full summary of a handshake the client ends at the
         // Certificate: the chain it refused and, in TLS 1.2, no suite.
         for name in ["good", "revoked"] {
@@ -3263,6 +3526,22 @@ fn ocsp_stapling_checks() {
         ]
         .concat();
         let leaf_second = [file("int.der"), file("leaf-int.der")].concat();
+        // `int`'s status signed by `int-resp`, a responder `int` delegated:
+        // only `ca` or its own responder may sign it.
+        let delegated_by_int = [
+            strings(&["-status_all"]),
+            file("leaf-int-by-int-resp.der"),
+            file("int-by-int-resp.der"),
+        ]
+        .concat();
+        if version == "-tls1_3" {
+            cases.push(Case::new(
+                &format!("staple-check/all-int-by-int-resp{version}"),
+                chain(&delegated_by_int),
+                staple_client(version, &["-ocsp_check_all"]),
+                PING,
+            ));
+        }
         for (name, server, client) in [
             ("all-reversed", reversed, "-status"),
             ("leaf-second", leaf_second, "-status"),

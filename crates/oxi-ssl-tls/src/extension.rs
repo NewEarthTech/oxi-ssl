@@ -608,8 +608,9 @@ pub(crate) fn write_status_request(writer: &mut Writer) {
 }
 
 /// Reads a ClientHello's `status_request` (RFC 6066 §8): whether it asks
-/// for an OCSP response. Each `ResponderID` and the request extensions
-/// must parse; a status type other than OCSP is not refused, only not
+/// for an OCSP response. Each `ResponderID` must be one in DER, and the
+/// request extensions, when there are any, DER `Extensions`, as both
+/// oracles require; a status type other than OCSP is not refused, only not
 /// answered.
 pub(crate) fn read_status_request(data: &[u8]) -> Result<bool, Error> {
     let mut reader = Reader::new(data);
@@ -618,11 +619,39 @@ pub(crate) fn read_status_request(data: &[u8]) -> Result<bool, Error> {
     }
     let mut responders = Reader::new(reader.vec16(0, 0xffff)?);
     while !responders.is_empty() {
-        responders.vec16(1, 0xffff)?;
+        read_responder_id(responders.vec16(1, 0xffff)?).map_err(|_| Error::DecodeError)?;
     }
-    reader.vec16(0, 0xffff)?;
+    let extensions = reader.vec16(0, 0xffff)?;
+    if !extensions.is_empty() {
+        read_request_extensions(extensions).map_err(|_| Error::DecodeError)?;
+    }
     reader.finish()?;
     Ok(true)
+}
+
+/// Reads `der` as one `ResponderID` (RFC 6960 §4.2.1): `[1]` Name or `[2]`
+/// KeyHash, an OCTET STRING.
+fn read_responder_id(der: &[u8]) -> Result<(), oxi_ssl_x509::Error> {
+    let mut reader = oxi_ssl_asn1::Reader::new(der);
+    if let Some(mut name) = reader.read_optional_explicit(1)? {
+        oxi_ssl_x509::Name::decode(&mut name)?;
+        name.finish()?;
+    } else {
+        let mut key_hash = reader.read_explicit(2)?;
+        key_hash.read::<oxi_ssl_asn1::OctetString<'_>>()?;
+        key_hash.finish()?;
+    }
+    Ok(reader.finish()?)
+}
+
+/// Reads `der` as an OCSP request's `Extensions` (RFC 6960 §4.4), as
+/// OpenSSL reads them: an empty list, a critical flag written out as FALSE
+/// and an identifier given twice all pass.
+fn read_request_extensions(der: &[u8]) -> Result<(), oxi_ssl_x509::Error> {
+    let mut reader = oxi_ssl_asn1::Reader::new(der);
+    // Each extension takes more than one byte.
+    oxi_ssl_x509::Extensions::decode_list(&mut reader, der.len())?;
+    Ok(reader.finish()?)
 }
 
 /// Reads a `CertificateStatus` (RFC 6066 §8): the body of TLS 1.2's
@@ -739,15 +768,67 @@ mod tests {
         assert_eq!(read_server_name(&sni), Ok(Some(&b"a.b"[..])));
     }
 
+    /// A `status_request` for OCSP with `responders`, each a vector of its
+    /// own, and `extensions`.
+    fn status_request(responders: &[&[u8]], extensions: &[u8]) -> Vec<u8> {
+        let mut list = Vec::new();
+        for responder in responders {
+            list.extend(u16::try_from(responder.len()).expect("short").to_be_bytes());
+            list.extend_from_slice(responder);
+        }
+        let mut data = alloc::vec![1];
+        data.extend(u16::try_from(list.len()).expect("short").to_be_bytes());
+        data.extend(list);
+        data.extend(
+            u16::try_from(extensions.len())
+                .expect("short")
+                .to_be_bytes(),
+        );
+        data.extend_from_slice(extensions);
+        data
+    }
+
     #[test]
     fn status_requests_and_certificate_statuses_read_strictly() {
-        assert_eq!(read_status_request(&[1, 0, 0, 0, 0]), Ok(true));
-        // One ResponderID of two bytes, and one byte of extensions.
-        assert_eq!(
-            read_status_request(&[1, 0, 4, 0, 2, 7, 7, 0, 1, 9]),
-            Ok(true)
-        );
+        // What both oracles' servers answer: a ResponderID by name or by
+        // key hash, and request extensions that are none, an empty list,
+        // or Extensions as OpenSSL reads them, with an explicit FALSE or an
+        // identifier twice.
+        let extension: &[u8] = &[0x30, 8, 6, 3, 0x55, 4, 3, 4, 1, 0];
+        let twice = [&[0x30, 20][..], extension, extension].concat();
+        let critical_false = [0x30, 13, 0x30, 11, 6, 3, 0x55, 4, 3, 1, 1, 0, 4, 1, 0];
+        for (responders, extensions) in [
+            (&[][..], &[][..]),
+            (&[], &[0x30, 0][..]),
+            (&[], &[&[0x30, 10][..], extension].concat()),
+            (&[], &twice),
+            (&[], &critical_false),
+            (&[&[0xa2, 2, 4, 0][..], &[0xa1, 2, 0x30, 0]], &[]),
+        ] {
+            let data = status_request(responders, extensions);
+            assert_eq!(read_status_request(&data), Ok(true), "{data:02x?}");
+        }
         assert_eq!(read_status_request(&[2, 0, 0]), Ok(false));
+        // What both answer with decode_error: a ResponderID or extensions
+        // that are not that DER, or have bytes after it.
+        for (responders, extensions) in [
+            (&[&[7, 7][..]][..], &[][..]),
+            (&[&[0xa2, 2, 4, 0, 0xff][..]], &[]),
+            (&[&[0xa0, 2, 4, 0][..]], &[]),
+            (&[&[0xa2, 1, 4, 0][..]], &[]),
+            (&[], &[9][..]),
+            (&[], &[0x30, 0x82, 0xff]),
+            (&[], &[0x30, 2, 0x82, 0xff]),
+            (&[], &[0x30, 0, 0, 0]),
+            (&[], &[0x30, 2, 5, 0]),
+        ] {
+            let data = status_request(responders, extensions);
+            assert_eq!(
+                read_status_request(&data),
+                Err(Error::DecodeError),
+                "{data:02x?}"
+            );
+        }
         for bad in [
             &[1, 0, 0, 0][..],
             &[1, 0, 2, 0, 0, 0, 0],
