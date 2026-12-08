@@ -4,10 +4,12 @@
 //!
 //! What both oracles send and take is the reference
 //! (docs/research/cli-ocsp.md). The server faces any client, so every read
-//! is bounded: a line holds at most [`MAX_LINE`] bytes, a request's DER at
-//! most [`MAX_REQUEST`], headers are read one line at a time and dropped,
-//! and the whole request must arrive before a deadline. Nothing a peer
-//! sends makes memory grow past those bounds.
+//! is bounded: a line holds at most [`MAX_LINE`] bytes, a request is one
+//! BER element of at most [`MAX_REQUEST`] bytes, headers are read one line
+//! at a time and dropped, and the whole request must arrive before a
+//! deadline. The client reads lines of at most [`MAX_RESPONSE_LINE`] bytes
+//! and a response of at most [`MAX_RESPONSE`]. Nothing a peer sends makes
+//! memory grow past those bounds.
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -16,6 +18,9 @@ use std::time::{Duration, Instant};
 /// The longest line the server reads, its line end included: one byte less
 /// than both oracles' 2,048, at which they refuse a line.
 pub const MAX_LINE: usize = 2047;
+/// The longest line of a response the client reads, its line end included,
+/// as both oracles: they refuse one of 8,191 bytes.
+pub const MAX_RESPONSE_LINE: usize = 8190;
 /// The most DER the client takes in a response, as both oracles: 100 KiB.
 pub const MAX_RESPONSE: usize = 102_400;
 /// The most DER the server takes in a request: 1 MiB, what
@@ -24,6 +29,9 @@ pub const MAX_REQUEST: usize = 1 << 20;
 /// How long the server waits for a whole request when `-timeout` sets no
 /// time. Both oracles wait for ever, so one silent client stops them.
 pub const REQUEST_TIME: Duration = Duration::from_secs(30);
+/// How deep the indefinite lengths of a request may nest, as deep as
+/// `oxi_ssl::ocsp` reads them.
+pub const MAX_DEPTH: usize = 32;
 /// The bytes of the response that tells a client its request was
 /// malformed: OCSPResponse { responseStatus malformedRequest }.
 pub const MALFORMED: [u8; 5] = [0x30, 0x03, 0x0a, 0x01, 0x01];
@@ -385,54 +393,87 @@ impl<R: Read> Lines<R> {
         Ok(true)
     }
 
-    /// One DER element of at most `max` bytes in all: its header read as
-    /// far as the length, then its contents. `Ok(None)` when the element
-    /// is not DER with a definite length within `max`, or the stream ends
-    /// inside it.
+    /// One element with a definite length, of at most `max` bytes in all,
+    /// as both oracles' clients read a response: its header read as far as
+    /// the length, then its contents. `Ok(None)` when the element has an
+    /// indefinite length, does not fit in `max`, or the stream ends inside
+    /// it.
     ///
     /// # Errors
     ///
     /// Any read error, a timeout among them.
     pub fn der(&mut self, max: usize) -> io::Result<Option<Vec<u8>>> {
-        let mut head = Vec::new();
-        if !self.exact(2, &mut head)? {
-            return Ok(None);
+        let mut out = Vec::new();
+        Ok(self.element(&mut out, max, 0)?.then_some(out))
+    }
+
+    /// One BER element of at most `max` bytes in all, as both oracles'
+    /// responders read a request: a definite length read as far as it
+    /// says, and an indefinite one by reading the elements it holds up to
+    /// its end-of-contents octets, nested at most [`MAX_DEPTH`] deep.
+    /// What follows the element is left unread. `Ok(None)` when the
+    /// element breaks those rules or the stream ends inside it.
+    ///
+    /// # Errors
+    ///
+    /// Any read error, a timeout among them.
+    pub fn ber(&mut self, max: usize) -> io::Result<Option<Vec<u8>>> {
+        let mut out = Vec::new();
+        Ok(self.element(&mut out, max, MAX_DEPTH)?.then_some(out))
+    }
+
+    /// Appends one element to `out`, which holds at most `max` bytes in
+    /// all, with indefinite lengths nested at most `depth` deep; whether
+    /// it read one.
+    fn element(&mut self, out: &mut Vec<u8>, max: usize, depth: usize) -> io::Result<bool> {
+        let start = out.len();
+        if start + 2 > max || !self.exact(2, out)? {
+            return Ok(false);
         }
-        let (tag, first) = (head[0], head[1]);
+        let (tag, first) = (out[start], out[start + 1]);
         if tag & 0x1f == 0x1f {
-            return Ok(None);
+            return Ok(false);
         }
         let contents = match first {
-            0x80 => return Ok(None),
+            0x80 => {
+                if tag & 0x20 == 0 || depth == 0 {
+                    return Ok(false);
+                }
+                loop {
+                    let at = out.len();
+                    if !self.element(out, max, depth - 1)? {
+                        return Ok(false);
+                    }
+                    if out[at..] == [0, 0] {
+                        return Ok(true);
+                    }
+                }
+            }
             short if short < 0x80 => usize::from(short),
             long => {
                 let count = usize::from(long & 0x7f);
-                if count > 4 || !self.exact(count, &mut head)? {
-                    return Ok(None);
+                if count > 4 || out.len() + count > max || !self.exact(count, out)? {
+                    return Ok(false);
                 }
-                head[2..]
+                out[start + 2..]
                     .iter()
                     .fold(0usize, |value, &byte| (value << 8) | usize::from(byte))
             }
         };
-        let Some(total) = head.len().checked_add(contents).filter(|&n| n <= max) else {
-            return Ok(None);
-        };
-        let mut der = Vec::with_capacity(total);
-        der.extend_from_slice(&head);
-        if !self.exact(contents, &mut der)? {
-            return Ok(None);
+        if contents > max - out.len() {
+            return Ok(false);
         }
-        Ok(Some(der))
+        self.exact(contents, out)
     }
 }
 
 /// Reads an OCSP response off an HTTP response, as both oracles accept
 /// one: a status line `HTTP/1.x 200`, headers of at most
-/// [`MAX_LINE`] bytes each among which `Content-Type` names
-/// `application/ocsp-response` (any case, parameters allowed) and any
-/// `Content-Length` matches the DER, then one DER element of at most
-/// [`MAX_RESPONSE`] bytes. What follows the element is left unread.
+/// [`MAX_RESPONSE_LINE`] bytes each, among which every `Content-Type`
+/// names `application/ocsp-response` (any case, parameters allowed), at
+/// least one does, and every `Content-Length` matches the DER; then one
+/// DER element of at most [`MAX_RESPONSE`] bytes. What follows the element
+/// is left unread.
 ///
 /// # Errors
 ///
@@ -440,7 +481,7 @@ impl<R: Read> Lines<R> {
 /// [`ClientError::Io`] for a failed or timed-out read.
 pub fn read_response(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
     let mut lines = Lines::new(stream);
-    let Line::Text(status) = lines.line(MAX_LINE)? else {
+    let Line::Text(status) = lines.line(MAX_RESPONSE_LINE)? else {
         return Err(ClientError::Malformed("status line"));
     };
     let mut words = status.splitn(3, |&byte| byte == b' ');
@@ -452,12 +493,11 @@ pub fn read_response(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
     let mut content_type = false;
     let mut length: Option<usize> = None;
     loop {
-        let Line::Text(line) = lines.line(MAX_LINE)? else {
-            return Err(ClientError::Malformed("header line"));
+        let line = match lines.line(MAX_RESPONSE_LINE)? {
+            Line::Text(line) if line.is_empty() => break,
+            Line::Text(line) => line,
+            Line::TooLong(_) | Line::End(_) => return Err(ClientError::Malformed("header line")),
         };
-        if line.is_empty() {
-            break;
-        }
         let Some(colon) = line.iter().position(|&byte| byte == b':') else {
             continue;
         };
@@ -469,14 +509,18 @@ pub fn read_response(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
                 .next()
                 .unwrap_or_default()
                 .trim_ascii();
-            content_type = media.eq_ignore_ascii_case(b"application/ocsp-response");
+            if !media.eq_ignore_ascii_case(b"application/ocsp-response") {
+                return Err(ClientError::Malformed("content type"));
+            }
+            content_type = true;
         } else if name.eq_ignore_ascii_case(b"content-length") {
-            length = std::str::from_utf8(value)
+            let given = std::str::from_utf8(value)
                 .ok()
                 .and_then(|text| text.parse().ok());
-            if length.is_none() {
+            if given.is_none() || (length.is_some() && length != given) {
                 return Err(ClientError::Malformed("content length"));
             }
+            length = given;
         }
     }
     if !content_type {
@@ -520,11 +564,12 @@ pub enum Received {
 /// Reads one request as both oracles' responders read it: a first line
 /// of `POST` or `GET` and at most [`MAX_LINE`] bytes; for `POST`, header
 /// lines read and dropped up to the blank line (any number of them, each
-/// bounded), then one DER element of at most [`MAX_REQUEST`] bytes,
+/// bounded), then one BER element of at most [`MAX_REQUEST`] bytes,
 /// whatever `Content-Length` says; for `GET`, the rest of the path after
-/// `/` read as the base64 of the DER, `%`-escapes decoded (RFC 6960
-/// appendix A.1). The deadline covers the whole request: past it, or at
-/// an end before the first line, the client gets nothing.
+/// `/` read as base64, `%`-escapes decoded (RFC 6960 appendix A.1), and
+/// the first BER element of what it decodes to. Bytes after the element
+/// are left, in both. The deadline covers the whole request: past it, or
+/// at an end before the first line, the client gets nothing.
 pub fn read_request(stream: &mut TcpStream, deadline: Instant) -> Received {
     let mut timed = Timed {
         stream,
@@ -570,18 +615,15 @@ pub fn read_request_from<R: Read>(lines: &mut Lines<R>) -> io::Result<Received> 
         return Ok(malformed(Some(first), vec![why]));
     }
     loop {
-        match lines.line(MAX_LINE)? {
+        let why: &[u8] = match lines.line(MAX_LINE)? {
             Line::Text(line) if line.is_empty() => break,
-            Line::Text(_) => {}
-            Line::End(_) | Line::TooLong(_) => {
-                return Ok(malformed(
-                    Some(first),
-                    vec![b"error parsing HTTP header: missing end of line".to_vec()],
-                ));
-            }
-        }
+            Line::Text(_) => continue,
+            Line::End(partial) if partial.is_empty() => b"error reading HTTP header",
+            Line::End(_) | Line::TooLong(_) => b"error parsing HTTP header: missing end of line",
+        };
+        return Ok(malformed(Some(first), vec![why.to_vec()]));
     }
-    Ok(match lines.der(MAX_REQUEST)? {
+    Ok(match lines.ber(MAX_REQUEST)? {
         Some(der) => Received::Request {
             first_line: first,
             der,
@@ -623,7 +665,9 @@ fn get(first_line: Vec<u8>, rest: &[u8]) -> Received {
         why.extend_from_slice(encoded);
         return malformed(Some(first_line), vec![why]);
     };
-    match decode_base64(&base64).filter(|der| der.len() <= MAX_REQUEST) {
+    let element = decode_base64(&base64)
+        .and_then(|bytes| Lines::new(bytes.as_slice()).ber(MAX_REQUEST).ok().flatten());
+    match element {
         Some(der) => Received::Request { first_line, der },
         None => malformed(
             Some(first_line),
@@ -682,7 +726,13 @@ pub fn response_message(prefix: Option<&str>, der: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, Lines, MAX_LINE, Received, Url, read_request_from, read_response};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::{
+        ClientError, Line, Lines, MAX_LINE, MAX_RESPONSE_LINE, Received, Url, read_request_from,
+        read_response,
+    };
 
     fn url(text: &str) -> Option<(bool, String, u16, String)> {
         Url::parse(text.as_bytes()).map(|url| (url.tls, url.host, url.port, url.path))
@@ -790,10 +840,82 @@ mod tests {
             vec![b"invalid GET request -- bad URL encoding: %%%%".to_vec()]
         );
         assert_eq!(
-            why(b"POST / HTTP/1.0\r\n\r\n\x30\x80\x00\x00").0,
+            why(b"POST / HTTP/1.0\r\n\r\n\x30\x80\x02\x01\x05").0,
             vec![b"error parsing DER-encoded request content".to_vec()]
         );
         assert_eq!(received(b""), Received::Nothing);
+        // A header line the stream ends before is an error reading it; one
+        // it ends inside has no line end.
+        for (ended, said) in [
+            (
+                &b"POST / HTTP/1.0\r\n"[..],
+                &b"error reading HTTP header"[..],
+            ),
+            (b"POST / HTTP/1.0\r\nX: y\r\n", b"error reading HTTP header"),
+            (
+                b"POST / HTTP/1.0\r\nX: y\r",
+                b"error parsing HTTP header: missing end of line",
+            ),
+        ] {
+            assert_eq!(why(ended).0, vec![said.to_vec()]);
+        }
+    }
+
+    /// The reference request of these tests: `SEQUENCE { INTEGER 5 }`.
+    const ELEMENT: &[u8] = b"\x30\x03\x02\x01\x05";
+
+    fn posted(body: &[u8]) -> Option<Vec<u8>> {
+        match received(&[b"POST / HTTP/1.0\r\n\r\n".as_slice(), body].concat()) {
+            Received::Request { der, .. } => Some(der),
+            _ => None,
+        }
+    }
+
+    /// Both oracles answer a request whose lengths are indefinite, nested
+    /// or not, and leave what follows it.
+    #[test]
+    fn a_post_reads_one_ber_element_and_leaves_the_rest() {
+        let indefinite = b"\x30\x80\x02\x01\x05\x00\x00";
+        assert_eq!(
+            posted(&[indefinite.as_slice(), b"JUNK"].concat()).as_deref(),
+            Some(&indefinite[..])
+        );
+        let nested = b"\x30\x80\x30\x80\x02\x01\x05\x00\x00\x00\x00";
+        assert_eq!(posted(nested).as_deref(), Some(&nested[..]));
+        let long_form = b"\x30\x82\x00\x03\x02\x01\x05";
+        assert_eq!(posted(long_form).as_deref(), Some(&long_form[..]));
+        // Unterminated, primitive, or nested past the depth the library
+        // reads.
+        assert_eq!(posted(b"\x30\x80\x02\x01\x05"), None);
+        assert_eq!(posted(b"\x04\x80\x00\x00"), None);
+        let deep = [[0x30, 0x80].repeat(33), vec![0; 66]].concat();
+        assert_eq!(posted(&deep), None);
+        let deepest = [[0x30, 0x80].repeat(32), vec![0; 64]].concat();
+        assert_eq!(posted(&deepest).as_deref(), Some(&deepest[..]));
+    }
+
+    #[test]
+    fn a_get_takes_the_first_element_of_what_it_decodes() {
+        let encoded = |bytes: &[u8]| oxi_ssl::pem::base64::encode(bytes).replace('=', "%3D");
+        for (sent, read) in [
+            ([ELEMENT, b"\x00\x00"].concat(), ELEMENT),
+            ([ELEMENT, b"xyz"].concat(), ELEMENT),
+            (
+                b"\x30\x80\x02\x01\x05\x00\x00".to_vec(),
+                b"\x30\x80\x02\x01\x05\x00\x00",
+            ),
+        ] {
+            let request = format!("GET /{} HTTP/1.0\r\n\r\n", encoded(&sent));
+            assert!(
+                matches!(received(request.as_bytes()), Received::Request { der, .. } if der == read),
+                "{request}"
+            );
+        }
+        let truncated = format!("GET /{} HTTP/1.0\r\n\r\n", encoded(&ELEMENT[..4]));
+        assert!(matches!(
+            received(truncated.as_bytes()),
+            Received::Malformed { .. }
+        ));
     }
 
     #[test]
@@ -843,6 +965,92 @@ mod tests {
                 .ok(),
             Some(None)
         );
+    }
+
+    /// [`read_response`] on `bytes`, on a thread of its own, so that a
+    /// reader that never ends fails the test rather than hanging it.
+    fn response(bytes: Vec<u8>) -> Result<Vec<u8>, ClientError> {
+        let (sender, outcome) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(read_response(&mut bytes.as_slice()));
+        });
+        outcome
+            .recv_timeout(Duration::from_secs(60))
+            .expect("read_response returns")
+    }
+
+    const HEAD: &[u8] = b"HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\n";
+
+    /// Both oracles take a response line of 8,190 bytes, its line end
+    /// included, and refuse one of 8,191, status line or header.
+    #[test]
+    fn response_lines_of_8190_bytes_fit() {
+        let header = |length: usize| {
+            let line = [b"X: ".as_slice(), &vec![b'a'; length - 5], b"\r\n"].concat();
+            assert_eq!(line.len(), length);
+            response([HEAD, &line, b"\r\n", ELEMENT].concat())
+        };
+        assert_eq!(header(MAX_RESPONSE_LINE), Ok(ELEMENT.to_vec()));
+        assert!(header(MAX_RESPONSE_LINE + 1).is_err());
+        let status = |length: usize| {
+            let line = [
+                b"HTTP/1.0 200 ".as_slice(),
+                &vec![b'O'; length - 15],
+                b"\r\n",
+            ]
+            .concat();
+            assert_eq!(line.len(), length);
+            response([&line, &HEAD[17..], b"\r\n", ELEMENT].concat())
+        };
+        assert_eq!(status(MAX_RESPONSE_LINE), Ok(ELEMENT.to_vec()));
+        assert!(status(MAX_RESPONSE_LINE + 1).is_err());
+    }
+
+    /// Headers the stream ends in or after are refused, as both oracles
+    /// refuse them, and the reader stops there.
+    #[test]
+    fn a_response_that_ends_in_its_headers_is_refused() {
+        assert_eq!(
+            response(b"HTTP/1.0 200 OK".to_vec()),
+            Err(ClientError::Malformed("status line"))
+        );
+        for ended in [
+            HEAD.to_vec(),
+            [HEAD, b"X: y"].concat(),
+            [HEAD, b"X: y\r\n"].concat(),
+        ] {
+            assert_eq!(
+                response(ended.clone()),
+                Err(ClientError::Malformed("header line")),
+                "{ended:?}"
+            );
+        }
+    }
+
+    /// Both oracles check each `Content-Type` and `Content-Length` they
+    /// meet: one of each that disagrees refuses the response, whichever
+    /// comes first.
+    #[test]
+    fn every_content_type_and_length_must_agree() {
+        let with = |headers: &[&str]| {
+            let mut head = b"HTTP/1.0 200 OK\r\n".to_vec();
+            for header in headers {
+                head.extend_from_slice(header.as_bytes());
+                head.extend_from_slice(b"\r\n");
+            }
+            response([&head, b"\r\n".as_slice(), ELEMENT].concat())
+        };
+        let (right, wrong) = (
+            "Content-Type: application/ocsp-response",
+            "Content-Type: text/plain",
+        );
+        assert!(with(&[right, right]).is_ok());
+        assert!(with(&[right, wrong]).is_err());
+        assert!(with(&[wrong, right]).is_err());
+        let (five, six) = ("Content-Length: 5", "Content-Length: 6");
+        assert!(with(&[right, five, five]).is_ok());
+        assert!(with(&[right, five, six]).is_err());
+        assert!(with(&[right, six, five]).is_err());
     }
 
     #[test]

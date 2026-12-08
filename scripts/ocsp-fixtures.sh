@@ -10,7 +10,11 @@
 #                    serial 0x10 valid, 0x11 revoked for keyCompromise,
 #                    0x20 to 0x2d revoked for each reason the index knows,
 #                    with an invalidity date and without a reason, 0x50
-#                    expired (left out of responses), 0x12 absent (unknown)
+#                    expired (left out of responses), 0x12 absent (unknown);
+#                    index-edges.txt, revocations 0x70 to 0x76 the oracles
+#                    read in ways no other index line shows: dates with a
+#                    zone offset, hold instructions, and a keyTime or
+#                    holdInstruction without its value
 #   certs/           ca.pem (an Ed25519 root), ca2.pem (another root),
 #                    int.pem (an Ed25519 intermediate under ca.pem),
 #                    leaf16/17/18.pem (serials 0x10 to 0x12, issued by
@@ -22,9 +26,13 @@
 #                    id-pkix-ocsp-nocheck), other.pem (OCSPSigning, issued
 #                    by ca2.pem), int-resp.pem (OCSPSigning, issued by
 #                    int.pem), twin.pem (ca.pem's key under another
-#                    name, issued by ca.pem), ca2-trusted.pem and ca2-any.pem (ca2.pem as
+#                    name, issued by ca.pem), int-twin.pem (int.pem's name
+#                    under another key, issued by ca.pem) and
+#                    int-twin-deleg.pem (OCSPSigning, issued by
+#                    int-twin.pem), ca2-trusted.pem and ca2-any.pem (ca2.pem as
 #                    a TRUSTED CERTIFICATE trusted for OCSPSigning, and for
-#                    anyExtendedKeyUsage), int-nocheck.pem (OCSPSigning and
+#                    anyExtendedKeyUsage), ca2-rejected.pem (trusted for
+#                    OCSPSigning and rejected for it), int-nocheck.pem (OCSPSigning and
 #                    nocheck, issued by int.pem), ca-crl.pem and
 #                    int-crl.pem (empty CRLs), ca-crl-revoked.pem
 #                    (revoking resp-ED25519.pem and nocheck.pem), and the
@@ -32,10 +40,13 @@
 #   keys/            the private keys of ca.pem, int.pem and every
 #                    responder, test keys only
 #   requests/        `ocsp -reqout` requests: one certificate with and
-#                    without a nonce, three certificates, `-serial`, SHA-256
-#                    and SHA-512 CertIDs, two issuers, signed with and
-#                    without certificates and with `-sign_other`; each with
-#                    its `-req_text` output (.txt)
+#                    without a nonce, three certificates, `-serial`, SHA-256,
+#                    SHA-512, MD5, RIPEMD-160 and BLAKE2 CertIDs, two
+#                    issuers, signed with and without certificates and with
+#                    `-sign_other`; and requests the Python below writes: a
+#                    CertID under a hash no oracle knows, alone and after a
+#                    SHA-1 one, an empty request list, and an empty nonce;
+#                    each with its `-req_text` output (.txt)
 #   responses/       `ocsp -index` responses: signed by ca.pem by name and
 #                    by key hash, by each responder above, with `-rother`,
 #                    `-resp_no_certs`, `-rcid sha256`, `-ndays`, for the
@@ -49,8 +60,11 @@
 #                    responses/ca.der and signs again with `pkeyutl -rawin`
 #                    and ca.pem's key: fixed thisUpdate and nextUpdate
 #                    times, a changed serial, a changed signature, BER
-#                    encodings, and extensions written out of DER; each
-#                    with its `-resp_text` output (.txt)
+#                    encodings, extensions written out of DER, two answers
+#                    for one certificate in either order, the responder's
+#                    name in another case and string type, and successful
+#                    responses whose basic response does not read or is of
+#                    another type; each with its `-resp_text` output (.txt)
 #   verdicts.tsv     one line per `openssl ocsp -respin` run, tab-separated:
 #                    the response, the arguments (paths relative to ocsp/),
 #                    the exit status, and what the oracle printed on
@@ -164,6 +178,18 @@ index=$top/inputs/index.txt
 } > "$index"
 log "$index" "an openssl ca index, written by the script (see the header of scripts/ocsp-fixtures.sh)"
 
+edges=$top/inputs/index-edges.txt
+{
+  i=112
+  for r in 260301000000+0100,keyCompromise 2603010000-0130 260301000000Z,holdInstruction,1.2.3.4 \
+    260301000000Z,holdInstruction,holdInstructionReject 260301000000Z,keyTime 260301000000Z,holdInstruction \
+    491231230000-0200,superseded; do
+    printf 'R\t360101000000Z\t%s\t%X\tunknown\t/CN=e%d\n' "$r" "$i" "$i"
+    i=$((i + 1))
+  done
+} > "$edges"
+log "$edges" "an openssl ca index of revocations at its edges, written by the script (see the header of scripts/ocsp-fixtures.sh)"
+
 # --- Keys and certificates ----------------------------------------------------
 # key ALG START: k=<PKCS#8 PEM> from fixed bytes, or a new RSA key.
 key() {
@@ -210,14 +236,15 @@ key() {
 }
 
 declare -A keyof
-# cert NAME ALG START ISSUER SECTION SERIAL: certs/NAME.pem, ISSUER - for
-# self-signed, its key copied to keys/NAME.pem. Every issuer here is
-# Ed25519, which signs deterministically.
+# cert NAME ALG START ISSUER SECTION SERIAL [SUBJECT]: certs/NAME.pem,
+# named /CN=NAME unless SUBJECT says, ISSUER - for self-signed, its key
+# copied to keys/NAME.pem. Every issuer here is Ed25519, which signs
+# deterministically.
 cert() {
-  local name=$1 alg=$2 start=$3 issuer=$4 section=$5 serial=$6
+  local name=$1 alg=$2 start=$3 issuer=$4 section=$5 serial=$6 subject=${7:-/CN=$1}
   key "$alg" "$start"
   local f=$top/certs/$name.pem
-  local common=(-set_serial "$serial" -set_subject "/CN=$name" -not_before "$nb" -not_after "$na"
+  local common=(-set_serial "$serial" -set_subject "$subject" -not_before "$nb" -not_after "$na"
     -extfile "$cnf" -extensions "$section" -out "$f")
   if [ "$issuer" = - ]; then
     o x509 -new -key "$k" "${common[@]}"
@@ -226,7 +253,7 @@ cert() {
   fi
   keyof[$name]=$k
   cp "$k" "$top/keys/$name.pem"
-  log "$f" "openssl x509 -new -set_subject /CN=$name -set_serial $serial -not_before $nb -not_after $na -extensions $section$( [ "$issuer" = - ] && echo " (self-signed)" || echo " -CA certs/$issuer.pem")"
+  log "$f" "openssl x509 -new -set_subject $subject -set_serial $serial -not_before $nb -not_after $na -extensions $section$( [ "$issuer" = - ] && echo " (self-signed)" || echo " -CA certs/$issuer.pem")"
   log "$top/keys/$name.pem" "the private key of certs/$name.pem: $(cat "${k%.pem}.txt")"
 }
 
@@ -244,6 +271,8 @@ cert other ED25519 5 ca2 ocsp 0x63
 cert int-resp ED25519 5 int ocsp 0x64
 cert int-nocheck ED25519 5 int nocheck 0x65
 cert twin ED25519 1 ca leaf 0x66
+cert int-twin ED25519 6 ca ca 0x67 /CN=int
+cert int-twin-deleg ED25519 5 int-twin ocsp 0x68
 
 families=(RSA RSA-PSS P-256 P-384 P-521 ED25519 ED448 ML-DSA-44 ML-DSA-65 ML-DSA-87
   SLH-DSA-SHA2-128s SLH-DSA-SHA2-128f SLH-DSA-SHA2-192s SLH-DSA-SHA2-192f SLH-DSA-SHA2-256s SLH-DSA-SHA2-256f
@@ -258,6 +287,8 @@ o x509 -in "$top/certs/ca2.pem" -addtrust OCSPSigning -out "$top/certs/ca2-trust
 log "$top/certs/ca2-trusted.pem" "openssl x509 -in certs/ca2.pem -addtrust OCSPSigning"
 o x509 -in "$top/certs/ca2.pem" -addtrust anyExtendedKeyUsage -out "$top/certs/ca2-any.pem"
 log "$top/certs/ca2-any.pem" "openssl x509 -in certs/ca2.pem -addtrust anyExtendedKeyUsage"
+o x509 -in "$top/certs/ca2.pem" -addtrust OCSPSigning -addreject OCSPSigning -out "$top/certs/ca2-rejected.pem"
+log "$top/certs/ca2-rejected.pem" "openssl x509 -in certs/ca2.pem -addtrust OCSPSigning -addreject OCSPSigning"
 
 cat "$top/certs/int-resp.pem" "$top/certs/int.pem" > "$top/certs/int-chain.pem"
 log "$top/certs/int-chain.pem" "certs/int-resp.pem then certs/int.pem"
@@ -310,6 +341,9 @@ for s in 16 17 18 $(seq 32 45) 80; do serials+=(-serial "$s"); done
 request all -issuer "$c/ca.pem" "${serials[@]}" -no_nonce
 request sha256 -sha256 -issuer "$c/ca.pem" -cert "$c/leaf16.pem" -cert "$c/leaf17.pem"
 request sha512 -sha512 -issuer "$c/ca.pem" -cert "$c/leaf16.pem"
+for d in md5 ripemd160 blake2b512 blake2s256; do
+  request "$d" "-$d" -issuer "$c/ca.pem" -cert "$c/leaf16.pem" -no_nonce
+done
 request mixed -issuer "$c/ca.pem" -cert "$c/leaf16.pem" -issuer "$c/int.pem" -cert "$c/leaf-int.pem" -no_nonce
 request int -issuer "$c/int.pem" -cert "$c/leaf-int.pem" -no_nonce
 request expired -issuer "$c/ca.pem" -serial 80 -no_nonce
@@ -317,6 +351,58 @@ request signed -issuer "$c/ca.pem" -cert "$c/leaf16.pem" -signer "$c/leaf17.pem"
 request signed-nocerts -issuer "$c/ca.pem" -cert "$c/leaf16.pem" -signer "$c/leaf17.pem" -signkey "$top/keys/leaf17.pem" -no_certs -no_nonce
 request signed-other -issuer "$c/ca.pem" -cert "$c/leaf16.pem" -signer "$c/leaf17.pem" -signkey "$top/keys/leaf17.pem" -sign_other "$c/ca.pem"
 request signed-p256 -issuer "$c/ca.pem" -cert "$c/leaf16.pem" -signer "$c/resp-P-256.pem" -signkey "$top/keys/resp-P-256.pem" -no_nonce
+
+# Requests no oracle writes: a CertID under the hash 1.2.3.4, alone and
+# after a SHA-1 one, an empty request list, and a nonce with an empty value.
+python3 -I - "$top/requests/no-nonce.der" "$top/requests" <<'PY' >> manifest.tsv
+import sys
+src, outdir = sys.argv[1:]
+
+def length(n):
+    if n < 0x80:
+        return bytes([n])
+    s = n.to_bytes((n.bit_length() + 7) // 8, 'big')
+    return bytes([0x80 | len(s)]) + s
+
+def tlv(tag, body):
+    return bytes([tag]) + length(len(body)) + body
+
+def body(el):
+    i = 1
+    first = el[i]; i += 1
+    n = first
+    if first & 0x80:
+        n = int.from_bytes(el[i:i + (first & 0x7f)], 'big'); i += first & 0x7f
+    return el[i:i + n]
+
+def kids(b):
+    out, i = [], 0
+    while i < len(b):
+        first = b[i + 1]; j = i + 2; n = first
+        if first & 0x80:
+            n = int.from_bytes(b[j:j + (first & 0x7f)], 'big'); j += first & 0x7f
+        out.append(b[i:j + n]); i = j + n
+    return out
+
+base = open(src, 'rb').read()
+single = kids(body(kids(body(kids(body(base))[0]))[0]))[0]
+cid = kids(body(single))[0]
+parts = kids(body(cid))
+unknown = tlv(0x30, tlv(0x30, tlv(0x30, b'\x06\x03\x2a\x03\x04\x05\x00') + b''.join(parts[1:])))
+nonce = tlv(0xa2, tlv(0x30, tlv(0x30, b'\x06\x09\x2b\x06\x01\x05\x05\x07\x30\x01\x02' + tlv(0x04, b''))))
+def write(name, requests, note, extensions=b''):
+    with open(f'{outdir}/{name}.der', 'wb') as f:
+        f.write(tlv(0x30, tlv(0x30, tlv(0x30, b''.join(requests)) + extensions)))
+    print(f'{outdir}/{name}.der\trequests/no-nonce.der (leaf16) with {note}, written by the script')
+write('unknown-hash', [unknown], 'its CertID labeled with the hash 1.2.3.4')
+write('sha1-unknown-hash', [single, unknown], 'a second CertID labeled with the hash 1.2.3.4')
+write('empty', [], 'an empty request list')
+write('empty-nonce', [single], 'a nonce extension whose value is empty', extensions=nonce)
+PY
+for r in unknown-hash sha1-unknown-hash empty empty-nonce; do
+  o ocsp -reqin "$top/requests/$r.der" -req_text > "$top/requests/$r.txt"
+  log "$top/requests/$r.txt" "openssl ocsp -reqin requests/$r.der -req_text"
+done
 
 # --- Responses ----------------------------------------------------------------
 # respond NAME REQUEST SIGNER ARGS...: responses/NAME.der from -index and
@@ -363,6 +449,15 @@ o ocsp -index "$index" -CA "$c/int.pem" -rsigner "$c/int-nocheck.pem" -rkey "$to
 o ocsp -respin "$top/responses/int-nocheck.der" -resp_text -noverify > "$top/responses/int-nocheck.txt"
 log "$top/responses/int-nocheck.der" "openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-nocheck.pem -rkey keys/int-nocheck.pem -reqin requests/int.der -rother certs/int.pem"
 log "$top/responses/int-nocheck.txt" "openssl ocsp -respin responses/int-nocheck.der -resp_text -noverify"
+for twin in int-twin int-twin-deleg; do
+  other=()
+  if [ "$twin" = int-twin-deleg ]; then other=(-rother "$c/int-twin.pem"); fi
+  o ocsp -index "$index" -CA "$c/int.pem" -rsigner "$c/$twin.pem" -rkey "$top/keys/$twin.pem" \
+    -reqin "$top/requests/int.der" -respout "$top/responses/$twin.der" "${other[@]}" > /dev/null
+  o ocsp -respin "$top/responses/$twin.der" -resp_text -noverify > "$top/responses/$twin.txt"
+  log "$top/responses/$twin.der" "openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/$twin.pem -rkey keys/$twin.pem -reqin requests/int.der ${other[*]//$top\//}"
+  log "$top/responses/$twin.txt" "openssl ocsp -respin responses/$twin.der -resp_text -noverify"
+done
 o ocsp -index "$index" -CA "$c/int.pem" -rsigner "$c/int-resp.pem" -rkey "$top/keys/int-resp.pem" \
   -reqin "$top/requests/int.der" -respout "$top/responses/int-resp-nocerts.der" -resp_no_certs > /dev/null
 o ocsp -respin "$top/responses/int-resp-nocerts.der" -resp_text -noverify > "$top/responses/int-resp-nocerts.txt"
@@ -492,6 +587,20 @@ resigned('nonce-twice', singles, 'two nonce extensions', extra=tlv(0xa1, tlv(0x3
          tlv(0x30, b'\x06\x09\x2b\x06\x01\x05\x05\x07\x30\x01\x02' + tlv(0x04, tlv(0x04, b'A' * 16))) * 2)))
 resigned('single-extension', [single(0, exts=tlv(0x30, b'\x06\x03\x55\x1d\x18' + tlv(0x04, gt('20260201000000Z'))))] + rest,
          'an invalidity date singleExtension on leaf16')
+revoked16 = single(1, cid=cid)
+resigned('duplicate-good-revoked', [singles[0], revoked16] + rest, 'leaf16 answered good, then revoked')
+resigned('duplicate-revoked-good', [revoked16, singles[0]] + rest, 'leaf16 answered revoked, then good')
+other_case = tlv(0x30, tlv(0x31, tlv(0x30, b'\x06\x03\x55\x04\x03' + tlv(0x13, b'CA'))))
+resigned('responder-name-other-form', singles, 'the responder named CN=CA in a PrintableString, where ca.pem is CN=ca in a UTF8String',
+         rid_el=tlv(0xa1, other_case))
+padded = tlv(0x30, b''.join(c[:3]) + tlv(0x02, b'\x00\x10'))
+resigned('padded-serial', [single(0, cid=padded)] + rest, "leaf16's serial number written with a padding octet, so the basic response does not read")
+with open(f'{outdir}/basic-not-der.der', 'wb') as f:
+    f.write(tlv(0x30, status + tlv(0xa0, tlv(0x30, oid + tlv(0x04, b'\x30\x03\x02\x01\x05')))))
+print(f'{outdir}/basic-not-der.der\ta successful OCSPResponse whose basic response bytes are an INTEGER in a SEQUENCE')
+with open(f'{outdir}/other-type.der', 'wb') as f:
+    f.write(tlv(0x30, status + tlv(0xa0, tlv(0x30, b'\x06\x03\x2a\x03\x04' + tlv(0x04, b'xyz')))))
+print(f'{outdir}/other-type.der\ta successful OCSPResponse of the response type 1.2.3.4')
 
 t = tbs_of(singles)
 write('bad-signature', response(t, sig_bytes=sign(t)[:-1] + bytes([sign(t)[-1] ^ 1])), 'the last signature byte changed')
@@ -607,6 +716,7 @@ verify responses/other.der -CAfile certs/ca.pem -CAfile certs/ca2.pem "${ids[@]}
 verify responses/other.der -CAfile certs/ca2-trusted.pem "${ids[@]}"
 verify responses/other.der -CAfile certs/ca2-any.pem "${ids[@]}"
 verify responses/other.der -CAfile certs/ca2-trusted.pem -no_explicit "${ids[@]}"
+verify responses/other.der -CAfile certs/ca2-rejected.pem "${ids[@]}"
 verify responses/deleg.der -CAfile certs/ca.pem -crl_check "${ids[@]}"
 verify responses/nocheck.der -CAfile certs/ca.pem -crl_check "${ids[@]}"
 verify responses/nocheck.der -CAfile certs/ca.pem -crl_check_all "${ids[@]}"
@@ -622,6 +732,10 @@ verify responses/int-nocheck.der -CAfile certs/ca.pem -crl_check "${iids[@]}"
 verify responses/int-resp.der -CAfile certs/ca-int-bundle.pem -crl_check_all "${iids[@]}"
 verify responses/int-resp.der -CAfile certs/ca-bundle.pem -crl_check_all "${iids[@]}"
 verify responses/int-resp.der -CAfile certs/ca-bundle.pem -crl_check "${iids[@]}"
+for twin in int-twin int-twin-deleg; do
+  verify "responses/$twin.der" -CAfile certs/ca.pem "${iids[@]}"
+  verify "responses/$twin.der" -CAfile certs/ca.pem -no_cert_checks "${iids[@]}"
+done
 verify crafted/bad-signature.der -CAfile certs/ca2.pem "${ids[@]}"
 verify crafted/bad-signature.der -CAfile certs/ca.pem -no_signature_verify "${ids[@]}"
 verify responses/expired.der -CAfile certs/ca.pem -issuer certs/ca.pem -serial 80 -no_nonce

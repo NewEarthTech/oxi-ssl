@@ -206,8 +206,11 @@ fn response(singles: usize, certificates: usize, extensions: usize, padding: usi
 #[test]
 fn each_limit_refuses_one_past_it_and_the_largest_inside_is_timed() {
     let limits = Limits::default();
+    // A limit on the response bytes holds when the basic response is read,
+    // which is when both oracles read it.
     let report = |what: &str, input: &[u8], expect: Result<(), Error>| {
-        let result = OcspResponse::from_der(input).map(|_| ());
+        let result =
+            OcspResponse::from_der(input).and_then(|response| response.basic().map(|_| ()));
         assert_eq!(result, expect, "{what}");
         let time = fastest(|| {
             let _ = OcspResponse::from_der(input);

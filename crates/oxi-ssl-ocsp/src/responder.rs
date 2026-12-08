@@ -15,8 +15,8 @@ use oxi_ssl_x509::{
 use crate::response::{encode_responder_id, encode_single};
 use crate::signature;
 use crate::{
-    BasicResponse, CertStatus, Error, OcspRequest, OcspResponse, ResponderId, SingleResponse,
-    default_signature_algorithm, ext,
+    BasicResponse, CertId, CertStatus, Error, OcspRequest, OcspResponse, ResponderId,
+    ResponseStatus, SingleResponse, default_signature_algorithm, ext,
 };
 use oxi_ssl_x509::Randomness;
 
@@ -154,6 +154,12 @@ pub trait StatusSource {
 /// matches is `unknown`. The response copies the request's nonce, names
 /// the responder by subject (or by key hash), carries the responder's
 /// certificate, and uses one time for producedAt and every thisUpdate.
+///
+/// As both oracles answer, a request that asks about no certificate gets
+/// `malformedRequest`, and one with a CertID under a hash algorithm
+/// oxi-ssl cannot compute gets no response at all
+/// ([`Error::UnsupportedDigest`]), where the oracles answer
+/// `internalError`.
 #[derive(Clone, Debug)]
 pub struct Responder<'a> {
     cas: &'a [Certificate],
@@ -244,11 +250,14 @@ impl<'a> Responder<'a> {
     }
 
     /// The response to `request` at time `now`, signed with fresh
-    /// randomness from `rng`.
+    /// randomness from `rng`: `malformedRequest` for a request that asks
+    /// about no certificate.
     ///
     /// # Errors
     ///
-    /// The errors of [`BasicResponseBuilder::sign`].
+    /// [`Error::UnsupportedDigest`] for a CertID whose hash algorithm
+    /// oxi-ssl cannot compute, and the errors of
+    /// [`BasicResponseBuilder::sign`].
     pub fn respond(
         &self,
         request: &OcspRequest,
@@ -256,24 +265,37 @@ impl<'a> Responder<'a> {
         now: DateTime,
         rng: &mut dyn Rng,
     ) -> Result<OcspResponse, Error> {
-        let builder = self.builder(request, source, now)?;
-        let basic = builder.sign(self.key, &self.algorithm, rng)?;
-        Ok(OcspResponse::successful(self.finish(basic)?))
+        self.answer(request, source, now, Randomness::Drawn(rng))
     }
 
     /// [`Responder::respond`] signed with the deterministic variants.
     ///
     /// # Errors
     ///
-    /// The errors of [`BasicResponseBuilder::sign_deterministic`].
+    /// [`Error::UnsupportedDigest`] as for [`Responder::respond`], and the
+    /// errors of [`BasicResponseBuilder::sign_deterministic`].
     pub fn respond_deterministic(
         &self,
         request: &OcspRequest,
         source: &dyn StatusSource,
         now: DateTime,
     ) -> Result<OcspResponse, Error> {
+        self.answer(request, source, now, Randomness::Deterministic)
+    }
+
+    /// The response to `request`, signed with `randomness`.
+    fn answer(
+        &self,
+        request: &OcspRequest,
+        source: &dyn StatusSource,
+        now: DateTime,
+        randomness: Randomness<'_>,
+    ) -> Result<OcspResponse, Error> {
+        if request.requests().is_empty() {
+            return OcspResponse::error(ResponseStatus::MalformedRequest);
+        }
         let builder = self.builder(request, source, now)?;
-        let basic = builder.sign_deterministic(self.key, &self.algorithm)?;
+        let basic = builder.sign_with(self.key, &self.algorithm, randomness)?;
         Ok(OcspResponse::successful(self.finish(basic)?))
     }
 
@@ -307,11 +329,7 @@ impl<'a> Responder<'a> {
         let mut builder =
             BasicResponseBuilder::new(ResponderId::of(self.signer, self.by_key)?, now);
         for id in request.cert_ids() {
-            let ca = self
-                .cas
-                .iter()
-                .find(|ca| id.is_issued_by(ca).unwrap_or(false));
-            let (cert_id, answer) = match ca {
+            let (cert_id, answer) = match issuer_of(self.cas, id)? {
                 Some(ca) => {
                     let Some(answer) = source.status(ca, id.serial_number()) else {
                         continue;
@@ -342,6 +360,22 @@ impl<'a> Responder<'a> {
         }
         Ok(builder)
     }
+}
+
+/// The CA among `cas` that issued the certificate `id` names, if one did.
+///
+/// # Errors
+///
+/// The errors of [`CertId::is_issued_by`], whether or not there is a CA to
+/// hash: a hash algorithm oxi-ssl cannot compute among them.
+fn issuer_of<'c>(cas: &'c [Certificate], id: &CertId) -> Result<Option<&'c Certificate>, Error> {
+    id.digest().ok_or(Error::UnsupportedDigest)?;
+    for ca in cas {
+        if id.is_issued_by(ca)? {
+            return Ok(Some(ca));
+        }
+    }
+    Ok(None)
 }
 
 /// `time` plus `seconds`.

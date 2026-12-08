@@ -96,7 +96,7 @@ pub fn certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certifica
 
 /// The `-passin` passphrase, if any, or the exit code after the oracle's
 /// message.
-fn passphrase(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<Vec<u8>>, Stop> {
+fn passphrase(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<pass::Passphrase>, Stop> {
     let passphrases = pass::fetch(
         request.flavor.name(),
         request.passin,
@@ -105,7 +105,7 @@ fn passphrase(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<Vec<u8>>,
         io,
     )
     .map_err(|_| Stop(2))?;
-    Ok(passphrases.input.map(|p| p.as_slice().to_vec()))
+    Ok(passphrases.input)
 }
 
 /// A private key, which the oracle names "signing key" in its messages
@@ -120,7 +120,7 @@ pub fn private_key(
         path: Some(file),
         format: request.keyform,
         description: Some("signing key"),
-        passphrase: passphrase.as_deref(),
+        passphrase: passphrase.as_deref().map(Vec::as_slice),
     };
     source
         .private_key(&KeyCodecs::default(), io)

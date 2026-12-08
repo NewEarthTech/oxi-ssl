@@ -6,9 +6,10 @@
 //! Offline, each command line runs under the oracle and under oxi-ssl in
 //! the fixture folder, and the exit code, stdout and stderr must match
 //! once the oracle's error-stack lines are dropped (oxi-ssl prints none).
-//! A responder's output holds the time it ran, so its dates are masked,
-//! and so are signature dumps, which 3.5.10 lays out 18 octets to a line
-//! and which change with the time signed. 3.5.10 also words two things
+//! A responder's output holds the time it ran, so its dates are masked
+//! (but for revocation times, which the index gives), and so are signature
+//! dumps, which 3.5.10 lays out 18 octets to a line and which change with
+//! the time signed. 3.5.10 also words two things
 //! otherwise than 4.1.1, the parity target: "Could not find" where 4.1.1
 //! says "Could not find or decode", and an EC key's size without its
 //! security level; against it those lines are compared in its words.
@@ -149,6 +150,24 @@ const OFFLINE: &[&str] = &[
     "-index nosuch.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16",
     "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem",
     "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -badsig -respout /dev/null",
+    "-index inputs/index-edges.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -issuer certs/ca.pem -serial 0x70 -serial 0x71 -serial 0x72 -serial 0x73 -serial 0x74 -serial 0x75 -serial 0x76 -no_nonce -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/unknown-hash.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/sha1-unknown-hash.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/empty.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-P-256.pem -rkey keys/resp-P-256.pem -reqin requests/empty.der -rsigopt nonce-type:1 -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-P-256.pem -rkey keys/resp-P-256.pem -reqin requests/unknown-hash.der -rsigopt nonce-type:1 -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/empty-nonce.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/md5.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/ripemd160.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/blake2b512.der -resp_text",
+    "-index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/blake2s256.der -resp_text",
+    "-issuer certs/ca.pem -md5 -serial 16 -ripemd160 -serial 17 -blake2b512 -serial 18 -no_nonce -req_text",
+    "-reqin requests/empty-nonce.der -req_text",
+    "-reqin requests/empty.der -req_text",
+    "-respin crafted/basic-not-der.der -resp_text -noverify",
+    "-respin crafted/padded-serial.der -resp_text -noverify",
+    "-respin crafted/other-type.der -resp_text -noverify",
+    "-respin crafted/duplicate-revoked-good.der -resp_text -noverify",
 ];
 
 /// The `oxi-ssl` binary, built on first use as cli_dgst.rs builds it.
@@ -278,8 +297,12 @@ fn clean(bytes: &[u8], mask: bool, legacy: bool) -> String {
         .collect()
 }
 
-/// Each `Mmm dd hh:mm:ss yyyy GMT` replaced by `DATE`.
+/// Each `Mmm dd hh:mm:ss yyyy GMT` replaced by `DATE`, but on a revocation
+/// time's line.
 fn mask_dates(line: &str) -> String {
+    if line.contains("Revocation Time:") {
+        return line.to_string();
+    }
     let mut out = String::new();
     let mut rest = line;
     while let Some(at) = rest.find(" GMT") {
@@ -518,6 +541,22 @@ const SCENARIOS: &[Scenario] = &[
             "-issuer certs/ca.pem -serial 18 -CAfile certs/ca.pem",
         ],
         multi: true,
+    },
+    Scenario {
+        name: "answers that fail",
+        server: &["-ignore_err", "-nrequest", "3"],
+        clients: &[
+            "-reqin requests/unknown-hash.der -CAfile certs/ca.pem",
+            "-reqin requests/empty.der -CAfile certs/ca.pem",
+            "-issuer certs/ca.pem -serial 16 -CAfile certs/ca.pem",
+        ],
+        multi: false,
+    },
+    Scenario {
+        name: "a failed answer ends",
+        server: &[],
+        clients: &["-reqin requests/sha1-unknown-hash.der -CAfile certs/ca.pem"],
+        multi: false,
     },
     Scenario {
         name: "nrequest",

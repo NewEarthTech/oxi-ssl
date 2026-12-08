@@ -255,6 +255,15 @@ const CASES: &[Case] = &[
         certificates: &[],
         ..case("int-resp-nocerts", "int", "int-resp")
     },
+    Case {
+        ca: "int",
+        ..case("int-twin", "int", "int-twin")
+    },
+    Case {
+        ca: "int",
+        certificates: &["SIGNER", "int-twin"],
+        ..case("int-twin-deleg", "int", "int-twin-deleg")
+    },
 ];
 
 /// The response `case` gets from oxi-ssl at the time of `theirs`.

@@ -3,7 +3,7 @@ OCSP Response Data:
     Response Type: Basic OCSP Response
     Version: 1 (0x0)
     Responder Id: CN = resp-ED448
-    Produced At: Dec  7 01:02:23 2026 GMT
+    Produced At: Dec  7 19:15:52 2026 GMT
     Responses:
     Certificate ID:
       Hash Algorithm: sha1
@@ -11,15 +11,15 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 10
     Cert Status: good
-    This Update: Dec  7 01:02:23 2026 GMT
+    This Update: Dec  7 19:15:52 2026 GMT
 
     Signature Algorithm: ED448
     Signature Value:
-        05:87:07:c8:ed:bd:49:e4:eb:f8:16:6f:63:f2:ca:7f:56:8e:c3:a8:05:53:90:85:
-        5c:75:45:7e:8a:ab:7e:be:65:9d:ae:f6:61:ee:4c:33:34:21:28:0d:f8:96:f9:55:
-        5c:db:fd:c9:8d:8c:11:69:80:7f:53:01:92:4f:4a:b3:9c:86:1c:fe:c4:2e:95:cd:
-        75:30:77:bc:bc:66:e5:49:75:be:3e:b7:9a:a5:9e:2f:ea:42:14:2f:55:28:d9:82:
-        a5:7a:e2:33:ba:3a:69:ca:ab:36:d5:6d:ec:dc:cb:58:01:00
+        bc:ad:cd:78:27:0e:af:f7:c1:87:c4:eb:36:e6:db:55:58:cf:e7:89:12:21:2a:57:
+        3b:59:f7:c6:ed:3a:db:28:ad:b1:b5:8e:23:49:00:61:70:80:72:47:6e:a9:33:83:
+        91:0d:fe:23:2a:c6:94:ca:00:2e:2e:16:4f:51:fd:56:14:26:47:3f:2e:51:67:c7:
+        90:6a:d6:7c:38:43:1f:b1:2d:ea:fd:79:47:57:79:e9:42:1c:48:b0:59:71:28:c6:
+        80:7e:4a:77:aa:cd:e5:a3:a2:b5:43:ff:e9:7b:16:b2:1e:00
 Certificate:
     Data:
         Version: 3 (0x2)

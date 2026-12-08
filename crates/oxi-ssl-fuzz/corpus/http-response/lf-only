@@ -1,0 +1,6 @@
+HTTP/1.1 200
+Content-Type: Application/OCSP-Response; q=1
+Content-Length: 5
+
+0
+trailing
