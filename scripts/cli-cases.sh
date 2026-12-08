@@ -1035,7 +1035,8 @@ limbo_case() {
 #   a text/plain header; bad.txt: a changed copy.
 # - sign/, smime/, enc/, other/, pkcs7/, crafted/: messages the oracle
 #   signed, encrypted and wrote, a few of each kind (scripts/cms-fixtures.sh
-#   names them).
+#   names them); receipt/ and options/: the receipts, receipt requests and
+#   messages of the cms options (scripts/cms-option-fixtures.sh), whole.
 # - signed.eml and opaque.eml: msg.txt signed by ED25519 with
 #   -no_signing_time, detached (its boundary made fixed) and opaque; and
 #   smime-signed.eml, smime/RSA/detached.der and msg.txt as the
@@ -1047,7 +1048,7 @@ limbo_case() {
 cms_fixtures() {
   local dir=$1 src=crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms file
   mkdir -p "$dir"
-  cp -R "$src/certs" "$src/keys" "$dir/"
+  cp -R "$src/certs" "$src/keys" "$src/receipt" "$src/options" "$dir/"
   cp "$src/inputs/msg.txt" "$src/inputs/bad.txt" "$dir/"
   for file in sign/ED25519/attached.der sign/ED25519/detached.der sign/ED25519/detached.pem \
     sign/ED25519/noattr.der sign/ED25519/nocerts.der sign/ED25519/keyid.der sign/ED25519/cades.der \

@@ -1,0 +1,9 @@
+PKCS7: 
+  type: pkcs7-data (1.2.840.113549.1.7.1)
+  d.data: 
+    0000 - 43 6f 6e 74 65 6e 74 2d-54 79 70 65 3a 20 74 65   Content-Type: te
+    0010 - 78 74 2f 70 6c 61 69 6e-0d 0a 0d 0a 41 20 6d 65   xt/plain....A me
+    0020 - 73 73 61 67 65 20 73 69-67 6e 65 64 20 66 6f 72   ssage signed for
+    0030 - 20 74 68 65 20 43 4d 53-20 66 69 78 74 75 72 65    the CMS fixture
+    0040 - 73 2e 0d 0a                                       s...
+[..]

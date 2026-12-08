@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify_receipt", "cms/msg.txt", "-rctform", "DER", "-in", "cms/opaque.eml"]
+status.code = 2
+fs.sandbox = true

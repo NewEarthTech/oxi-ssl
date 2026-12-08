@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-resign", "-in", "cms/opaque.eml", "-no_signing_time"]
+status.code = 1
+fs.sandbox = true

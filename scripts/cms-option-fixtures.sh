@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Usage: scripts/cms-option-fixtures.sh ORACLE CMSDIR
+#
+# Adds the messages of the cms options to a CMS fixture folder that
+# scripts/cms-fixtures.sh made (crates/oxi-ssl-conformance/vectors/oracle/
+# <version>/cms), from its certs/, keys/ and inputs/, and prints a manifest
+# line for each file it writes. cms-fixtures.sh runs it last; run alone, it
+# adds the two folders to a folder made before it existed.
+#
+#   receipt/   signed receipts (RFC 2634): msg.txt signed by ED25519 with
+#              each kind of receipt request, attached (all, first, from, to)
+#              and detached as S/MIME (detached.eml, its boundary made
+#              fixed); the receipts RSA signs for all.der in DER, PEM and
+#              S/MIME (all-rsa.*) and ED25519 for first.der (first-ed.der);
+#              and all.der with an RSA signer added by -resign -noattr
+#              (resigned.der), whose first SignerInfo asks for nothing
+#   options/   messages the oracle encrypts or signs at random: Camellia-128
+#              and Camellia-256 in CBC and ECB mode and AES-128 in ECB mode to
+#              RSA, Camellia to P-256, KEK and password recipients and AES in
+#              ECB mode to a password recipient, cofactor ECDH on P-256 and
+#              P-384 under SHA-1, SHA-256 and SHA-384, RSA-PSS signatures
+#              with a 20-byte, the longest, and the digest's salt, and two
+#              signers for -verify_partial: msg.txt signed by ED25519 with
+#              tls.pem (serverAuth only) added by -resign (partial-tls.eml),
+#              and the crafted
+#              bad-signature.der with RSA added (partial-badsig.der)
+#
+# The receipt requests carry a random content identifier and the options
+# messages a random key, IV, ephemeral key or salt, so a rerun changes every
+# file but the receipts' structure; the folders are kept as made once.
+set -euo pipefail
+
+if [ $# -ne 2 ]; then
+  echo "usage: $0 ORACLE CMSDIR" >&2
+  exit 2
+fi
+oracle=$(command -v "$1")
+dir=$(cd "$2" && pwd)
+export OPENSSL_CONF=/dev/null
+export LC_ALL=C
+cd "$dir"
+o() { "$oracle" "$@" </dev/null; }
+log() { printf 'cms/%s\t%s\n' "$1" "$2"; }
+
+mkdir -p receipt options
+sign=(cms -sign -signer certs/ED25519.pem -inkey keys/ED25519.pem -certfile certs/int.pem
+  -in inputs/msg.txt -no_signing_time)
+o "${sign[@]}" -nodetach -receipt_request_all -receipt_request_to a@example -outform DER -out receipt/all.der
+log receipt/all.der "cms -sign ED25519 -nodetach -receipt_request_all -receipt_request_to a@example"
+o "${sign[@]}" -nodetach -receipt_request_first -receipt_request_to a@example \
+  -receipt_request_to b@example -outform DER -out receipt/first.der
+log receipt/first.der "cms -sign ED25519 -nodetach -receipt_request_first, two -receipt_request_to"
+o "${sign[@]}" -nodetach -receipt_request_from x@example -receipt_request_from y@example \
+  -receipt_request_to a@example -outform DER -out receipt/from.der
+log receipt/from.der "cms -sign ED25519 -nodetach, two -receipt_request_from, -receipt_request_to a@example"
+o "${sign[@]}" -nodetach -receipt_request_to a@example -outform DER -out receipt/to.der
+log receipt/to.der "cms -sign ED25519 -nodetach -receipt_request_to a@example alone (receiptsFrom -1)"
+o "${sign[@]}" -receipt_request_all -receipt_request_to a@example -out receipt/detached.tmp
+sed 's/----[0-9A-F]\{32\}/----0123456789ABCDEF0123456789ABCDEF/' receipt/detached.tmp >receipt/detached.eml
+rm receipt/detached.tmp
+log receipt/detached.eml "cms -sign ED25519 -receipt_request_all as multipart/signed, boundary made fixed"
+receipt=(cms -sign_receipt -inform DER -in receipt/all.der -signer certs/RSA.pem -inkey keys/RSA.pem
+  -certfile certs/int.pem -no_signing_time)
+o "${receipt[@]}" -outform DER -out receipt/all-rsa.der
+o "${receipt[@]}" -outform PEM -out receipt/all-rsa.pem
+o "${receipt[@]}" -out receipt/all-rsa.eml
+for form in der pem eml; do
+  log "receipt/all-rsa.$form" "cms -sign_receipt of all.der by RSA -certfile int.pem -no_signing_time"
+done
+o cms -sign_receipt -inform DER -in receipt/first.der -signer certs/ED25519.pem -inkey keys/ED25519.pem \
+  -no_signing_time -outform DER -out receipt/first-ed.der
+log receipt/first-ed.der "cms -sign_receipt of first.der by ED25519 -no_signing_time"
+o cms -resign -inform DER -in receipt/all.der -signer certs/RSA.pem -inkey keys/RSA.pem -md sha512 \
+  -noattr -outform DER -out receipt/resigned.der
+log receipt/resigned.der "cms -resign of all.der by RSA -md sha512 -noattr (an empty signature, sorted first)"
+
+enc() {
+  local file=$1
+  shift
+  o cms -encrypt -in inputs/msg.txt -outform DER -out "options/$file" "$@"
+  log "options/$file" "cms -encrypt $*"
+}
+enc camellia128.der -camellia128 certs/RSA.pem
+enc camellia256.der -camellia256 certs/RSA.pem
+enc camellia128-ecb.der -camellia-128-ecb certs/RSA.pem
+enc aes128-ecb.der -aes-128-ecb certs/RSA.pem
+enc camellia-kari.der -camellia128 -recip certs/ecdh.pem
+enc camellia-kek.der -camellia256 -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
+enc camellia-pwri.der -camellia128 -pwri_password fixture
+enc ecb-pwri.der -aes-128-ecb -pwri_password fixture
+enc cofactor.der -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
+enc cofactor-sha256.der -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
+enc cofactor-p384.der -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384
+for salt in 20 max digest; do
+  o cms -sign -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem -keyopt rsa_padding_mode:pss \
+    -keyopt "rsa_pss_saltlen:$salt" -in inputs/msg.txt -nodetach -no_signing_time -outform DER \
+    -out "options/pss-$salt.der"
+  log "options/pss-$salt.der" "cms -sign RSA -keyopt rsa_padding_mode:pss -keyopt rsa_pss_saltlen:$salt -nodetach"
+done
+o "${sign[@]}" -nodetach -out options/opaque.tmp
+o cms -resign -in options/opaque.tmp -signer certs/tls.pem -inkey keys/tls.pem -md sha512 -no_signing_time \
+  -out options/partial-tls.eml
+rm options/opaque.tmp
+log options/partial-tls.eml "cms -resign of an ED25519 message by tls.pem (serverAuth only) -md sha512"
+o cms -resign -inform DER -in crafted/bad-signature.der -signer certs/RSA.pem -inkey keys/RSA.pem -md sha512 \
+  -no_signing_time -outform DER -out options/partial-badsig.der
+log options/partial-badsig.der "cms -resign of crafted/bad-signature.der by RSA -md sha512"

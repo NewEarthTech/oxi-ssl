@@ -1,0 +1,19 @@
+PKCS7: 
+  type: pkcs7-encryptedData (1.2.840.113549.1.7.6)
+  d.encrypted: 
+    version: 0
+    enc_data: 
+      content_type: pkcs7-data (1.2.840.113549.1.7.1)
+      algorithm: 
+        algorithm: aes-128-cbc (2.16.840.1.101.3.4.1.2)
+        parameter: OCTET STRING:
+          0000 - 10 10 7a 81 0d 2d 76 08-ac 51 8b 7f 51 1a ef   ..z..-v..Q..Q..
+          000f - 49                                             I
+      enc_data: 
+        0000 - b5 41 54 45 93 37 23 0a-79 69 21 d6 52 b6 4b   .ATE.7#.yi!.R.K
+        000f - b7 b9 98 4b 66 99 36 59-60 f5 b2 7f 35 64 a5   ...Kf.6Y`...5d.
+        001e - 11 dc 94 61 ee 8b 84 af-54 a6 63 bc 63 14 73   ...a....T.c.c.s
+        002d - 93 b4 28 14 b1 84 92 39-5c 61 6e b4 e4 5e fd   ..(....9\an..^.
+        003c - 62 20 a5 a0 df fa 59 7a-b2 41 57 53 56 6b a7   b ....Yz.AWSVk.
+        004b - f9 64 0d 37 6f                                 .d.7o
+[..]

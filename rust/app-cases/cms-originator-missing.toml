@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-originator", "nope.pem", "-inkey", "nope2.pem", "-in", "nope3.der"]
+status.code = 2
+fs.sandbox = true
