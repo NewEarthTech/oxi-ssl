@@ -376,7 +376,8 @@ impl OcspStapler for Stapler {
 }
 
 /// The OCSP responder the certificate's authority information access
-/// names: the first URI of the OCSP method.
+/// names: the first URI of the OCSP method. Both oracles pass over a URI
+/// that holds a NUL, as though the certificate named none.
 fn responder_url(certificate: &Certificate) -> Option<String> {
     let access = certificate
         .extensions()
@@ -388,7 +389,7 @@ fn responder_url(certificate: &Certificate) -> Option<String> {
             description.method == AuthorityInfoAccess::OCSP,
             description.location,
         ) {
-            (true, GeneralName::Uri(uri)) => Some(uri),
+            (true, GeneralName::Uri(uri)) if !uri.contains('\0') => Some(uri),
             _ => None,
         }
     })
@@ -396,8 +397,56 @@ fn responder_url(certificate: &Certificate) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::client_block;
+    use super::{client_block, responder_url};
+    use oxi_ssl::asn1::DateTime;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
     use oxi_ssl::tls::ProtocolVersion;
+    use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{
+        AccessDescription, Algorithm, AttributeValue, AuthorityInfoAccess, CertificateBuilder,
+        Extension, GeneralName, Name, Validity,
+    };
+
+    /// Both oracles pass over an OCSP URI that holds a NUL: `s_server`
+    /// says the certificate names no responder.
+    #[test]
+    fn a_responder_uri_with_a_nul_is_passed_over() {
+        let key = PrivateKey::from(SigningKey::from_seed(&[1; 32]));
+        let name =
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8("a".into()))]);
+        let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+        let with = |uris: &[&str]| {
+            let access = AuthorityInfoAccess(
+                uris.iter()
+                    .map(|uri| AccessDescription {
+                        method: AuthorityInfoAccess::OCSP,
+                        location: GeneralName::Uri((*uri).to_string()),
+                    })
+                    .collect(),
+            );
+            let certificate = CertificateBuilder::new(
+                1.into(),
+                name.clone(),
+                Validity::new(date(2026), date(2036)),
+                name.clone(),
+                &key.public_key(),
+            )
+            .extension(Extension::from_value(false, &access))
+            .sign_deterministic(
+                &key,
+                Algorithm::for_key(key.algorithm(), None).expect("alg"),
+            )
+            .expect("certificate");
+            responder_url(&certificate)
+        };
+        assert_eq!(with(&["http://a/x"]).as_deref(), Some("http://a/x"));
+        assert_eq!(with(&["http://a/x\0y"]), None);
+        assert_eq!(
+            with(&["http://a/x\0y", "http://a/z"]).as_deref(),
+            Some("http://a/z")
+        );
+    }
 
     const TRY_LATER: [u8; 5] = [0x30, 0x03, 0x0a, 0x01, 0x03];
 

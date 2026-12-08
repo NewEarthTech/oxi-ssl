@@ -8,6 +8,10 @@
 //! "`-crl_download`"). Both oracles wait for ever on a distribution point
 //! that refuses the connection, so that case runs oxi-ssl alone, which
 //! gives up within its deadline.
+//!
+//! A CR, LF or NUL in a distribution point's URI or in a `Location` must
+//! never reach a request: the responder records every request head
+//! oxi-ssl sends, and each must be one `GET` line and one `Host` line.
 
 #![forbid(unsafe_code)]
 
@@ -17,9 +21,9 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -40,16 +44,47 @@ use oxi_ssl_conformance::{CommandDeadline, oracles};
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Each case: the path its leaf names, and what the responder answers.
-const CASES: [(&str, Answer); 9] = [
+const CASES: [(&str, Answer); 13] = [
     ("good", Answer::Crl(Crl::Clean)),
     ("revoked", Answer::Crl(Crl::Revoking)),
     ("stale", Answer::Crl(Crl::Stale)),
     ("pem", Answer::Pem),
     ("large", Answer::Large),
-    ("moved", Answer::Moved("http")),
-    ("secure", Answer::Moved("https")),
+    ("moved", Answer::Moved("302", &["http://{host}/good"])),
+    ("secure", Answer::Moved("302", &["https://{host}/good"])),
     ("missing", Answer::Missing),
     ("text", Answer::Text),
+    // Both oracles end a header at a CR and skip one that holds a NUL.
+    (
+        "loc-cr",
+        Answer::Moved("302", &["http://{host}/revoked\rX-Injected: 1"]),
+    ),
+    (
+        "loc-lf",
+        Answer::Moved("302", &["http://{host}/revoked\nX-Injected: 1"]),
+    ),
+    (
+        "loc-crlf",
+        Answer::Moved("302", &["http://{host}/revoked\r\nX-Injected: 1"]),
+    ),
+    (
+        "loc-nul",
+        Answer::Moved("302", &["http://{host}/revoked\0tail"]),
+    ),
+];
+
+/// Leaves whose distribution point names no case of its own: the file
+/// each is written to, and its URI. Both oracles read a URI up to its
+/// first NUL, and send nothing for one that holds a CR or LF.
+const URIS: [(&str, &str); 5] = [
+    ("uri-cr", "http://{host}/revoked\rX-Injected: 1"),
+    ("uri-lf", "http://{host}/revoked\nX-Injected: 1"),
+    (
+        "uri-crlf",
+        "http://{host}/revoked\r\nX-Injected: 1\r\n\r\nGET /smuggled",
+    ),
+    ("uri-nul", "http://{host}/revoked\0tail"),
+    ("uri-nul-missing", "http://{host}/missing\0tail"),
 ];
 
 #[derive(Clone, Copy)]
@@ -64,7 +99,9 @@ enum Answer {
     Crl(Crl),
     Pem,
     Large,
-    Moved(&'static str),
+    /// A redirection: its status code, and its `Location` values in
+    /// order, `{host}` standing for the responder's address.
+    Moved(&'static str, &'static [&'static str]),
     Missing,
     Text,
 }
@@ -214,25 +251,32 @@ impl Chain {
     }
 }
 
-/// Serves `CASES` on `listener` until `stop`.
-fn serve(listener: TcpListener, chain: Arc<Chain>, stop: Arc<AtomicBool>) {
+/// Every request head the responder has read, in order.
+type Heads = Arc<Mutex<Vec<Vec<u8>>>>;
+
+/// Serves `CASES` on `listener` until `stop`, recording each request head
+/// in `heads`.
+fn serve(listener: TcpListener, chain: Arc<Chain>, heads: Heads, stop: Arc<AtomicBool>) {
     listener.set_nonblocking(true).expect("nonblocking");
     let port = listener.local_addr().expect("address").port();
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
-            Ok((stream, _)) => answer(stream, &chain, port),
+            Ok((stream, _)) => answer(stream, &chain, &heads, port),
             Err(_) => thread::sleep(Duration::from_millis(10)),
         }
     }
 }
 
-fn answer(mut stream: TcpStream, chain: &Chain, port: u16) {
+fn answer(mut stream: TcpStream, chain: &Chain, heads: &Heads, port: u16) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|read| read == 1) {
         head.push(byte[0]);
+    }
+    if !head.is_empty() {
+        heads.lock().expect("heads").push(head.clone());
     }
     let path = head
         .split(|&b| b == b' ')
@@ -252,6 +296,7 @@ fn answer(mut stream: TcpStream, chain: &Chain, port: u16) {
         out
     };
     let pkix = "Content-Type: application/pkix-crl\r\n";
+    let host = format!("127.0.0.1:{port}");
     let bytes = match found {
         Some(Answer::Crl(kind)) => reply("200 OK", pkix, chain.crl(kind).to_der()),
         Some(Answer::Pem) => reply("200 OK", pkix, chain.crl(Crl::Clean).to_pem().as_bytes()),
@@ -266,11 +311,13 @@ fn answer(mut stream: TcpStream, chain: &Chain, port: u16) {
             out.extend(length.to_be_bytes());
             out
         }
-        Some(Answer::Moved(scheme)) => reply(
-            "302 Found",
-            &format!("Location: {scheme}://127.0.0.1:{port}/good\r\n"),
-            b"",
-        ),
+        Some(Answer::Moved(status, locations)) => {
+            let headers: String = locations
+                .iter()
+                .map(|location| format!("Location: {}\r\n", location.replace("{host}", &host)))
+                .collect();
+            reply(&format!("{status} Moved"), &headers, b"")
+        }
         Some(Answer::Text) => reply(
             "200 OK",
             "Content-Type: text/plain\r\n",
@@ -279,6 +326,27 @@ fn answer(mut stream: TcpStream, chain: &Chain, port: u16) {
         Some(Answer::Missing) | None => reply("404 Not Found", "", b""),
     };
     let _ = stream.write_all(&bytes);
+}
+
+/// Whether `head` is one `GET` request line and one `Host` header, with
+/// no CR, LF or NUL inside either.
+fn well_formed(head: &[u8]) -> bool {
+    let Some(lines) = head.strip_suffix(b"\r\n\r\n") else {
+        return false;
+    };
+    let lines: Vec<&[u8]> = lines.split(|&b| b == b'\n').collect();
+    let [request, host] = lines.as_slice() else {
+        return false;
+    };
+    let Some(request) = request.strip_suffix(b"\r") else {
+        return false;
+    };
+    request.starts_with(b"GET ")
+        && request.ends_with(b" HTTP/1.0")
+        && host.starts_with(b"Host: ")
+        && ![request, *host]
+            .iter()
+            .any(|line| line.iter().any(|&b| b == b'\r' || b == 0))
 }
 
 /// What a run printed: exit status, stdout, and stderr without the
@@ -322,16 +390,25 @@ fn downloads_as_the_oracles_do() {
     drop(closed);
     fs::write(dir.join("root.pem"), chain.root.to_pem()).expect("root");
     fs::write(dir.join("int.pem"), chain.int.to_pem()).expect("int");
+    let host = format!("127.0.0.1:{port}");
+    let mut leaves = Vec::new();
     for (case, _) in CASES {
-        let leaf = chain.leaf(&format!("http://127.0.0.1:{port}/{case}"));
-        fs::write(dir.join(format!("{case}.pem")), leaf.to_pem()).expect("leaf");
+        leaves.push((case.to_string(), format!("http://{host}/{case}")));
+    }
+    for (file, uri) in URIS {
+        leaves.push((file.to_string(), uri.replace("{host}", &host)));
+    }
+    for (file, uri) in &leaves {
+        let leaf = chain.leaf(uri);
+        fs::write(dir.join(format!("{file}.pem")), leaf.to_pem()).expect("leaf");
     }
     let unreachable = chain.leaf(&format!("http://127.0.0.1:{closed_port}/x.crl"));
     fs::write(dir.join("unreachable.pem"), unreachable.to_pem()).expect("leaf");
+    let heads: Heads = Arc::default();
     let stop = Arc::new(AtomicBool::new(false));
     let server = {
-        let (chain, stop) = (Arc::clone(&chain), Arc::clone(&stop));
-        thread::spawn(move || serve(listener, chain, stop))
+        let (chain, heads, stop) = (Arc::clone(&chain), Arc::clone(&heads), Arc::clone(&stop));
+        thread::spawn(move || serve(listener, chain, heads, stop))
     };
 
     let binary = oxi_ssl();
@@ -352,16 +429,24 @@ fn downloads_as_the_oracles_do() {
         eprintln!("SKIP cli_crl_download: no oracle in OXI_SSL_ORACLES");
     }
     let mut compared = 0;
-    for (case, _) in CASES {
-        let leaf = format!("{case}.pem");
+    for (file, _) in &leaves {
+        let leaf = format!("{file}.pem");
+        let sent = heads.lock().expect("heads").len();
         let ours = run(oxi_ssl(), &dir, &leaf);
+        for head in &heads.lock().expect("heads")[sent..] {
+            assert!(
+                well_formed(head),
+                "{file}: oxi-ssl sent {:?}",
+                String::from_utf8_lossy(head)
+            );
+        }
         for oracle in &oracles {
             let theirs = run(&oracle.path, &dir, &leaf);
-            assert_eq!(ours, theirs, "{case} against {}", oracle.path.display());
+            assert_eq!(ours, theirs, "{file} against {}", oracle.path.display());
             compared += 1;
         }
         eprintln!(
-            "{case}: {:?} {}",
+            "{file}: {:?} {}",
             ours.0,
             ours.2.lines().next().unwrap_or_default()
         );
