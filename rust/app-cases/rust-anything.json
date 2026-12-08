@@ -1810,7 +1810,7 @@
     "genpkey-genparam-dh-generator-1": [
       "stderr"
     ],
-    "genpkey-genparam-dh-generator-1-7550": [
+    "genpkey-genparam-dh-generator-minus-1": [
       "stderr"
     ],
     "genpkey-genparam-dh-pbits-0": [
@@ -1942,7 +1942,7 @@
     "genpkey-genparam-dhx-refuses-hexseed-zz": [
       "stderr"
     ],
-    "genpkey-genparam-dhx-refuses-qbits-1": [
+    "genpkey-genparam-dhx-refuses-qbits-minus-1": [
       "stderr"
     ],
     "genpkey-genparam-dhx-refuses-safeprime-generator-2": [
@@ -3535,10 +3535,10 @@
     "pkeyutl-dh-derive-x942-kdf-digest-shake128": [
       "stderr"
     ],
-    "pkeyutl-dh-derive-x942-kdf-outlen-1": [
+    "pkeyutl-dh-derive-x942-kdf-outlen-1073741825": [
       "stderr"
     ],
-    "pkeyutl-dh-derive-x942-kdf-outlen-1073741825": [
+    "pkeyutl-dh-derive-x942-kdf-outlen-minus-1": [
       "stderr"
     ],
     "pkeyutl-dh-derive-x942-no-cekalg": [
@@ -3778,10 +3778,10 @@
     "pkeyutl-kdf-scrypt-md-sha256": [
       "stderr"
     ],
-    "pkeyutl-kdf-scrypt-n-16": [
+    "pkeyutl-kdf-scrypt-n-65536": [
       "stderr"
     ],
-    "pkeyutl-kdf-scrypt-n-65536": [
+    "pkeyutl-kdf-scrypt-n-minus-16": [
       "stderr"
     ],
     "pkeyutl-kdf-scrypt-no-pass": [
@@ -3790,7 +3790,7 @@
     "pkeyutl-kdf-scrypt-no-salt": [
       "stderr"
     ],
-    "pkeyutl-kdf-scrypt-r-1": [
+    "pkeyutl-kdf-scrypt-r-minus-1": [
       "stderr"
     ],
     "pkeyutl-kdf-tls1-prf-hexsecret-7": [
@@ -13289,12 +13289,12 @@
     "pkeyutl-kdf-scrypt-n-15",
     "pkeyutl-kdf-scrypt-n-0",
     "pkeyutl-kdf-scrypt-n-x",
-    "pkeyutl-kdf-scrypt-n-16",
+    "pkeyutl-kdf-scrypt-n-minus-16",
     "pkeyutl-kdf-scrypt-n-0x20",
     "pkeyutl-kdf-scrypt-n-32",
     "pkeyutl-kdf-scrypt-r-2",
     "pkeyutl-kdf-scrypt-r-0",
-    "pkeyutl-kdf-scrypt-r-1",
+    "pkeyutl-kdf-scrypt-r-minus-1",
     "pkeyutl-kdf-scrypt-p-2",
     "pkeyutl-kdf-scrypt-p-0",
     "pkeyutl-kdf-scrypt-maxmem-bytes-1000",
@@ -13380,7 +13380,7 @@
     "pkeyutl-dh-derive-x942-kdf-outlen-0x10",
     "pkeyutl-dh-derive-x942-kdf-outlen-010",
     "pkeyutl-dh-derive-x942-kdf-outlen-16x",
-    "pkeyutl-dh-derive-x942-kdf-outlen-1",
+    "pkeyutl-dh-derive-x942-kdf-outlen-minus-1",
     "pkeyutl-dh-derive-x942-kdf-outlen-x",
     "pkeyutl-dh-derive-x942-kdf-outlen-16",
     "pkeyutl-dh-derive-x942-kdf-outlen-plus16",
@@ -13492,7 +13492,7 @@
     "genpkey-genparam-dh-pbits-0",
     "genpkey-genparam-dh-generator-1",
     "genpkey-genparam-dh-generator-0",
-    "genpkey-genparam-dh-generator-1-7550",
+    "genpkey-genparam-dh-generator-minus-1",
     "genpkey-genparam-dh-refuses-safeprime-generator-x",
     "genpkey-genparam-dh-refuses-type-fips186-4",
     "genpkey-genparam-dh-refuses-type-fips186-2",
@@ -13537,7 +13537,7 @@
     "genpkey-genparam-dhx-fips186-2-pcounter",
     "genpkey-genparam-dhx-paramgen-type-1",
     "genpkey-genparam-dhx-text-seed",
-    "genpkey-genparam-dhx-refuses-qbits-1",
+    "genpkey-genparam-dhx-refuses-qbits-minus-1",
     "genpkey-genparam-dhx-refuses-qbits-x",
     "genpkey-genparam-dhx-refuses-type-generator",
     "genpkey-genparam-dhx-refuses-type",
@@ -13565,7 +13565,7 @@
     "genpkey-genparam-dhx-qbits-0-devnull",
     "genpkey-genparam-dhx-properties-x-devnull",
     "genpkey-genparam-dhx-digest-sha512-devnull",
-    "genpkey-genparam-dhx-pcounter-1-devnull",
+    "genpkey-genparam-dhx-pcounter-minus-1-devnull",
     "genpkey-genparam-dhx-gindex-5-devnull",
     "genpkey-genparam-dhx-fips186-4-devnull",
     "genpkey-paramfile-dh-devnull",
@@ -13629,6 +13629,7 @@
     "genpkey-dhx-keygen-properties-x",
     "genpkey-dh-pbits-no-group",
     "genpkey-dhx-pbits-no-group",
-    "genpkey-dh-qbits-refused"
+    "genpkey-dh-qbits-refused",
+    "genpkey-genparam-dhx-fips186-4-sha256-seed"
   ]
 }

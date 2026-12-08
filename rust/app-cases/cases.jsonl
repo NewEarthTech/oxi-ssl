@@ -7513,12 +7513,12 @@
 {"name": "pkeyutl-kdf-scrypt-n-15", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "N:15"]}
 {"name": "pkeyutl-kdf-scrypt-n-0", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "N:0"]}
 {"name": "pkeyutl-kdf-scrypt-n-x", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "N:x"]}
-{"name": "pkeyutl-kdf-scrypt-n--16", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "N:-16"]}
+{"name": "pkeyutl-kdf-scrypt-n-minus-16", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "N:-16"]}
 {"name": "pkeyutl-kdf-scrypt-n-0x20", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "N:0x20"]}
 {"name": "pkeyutl-kdf-scrypt-n-32", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "n:32"]}
 {"name": "pkeyutl-kdf-scrypt-r-2", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "r:2"]}
 {"name": "pkeyutl-kdf-scrypt-r-0", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "r:0"]}
-{"name": "pkeyutl-kdf-scrypt-r--1", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "r:-1"]}
+{"name": "pkeyutl-kdf-scrypt-r-minus-1", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "r:-1"]}
 {"name": "pkeyutl-kdf-scrypt-p-2", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "p:2"]}
 {"name": "pkeyutl-kdf-scrypt-p-0", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "p:0"]}
 {"name": "pkeyutl-kdf-scrypt-maxmem-bytes-1000", "args": ["pkeyutl", "-kdf", "id-scrypt", "-kdflen", "16", "-pkeyopt", "pass:p", "-pkeyopt", "salt:s", "-pkeyopt", "N:16", "-pkeyopt", "r:1", "-pkeyopt", "p:1", "-hexdump", "-pkeyopt", "maxmem_bytes:1000"]}
@@ -7604,7 +7604,7 @@
 {"name": "pkeyutl-dh-derive-x942-kdf-outlen-0x10", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "kdf-type:X942KDF-ASN1", "-pkeyopt", "kdf-digest:SHA256", "-pkeyopt", "kdf-outlen:16", "-pkeyopt", "cekalg:AES-128-WRAP", "-pkeyopt", "kdf-outlen:0x10", "-hexdump"]}
 {"name": "pkeyutl-dh-derive-x942-kdf-outlen-010", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "kdf-type:X942KDF-ASN1", "-pkeyopt", "kdf-digest:SHA256", "-pkeyopt", "kdf-outlen:16", "-pkeyopt", "cekalg:AES-128-WRAP", "-pkeyopt", "kdf-outlen:010", "-hexdump"]}
 {"name": "pkeyutl-dh-derive-x942-kdf-outlen-16x", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "kdf-type:X942KDF-ASN1", "-pkeyopt", "kdf-digest:SHA256", "-pkeyopt", "kdf-outlen:16", "-pkeyopt", "cekalg:AES-128-WRAP", "-pkeyopt", "kdf-outlen:16x", "-hexdump"]}
-{"name": "pkeyutl-dh-derive-x942-kdf-outlen--1", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "kdf-type:X942KDF-ASN1", "-pkeyopt", "kdf-digest:SHA256", "-pkeyopt", "kdf-outlen:16", "-pkeyopt", "cekalg:AES-128-WRAP", "-pkeyopt", "kdf-outlen:-1", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-x942-kdf-outlen-minus-1", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "kdf-type:X942KDF-ASN1", "-pkeyopt", "kdf-digest:SHA256", "-pkeyopt", "kdf-outlen:16", "-pkeyopt", "cekalg:AES-128-WRAP", "-pkeyopt", "kdf-outlen:-1", "-hexdump"]}
 {"name": "pkeyutl-dh-derive-x942-kdf-outlen-x", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "kdf-type:X942KDF-ASN1", "-pkeyopt", "kdf-digest:SHA256", "-pkeyopt", "kdf-outlen:16", "-pkeyopt", "cekalg:AES-128-WRAP", "-pkeyopt", "kdf-outlen:x", "-hexdump"]}
 {"name": "pkeyutl-dh-derive-x942-kdf-outlen-16", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "kdf-type:X942KDF-ASN1", "-pkeyopt", "kdf-digest:SHA256", "-pkeyopt", "kdf-outlen:16", "-pkeyopt", "cekalg:AES-128-WRAP", "-pkeyopt", "kdf-outlen: 16", "-hexdump"]}
 {"name": "pkeyutl-dh-derive-x942-kdf-outlen-plus16", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "kdf-type:X942KDF-ASN1", "-pkeyopt", "kdf-digest:SHA256", "-pkeyopt", "kdf-outlen:16", "-pkeyopt", "cekalg:AES-128-WRAP", "-pkeyopt", "kdf-outlen:+16", "-hexdump"]}
@@ -7716,7 +7716,7 @@
 {"name": "genpkey-genparam-dh-pbits-0", "args": ["genpkey", "-genparam", "-algorithm", "DH", "-pkeyopt", "pbits:0"]}
 {"name": "genpkey-genparam-dh-generator-1", "args": ["genpkey", "-genparam", "-algorithm", "DH", "-pkeyopt", "pbits:512", "-pkeyopt", "safeprime-generator:1"]}
 {"name": "genpkey-genparam-dh-generator-0", "args": ["genpkey", "-genparam", "-algorithm", "DH", "-pkeyopt", "pbits:512", "-pkeyopt", "safeprime-generator:0"]}
-{"name": "genpkey-genparam-dh-generator--1", "args": ["genpkey", "-genparam", "-algorithm", "DH", "-pkeyopt", "pbits:512", "-pkeyopt", "safeprime-generator:-1"]}
+{"name": "genpkey-genparam-dh-generator-minus-1", "args": ["genpkey", "-genparam", "-algorithm", "DH", "-pkeyopt", "pbits:512", "-pkeyopt", "safeprime-generator:-1"]}
 {"name": "genpkey-genparam-dh-refuses-safeprime-generator-x", "args": ["genpkey", "-genparam", "-algorithm", "DH", "-pkeyopt", "pbits:512", "-pkeyopt", "safeprime-generator:x"]}
 {"name": "genpkey-genparam-dh-refuses-type-fips186-4", "args": ["genpkey", "-genparam", "-algorithm", "DH", "-pkeyopt", "pbits:512", "-pkeyopt", "type:fips186_4"]}
 {"name": "genpkey-genparam-dh-refuses-type-fips186-2", "args": ["genpkey", "-genparam", "-algorithm", "DH", "-pkeyopt", "pbits:512", "-pkeyopt", "type:fips186_2"]}
@@ -7761,7 +7761,7 @@
 {"name": "genpkey-genparam-dhx-fips186-2-pcounter", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "hexseed:add19cffd8b99d9d35af2e1f057867965df7a1ca58acb2c1012de23b", "-pkeyopt", "pcounter:7"]}
 {"name": "genpkey-genparam-dhx-paramgen-type-1", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "dh_paramgen_type:1", "-pkeyopt", "pbits:1024", "-pkeyopt", "hexseed:add19cffd8b99d9d35af2e1f057867965df7a1ca58acb2c1012de23b"]}
 {"name": "genpkey-genparam-dhx-text-seed", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:160", "-pkeyopt", "seed:1fc89bfa9c77a4839b1e", "-out", "/dev/null"]}
-{"name": "genpkey-genparam-dhx-refuses-qbits--1", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:-1"]}
+{"name": "genpkey-genparam-dhx-refuses-qbits-minus-1", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:-1"]}
 {"name": "genpkey-genparam-dhx-refuses-qbits-x", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:x"]}
 {"name": "genpkey-genparam-dhx-refuses-type-generator", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "type:generator"]}
 {"name": "genpkey-genparam-dhx-refuses-type-", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "type:"]}
@@ -7789,7 +7789,7 @@
 {"name": "genpkey-genparam-dhx-qbits-0-devnull", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:160", "-pkeyopt", "qbits:0", "-out", "/dev/null"]}
 {"name": "genpkey-genparam-dhx-properties-x-devnull", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:160", "-pkeyopt", "properties:x", "-out", "/dev/null"]}
 {"name": "genpkey-genparam-dhx-digest-sha512-devnull", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:160", "-pkeyopt", "digest:SHA512", "-out", "/dev/null"]}
-{"name": "genpkey-genparam-dhx-pcounter--1-devnull", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:160", "-pkeyopt", "pcounter:-1", "-out", "/dev/null"]}
+{"name": "genpkey-genparam-dhx-pcounter-minus-1-devnull", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:160", "-pkeyopt", "pcounter:-1", "-out", "/dev/null"]}
 {"name": "genpkey-genparam-dhx-gindex-5-devnull", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:160", "-pkeyopt", "gindex:5", "-out", "/dev/null"]}
 {"name": "genpkey-genparam-dhx-fips186-4-devnull", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "type:fips186_4", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:160", "-pkeyopt", "gindex:1", "-text", "-out", "/dev/null"]}
 {"name": "genpkey-paramfile-dh-devnull", "args": ["genpkey", "-paramfile", "keys/DH.params.pem", "-out", "/dev/null", "-outpubkey", "/dev/null"]}
@@ -7854,3 +7854,4 @@
 {"name": "genpkey-dh-pbits-no-group", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "pbits:512"]}
 {"name": "genpkey-dhx-pbits-no-group", "args": ["genpkey", "-algorithm", "DHX", "-pkeyopt", "pbits:1024"]}
 {"name": "genpkey-dh-qbits-refused", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "qbits:160"]}
+{"name": "genpkey-genparam-dhx-fips186-4-sha256-seed", "args": ["genpkey", "-genparam", "-algorithm", "DHX", "-pkeyopt", "type:fips186_4", "-pkeyopt", "pbits:1024", "-pkeyopt", "qbits:160", "-pkeyopt", "digest:SHA256", "-pkeyopt", "hexseed:ad8b4d47daec5b2ed9e0bc8887c6926f3015fda7f456d694f3e7d39efa3f75d7", "-text"]}

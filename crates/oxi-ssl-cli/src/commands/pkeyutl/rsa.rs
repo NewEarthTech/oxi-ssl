@@ -261,6 +261,7 @@ mod tests {
                 let (good_time, bad_time) = fastest(&key, &params, good, bad);
                 let ratio =
                     good_time.max(bad_time).as_secs_f64() / good_time.min(bad_time).as_secs_f64();
+                eprintln!("{mode}, {what}: good {good_time:?}, bad {bad_time:?}, ratio {ratio:.3}");
                 assert!(
                     ratio < 1.5,
                     "{mode}, {what}: good {good_time:?}, bad {bad_time:?}"

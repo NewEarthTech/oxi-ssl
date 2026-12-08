@@ -178,7 +178,7 @@
 {"name": "genpkey-genparam-dhx-qbits-0-devnull", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "genpkey-genparam-dhx-properties-x-devnull", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "genpkey-genparam-dhx-digest-sha512-devnull", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
-{"name": "genpkey-genparam-dhx-pcounter-1-devnull", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-genparam-dhx-pcounter-minus-1-devnull", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "genpkey-genparam-dhx-gindex-5-devnull", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "genpkey-genparam-dhx-fips186-4-devnull", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "genpkey-paramfile-dh-devnull", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
