@@ -1204,15 +1204,17 @@ mod tests {
         assert_eq!((code, err.as_str()), (0, ""));
         assert!(out.ends_with("pcounter: 340\n"), "{out}");
         assert!(!out.contains("SEED"));
-        // The key file holds no validationParms: the fixture's seed, 00 01
-        // ... 13 in a BIT STRING, is nowhere in it.
+        // The key file holds no validationParms: the seed's BIT STRING, the
+        // 23 bytes before the counter's 4 at the parameters' end, is
+        // nowhere in it.
+        let pem = std::fs::read(&params).expect("fixture");
+        let blocks = oxi_ssl::pem::decode_all(&pem).expect("PEM");
+        let der = blocks.first().expect("parameters").contents();
+        let seed = &der[der.len() - 27..der.len() - 4];
+        assert_eq!(seed[..3], [0x03, 0x15, 0x00]);
         let blocks = oxi_ssl::pem::decode_all(out.as_bytes()).expect("PEM");
         let key = blocks.first().expect("a key").contents();
-        let seed: Vec<u8> = [0x03, 0x15, 0x00].into_iter().chain(0..0x14).collect();
-        assert!(
-            !key.windows(seed.len())
-                .any(|window| window == seed.as_slice())
-        );
+        assert!(!key.windows(seed.len()).any(|window| window == seed));
     }
 
     #[test]
