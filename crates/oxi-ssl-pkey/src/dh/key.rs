@@ -109,6 +109,11 @@ impl fmt::Debug for PublicKey {
 /// that width and on `p`'s, and wipes the stack it used.
 pub struct PrivateKey {
     x: Uint,
+    /// A public bound on `x`: it is below `2^bits`. The length it was drawn
+    /// with, or for a key read from bytes the shorter of their length in
+    /// bits and the length of the bound it was checked below. Exponentiation
+    /// reads these bits of `x` only.
+    bits: usize,
     public: PublicKey,
 }
 
@@ -176,7 +181,7 @@ impl PrivateKey {
             }
             Err(Error::RandomnessRejected)
         })?;
-        Self::with_x(params, x)
+        Self::with_x(params, x, bits)
     }
 
     /// The key `x`, big-endian with any number of leading zero bytes, on
@@ -202,17 +207,19 @@ impl PrivateKey {
         if !wiping_stack(|| parse_private(&mut key, x, &below)) {
             return Err(Error::InvalidPrivateKey);
         }
-        Self::with_x(params, key)
+        let bits = (8 * x.len()).min(below.bits_vartime());
+        Self::with_x(params, key, bits)
     }
 
-    /// The key with private value `x`, already in range, and `y = g^x`.
-    fn with_x(params: &Params, x: Uint) -> Result<Self, Error> {
-        let y = wiping_stack(|| public_value(params.modulus(), params.generator(), &x));
+    /// The key with private value `x`, already in range and below
+    /// `2^bits`, and `y = g^x`.
+    fn with_x(params: &Params, x: Uint, bits: usize) -> Result<Self, Error> {
+        let y = wiping_stack(|| public_value(params.modulus(), params.generator(), &x, bits));
         // y is in the subgroup g generates. It is out of range only for
         // parameters without q whose g has a small order dividing x.
         let public =
             PublicKey::validated(params, &y, false).map_err(|_| Error::InvalidPrivateKey)?;
-        Ok(Self { x, public })
+        Ok(Self { x, bits, public })
     }
 
     /// The parameters the key belongs to.
@@ -269,7 +276,7 @@ impl PrivateKey {
         let y = p.to_residue(&peer.y);
         let mut out = Zeroizing::new(vec![0u8; self.params().size()]);
         let ok = wiping_stack(|| {
-            let ok = shared_secret(p, &self.x, &y, &mut out);
+            let ok = shared_secret(p, &self.x, self.bits, &y, &mut out);
             if !padded {
                 let len = strip_leading_zeros(&mut out);
                 out.truncate(len);
@@ -366,17 +373,17 @@ fn parse_private(key: &mut Uint, bytes: &[u8], below: &Uint) -> bool {
     bool::from(!key.is_zero() & key.ct_lt(below))
 }
 
-/// `g^x mod p`.
+/// `g^x mod p`, for `x` below `2^bits`.
 #[inline(never)]
-fn public_value(p: &Modulus, g: &Uint, x: &Uint) -> Uint {
-    p.to_uint(&p.pow(&p.to_residue(g), x))
+fn public_value(p: &Modulus, g: &Uint, x: &Uint, bits: usize) -> Uint {
+    p.to_uint(&p.pow_bounded(&p.to_residue(g), x, bits))
 }
 
 /// Writes `Z = y^x mod p` into `out`, big-endian at the length of `p`, and
-/// says whether `1 < Z < p - 1`.
+/// says whether `1 < Z < p - 1`, for `x` below `2^bits`.
 #[inline(never)]
-fn shared_secret(p: &Modulus, x: &Uint, y: &Residue, out: &mut [u8]) -> bool {
-    let z = p.to_uint(&p.pow(y, x));
+fn shared_secret(p: &Modulus, x: &Uint, bits: usize, y: &Residue, out: &mut [u8]) -> bool {
+    let z = p.to_uint(&p.pow_bounded(y, x, bits));
     write_be(&z, out);
     let mut p_minus_1 = p.modulus().clone();
     p_minus_1.sub_assign(&Uint::one(1));
@@ -480,6 +487,41 @@ mod tests {
     /// In a safe-prime group a quadratic non-residue, such as `p - 2` when
     /// `p = 7 mod 8`, lies outside the subgroup of order `q`, and 2, the
     /// generator, inside it.
+    /// xorshift64, for draws in tests only.
+    struct TestRng(u64);
+
+    impl Rng for TestRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            for byte in dest {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                *byte = (self.0 >> 24) as u8;
+            }
+            Ok(())
+        }
+    }
+
+    /// A generated key's public value is `g` to its whole private value,
+    /// the top bit of the length it was drawn with included, which about
+    /// half the draws set.
+    #[test]
+    fn a_generated_public_value_is_g_to_the_whole_private_value() {
+        let mut rng = TestRng(0x00d1_ffe1_4e11_0001);
+        for group in [Group::Ffdhe2048, Group::Modp1536] {
+            let params = group.params();
+            let p = params.modulus();
+            let g = p.to_residue(params.generator());
+            for _ in 0..8 {
+                let key =
+                    PrivateKey::generate(&params, &mut rng).unwrap_or_else(|err| panic!("{err}"));
+                let x = Uint::from_be_bytes(key.to_bytes().as_bytes());
+                let y = p.to_uint(&p.pow_vartime(&g, &x));
+                assert!(y == key.public_key().y, "{group}");
+            }
+        }
+    }
+
     #[test]
     fn safe_prime_groups_refuse_keys_outside_the_subgroup() {
         for group in [Group::Ffdhe2048, Group::Modp1536, Group::Ffdhe8192] {

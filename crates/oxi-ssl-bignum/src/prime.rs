@@ -21,9 +21,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use oxi_ssl_rand::Rng;
-use subtle::{
-    Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess,
-};
+use subtle::{Choice, ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess};
 use zeroize::Zeroizing;
 
 use crate::limb;
@@ -397,37 +395,61 @@ impl Sieve {
 
     /// Whether a small prime divides `w`. `w` must have the sieve's width
     /// and be larger than every small prime.
+    ///
+    /// Each prime's sum of products is reduced by one Barrett step, which
+    /// leaves it in `[0, 2 s)`. A multiple `k s` of the prime, the sum being
+    /// positive for any `w` above zero, is always left at `s`: the
+    /// multiplier is below `2^64 / s`, so the quotient estimate is `k - 1`.
+    /// The test is the borrow out of `(left ^ s) - 1`, gathered with the
+    /// others in one word, which makes one [`Choice`] for every prime at
+    /// once.
     fn has_small_factor(&self, w: &Uint) -> Choice {
-        let mut halves = limb::scratch(self.halves);
+        let mut halves = Zeroizing::new(vec![0u32; self.halves]);
         let (pairs, _) = halves.as_chunks_mut::<2>();
         for (pair, &limb) in pairs.iter_mut().zip(w.as_limbs()) {
-            pair[0] = limb & 0xffff_ffff;
-            pair[1] = limb >> 32;
+            pair[0] = limb as u32;
+            pair[1] = (limb >> 32) as u32;
         }
-        let mut found = Choice::from(0);
-        for (powers, &prime) in self.powers.chunks_exact(self.halves).zip(&SMALL_PRIMES) {
+        let mut divides = 0u64;
+        for ((powers, &prime), &multiplier) in self
+            .powers
+            .chunks_exact(self.halves)
+            .zip(&SMALL_PRIMES)
+            .zip(&BARRETT_MULTIPLIERS)
+        {
             // Each term is below 2^32 * 2^12, so the sum of up to 2^19 terms
             // fits a word.
             let sum = powers
                 .iter()
                 .zip(halves.iter())
-                .fold(0u64, |acc, (&p, &h)| acc + u64::from(p) * h);
-            found |= barrett(sum, u64::from(prime)).ct_eq(&0);
+                .fold(0u64, |acc, (&p, &h)| acc + u64::from(p) * u64::from(h));
+            let prime = u64::from(prime);
+            let left = barrett(sum, prime, multiplier);
+            divides |= limb::sbb(left ^ prime, 1, 0).1;
         }
-        found
+        limb::choice(divides)
     }
 }
 
-/// `x mod s` for `2 < s < 2^32`, by one Barrett step and one masked
-/// subtraction.
-fn barrett(x: u64, s: u64) -> u64 {
-    // The quotient estimate is at most one below floor(x / s), so the
-    // remainder estimate lies in [0, 2s).
-    let mu = (u128::from(u64::MAX) / u128::from(s)) as u64;
-    let q = ((u128::from(x) * u128::from(mu)) >> 64) as u64;
-    let r = x - q * s;
-    let (reduced, borrow) = limb::sbb(r, s, 0);
-    u64::conditional_select(&reduced, &r, limb::choice(borrow))
+/// `floor((2^64 - 1) / s)` for each small prime `s`, Barrett's multiplier.
+static BARRETT_MULTIPLIERS: [u64; SMALL_PRIME_COUNT] = barrett_multipliers();
+
+const fn barrett_multipliers() -> [u64; SMALL_PRIME_COUNT] {
+    let mut out = [0u64; SMALL_PRIME_COUNT];
+    let mut i = 0;
+    while i < SMALL_PRIME_COUNT {
+        out[i] = u64::MAX / SMALL_PRIMES[i] as u64;
+        i += 1;
+    }
+    out
+}
+
+/// `x` less a multiple of `s`, in `[0, 2 s)`, for `2 < s < 2^32` and its
+/// `multiplier`, `floor((2^64 - 1) / s)`: one Barrett step, whose quotient
+/// estimate is at most one below `floor(x / s)`.
+fn barrett(x: u64, s: u64, multiplier: u64) -> u64 {
+    let q = ((u128::from(x) * u128::from(multiplier)) >> 64) as u64;
+    x - q * s
 }
 
 /// Primality of a public word by trial division.
@@ -516,15 +538,72 @@ mod tests {
     }
 
     #[test]
-    fn barrett_matches_hardware_remainder() {
+    fn barrett_leaves_the_hardware_remainder_or_it_plus_s() {
         for (x, s) in [
             (u64::MAX, 3u64),
             (1 << 63, 4093),
             (123_456_789, 17),
             (4092, 4093),
             (4093, 4093),
+            (2 * 4093 - 1, 4093),
+            (3 * 4093, 4093),
         ] {
-            assert_eq!(barrett(x, s), x % s, "{x} mod {s}");
+            let left = barrett(x, s, u64::MAX / s);
+            assert!(left < 2 * s && left % s == x % s, "{x} mod {s}: {left}");
+        }
+    }
+
+    /// The sieve agrees with division by every small prime, for random
+    /// candidates and for a multiple of each prime, at the widths of RSA's
+    /// primes, and the Barrett step leaves each multiple at its prime.
+    #[test]
+    fn the_sieve_finds_a_small_factor_exactly_when_one_divides() {
+        let mut state = 0x5eed_5eed_5eed_5eedu64;
+        let mut word = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for limbs in [16, 24, 32] {
+            let sieve = Sieve::new(limbs);
+            let check = |w: &Uint| {
+                let expected = SMALL_PRIMES
+                    .iter()
+                    .any(|&s| bool::from(w.rem(&Uint::from_u64(u64::from(s), 1)).is_zero()));
+                assert_eq!(bool::from(sieve.has_small_factor(w)), expected, "{w:?}");
+            };
+            for _ in 0..40 {
+                let limbs: Vec<u64> = (0..limbs).map(|_| word() | 1 << 63).collect();
+                check(&Uint::from_limbs(&limbs));
+            }
+            for &s in SMALL_PRIMES.iter().step_by(7) {
+                let k: Vec<u64> = (0..limbs).map(|_| word() >> 13).collect();
+                let w = Uint::from_limbs(&k).mul(&Uint::from_u64(u64::from(s), 1));
+                let w = w.resize(limbs).unwrap_or_else(|err| panic!("{err}"));
+                check(&w);
+                let sum = sieve
+                    .powers
+                    .chunks_exact(sieve.halves)
+                    .zip(&SMALL_PRIMES)
+                    .find(|&(_, &prime)| prime == s)
+                    .map(|(powers, _)| {
+                        let halves = w
+                            .as_limbs()
+                            .iter()
+                            .flat_map(|&l| [l as u32, (l >> 32) as u32]);
+                        powers
+                            .iter()
+                            .zip(halves)
+                            .fold(0u64, |acc, (&p, h)| acc + u64::from(p) * u64::from(h))
+                    })
+                    .unwrap_or(0);
+                assert_eq!(
+                    barrett(sum, u64::from(s), u64::MAX / u64::from(s)),
+                    u64::from(s),
+                    "a multiple of {s} is left at {s}"
+                );
+            }
         }
     }
 
