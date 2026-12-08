@@ -4187,6 +4187,30 @@
     "s-client-ocsp-check-leaf": [
       "stderr"
     ],
+    "s-client-option-fallback-scsv": [
+      "stderr"
+    ],
+    "s-client-option-grease": [
+      "stderr"
+    ],
+    "s-client-option-keymatexport": [
+      "stderr"
+    ],
+    "s-client-option-keymatexportlen": [
+      "stderr"
+    ],
+    "s-client-option-max-send-frag": [
+      "stderr"
+    ],
+    "s-client-option-maxfraglen": [
+      "stderr"
+    ],
+    "s-client-option-read-buf": [
+      "stderr"
+    ],
+    "s-client-option-split-send-frag": [
+      "stderr"
+    ],
     "s-client-option-x509-strict": [
       "stderr"
     ],
@@ -12437,6 +12461,30 @@
     "ec-trad-plain",
     "ec-trad-wrong-pass",
     "ec-trad-wrong-pass-ctr",
-    "ec-p8-md5des"
+    "ec-p8-md5des",
+    "s-server-servername-fatal",
+    "s-client-option-maxfraglen",
+    "s-client-option-max-send-frag",
+    "s-client-option-split-send-frag",
+    "s-client-option-max-pipelines",
+    "s-client-option-read-buf",
+    "s-client-option-fallback-scsv",
+    "s-client-option-grease",
+    "s-client-option-keymatexport",
+    "s-client-option-keymatexportlen",
+    "s-client-option-record-padding",
+    "s-server-option-dcert",
+    "s-server-option-dcertform",
+    "s-server-option-dcert-chain",
+    "s-server-option-dkey",
+    "s-server-option-dkeyform",
+    "s-server-option-dpass",
+    "s-server-option-keymatexport",
+    "s-server-option-keymatexportlen",
+    "s-server-option-max-pipelines",
+    "s-server-option-read-buf",
+    "s-server-option-split-send-frag",
+    "s-server-option-max-send-frag",
+    "s-server-option-record-padding"
   ]
 }

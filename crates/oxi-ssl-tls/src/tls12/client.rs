@@ -41,9 +41,9 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::connection::{Context, Phase};
 use crate::extension::{
-    ALPN, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET, RECORD_SIZE_LIMIT,
-    RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, STATUS_REQUEST, read_empty, read_protocols,
-    read_record_size_limit,
+    ALPN, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET, MAX_FRAGMENT_LENGTH,
+    RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, STATUS_REQUEST, read_empty,
+    read_protocols, read_record_size_limit,
 };
 use crate::group;
 use crate::message::{
@@ -197,6 +197,11 @@ pub(crate) fn server_hello(
         .is_some_and(|data| !data.is_empty())
     {
         return Err(Error::DecodeError);
+    }
+    if let Some(data) = extensions.get(MAX_FRAGMENT_LENGTH) {
+        let len = crate::client::agreed_fragment_length(&config, data)?;
+        cx.out.set_fragment_limit(len);
+        cx.read_fragment_limit = Some(len);
     }
     // RFC 8449 §4: in TLS 1.2 the limit counts the plaintext.
     if let Some(data) = extensions.get(RECORD_SIZE_LIMIT) {

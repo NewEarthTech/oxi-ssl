@@ -272,6 +272,9 @@ pub struct RecordReader {
     /// `record_size_limit` this side sent, once the peer agreed to it (RFC
     /// 8449), or 2^14 + 1.
     max_inner: Option<usize>,
+    /// The most content a record may hold, its padding aside: the
+    /// `max_fragment_length` both sides agreed (RFC 6066 §4).
+    max_content: Option<usize>,
     /// Whether part of a handshake message has been read, so no record of
     /// another type may come, a dropped `change_cipher_spec` included.
     message_pending: bool,
@@ -354,6 +357,22 @@ impl RecordReader {
     /// is `bad_record_mac`.
     pub(crate) fn trial_skip(&mut self, budget: usize) {
         self.trial_skip = budget;
+    }
+
+    /// Refuses, with `record_overflow`, every record from now on whose
+    /// content, its padding aside, is over `limit` bytes: the
+    /// `max_fragment_length` both sides agreed (RFC 6066 §4).
+    pub(crate) fn set_fragment_limit(&mut self, limit: usize) {
+        self.max_content = Some(limit);
+    }
+
+    /// Refuses with `record_overflow` a record of more content than the
+    /// agreed `max_fragment_length`.
+    fn check_content(&self, len: usize) -> Result<(), Error> {
+        if self.max_content.is_some_and(|limit| len > limit) {
+            return Err(Error::RecordOverflow);
+        }
+        Ok(())
     }
 
     /// Refuses, with `record_overflow`, every protected record from now on
@@ -444,6 +463,7 @@ impl RecordReader {
                     framed.content_type,
                     &mut self.deframer.buffer[fragment.clone()],
                 )?;
+                self.check_content(content.len())?;
                 let start = fragment.start + content.start;
                 return Ok(Some((framed.content_type, start..start + content.len())));
             }
@@ -476,6 +496,7 @@ impl RecordReader {
                 if fragment.len().saturating_sub(TAG_LEN) > limit {
                     return Err(Error::RecordOverflow);
                 }
+                self.check_content(len)?;
                 return Ok(Some((content_type, fragment.start..fragment.start + len)));
             }
             let clear_alert_allowed = framed.content_type == ContentType::Alert
@@ -487,6 +508,7 @@ impl RecordReader {
             if fragment.is_empty() {
                 return Err(Error::EmptyRecord);
             }
+            self.check_content(fragment.len())?;
             if let (Some(log), true) = (log.as_deref_mut(), self.opener.is_some()) {
                 log.inner_type(Direction::Received, framed.content_type.code());
             }
@@ -608,6 +630,11 @@ impl MessageReader {
     /// See [`RecordReader::trial_skip`].
     pub(crate) fn trial_skip(&mut self, budget: usize) {
         self.records.trial_skip(budget);
+    }
+
+    /// See [`RecordReader::set_fragment_limit`].
+    pub(crate) fn set_fragment_limit(&mut self, limit: usize) {
+        self.records.set_fragment_limit(limit);
     }
 
     /// See [`RecordReader::set_record_limit`].

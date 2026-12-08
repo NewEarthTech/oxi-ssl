@@ -7367,3 +7367,27 @@
 {"name": "ec-trad-wrong-pass", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:wrong"]}
 {"name": "ec-trad-wrong-pass-ctr", "args": ["ec", "-in", "keys/P-256.trad.aes-128-ctr.pem", "-passin", "pass:wrong"]}
 {"name": "ec-p8-md5des", "args": ["ec", "-in", "keys/P-256.p8-md5des.pem", "-passin", "pass:secret"]}
+{"name": "s_server-servername-fatal", "args": ["s_server", "-servername_fatal", "-cert", "nonexistent.pem"]}
+{"name": "s_client-option-maxfraglen", "args": ["s_client", "-maxfraglen", "512", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-max_send_frag", "args": ["s_client", "-max_send_frag", "512", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-split_send_frag", "args": ["s_client", "-split_send_frag", "512", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-max_pipelines", "args": ["s_client", "-max_pipelines", "512", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-read_buf", "args": ["s_client", "-read_buf", "512", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-fallback_scsv", "args": ["s_client", "-fallback_scsv", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-grease", "args": ["s_client", "-grease", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-keymatexport", "args": ["s_client", "-keymatexport", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-keymatexportlen", "args": ["s_client", "-keymatexportlen", "512", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-record_padding", "args": ["s_client", "-record_padding", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-option-dcert", "args": ["s_server", "-dcert", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-dcertform", "args": ["s_server", "-dcertform", "XYZ", "-nocert"]}
+{"name": "s_server-option-dcert_chain", "args": ["s_server", "-dcert", "verify/keyleaf.pem", "-dcert_chain", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-dkey", "args": ["s_server", "-dcert", "verify/leaf.pem", "-dkey", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-dkeyform", "args": ["s_server", "-dkeyform", "XYZ", "-nocert"]}
+{"name": "s_server-option-dpass", "args": ["s_server", "-dpass", "x", "-nocert"]}
+{"name": "s_server-option-keymatexport", "args": ["s_server", "-keymatexport", "x", "-keymatexportlen", "0", "-nocert"]}
+{"name": "s_server-option-keymatexportlen", "args": ["s_server", "-keymatexportlen", "0", "-nocert"]}
+{"name": "s_server-option-max_pipelines", "args": ["s_server", "-max_pipelines", "512", "-nocert"]}
+{"name": "s_server-option-read_buf", "args": ["s_server", "-read_buf", "0", "-nocert"]}
+{"name": "s_server-option-split_send_frag", "args": ["s_server", "-split_send_frag", "99999", "-nocert"]}
+{"name": "s_server-option-max_send_frag", "args": ["s_server", "-max_send_frag", "1", "-nocert"]}
+{"name": "s_server-option-record_padding", "args": ["s_server", "-record_padding", "x", "-nocert"]}

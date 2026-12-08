@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_server", "-split_send_frag", "99999", "-nocert"]
+status.code = 1
+fs.sandbox = true

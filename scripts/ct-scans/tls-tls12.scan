@@ -1,6 +1,6 @@
 # TLS 1.2's secrets outside the record layer: the PRF over a pre-master
-# or master secret, with the secret named; the key block cut from the
-# master secret; the choice RFC 5246 §7.4.7.1 makes between a decrypted
+# or master secret, with the secret named, which RFC 5705's exporter
+# reaches with its public seed; the key block cut from the master secret; the choice RFC 5246 §7.4.7.1 makes between a decrypted
 # RSA pre-master secret and random bytes, with the decrypted block and the
 # random bytes named and its length read where the scan counts it secret;
 # and a pre-shared-key suite's pre-master secret, with both of its parts
