@@ -14,10 +14,10 @@
 //! counts serve.
 //!
 //! The [`Sha256`](crate::Sha256) and [`Sha224`](crate::Sha224) digests hash
-//! one message's blocks in order instead, through [`compress_block`] and
-//! [`compress_blocks`]. Those take the lanes the other way: the rounds of
+//! one message's blocks in order instead, through `compress_block` and
+//! `compress_blocks`. Those take the lanes the other way: the rounds of
 //! one message cannot run side by side, but the message schedules of its
-//! next [`LANES`] blocks can, since a schedule reads only its own block.
+//! next `LANES` blocks can, since a schedule reads only its own block.
 //!
 //! The message schedule runs in place in the 16 words of the block, as the
 //! alternate method of FIPS 180-4 section 6.1.3 does for SHA-1: word W_t

@@ -85,7 +85,7 @@ const RHO_OFFSETS: [u32; 24] = {
 /// rate is byte `i % 8` of `state[i / 8]`.
 ///
 /// It runs two rounds a loop turn on a copy of the state, with the lanes in
-/// [`COMPLEMENTED`] held complemented, which saves chi most of its NOTs.
+/// `COMPLEMENTED` held complemented, which saves chi most of its NOTs.
 /// # Examples
 ///
 /// SHAKE128 over the empty message is one permutation of the padded empty
