@@ -800,6 +800,39 @@ mod tests {
         (pem_of(&sealed), tampers)
     }
 
+    /// Padding that does not check, and padding that checks but ends past
+    /// where the key's DER does, are refused, the key's own bytes intact:
+    /// the files `keys/P-256.trad.badpad.pem` and `.pad1.pem` of the corpus.
+    #[test]
+    fn padding_that_does_not_end_the_key_is_refused() {
+        let key = oxi_ssl_pkey::ec::PrivateKey::from_bytes(oxi_ssl_pkey::ec::Curve::P256, &[7; 32])
+            .expect("scalar");
+        let der = crate::PrivateKey::from(key).to_sec1_der().expect("SEC 1");
+        let cipher = PemCipher::from_name("aes-128-cbc").expect("known");
+        let sealed = |plaintext: Vec<u8>| {
+            let mut buffer = plaintext;
+            super::cbc(
+                cipher,
+                &[2; 16],
+                b"pass",
+                &mut buffer,
+                super::Direction::Encrypt,
+            );
+            pem_of(&buffer)
+        };
+        let fill = 16 - der.len() % 16;
+        assert!(fill >= 2, "{fill}");
+        let read = |pem: alloc::string::String| {
+            crate::PrivateKey::from_encrypted_traditional_pem(pem.as_bytes(), b"pass").err()
+        };
+        let padded = [der.to_vec(), vec![fill as u8; fill]].concat();
+        let unpadded = [der.to_vec(), vec![0x11; fill]].concat();
+        let early = [der.to_vec(), vec![0; fill - 1], vec![1]].concat();
+        assert_eq!(read(sealed(padded)), None);
+        assert_eq!(read(sealed(unpadded)), Some(Error::DecryptionFailed));
+        assert_eq!(read(sealed(early)), Some(Error::DecryptionFailed));
+    }
+
     /// Each change gives the error a wrong passphrase gives, whatever the
     /// padding says.
     #[test]
