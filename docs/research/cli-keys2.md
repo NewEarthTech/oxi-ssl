@@ -38,7 +38,7 @@ The oracle differs in one place on purpose: a key whose padding checks and ends 
 
 ## ec
 
-- The key is any form the store reads, and not only EC: an RSA key is written as PKCS#1, and a key with no traditional form fails at the write (`unable to write EC key`). A key that does not load adds `unable to load Key`, after the oracle's error stack when it has one, which no replay can match (pending, each also recorded through `pkey`).
+- The key is any form the store reads, and not only EC: an RSA key is written as PKCS#1, and a key with no traditional form fails at the write (`unable to write EC key`). A key that does not load adds `unable to load Key`, after the oracle's error stack when it has one, which the corpus's `stack-inner` normalizer takes out (`ec-folder`, `ec-trad-badpad` and the other `ec-trad-*` refusals, recorded through `pkey` too).
 - A private key is written with its public key unless `-no_public`, even when it was read without one. `-conv_form` sets the point form of the private and public keys and their text. `-param_out` writes the named-curve parameters instead of the key. `-check` says `EC Key valid.` on stderr for a private key and `EC Key Invalid!` for a public one, exit 0 both.
 - A cipher option encrypts PEM output with the PEM encryption; DER output is never encrypted.
 - `-provider base` loads no text encoder, so `-text` fails with `unable to enable public key encoding` (pending; oxi-ssl prints the text).

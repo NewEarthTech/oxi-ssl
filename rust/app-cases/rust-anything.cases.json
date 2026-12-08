@@ -5449,6 +5449,10 @@
       "digest": "bdb7111c2f9fb10b8dd30985f2559c3fa63faddad75a52be83b9cb61cce815d3",
       "wild": []
     },
+    "ec-bad-inform": {
+      "digest": "8a4a3614f9017ebf082d9024c83897d3f647c70a0dd3104ef1babd028372391d",
+      "wild": []
+    },
     "ec-bad-outform": {
       "digest": "cd3887ba84396b01305ae0f08cde6812ac0bfe5594bdb8120e38d25694e5a759",
       "wild": []
@@ -5645,12 +5649,16 @@
       "digest": "0cae3eb97935f2776d7b78696a58bf8793bce157cd4a202dec246a02fa0f375d",
       "wild": []
     },
+    "ec-der-inform-pem-file": {
+      "digest": "6b31af0916f5c6a33347d7326b258b806c313b49ea6c82d758c75de74440086a",
+      "wild": []
+    },
     "ec-ed25519-key": {
       "digest": "a53df94526902fe99a9ef15877a1ce51fea7ff1db6e13d3876a8ac5e3a9514a6",
       "wild": []
     },
     "ec-empty-stdin": {
-      "digest": "f003629d4aafef9859419c7a2fe5dfcf803bdefc967822af883fdc9d80913e37",
+      "digest": "e328bbe15e6f5818d673b15a7864db5941cc39487022491b17a9cc605721156a",
       "wild": []
     },
     "ec-enc-pkcs8": {
@@ -5661,8 +5669,12 @@
       "digest": "29f0adb583c537e15fb7ca634cf2333dcef21c89a5c091cfa6ac27b171c7513f",
       "wild": []
     },
+    "ec-folder": {
+      "digest": "8dd80fea3cfcfb9468235e378104130fc0eef6afd182ebb4062a18e944cf28a3",
+      "wild": []
+    },
     "ec-garbage": {
-      "digest": "897421299264517515f9a452e1581dcfa47a782d4c63324aad781b8fb261c912",
+      "digest": "cecf411f98feec8c9eb0b842f65b16574578420d320e40e13d7df1bff333154c",
       "wild": []
     },
     "ec-help": {
@@ -5670,7 +5682,7 @@
       "wild": []
     },
     "ec-missing": {
-      "digest": "0f962c1bb1c21400414c1050f7fae328d97c3d04ed888f426fc3c7f5709fb517",
+      "digest": "2a1260439308ad534f8c0387b419c8b19e78ffb6fcbbb82e16b7779566499422",
       "wild": []
     },
     "ec-no-public": {
@@ -5735,6 +5747,10 @@
     },
     "ec-p8-3des": {
       "digest": "a5ef3811cb99fb66bf608a442450e31fff9dc1d557c3cb41dff15959d53fff0f",
+      "wild": []
+    },
+    "ec-p8-md5des": {
+      "digest": "2044044dddf1f737d000c8ea2d57e3992c22f0738b37c24e858a4872fd125a3d",
       "wild": []
     },
     "ec-p8-scrypt": {
@@ -5937,6 +5953,18 @@
       "digest": "c5efbe9dc66a3ea270dff54bdf4b3d1a7e0f64a2e5936e02b95dcc4138e5172f",
       "wild": []
     },
+    "ec-trad-badiv": {
+      "digest": "8c4a7f0c8374dbab3ef8d637754feb8ff93b838319195f61e2ee9edf2296516c",
+      "wild": []
+    },
+    "ec-trad-badpad": {
+      "digest": "2dede09bdb63d77f39f1fea36d71dbd277ac90cc6670718688ef74fbca637bce",
+      "wild": []
+    },
+    "ec-trad-bogus": {
+      "digest": "be044f11f3f9d17a9ec38c825f96d67563c8cf7736701f89fe61054ff25de39e",
+      "wild": []
+    },
     "ec-trad-camellia-128-cbc": {
       "digest": "37e83673559fc914f2fb9e87d39130654d47ef7dc5be73e03a7ae20209b4c153",
       "wild": []
@@ -6005,16 +6033,36 @@
       "digest": "55617390eee0e485936d46e0f668bf1686982c7a1a03d696bc9615836c8ba2ad",
       "wild": []
     },
+    "ec-trad-noproc": {
+      "digest": "e2806b176f022d3836301e2fa73118ebe0e7e0de9602d6b87b1848dad5cbd28b",
+      "wild": []
+    },
     "ec-trad-passin-fd0": {
       "digest": "457dc13b0db946fa311a83cb02c82237f106f368b1691b26eb45dd524594d2ff",
+      "wild": []
+    },
+    "ec-trad-plain": {
+      "digest": "723a5f4303cd5e0c64745c5a5829cf32103bbc512d14a88dbb43b6fa0b6dc0d0",
       "wild": []
     },
     "ec-trad-pubin": {
       "digest": "8816aa3885601f373325269c2a960d61c0ad32524bd8ab92c9be7f1b1dc63ee0",
       "wild": []
     },
+    "ec-trad-short": {
+      "digest": "85a34407b2e05eb02979678cf8dac0b94bd76ca0dfe1c4db3409e02ce5c759c0",
+      "wild": []
+    },
     "ec-trad-text": {
       "digest": "b02a6650c76aa5c8b4afc0f844aeb30341e61894f5d157e0e55356839570beab",
+      "wild": []
+    },
+    "ec-trad-wrong-pass": {
+      "digest": "ac08735a812fd0feee77626f3c76f04404d9674b106ea080ddd9dc4bca62f21f",
+      "wild": []
+    },
+    "ec-trad-wrong-pass-ctr": {
+      "digest": "9378ac702fb027a073311e40660408ba760797331c0b5a5843a0c7468573e97e",
       "wild": []
     },
     "ec-two-ciphers": {

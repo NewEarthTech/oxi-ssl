@@ -6896,6 +6896,18 @@
 {"name": "asn1parse-genstr-gentime", "args": ["asn1parse", "-genstr", "GENTIME:20260101000000Z"]}
 {"name": "asn1parse-genstr-bmp", "args": ["asn1parse", "-genstr", "BMP:ab"]}
 {"name": "asn1parse-genstr-universal", "args": ["asn1parse", "-genstr", "UNIV:ab"]}
+{"name": "ec-der-inform-pem-file", "args": ["ec", "-in", "keys/P-256.pem", "-inform", "DER"]}
+{"name": "ec-folder", "args": ["ec", "-in", "keys"]}
+{"name": "ec-bad-inform", "args": ["ec", "-in", "keys/P-256.pem", "-inform", "PVK"]}
+{"name": "ec-trad-badpad", "args": ["ec", "-in", "keys/P-256.trad.badpad.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-short", "args": ["ec", "-in", "keys/P-256.trad.short.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-badiv", "args": ["ec", "-in", "keys/P-256.trad.badiv.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-bogus", "args": ["ec", "-in", "keys/P-256.trad.bogus.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-noproc", "args": ["ec", "-in", "keys/P-256.trad.noproc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-plain", "args": ["ec", "-in", "keys/P-256.trad.plain.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-wrong-pass", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:wrong"]}
+{"name": "ec-trad-wrong-pass-ctr", "args": ["ec", "-in", "keys/P-256.trad.aes-128-ctr.pem", "-passin", "pass:wrong"]}
+{"name": "ec-p8-md5des", "args": ["ec", "-in", "keys/P-256.p8-md5des.pem", "-passin", "pass:secret"]}
 {"name": "asn1parse-genstr-ia5", "args": ["asn1parse", "-genstr", "IA5:a b"]}
 {"name": "asn1parse-genstr-printable", "args": ["asn1parse", "-genstr", "PRINTABLE:Hi"]}
 {"name": "asn1parse-genstr-t61", "args": ["asn1parse", "-genstr", "T61:x"]}
