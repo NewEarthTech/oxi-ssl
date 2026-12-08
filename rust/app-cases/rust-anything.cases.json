@@ -469,7 +469,7 @@
       "digest": "e0e17258b8dd90d4a820c04287d7242ac76bc0f01643f9bd6036584c21ae8fa5",
       "wild": []
     },
-    "asn1parse-inform-der-6980": {
+    "asn1parse-inform-der-6981": {
       "digest": "2c54e0b2f16fa2b9772ea3d364beb7750d0f884b9d4a94989fe535eb5d7793c9",
       "wild": []
     },
@@ -2875,6 +2875,10 @@
     },
     "cms-verify-receipt": {
       "digest": "e6d36868264c72abeeca8df923e27e804ec853ccd906bf3aa4a01ee5e0f2cf80",
+      "wild": []
+    },
+    "cms-verify-receipt-badsig": {
+      "digest": "6293bce2bbf42ec800158d52afb5ca53d08b1190e1d7a0c1b771486b37940ca5",
       "wild": []
     },
     "cms-verify-receipt-der": {

@@ -295,8 +295,10 @@ struct Lines<'a> {
     done: bool,
 }
 
-/// The bytes the password reader asks for at a time.
-const READ_SIZE: usize = 4096;
+/// The bytes the password reader asks for at a time: no fewer than std's
+/// stdin buffer holds, so a password read from stdin never passes through
+/// that buffer, which is never wiped.
+const READ_SIZE: usize = crate::stream::MIN_READ;
 
 impl<'a> Lines<'a> {
     fn new(reader: &'a mut dyn Read) -> Self {
@@ -395,6 +397,40 @@ mod tests {
     fn lines(mut input: &[u8]) -> Vec<Vec<u8>> {
         let mut lines = Lines::new(&mut input);
         std::iter::from_fn(|| lines.next_password().map(|line| line.to_vec())).collect()
+    }
+
+    /// A reader that hands out at most three bytes a call, and keeps the
+    /// smallest read it was asked for.
+    struct Trickle<'a> {
+        data: &'a [u8],
+        smallest: usize,
+    }
+
+    impl std::io::Read for Trickle<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.smallest = self.smallest.min(buf.len());
+            let n = buf.len().min(3).min(self.data.len());
+            buf[..n].copy_from_slice(&self.data[..n]);
+            self.data = &self.data[n..];
+            Ok(n)
+        }
+    }
+
+    /// No read asks for less than std's stdin buffer holds, which a read
+    /// that size bypasses, so no password is left in that buffer.
+    #[test]
+    fn passwords_are_never_read_through_a_small_read() {
+        let mut reader = Trickle {
+            data: b"first\nsecond\n",
+            smallest: usize::MAX,
+        };
+        let mut lines = Lines::new(&mut reader);
+        let read: Vec<Vec<u8>> =
+            std::iter::from_fn(|| lines.next_password().map(|line| line.to_vec())).collect();
+        assert_eq!(
+            (read, reader.smallest),
+            (vec![b"first".to_vec(), b"second".to_vec()], 8 * 1024)
+        );
     }
 
     #[test]
