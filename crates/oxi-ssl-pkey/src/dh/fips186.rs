@@ -37,7 +37,7 @@ use oxi_ssl_hash::{Algorithm, Hasher};
 use oxi_ssl_rand::Rng;
 use subtle::{ConstantTimeEq, ConstantTimeLess};
 
-use super::generate::small_rem;
+use super::generate::{fermat, small_rem};
 use super::params::minimal;
 use super::{Error, MAX_MODULUS_BITS, MIN_MODULUS_BITS, Params};
 
@@ -396,9 +396,16 @@ impl Plan {
     }
 }
 
-/// Whether the public value `x` is a probable prime.
+/// Whether the public value `x`, odd and above the small primes, is a
+/// probable prime: a Fermat test to base 2 first, which squares and doubles
+/// but multiplies nothing and turns away nearly every composite the small
+/// primes let through, then the full test.
 fn prime(x: &Uint, rng: &mut impl Rng) -> Result<bool, Error> {
-    is_probable_prime_vartime(&minimal(x), rng).map_err(|err| match err {
+    let x = minimal(x);
+    if !fermat(&x)? {
+        return Ok(false);
+    }
+    is_probable_prime_vartime(&x, rng).map_err(|err| match err {
         oxi_ssl_bignum::Error::Rng(err) => Error::Rng(err),
         _ => Error::InvalidModulus,
     })

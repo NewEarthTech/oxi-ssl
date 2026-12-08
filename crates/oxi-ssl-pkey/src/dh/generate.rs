@@ -275,7 +275,7 @@ fn safe_prime(p: &Uint, rng: &mut impl Rng) -> Result<bool, Error> {
 }
 
 /// Whether `2^(n - 1) = 1 mod n`, for an odd `n`.
-fn fermat(n: &Uint) -> Result<bool, Error> {
+pub(super) fn fermat(n: &Uint) -> Result<bool, Error> {
     let modulus = Modulus::new(n).map_err(|_| Error::InvalidModulus)?;
     let power = modulus.pow2_vartime(&minus_one(n));
     Ok(bool::from(power.ct_eq(&modulus.one())))

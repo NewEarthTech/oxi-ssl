@@ -47,7 +47,14 @@ Each rule was fitted to parameters the oracle generated, then checked by regener
 - **`g`** is `2^((p - 1) / q)` (A.2.1 with `h = 2`), or under FIPS 186-4 with `gindex` A.2.3's verifiable generator, `Hash(seed || "ggen" || index || count)^((p - 1) / q)` with `count` from 1. The index is the low byte of `gindex`, and -1 is 0. FIPS 186-2 ignores `gindex`.
 - **The file** holds `p`, `g`, `q`, and validationParms (the seed and the counter), no `j`. The dump the oracle prints of parameters it has just made adds `gindex: N` (as given, -1 as 0) before `pcounter:` when an index was set, and `h: 2` after it when `g` came from `h`; neither is in the file, so `pkeyparam -text` shows neither.
 
-oxi-ssl's FIPS 186 search took 1.5 s against the oracle's 0.65 s for the same 2048-bit seed (1588 candidates) before a trial division by the odd primes below 1024 was put in front of the full primality test; `oxi_ssl_bignum::prime::is_probable_prime_vartime` builds its 4096-prime sieve table on every call, which was 0.7 ms of each candidate. Timings are in `docs/PERFORMANCE.md` terms in the unit's report.
+**Speed.** From the same seed both sides test the same candidates, so the seed fixes the work. Medians of five interleaved runs on 8 Dec 2026 under a load of 18 to 21, wall time:
+
+| Parameters | Candidates | OpenSSL 4.1.1 | oxi-ssl |
+|---|---|---|---|
+| FIPS 186-4, 2048/224 (`s3`'s seed) | 355 | 0.27 s | 0.51 s |
+| FIPS 186-2, 2048/224 (`s1`'s seed) | 1589 | 0.61 s | 1.18 s |
+
+At first oxi-ssl took 1.5 s on the second row: `oxi_ssl_bignum::prime::is_probable_prime_vartime` builds its table for the odd primes below 4096 on every call, 0.7 ms of each candidate. A remainder by the odd primes below 1024, grouped into 32-bit products, then a Fermat test to base 2 (`pow2_vartime`, squarings and doublings only) before the full test, bring it to 1.18 s. What is left is the Fermat test on the one candidate in six the small primes let through, a 2048-bit exponentiation of about 4.5 ms: 0.16 × 4.5 ms is the 0.72 ms each candidate now costs. That is the Montgomery kernel `docs/PERFORMANCE.md` already names, portable Rust without the `mulx` and `adx` instructions OpenSSL's x86-64 build uses.
 
 ## Keys from `-paramfile`
 
