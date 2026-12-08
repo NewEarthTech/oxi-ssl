@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-item", "X509", "-in", "verify/root.pem"]
+status.code = 0
+fs.sandbox = true

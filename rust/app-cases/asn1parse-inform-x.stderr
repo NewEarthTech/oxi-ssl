@@ -1,0 +1,4 @@
+asn1parse: Bad format "x"
+asn1parse: Invalid format "x" for option -inform
+asn1parse: Use -help for summary.
+[..]

@@ -591,3 +591,17 @@
 {"name": "ec-cipher-wrap-pad-write", "args": ["ec", "-in", "keys/P-256.pem", "-id-aes128-wrap-pad", "-passout", "pass:x"], "why": "the oracle writes AES-128-WRAP-PAD with a 4-byte IV and keys it from an 8-byte salt read past that IV, so the key it derives is not fixed by the file"}
 {"name": "rsa-cipher-ecb-write", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-ecb", "-passout", "pass:x"], "why": "PBES2 under a cipher that has an object identifier but no CBC mode (ECB, OFB, CFB) or under SM4: oxi-ssl-pkcs runs PBES2 over AES, Triple DES, Camellia and ARIA in CBC mode only"}
 {"name": "rsa-cipher-wrap-write", "args": ["rsa", "-in", "keys/RSA.pem", "-aes-128-wrap", "-passout", "pass:x"], "why": "PBES2 under an AES key wrap, which oxi-ssl-pkcs does not run; the oracle writes it"}
+{"name": "asn1parse-item-unknown", "args": ["asn1parse", "-item", "BOGUS", "-in", "verify/root.pem"], "why": "the oracle lists every type its -item prints; oxi-ssl prints only certificates (X509), CRLs (X509_CRL) and CMS messages (CMS_ContentInfo)"}
+{"name": "asn1parse-item-integer", "args": ["asn1parse", "-item", "ASN1_INTEGER", "-genstr", "INT:5"], "why": "-item prints only certificates, CRLs and CMS messages (docs/research/cli-utils.md)"}
+{"name": "asn1parse-genstr-utctime-bad", "args": ["asn1parse", "-genstr", "UTC:20260101"], "why": "the ASN.1 generator the x509v3 extensions share does not check a time value; the oracle refuses one that is not a UTCTime"}
+{"name": "asn1parse-genstr-oid-leading-zero", "args": ["asn1parse", "-genstr", "OID:1.2.03.4"], "why": "the ASN.1 generator the x509v3 extensions share reads identifiers in strict dotted form; the oracle takes leading zeros and a final dot"}
+{"name": "asn1parse-genstr-oid-final-dot", "args": ["asn1parse", "-genstr", "OID:1.2.3.4."], "why": "the ASN.1 generator the x509v3 extensions share reads identifiers in strict dotted form; the oracle takes leading zeros and a final dot"}
+{"name": "asn1parse-pem-blank-line", "args": ["asn1parse", "-in", "b.pem"], "files": {"b.pem": "-----BEGIN X-----\nMAMC\n\nAQE=\n-----END X-----\n"}, "why": "the PEM reader refuses a blank line inside the base64, where the oracle takes the lines before it for headers and decodes other bytes (docs/research/pem-leniency.md)"}
+{"name": "passwd-help", "args": ["passwd", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "passwd-provider-default", "args": ["passwd", "-provider", "default", "-salt", "ab", "pw"], "why": "provider options are not implemented"}
+{"name": "passwd-writerand", "args": ["passwd", "-salt", "ab", "-writerand", "w.bin", "pw"], "why": "-writerand writes random bytes, which no recording can hold"}
+{"name": "prime-help", "args": ["prime", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "prime-provider-default", "args": ["prime", "-provider", "default", "11"], "why": "provider options are not implemented"}
+{"name": "rehash-help", "args": ["rehash", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "rehash-h", "args": ["rehash", "-h"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "rehash-provider-default", "args": ["rehash", "-provider", "default", "-v", "d"], "files": {"d/x.txt": "x"}, "why": "provider options are not implemented"}

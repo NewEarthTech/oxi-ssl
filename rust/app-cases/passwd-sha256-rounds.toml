@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["passwd", "-5", "-salt", "rounds=1400$anotherlongsaltstring", "a very much longer text to encrypt.  This one even stretches over morethan one line."]
+status.code = 0
+fs.sandbox = true

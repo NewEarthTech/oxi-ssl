@@ -1,0 +1,4 @@
+asn1parse: Bad format "pe"
+asn1parse: Invalid format "pe" for option -inform
+asn1parse: Use -help for summary.
+[..]

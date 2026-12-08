@@ -1682,13 +1682,15 @@ fn hash_line(out: &mut Vec<u8>, value: u32) {
     out.extend(format!("{value:08x}\n").into_bytes());
 }
 
-/// The MD5 hash of a name's DER, the first four octets read little-endian.
-fn old_hash_line(out: &mut Vec<u8>, name: &Name) {
+/// The old-style hash of a name: the MD5 hash of its DER, the first four
+/// octets read little-endian. `rehash -old` names links by it too.
+pub(crate) fn old_name_hash(name: &Name) -> u32 {
     let digest = hash(Digest::Md5, &name.to_der());
-    hash_line(
-        out,
-        u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]]),
-    );
+    u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]])
+}
+
+fn old_hash_line(out: &mut Vec<u8>, name: &Name) {
+    hash_line(out, old_name_hash(name));
 }
 
 /// The email addresses of the subject's emailAddress attributes that are

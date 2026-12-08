@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-inform", "DER", "-in", "verify/root.der"]
+status.code = 0
+fs.sandbox = true

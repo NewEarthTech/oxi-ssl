@@ -1,0 +1,12 @@
+Doing d
+link int.crt -> b6d83937.0
+link int.crt -> e999ac23.0
+link root.pem -> 642ada6c.0
+link a.crl -> c48031ee.r0
+link b.CRL -> c48031ee.r1
+link leaf.cer -> a7fa75d5.0
+link a.crl -> e651a7fd.r0
+link b.CRL -> e651a7fd.r1
+link leaf.cer -> 28a5c615.0
+link root.pem -> c974488b.0
+[..]

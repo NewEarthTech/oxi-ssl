@@ -1,0 +1,56 @@
+    0:d=0  hl=3 l= 255 cons: SEQUENCE          
+    3:d=1  hl=2 l=   3 cons: cont [ 0 ]        
+    5:d=2  hl=2 l=   1 prim: INTEGER           :02
+    8:d=1  hl=2 l=   1 prim: INTEGER           :01
+   11:d=1  hl=2 l=   5 cons: SEQUENCE          
+   13:d=2  hl=2 l=   3 prim: OBJECT            :ED25519
+   18:d=1  hl=2 l=  46 cons: SEQUENCE          
+   20:d=2  hl=2 l=  11 cons: SET               
+   22:d=3  hl=2 l=   9 cons: SEQUENCE          
+   24:d=4  hl=2 l=   3 prim: OBJECT            :countryName
+   29:d=4  hl=2 l=   2 prim: PRINTABLESTRING   :US
+   33:d=2  hl=2 l=  16 cons: SET               
+   35:d=3  hl=2 l=  14 cons: SEQUENCE          
+   37:d=4  hl=2 l=   3 prim: OBJECT            :organizationName
+   42:d=4  hl=2 l=   7 prim: UTF8STRING        :oxi-ssl
+   51:d=2  hl=2 l=  13 cons: SET               
+   53:d=3  hl=2 l=  11 cons: SEQUENCE          
+   55:d=4  hl=2 l=   3 prim: OBJECT            :commonName
+   60:d=4  hl=2 l=   4 prim: UTF8STRING        :root
+   66:d=1  hl=2 l=  30 cons: SEQUENCE          
+   68:d=2  hl=2 l=  13 prim: UTCTIME           :260101000000Z
+   83:d=2  hl=2 l=  13 prim: UTCTIME           :360101000000Z
+   98:d=1  hl=2 l=  46 cons: SEQUENCE          
+  100:d=2  hl=2 l=  11 cons: SET               
+  102:d=3  hl=2 l=   9 cons: SEQUENCE          
+  104:d=4  hl=2 l=   3 prim: OBJECT            :countryName
+  109:d=4  hl=2 l=   2 prim: PRINTABLESTRING   :US
+  113:d=2  hl=2 l=  16 cons: SET               
+  115:d=3  hl=2 l=  14 cons: SEQUENCE          
+  117:d=4  hl=2 l=   3 prim: OBJECT            :organizationName
+  122:d=4  hl=2 l=   7 prim: UTF8STRING        :oxi-ssl
+  131:d=2  hl=2 l=  13 cons: SET               
+  133:d=3  hl=2 l=  11 cons: SEQUENCE          
+  135:d=4  hl=2 l=   3 prim: OBJECT            :commonName
+  140:d=4  hl=2 l=   4 prim: UTF8STRING        :root
+  146:d=1  hl=2 l=  42 cons: SEQUENCE          
+  148:d=2  hl=2 l=   5 cons: SEQUENCE          
+  150:d=3  hl=2 l=   3 prim: OBJECT            :ED25519
+  155:d=2  hl=2 l=  33 prim: BIT STRING        
+  190:d=1  hl=2 l=  66 cons: cont [ 3 ]        
+  192:d=2  hl=2 l=  64 cons: SEQUENCE          
+  194:d=3  hl=2 l=  15 cons: SEQUENCE          
+  196:d=4  hl=2 l=   3 prim: OBJECT            :X509v3 Basic Constraints
+  201:d=4  hl=2 l=   1 prim: BOOLEAN           :255
+  204:d=4  hl=2 l=   5 prim: OCTET STRING      [HEX DUMP]:30030101FF
+  211:d=3  hl=2 l=  14 cons: SEQUENCE          
+  213:d=4  hl=2 l=   3 prim: OBJECT            :X509v3 Key Usage
+  218:d=4  hl=2 l=   1 prim: BOOLEAN           :255
+  221:d=4  hl=2 l=   4 prim: OCTET STRING      [HEX DUMP]:03020106
+  227:d=3  hl=2 l=  29 cons: SEQUENCE          
+  229:d=4  hl=2 l=   3 prim: OBJECT            :X509v3 Subject Key Identifier
+  234:d=4  hl=2 l=  22 prim: OCTET STRING      [HEX DUMP]:0414907B3F2CDAF33D479A34B5FEAA9264AAB5F5852C
+  258:d=0  hl=2 l=   5 cons: SEQUENCE          
+  260:d=1  hl=2 l=   3 prim: OBJECT            :ED25519
+  265:d=0  hl=2 l=  65 prim: BIT STRING        
+[..]

@@ -1,0 +1,4 @@
+asn1=SEQUENCE:seq_sect
+[seq_sect]
+field1=BOOL:TRUE
+field2=EXP:0, UTF8:some random string

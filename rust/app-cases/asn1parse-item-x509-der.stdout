@@ -1,0 +1,59 @@
+X509: 
+  cert_info: 
+    version: 2
+    serialNumber: 2
+    signature: 
+      algorithm: ED25519 (1.3.101.112)
+      parameter: <ABSENT>
+    issuer: C=US, O=oxi-ssl, CN=int
+    validity: 
+      notBefore: Jan  1 00:00:00 2026 GMT
+      notAfter: Jan  1 00:00:00 2036 GMT
+    subject: C=US, O=oxi-ssl, CN=leaf
+    key:     X509_PUBKEY: 
+      algor: 
+        algorithm: ED25519 (1.3.101.112)
+        parameter: <ABSENT>
+      public_key:  (0 unused bits)
+        0000 - 3f 77 08 d5 f5 cc 2b c6-33 b5 9d 2b 3a 2e d9   ?w....+.3..+:..
+        000f - 2e 74 79 22 0c 6f 08 ad-e2 08 be bc d8 58 0a   .ty".o.......X.
+        001e - b9 3b                                          .;
+    issuerUID: <ABSENT>
+    subjectUID: <ABSENT>
+    extensions:
+        object: X509v3 Basic Constraints (2.5.29.19)
+        critical: TRUE
+        value: 
+          0000 - 30 00                                          0.
+
+        object: X509v3 Key Usage (2.5.29.15)
+        critical: TRUE
+        value: 
+          0000 - 03 02 07 80                                    ....
+
+        object: X509v3 Subject Key Identifier (2.5.29.14)
+        critical: FALSE
+        value: 
+          0000 - 04 14 ab 39 0a f2 2a 70-72 19 e2 ff 89 df f1   ...9..*pr......
+          000f - 6c 40 55 9a c3 78 fc                           l@U..x.
+
+        object: X509v3 Authority Key Identifier (2.5.29.35)
+        critical: FALSE
+        value: 
+          0000 - 30 16 80 14 db 9c d2 81-78 13 08 0f e3 00 6f   0.......x.....o
+          000f - 21 71 8f ec b1 9a 92 c4-6f                     !q......o
+
+        object: X509v3 Subject Alternative Name (2.5.29.17)
+        critical: FALSE
+        value: 
+          0000 - 30 0e 82 0c 6c 65 61 66-2e 65 78 61 6d 70 6c   0...leaf.exampl
+          000f - 65                                             e
+  sig_alg: 
+    algorithm: ED25519 (1.3.101.112)
+    parameter: <ABSENT>
+  signature:  (0 unused bits)
+    0000 - 75 86 7c 94 3a 15 11 8f-1c ab 52 59 8b e0 fe 51   u.|.:.....RY...Q
+    0010 - bf ca f3 50 48 15 a0 a3-ae 18 60 cd ea e4 97 47   ...PH.....`....G
+    0020 - f5 24 2e 49 88 69 f5 35-ad 64 63 ec d1 57 af 2a   .$.I.i.5.dc..W.*
+    0030 - 43 78 ee 39 d9 36 65 64-9c 06 ec 07 28 6a e8 03   Cx.9.6ed....(j..
+[..]

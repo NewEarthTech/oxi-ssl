@@ -1,0 +1,660 @@
+//! `rehash`: the hash links of a certificate folder (openssl-rehash(1)).
+//!
+//! Each folder named, or each of `SSL_CERT_DIR`'s, gets a symbolic link
+//! `HHHHHHHH.N` to every file ending in `.pem`, `.crt`, `.cer`, or `.crl`
+//! (in any case) that holds exactly one certificate or CRL in PEM, and
+//! `HHHHHHHH.rN` for a CRL, where `HHHHHHHH` is the subject or issuer hash
+//! `x509 -subject_hash` prints, or with `-old` the one `-subject_hash_old`
+//! prints, and with `-compat` both. Files are read in byte order of their
+//! names. A second file with the same SHA-1 fingerprint under one hash is
+//! a duplicate and gets no link.
+//!
+//! Existing links, symbolic links named `HHHHHHHH.N` or `.rN` in any case,
+//! where `N` is anything C's `strtoul` reads whole, kept as 16 bits, join
+//! the hash they name, by the name they point to, before any file does. A
+//! link whose number is below the count of files under its hash keeps it;
+//! a file a kept link points to keeps the link; every other file takes the
+//! lowest number free. A link that points to no file under its hash and
+//! keeps no number is removed, unless `-n`; a file's own link that keeps no
+//! number stays where it is, as the oracle leaves it. With `-v`, each
+//! folder and each link kept, made, or removed is printed, hash by hash in
+//! the order of the oracle's table: by `(hash + 1 for a CRL) mod 257`, the
+//! hash made last first.
+//!
+//! A file whose PEM, certificate, CRL, or unencrypted private key does not
+//! decode is skipped without a word, as the oracle skips it.
+//!
+//! Outside Unix, `rehash` makes no links and says so.
+//!
+//! Not here yet: the provider options, and the default folder of an
+//! OpenSSL installation, which oxi-ssl does not have: with no folder and
+//! no `SSL_CERT_DIR`, it rehashes `/etc/ssl/certs`.
+
+use std::path::{Path, PathBuf};
+
+use oxi_ssl::hash::{Digest, Sha1};
+use oxi_ssl::x509::{Certificate, CertificateRevocationList, Name, subject_hash};
+
+use super::usage_error;
+use super::x509::old_name_hash;
+use crate::Io;
+use crate::opts::{self, Entry, Spec};
+
+const SPEC: Spec = Spec {
+    command: "rehash",
+    usage: "[options] [directory...]",
+    entries: &[
+        Entry::Section("General options"),
+        Entry::flag("help", "Display this summary"),
+        Entry::flag("h", "Display this summary"),
+        Entry::flag("compat", "Create both new- and old-style hash links"),
+        Entry::flag("old", "Use old-style hash to generate links"),
+        Entry::flag("n", "Do not remove existing links"),
+        Entry::Section("Output options"),
+        Entry::flag("v", "Verbose output"),
+        Entry::Param("directory", "One or more directories to process (optional)"),
+    ],
+};
+
+/// The folder rehashed when none is named and `SSL_CERT_DIR` is unset.
+const DEFAULT_DIR: &str = "/etc/ssl/certs";
+
+/// The buckets of the oracle's table of hashes.
+const BUCKETS: usize = 257;
+
+/// The extensions of the files read, compared without case.
+const EXTENSIONS: [&[u8]; 4] = [b"pem", b"crt", b"cer", b"crl"];
+
+/// What a link names: a certificate's subject or a CRL's issuer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Certificate,
+    Crl,
+}
+
+impl Kind {
+    /// The text before the number in a link's name.
+    const fn marker(self) -> &'static str {
+        match self {
+            Self::Certificate => "",
+            Self::Crl => "r",
+        }
+    }
+
+    const fn noun(self) -> &'static str {
+        match self {
+            Self::Certificate => "certificate",
+            Self::Crl => "CRL",
+        }
+    }
+}
+
+/// Which hashes name the links.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Style {
+    New,
+    Old,
+    Both,
+}
+
+/// A file or an existing link under one hash.
+#[derive(Debug)]
+struct Member {
+    /// The file's name, or the name an existing link points to.
+    name: Vec<u8>,
+    /// The file's SHA-1 fingerprint; `None` for a link to no file read.
+    fingerprint: Option<[u8; 20]>,
+    /// The lowest number of an existing link to `name`.
+    old: Option<u16>,
+}
+
+/// Every member under one hash of one kind.
+#[derive(Debug)]
+struct HashEntry {
+    kind: Kind,
+    hash: u32,
+    members: Vec<Member>,
+}
+
+/// The oracle's table: each bucket's entries, the one made last first.
+struct Table {
+    buckets: Vec<Vec<HashEntry>>,
+}
+
+impl Table {
+    fn new() -> Self {
+        Self {
+            buckets: (0..BUCKETS).map(|_| Vec::new()).collect(),
+        }
+    }
+
+    fn entry(&mut self, kind: Kind, hash: u32) -> &mut HashEntry {
+        let offset = match kind {
+            Kind::Certificate => 0,
+            Kind::Crl => 1,
+        };
+        let bucket = hash.wrapping_add(offset) as usize % BUCKETS;
+        let entries = &mut self.buckets[bucket];
+        let index = match entries
+            .iter()
+            .position(|entry| entry.kind == kind && entry.hash == hash)
+        {
+            Some(index) => index,
+            None => {
+                entries.insert(
+                    0,
+                    HashEntry {
+                        kind,
+                        hash,
+                        members: Vec::new(),
+                    },
+                );
+                0
+            }
+        };
+        &mut entries[index]
+    }
+
+    /// Adds an existing link `number` under `hash`, pointing to `target`.
+    fn add_link(&mut self, kind: Kind, hash: u32, target: Vec<u8>, number: u16) {
+        let entry = self.entry(kind, hash);
+        match entry
+            .members
+            .iter_mut()
+            .find(|member| member.name == target)
+        {
+            Some(member) => {
+                member.old = Some(member.old.map_or(number, |old| old.min(number)));
+            }
+            None => entry.members.push(Member {
+                name: target,
+                fingerprint: None,
+                old: Some(number),
+            }),
+        }
+    }
+
+    /// Adds the file `name` under `hash`. False for a duplicate.
+    fn add_file(&mut self, kind: Kind, hash: u32, name: &[u8], fingerprint: [u8; 20]) -> bool {
+        let entry = self.entry(kind, hash);
+        if entry
+            .members
+            .iter()
+            .any(|member| member.fingerprint == Some(fingerprint))
+        {
+            return false;
+        }
+        match entry.members.iter_mut().find(|member| member.name == name) {
+            Some(member) => member.fingerprint = Some(fingerprint),
+            None => entry.members.push(Member {
+                name: name.to_vec(),
+                fingerprint: Some(fingerprint),
+                old: None,
+            }),
+        }
+        true
+    }
+}
+
+/// What the command line asked for.
+struct Request {
+    style: Style,
+    remove: bool,
+    verbose: bool,
+}
+
+/// Runs `rehash`. A usage error exits 0, as the oracle's does.
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
+    let parsed = match SPEC.parse(args) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            usage_error(SPEC.command, &SPEC, &error, io);
+            return 0;
+        }
+    };
+    if parsed.flag("h") {
+        let _ = io.stderr.write_all(SPEC.help().as_bytes());
+        return 0;
+    }
+    if !cfg!(unix) {
+        say!(
+            io.stderr,
+            "rehash: symbolic links are not available on this platform"
+        );
+        return 1;
+    }
+    let style = if parsed.flag("compat") {
+        Style::Both
+    } else if parsed.flag("old") {
+        Style::Old
+    } else {
+        Style::New
+    };
+    let request = Request {
+        style,
+        remove: !parsed.flag("n"),
+        verbose: parsed.flag("v"),
+    };
+    let dirs: Vec<PathBuf> = if parsed.params.is_empty() {
+        default_dirs()
+    } else {
+        parsed
+            .params
+            .iter()
+            .map(|dir| opts::path(dir).into_owned())
+            .collect()
+    };
+    let mut code = 0;
+    for dir in &dirs {
+        if rehash(dir, &request, io).is_err() {
+            code = 1;
+        }
+    }
+    code
+}
+
+/// `SSL_CERT_DIR`'s folders, empty entries skipped, or [`DEFAULT_DIR`].
+fn default_dirs() -> Vec<PathBuf> {
+    match std::env::var_os("SSL_CERT_DIR") {
+        Some(list) => std::env::split_paths(&list)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .collect(),
+        None => vec![PathBuf::from(DEFAULT_DIR)],
+    }
+}
+
+/// Rehashes one folder. `Err` when it could not be written or a file in
+/// it could not be read, after saying so.
+fn rehash(dir: &Path, request: &Request, io: &mut Io<'_>) -> Result<(), ()> {
+    let shown = dir.as_os_str().as_encoded_bytes();
+    if !writable(dir) {
+        say!(io.stderr, "Skipping ", shown, ", can't write");
+        return Err(());
+    }
+    if request.verbose {
+        say!(io.stdout, "Doing ", shown);
+    }
+    let Ok(listing) = std::fs::read_dir(dir) else {
+        return Ok(());
+    };
+    let mut names: Vec<Vec<u8>> = listing
+        .flatten()
+        .map(|entry| entry.file_name().as_encoded_bytes().to_vec())
+        .collect();
+    names.sort();
+    let mut table = Table::new();
+    let mut result = Ok(());
+    for name in &names {
+        let path = dir.join(opts::path(name));
+        if let Some((hash, kind, number)) = link_name(name) {
+            let is_link = std::fs::symlink_metadata(&path)
+                .is_ok_and(|metadata| metadata.file_type().is_symlink());
+            if is_link && let Ok(target) = std::fs::read_link(&path) {
+                let target = target.into_os_string().into_encoded_bytes();
+                table.add_link(kind, hash, target, number);
+            }
+            continue;
+        }
+        if !has_extension(name) {
+            continue;
+        }
+        let Ok(text) = std::fs::read(&path) else {
+            say!(
+                io.stderr,
+                "rehash: error: skipping ",
+                name,
+                ", cannot open file"
+            );
+            result = Err(());
+            continue;
+        };
+        let (kind, subject, fingerprint) = match read_object(&text) {
+            Read::One(object) => object,
+            Read::Broken => continue,
+            Read::NotOne => {
+                say!(
+                    io.stderr,
+                    "rehash: warning: skipping ",
+                    name,
+                    ", it does not contain exactly one certificate or CRL in PEM format"
+                );
+                continue;
+            }
+        };
+        let hashes = match request.style {
+            Style::New => vec![subject_hash(&subject)],
+            Style::Old => vec![old_name_hash(&subject)],
+            Style::Both => vec![old_name_hash(&subject), subject_hash(&subject)],
+        };
+        for hash in hashes {
+            if !table.add_file(kind, hash, name, fingerprint) {
+                say!(
+                    io.stderr,
+                    "rehash: warning: skipping duplicate ",
+                    kind.noun(),
+                    " in ",
+                    name
+                );
+            }
+        }
+    }
+    for entry in table.buckets.iter().flatten() {
+        write_links(dir, entry, request, io);
+    }
+    result
+}
+
+/// Keeps, makes, and removes the links of one hash.
+fn write_links(dir: &Path, entry: &HashEntry, request: &Request, io: &mut Io<'_>) {
+    let files = entry
+        .members
+        .iter()
+        .filter(|member| member.fingerprint.is_some())
+        .count();
+    let keeps = |member: &Member| member.old.filter(|&old| usize::from(old) < files);
+    let mut taken: Vec<u16> = entry.members.iter().filter_map(keeps).collect();
+    let link = |number: u16| format!("{:08x}.{}{number}", entry.hash, entry.kind.marker());
+    for member in &entry.members {
+        if let Some(old) = keeps(member) {
+            if request.verbose {
+                say!(io.stdout, "link ", member.name, " -> ", link(old));
+            }
+            continue;
+        }
+        if member.fingerprint.is_none() {
+            if let Some(old) = member.old
+                && request.remove
+            {
+                if request.verbose {
+                    say!(io.stdout, "unlink ", link(old));
+                }
+                let _ = std::fs::remove_file(dir.join(link(old)));
+            }
+            continue;
+        }
+        let number = (0..=u16::MAX)
+            .find(|number| !taken.contains(number))
+            .unwrap_or(u16::MAX);
+        taken.push(number);
+        if request.verbose {
+            say!(io.stdout, "link ", member.name, " -> ", link(number));
+        }
+        let path = dir.join(link(number));
+        let _ = std::fs::remove_file(&path);
+        let _ = make_link(&member.name, &path);
+    }
+}
+
+#[cfg(unix)]
+fn make_link(target: &[u8], link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(opts::path(target), link)
+}
+
+#[cfg(not(unix))]
+fn make_link(_: &[u8], _: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+}
+
+/// Whether the folder can be written, as `access(2)` with `W_OK` says: a
+/// folder takes a file made and removed at once, and anything else opens
+/// for writing.
+fn writable(dir: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(dir) else {
+        return false;
+    };
+    if !metadata.is_dir() {
+        return std::fs::OpenOptions::new().write(true).open(dir).is_ok();
+    }
+    let probe = dir.join(format!(".oxi-ssl-rehash-{}", std::process::id()));
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(error) => error.kind() == std::io::ErrorKind::AlreadyExists,
+    }
+}
+
+/// Whether a file name ends in one of [`EXTENSIONS`], in any case.
+fn has_extension(name: &[u8]) -> bool {
+    name.iter()
+        .rposition(|&byte| byte == b'.')
+        .and_then(|dot| name.get(dot + 1..))
+        .is_some_and(|extension| {
+            EXTENSIONS
+                .iter()
+                .any(|wanted| extension.eq_ignore_ascii_case(wanted))
+        })
+}
+
+/// The hash, kind, and number a link's name gives: eight hex digits in any
+/// case, a dot, `r` or `R` for a CRL, then what C's `strtoul` reads whole
+/// in base 10, empty included, kept as 16 bits.
+fn link_name(name: &[u8]) -> Option<(u32, Kind, u16)> {
+    let hex = name.get(..8)?;
+    if !hex.iter().all(u8::is_ascii_hexdigit) || name.get(8) != Some(&b'.') {
+        return None;
+    }
+    let hash = u32::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?;
+    let rest = name.get(9..)?;
+    let (kind, number) = match rest.first() {
+        Some(b'r' | b'R') => (Kind::Crl, rest.get(1..)?),
+        _ => (Kind::Certificate, rest),
+    };
+    Some((hash, kind, strtoul_whole(number)? as u16))
+}
+
+/// C's `strtoul` in base 10 when it reads all of `text`: white space, a
+/// sign, then digits, or nothing at all. Past 64 bits it is `u64::MAX`,
+/// and a negative number wraps around 2^64.
+fn strtoul_whole(text: &[u8]) -> Option<u64> {
+    if text.is_empty() {
+        return Some(0);
+    }
+    let start = text
+        .iter()
+        .position(|byte| !b" \t\n\x0b\x0c\r".contains(byte))?;
+    let rest = text.get(start..)?;
+    let (negative, digits) = match rest.first() {
+        Some(b'-') => (true, rest.get(1..)?),
+        Some(b'+') => (false, rest.get(1..)?),
+        _ => (false, rest),
+    };
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let value = digits.iter().try_fold(0u64, |value, &digit| {
+        value
+            .checked_mul(10)
+            .and_then(|value| value.checked_add(u64::from(digit - b'0')))
+    });
+    Some(match value {
+        None => u64::MAX,
+        Some(value) if negative => value.wrapping_neg(),
+        Some(value) => value,
+    })
+}
+
+/// The labels of the blocks that hold certificates and CRLs.
+const OBJECT_LABELS: [&str; 4] = [
+    "CERTIFICATE",
+    "X509 CERTIFICATE",
+    "TRUSTED CERTIFICATE",
+    "X509 CRL",
+];
+
+/// What a file holds.
+enum Read {
+    /// One certificate or CRL: its kind, the name it is hashed by, and the
+    /// SHA-1 fingerprint of its DER.
+    One((Kind, Name, [u8; 20])),
+    /// Some other number of certificates and CRLs.
+    NotOne,
+    /// PEM, a certificate, a CRL, or a private key that does not decode.
+    Broken,
+}
+
+/// Reads a file as the oracle does: every PEM block must decode, every
+/// certificate and CRL block must hold one, and so must every private key
+/// block not encrypted.
+fn read_object(text: &[u8]) -> Read {
+    let text = without_headers(text);
+    let Ok(blocks) = oxi_ssl::pem::decode_all(&text) else {
+        return Read::Broken;
+    };
+    if blocks
+        .iter()
+        .any(|block| is_private_key(block.label()) && !private_key_decodes(block))
+    {
+        return Read::Broken;
+    }
+    let Ok(certificates) = Certificate::from_pem_all(&text) else {
+        return Read::Broken;
+    };
+    let mut crls = Vec::new();
+    for block in blocks.iter().filter(|block| block.label() == "X509 CRL") {
+        match CertificateRevocationList::from_der(block.contents()) {
+            Ok(crl) => crls.push(crl),
+            Err(_) => return Read::Broken,
+        }
+    }
+    match (certificates.as_slice(), crls.as_slice()) {
+        ([certificate], []) => Read::One((
+            Kind::Certificate,
+            certificate.subject().clone(),
+            Sha1::digest(certificate.to_der()),
+        )),
+        ([], [crl]) => Read::One((Kind::Crl, crl.issuer().clone(), Sha1::digest(crl.to_der()))),
+        _ => Read::NotOne,
+    }
+}
+
+/// Whether a label names an unencrypted private key, which the oracle
+/// decodes: `PRIVATE KEY`, or any label ending in ` PRIVATE KEY` but
+/// `ENCRYPTED PRIVATE KEY`.
+fn is_private_key(label: &str) -> bool {
+    label == "PRIVATE KEY" || (label.ends_with(" PRIVATE KEY") && label != "ENCRYPTED PRIVATE KEY")
+}
+
+/// Whether a private key block holds what the oracle decodes under its
+/// label: a SEQUENCE that starts with an INTEGER, as PKCS #8, PKCS #1,
+/// SEC 1, and DSA keys do; under `RSA PRIVATE KEY` a PKCS #8 key must
+/// name rsaEncryption, and under `EC PRIVATE KEY` id-ecPublicKey.
+fn private_key_decodes(block: &oxi_ssl::pem::Pem) -> bool {
+    use oxi_ssl::asn1::{ObjectIdentifier, Reader, Tag};
+    const RSA: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.1.1");
+    const EC: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.10045.2.1");
+    let mut outer = Reader::new(block.contents());
+    let Ok(mut key) = outer.read_sequence() else {
+        return false;
+    };
+    if !outer.is_empty() || key.peek_tag() != Ok(Some(Tag::INTEGER)) {
+        return false;
+    }
+    let _ = key.read_element();
+    let algorithm = key
+        .read_sequence()
+        .ok()
+        .and_then(|mut algorithm| algorithm.read::<ObjectIdentifier>().ok());
+    match (block.label(), algorithm) {
+        ("RSA PRIVATE KEY", Some(oid)) => oid == RSA,
+        ("EC PRIVATE KEY", Some(oid)) => oid == EC,
+        _ => true,
+    }
+}
+
+/// `text` as the oracle's PEM reader sees it: a private key block with
+/// RFC 1421 encryption headers, which it keeps encrypted and does not
+/// decode, dropped, and the headers of any block that holds no
+/// certificate, CRL, or private key, which it reads past, removed through
+/// the blank line after them. Headers in the others break the file.
+fn without_headers(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut lines = text.split_inclusive(|&byte| byte == b'\n').peekable();
+    while let Some(line) = lines.next() {
+        out.extend_from_slice(line);
+        let label = line
+            .trim_ascii_end()
+            .strip_prefix(b"-----BEGIN ")
+            .and_then(|rest| rest.strip_suffix(b"-----"))
+            .and_then(|label| std::str::from_utf8(label).ok());
+        let Some(label) = label else {
+            continue;
+        };
+        if !lines.peek().is_some_and(|next| next.contains(&b':')) {
+            continue;
+        }
+        let headers: Vec<&[u8]> = lines
+            .clone()
+            .take_while(|line| !line.trim_ascii().is_empty() && !line.starts_with(b"-----"))
+            .collect();
+        if !is_private_key(label) {
+            if !OBJECT_LABELS.contains(&label) {
+                lines.nth(headers.len());
+            }
+            continue;
+        }
+        let encrypted = headers
+            .first()
+            .is_some_and(|first| first.starts_with(b"Proc-Type: 4,ENCRYPTED"))
+            && headers.iter().any(|line| line.starts_with(b"DEK-Info:"));
+        if encrypted {
+            out.truncate(out.len() - line.len());
+            for skipped in lines.by_ref() {
+                if skipped.starts_with(b"-----") {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, has_extension, link_name};
+
+    #[test]
+    fn link_names_are_read_as_strtoul_reads_them() {
+        let read = |name: &str| link_name(name.as_bytes());
+        assert_eq!(read("c974488b.0"), Some((0xc974488b, Kind::Certificate, 0)));
+        assert_eq!(read("ABCDEF01.r3"), Some((0xabcdef01, Kind::Crl, 3)));
+        assert_eq!(read("00000001.R0"), Some((1, Kind::Crl, 0)));
+        assert_eq!(read("00000001."), Some((1, Kind::Certificate, 0)));
+        assert_eq!(read("00000001.r"), Some((1, Kind::Crl, 0)));
+        assert_eq!(read("00000001.01"), Some((1, Kind::Certificate, 1)));
+        assert_eq!(read("00000001.+1"), Some((1, Kind::Certificate, 1)));
+        assert_eq!(read("00000001.-1"), Some((1, Kind::Certificate, 65535)));
+        assert_eq!(
+            read("00000001.123456789012"),
+            Some((1, Kind::Certificate, 6676))
+        );
+        assert_eq!(
+            read("00000001.99999999999999999999"),
+            Some((1, Kind::Certificate, 65535))
+        );
+        for name in [
+            "0000000g.0",
+            "00000001.0x",
+            "abcdef0.0",
+            "abcdef012.0",
+            "00000001.+",
+        ] {
+            assert_eq!(read(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn extensions_are_matched_without_case() {
+        for name in ["a.pem", "b.CRT", "c.cEr", ".crl", ".pem"] {
+            assert!(has_extension(name.as_bytes()), "{name}");
+        }
+        for name in ["pem", "a.pem.bak", "a.der", "a"] {
+            assert!(!has_extension(name.as_bytes()), "{name}");
+        }
+    }
+}

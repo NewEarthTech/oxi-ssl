@@ -60,6 +60,7 @@ mod tests {
     fn help_lists_commands_on_stderr() {
         let (code, out, err) = run(&["help"], b"");
         let names = [
+            "asn1parse",
             "ciphers",
             "cms",
             "crl",
@@ -76,13 +77,16 @@ mod tests {
             "list",
             "mac",
             "ocsp",
+            "passwd",
             "pkcs12",
             "pkcs7",
             "pkcs8",
             "pkey",
             "pkeyparam",
             "pkeyutl",
+            "prime",
             "rand",
+            "rehash",
             "req",
             "rsa",
             "s_client",

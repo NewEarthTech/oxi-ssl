@@ -1,5 +1,6 @@
 //! The command table and the dispatcher.
 
+mod asn1parse;
 mod ciphers;
 mod cms;
 mod crl;
@@ -18,14 +19,17 @@ mod list;
 mod mac;
 pub mod ocsp;
 mod params;
+mod passwd;
 mod pkcs12;
 mod pkcs7;
 mod pkcs8;
 mod pkey;
 mod pkeyparam;
 mod pkeyutl;
+mod prime;
 mod rand;
 mod random;
+mod rehash;
 mod req;
 mod rsa;
 mod s_client;
@@ -53,6 +57,10 @@ pub struct Command {
 
 /// Every standard command, in the order `help` lists them.
 pub const STANDARD: &[Command] = &[
+    Command {
+        name: "asn1parse",
+        run: asn1parse::run,
+    },
     Command {
         name: "ciphers",
         run: ciphers::run,
@@ -118,6 +126,10 @@ pub const STANDARD: &[Command] = &[
         run: ocsp::run,
     },
     Command {
+        name: "passwd",
+        run: passwd::run,
+    },
+    Command {
         name: "pkcs12",
         run: pkcs12::run,
     },
@@ -142,8 +154,16 @@ pub const STANDARD: &[Command] = &[
         run: pkeyutl::run,
     },
     Command {
+        name: "prime",
+        run: prime::run,
+    },
+    Command {
         name: "rand",
         run: rand::run,
+    },
+    Command {
+        name: "rehash",
+        run: rehash::run,
     },
     Command {
         name: "req",
