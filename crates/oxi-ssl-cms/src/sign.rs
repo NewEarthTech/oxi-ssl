@@ -13,11 +13,12 @@ use oxi_ssl_x509::{Certificate, CertificateRevocationList};
 
 use crate::algorithm::{self, AlgorithmIdentifier, PssSalt, PssSettings, RsaPadding};
 use crate::attribute::{self, AlgorithmProtection, Attribute, Attributes, SigningCertificate};
+use crate::error::ContentFailure;
 use crate::signed_data::{
     CertificateChoice, CertificateIdentifier, EncapsulatedContentInfo, RevocationInfoChoice,
     SignerInfo,
 };
-use crate::{ContentInfo, Error, SignedData, oid};
+use crate::{ContentInfo, Error, SignedData, oid, verify};
 use oxi_ssl_x509::Randomness;
 
 /// One signer: a certificate, its private key, and the options
@@ -794,18 +795,38 @@ impl SignedData {
     /// (`-nocerts`). A signer without attributes gets OpenSSL's empty
     /// signature, which no verifier accepts.
     ///
+    /// Unlike OpenSSL, which copies the digest unchecked, the new signer
+    /// vouches only for a digest a valid signer signed: the SignerInfo it
+    /// copies from must verify over its signed attributes under its own
+    /// certificate, found among `certificates`, then the message's own,
+    /// and when the content is at hand, `content` or else the message's
+    /// own, the digest must be the content's.
+    ///
     /// # Errors
     ///
     /// [`Error::NoMatchingDigest`] when no SignerInfo signed attributes
-    /// under the signer's digest, and those of
-    /// [`SignedDataBuilder::sign`].
+    /// under the signer's digest; for the SignerInfo copied from,
+    /// [`Error::SignerCertificateNotFound`] when its certificate is
+    /// missing, the errors of a signature check that fails
+    /// ([`Error::SignatureFailure`], [`Error::AttributeError`],
+    /// [`Error::UnsupportedAlgorithm`] and the like), and
+    /// [`Error::ContentVerify`] when its digest is not the content's; and
+    /// those of [`SignedDataBuilder::sign`].
     pub fn resign(
         &self,
         signer: &Signer<'_>,
         certificate: bool,
+        content: Option<&[u8]>,
+        certificates: &[Certificate],
         rng: &mut dyn Rng,
     ) -> Result<ContentInfo, Error> {
-        self.resign_with(signer, certificate, Randomness::Drawn(rng))
+        self.resign_with(
+            signer,
+            certificate,
+            content,
+            certificates,
+            Randomness::Drawn(rng),
+        )
     }
 
     /// [`SignedData::resign`] with a deterministic signature, as
@@ -819,25 +840,30 @@ impl SignedData {
         &self,
         signer: &Signer<'_>,
         certificate: bool,
+        content: Option<&[u8]>,
+        certificates: &[Certificate],
     ) -> Result<ContentInfo, Error> {
-        self.resign_with(signer, certificate, Randomness::Deterministic)
+        self.resign_with(
+            signer,
+            certificate,
+            content,
+            certificates,
+            Randomness::Deterministic,
+        )
     }
 
     fn resign_with(
         &self,
         signer: &Signer<'_>,
         certificate: bool,
+        content: Option<&[u8]>,
+        certificates: &[Certificate],
         randomness: Randomness<'_>,
     ) -> Result<ContentInfo, Error> {
         let content_type = self.encapsulated_content().content_type().clone();
         let info = if signer.attributes {
             let digest = signer.chosen_digest()?;
-            let copied = self
-                .signer_infos()
-                .iter()
-                .filter(|existing| existing.digest_algorithm().digest() == Some(digest))
-                .find_map(|existing| existing.signed_attributes()?.message_digest())
-                .ok_or(Error::NoMatchingDigest)?;
+            let copied = self.vouched_digest(digest, content, certificates)?;
             signer.sign(&content_type, Source::Given(copied), false, randomness)?
         } else {
             SignerInfo::new(
@@ -875,6 +901,53 @@ impl SignedData {
             false,
         );
         finish(&signed)
+    }
+
+    /// The message digest `-resign` copies: the first SignerInfo's under
+    /// `digest`, once that SignerInfo's signature over its signed
+    /// attributes verifies under its own certificate, found among
+    /// `certificates` and then the message's own, and, when the content is
+    /// at hand (`content`, or else the message's own), once the digest is
+    /// the content's.
+    fn vouched_digest(
+        &self,
+        digest: Digest,
+        content: Option<&[u8]>,
+        certificates: &[Certificate],
+    ) -> Result<&[u8], Error> {
+        let (index, source, copied) = self
+            .signer_infos()
+            .iter()
+            .enumerate()
+            .filter(|(_, existing)| existing.digest_algorithm().digest() == Some(digest))
+            .find_map(|(index, existing)| {
+                Some((
+                    index,
+                    existing,
+                    existing.signed_attributes()?.message_digest()?,
+                ))
+            })
+            .ok_or(Error::NoMatchingDigest)?;
+        let certificate = certificates
+            .iter()
+            .chain(self.certificates())
+            .find(|certificate| source.sid().matches(certificate))
+            .ok_or(Error::SignerCertificateNotFound { signer: index })?;
+        verify::check_attributes(
+            source,
+            certificate,
+            self.encapsulated_content().content_type(),
+        )
+        .map_err(|error| verify::with_signer(error, index))?;
+        if let Some(content) = content.or(self.encapsulated_content().content())
+            && algorithm::digest(digest, content).as_slice() != copied
+        {
+            return Err(Error::ContentVerify {
+                signer: index,
+                cause: ContentFailure::Mismatch,
+            });
+        }
+        Ok(copied)
     }
 }
 

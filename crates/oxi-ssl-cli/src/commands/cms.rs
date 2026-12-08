@@ -890,7 +890,7 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     }
     match operation {
         Operation::Compress | Operation::Uncompress => unsupported(request, operation, io),
-        Operation::Resign => resign(request, io),
+        Operation::Resign => resign(request, &inputs, io),
         Operation::SignReceipt => sign_receipt(request, &inputs, io),
         Operation::VerifyReceipt => verify_receipt(request, &inputs, io),
         Operation::Sign if inputs.digest.is_some() => sign_digest(request, &inputs, io),
@@ -1458,8 +1458,11 @@ fn sign_digest(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Resul
 }
 
 /// `-resign`: the signers are added to the message read, each copying the
-/// message digest of a signer already there.
-fn resign(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
+/// message digest of a signer already there, once that signer verifies
+/// and the digest is the content's when the content is at hand. The
+/// signer is looked for among `-certfile`'s certificates and those of the
+/// signers added, then the message's own.
+fn resign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), Stop> {
     let (message, mime_content) = read_message(request, io)?;
     let detached = match request.content {
         Some(file) => Some(load::content_file(file, io)?),
@@ -1467,6 +1470,8 @@ fn resign(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     };
     let loaded = load_signers(request, io)?;
     let time = signing_time()?;
+    let mut certificates = inputs.extra.clone();
+    certificates.extend(loaded.iter().map(|(certificate, ..)| certificate.clone()));
     let mut current = message;
     for (certificate, key, options, key_file) in &loaded {
         let failed = |io: &mut Io<'_>, error: &CmsError| {
@@ -1475,6 +1480,19 @@ fn resign(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
                 "Error adding SignerInfo with key from ",
                 *key_file
             );
+            // Where the oracle copies the digest unchecked, say why not.
+            match error {
+                CmsError::ContentVerify { .. } => {
+                    say!(io.stderr, "The message digest to copy is not the content's")
+                }
+                CmsError::SignatureFailure { .. }
+                | CmsError::AttributeError { .. }
+                | CmsError::SignerCertificateNotFound { .. } => say!(
+                    io.stderr,
+                    "The signer whose message digest is copied does not verify"
+                ),
+                _ => {}
+            }
             cms_reason(io, error);
             Stop(3)
         };
@@ -1482,10 +1500,18 @@ fn resign(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
             return Err(failed(io, &CmsError::WrongContentType));
         };
         let signer = make_signer(request, certificate, key, options, time, SignerUse::Plain)?;
+        let content = signed_content(request, signed, detached.as_deref());
+        let content = content.as_deref();
         let next = if needs_no_generator(key, options) {
-            signed.resign_deterministic(&signer, !request.nocerts)
+            signed.resign_deterministic(&signer, !request.nocerts, content, &certificates)
         } else {
-            signed.resign(&signer, !request.nocerts, &mut SystemRng)
+            signed.resign(
+                &signer,
+                !request.nocerts,
+                content,
+                &certificates,
+                &mut SystemRng,
+            )
         };
         current = next.map_err(|error| failed(io, &error))?;
     }
@@ -2154,6 +2180,24 @@ fn trust_store(request: &Request<'_>, io: &mut Io<'_>) -> Result<TrustStore, Sto
     })
 }
 
+/// Detached content as the signers digested it: in canonical form, its
+/// line ends CRLF, unless `-binary`.
+fn signed_content<'c>(
+    request: &Request<'_>,
+    signed: &SignedData,
+    detached: Option<&'c [u8]>,
+) -> Option<std::borrow::Cow<'c, [u8]>> {
+    let ascii = signed.encapsulated_content().content_type()
+        == &ObjectIdentifier::from_dotted("1.2.840.113549.1.9.16.1.27");
+    detached.map(|content| {
+        if request.binary {
+            std::borrow::Cow::Borrowed(content)
+        } else {
+            std::borrow::Cow::Owned(mime::canonical(content, ascii))
+        }
+    })
+}
+
 fn verify(
     request: &Request<'_>,
     message: &ContentInfo,
@@ -2191,15 +2235,7 @@ fn verify(
     let Some(signed) = message.signed_data() else {
         return Err(failed(io, &CmsError::WrongContentType));
     };
-    let ascii = signed.encapsulated_content().content_type()
-        == &ObjectIdentifier::from_dotted("1.2.840.113549.1.9.16.1.27");
-    let canonical: Option<std::borrow::Cow<'_, [u8]>> = detached.map(|content| {
-        if request.binary {
-            std::borrow::Cow::Borrowed(content)
-        } else {
-            std::borrow::Cow::Owned(mime::canonical(content, ascii))
-        }
-    });
+    let canonical = signed_content(request, signed, detached);
     let options = verify_options(request, canonical.as_deref(), inputs);
     // The oracle writes the content as it digests it, so a content that
     // fails its check has been written already.

@@ -418,7 +418,7 @@ impl<'a> PartialVerification<'a> {
 }
 
 /// Gives a signer-less failure its signer.
-fn with_signer(error: Error, signer: usize) -> Error {
+pub(crate) fn with_signer(error: Error, signer: usize) -> Error {
     match error {
         Error::InvalidSignature => Error::SignatureFailure { signer },
         Error::AttributeError { .. } => Error::AttributeError { signer },
@@ -463,7 +463,7 @@ fn check_signing_certificate(
 /// protection; both RFCs make a mismatch fail, an honest signer never
 /// writes one, and oxi-ssl refuses it with OpenSSL's reason for the
 /// attribute rules it does check.
-fn check_attributes(
+pub(crate) fn check_attributes(
     signer: &SignerInfo,
     certificate: &Certificate,
     content_type: &ObjectIdentifier,
