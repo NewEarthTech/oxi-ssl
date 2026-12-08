@@ -88,16 +88,27 @@ impl Modulus<4> for P256Field {
         p256::square(a)
     }
 
+    fn invert(a: &[u64; 4]) -> [u64; 4] {
+        p256::invert(a)
+    }
+
     #[inline(always)]
     fn canonicalize(x: &[u64; 4]) -> [u64; 4] {
         p256::canonicalize(x)
     }
 }
-modulus!(
-    P256Order,
-    4,
-    "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
-);
+/// P-256's group order, with an addition chain for its inverse (`p256`).
+#[derive(Clone, Copy)]
+pub(crate) struct P256Order;
+
+impl Modulus<4> for P256Order {
+    const M: [u64; 4] =
+        limbs_from_hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+
+    fn invert(a: &[u64; 4]) -> [u64; 4] {
+        p256::invert_order(a)
+    }
+}
 modulus!(
     P384Field,
     6,

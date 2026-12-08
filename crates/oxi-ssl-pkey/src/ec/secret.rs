@@ -2,6 +2,7 @@
 //! signing derives from them), and the stack wipe that follows every
 //! operation on them.
 
+use subtle::{Choice, ConditionallySelectable};
 use zeroize::Zeroize;
 
 use super::Curve;
@@ -73,6 +74,16 @@ impl<C: Params<N>, const N: usize> SecretScalar<C, N> {
 
     pub(crate) fn invert(&self) -> Self {
         Self(self.0.invert())
+    }
+
+    /// `min(self, n - self)`, and whether it is `n - self`: whether `self`
+    /// is above `(n - 1) / 2`. Constant time.
+    pub(crate) fn fold_half(&self) -> (Self, Choice) {
+        let above = self.0.is_above_half();
+        let mut negated = self.0.neg();
+        let folded = Self(Scalar::<C, N>::conditional_select(&self.0, &negated, above));
+        negated.zeroize();
+        (folded, above)
     }
 
     pub(crate) fn mul(&self, rhs: &Scalar<C, N>) -> Self {

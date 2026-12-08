@@ -1,8 +1,10 @@
-//! Points in projective coordinates with the complete formulas of Renes,
+//! Points in projective coordinates with the complete addition of Renes,
 //! Costello, and Batina, "Complete addition formulas for prime order elliptic
-//! curves" (EUROCRYPT 2016), Algorithms 4 and 6 for `a = -3`. The formulas
-//! have no exceptional cases: the identity, doubling, and `P + (-P)` all take
-//! the same steps, so no branch depends on the points.
+//! curves" (EUROCRYPT 2016), Algorithm 4 for `a = -3`, which has no
+//! exceptional cases: the identity, doubling, and `P + (-P)` all take the
+//! same steps, so no branch depends on the points. Runs of doublings and
+//! most additions go in Jacobian coordinates, whose formulas are cheaper
+//! and not complete; each use says why its exceptions cannot come up.
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::Zeroize;
@@ -31,6 +33,7 @@ pub(crate) struct Affine<C: Params<N>, const N: usize> {
 impl<C: Params<N>, const N: usize> Projective<C, N> {
     const B: Fe<C, N> = field_constant::<C, N>(C::B);
 
+    #[cfg(test)]
     pub(crate) const IDENTITY: Self = Self {
         x: Fe::<C, N>::ZERO,
         y: Fe::<C, N>::ONE,
@@ -110,131 +113,6 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         sum
     }
 
-    /// Algorithm 6: doubling, valid for every point including the identity.
-    /// Wipes its temporaries like [`Self::add`].
-    pub(crate) fn double(&self) -> Self {
-        let b = Self::B;
-        let (x, y, z) = (&self.x, &self.y, &self.z);
-        let mut t0 = x.square();
-        let mut t1 = y.square();
-        let mut t2 = z.square();
-        let mut t3 = x.mul(y);
-        t3 = t3.double();
-        let mut z3 = x.mul(z);
-        z3 = z3.double();
-        let mut y3 = b.mul(&t2);
-        y3 = y3.sub(&z3);
-        let mut x3 = y3.double();
-        y3 = x3.add(&y3);
-        x3 = t1.sub(&y3);
-        y3 = t1.add(&y3);
-        y3 = x3.mul(&y3);
-        x3 = x3.mul(&t3);
-        t3 = t2.double();
-        t2 = t2.add(&t3);
-        z3 = b.mul(&z3);
-        z3 = z3.sub(&t2);
-        z3 = z3.sub(&t0);
-        t3 = z3.double();
-        z3 = z3.add(&t3);
-        t3 = t0.double();
-        t0 = t3.add(&t0);
-        t0 = t0.sub(&t2);
-        t0 = t0.mul(&z3);
-        y3 = y3.add(&t0);
-        t0 = y.mul(z);
-        t0 = t0.double();
-        z3 = t0.mul(&z3);
-        x3 = x3.sub(&z3);
-        z3 = t0.mul(&t1);
-        z3 = z3.double();
-        z3 = z3.double();
-        let doubled = Self {
-            x: x3,
-            y: y3,
-            z: z3,
-        };
-        for t in [
-            &mut t0, &mut t1, &mut t2, &mut t3, &mut x3, &mut y3, &mut z3,
-        ] {
-            t.zeroize();
-        }
-        doubled
-    }
-
-    /// Algorithm 5: mixed addition of an affine point, Algorithm 4 with
-    /// `Z2 = 1`. Complete for every `self`, the identity included; the affine
-    /// point cannot be the identity. Wipes its temporaries like [`Self::add`].
-    pub(crate) fn add_affine(&self, rhs: &Affine<C, N>) -> Self {
-        let b = Self::B;
-        let (x1, y1, z1) = (&self.x, &self.y, &self.z);
-        let (x2, y2) = (&rhs.x, &rhs.y);
-        let mut t0 = x1.mul(x2);
-        let mut t1 = y1.mul(y2);
-        let mut t3 = x2.add(y2);
-        let mut t4 = x1.add(y1);
-        t3 = t3.mul(&t4);
-        t4 = t0.add(&t1);
-        t3 = t3.sub(&t4);
-        t4 = y2.mul(z1);
-        t4 = t4.add(y1);
-        let mut y3 = x2.mul(z1);
-        y3 = y3.add(x1);
-        let mut z3 = b.mul(z1);
-        let mut x3 = y3.sub(&z3);
-        z3 = x3.double();
-        x3 = x3.add(&z3);
-        z3 = t1.sub(&x3);
-        x3 = t1.add(&x3);
-        y3 = b.mul(&y3);
-        t1 = z1.double();
-        let mut t2 = t1.add(z1);
-        y3 = y3.sub(&t2);
-        y3 = y3.sub(&t0);
-        t1 = y3.double();
-        y3 = t1.add(&y3);
-        t1 = t0.double();
-        t0 = t1.add(&t0);
-        t0 = t0.sub(&t2);
-        t1 = t4.mul(&y3);
-        t2 = t0.mul(&y3);
-        y3 = x3.mul(&z3);
-        y3 = y3.add(&t2);
-        x3 = t3.mul(&x3);
-        x3 = x3.sub(&t1);
-        z3 = t4.mul(&z3);
-        t1 = t3.mul(&t0);
-        z3 = z3.add(&t1);
-        let sum = Self {
-            x: x3,
-            y: y3,
-            z: z3,
-        };
-        for t in [
-            &mut t0, &mut t1, &mut t2, &mut t3, &mut t4, &mut x3, &mut y3, &mut z3,
-        ] {
-            t.zeroize();
-        }
-        sum
-    }
-
-    /// `2^times * self`. One doubling uses Algorithm 6. A run of them
-    /// moves to Jacobian coordinates, where doubling costs eight field
-    /// multiplications instead of thirteen, and back. Wipes the Jacobian
-    /// coordinates.
-    pub(crate) fn double_times(&self, times: usize) -> Self {
-        if times < 2 {
-            return if times == 1 { self.double() } else { *self };
-        }
-        let mut point = Jacobian::from_projective(self);
-        for _ in 0..times {
-            point.double();
-        }
-        let doubled = point.to_projective();
-        point.zeroize();
-        doubled
-    }
-
     /// `k * self` with signed 5-bit windows: five doublings and one addition
     /// per digit, whatever its value, over a table of `1..=16` times `self`,
     /// in Jacobian coordinates. Each lookup reads all 16 entries, and a
@@ -295,34 +173,53 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
     /// addition per row `r` of the table [`Params::BASE`], whose row `r`
     /// holds `1..=16` times `2^(20 r) G`. Every step runs whatever the digit:
     /// a lookup that reads all 16 entries, a negation by select, and an
-    /// addition whose sum a zero digit discards by select. Wipes the digits,
-    /// the accumulator, and the entries; the caller wipes the product.
+    /// addition whose sum a zero digit discards by select.
+    ///
+    /// The comb runs on `k' = min(k, n - k)`, negating the product when it
+    /// took `n - k`, and adds in Jacobian coordinates, whose mixed addition
+    /// is not complete; the cases it gets wrong cannot come up. Before an
+    /// entry `d 2^(20 r) G` of tooth `t`, the accumulator is `T G`, where
+    /// `2^(5 t) T` is the sum of `d_i 2^(5 i)` over the digits `i` added so
+    /// far, which never include digit `4 r + t`. With `k' <= (n - 1) / 2`
+    /// and the digits' bounds, `|T|` stays below `n / 2 + 2^(20 r + 5)`, so
+    /// `T = ±d 2^(20 r) mod n` would make them equal as integers, which a
+    /// signed radix-32 sum of digits of size at most 16 that leaves out
+    /// position `4 r` cannot be, unless `d` is zero. `T` is zero only while
+    /// every digit added was zero, and then a select takes the entry.
+    ///
+    /// Wipes `k'`, the digits, the accumulator, and the entries; the caller
+    /// wipes the product.
     pub(crate) fn mul_base(k: &SecretScalar<C, N>) -> Self {
         let rows = C::BASE;
+        let (folded, negated) = k.fold_half();
         let mut digits = [0i8; MAX_DIGITS];
         let digits = &mut digits[..TEETH * rows.len()];
-        signed_digits(k, digits);
-        let mut acc = Self::IDENTITY;
-        let mut entry = Affine {
-            x: Fe::<C, N>::ZERO,
-            y: Fe::<C, N>::ZERO,
-        };
-        let mut sum = Self::IDENTITY;
+        signed_digits(&folded, digits);
+        drop(folded);
+        let mut entry = Affine::ZERO;
+        let mut acc = Jacobian::IDENTITY;
+        let mut at_identity = Choice::from(1);
         for tooth in (0..TEETH).rev() {
             if tooth + 1 < TEETH {
-                acc = acc.double_times(WINDOW);
+                for _ in 0..WINDOW {
+                    acc.double();
+                }
             }
             for (row, entries) in rows.iter().enumerate() {
                 let zero = Affine::select(entries, digits[TEETH * row + tooth], &mut entry);
-                sum = acc.add_affine(&entry);
+                let mut sum = acc.add_affine(&entry);
+                sum.conditional_assign(&Jacobian::from_affine(&entry), at_identity);
                 acc.conditional_assign(&sum, !zero);
+                at_identity &= zero;
+                sum.zeroize();
             }
         }
-        let product = acc;
+        let mut product = acc.to_projective();
+        let flipped = product.y.neg();
+        product.y.conditional_assign(&flipped, negated);
         digits.zeroize();
         acc.zeroize();
         entry.zeroize();
-        sum.zeroize();
         product
     }
 
@@ -471,12 +368,43 @@ impl<C: Params<N>, const N: usize> Jacobian<C, N> {
     /// negative one.
     fn select(table: &[Self; 16], digit: i8, out: &mut Self) {
         let (negative, magnitude) = sign_and_magnitude(digit);
-        *out = Self::IDENTITY;
-        for (entry, position) in table.iter().zip(1u8..) {
-            out.conditional_assign(entry, position.ct_eq(&magnitude));
+        let mut masks = entry_masks(magnitude);
+        out.x = Fe::<C, N>::ZERO;
+        out.y = Fe::<C, N>::ZERO;
+        out.z = Fe::<C, N>::ZERO;
+        for (entry, &mask) in table.iter().zip(&masks) {
+            out.x.or_masked(&entry.x, mask);
+            out.y.or_masked(&entry.y, mask);
+            out.z.or_masked(&entry.z, mask);
         }
+        masks.zeroize();
+        out.conditional_assign(&Self::IDENTITY, magnitude.ct_eq(&0));
         let negated = out.y.neg();
         out.y.conditional_assign(&negated, negative);
+    }
+
+    /// The point `(x : y : 1)`.
+    fn from_affine(p: &Affine<C, N>) -> Self {
+        Self {
+            x: p.x,
+            y: p.y,
+            z: Fe::<C, N>::ONE,
+        }
+    }
+
+    /// `self + rhs` for an affine `rhs`, eight multiplications and three
+    /// squarings: [`Jacobian::combine`] with `U1 = X1`, `S1 = Y1`, and
+    /// `Z2 = 1`. Wrong when `self` is the identity or the two are equal or
+    /// opposite. Wipes its temporaries.
+    fn add_affine(&self, rhs: &Affine<C, N>) -> Self {
+        let mut z1z1 = self.z.square();
+        let mut u2 = rhs.x.mul(&z1z1);
+        let mut s2 = rhs.y.mul(&self.z).mul(&z1z1);
+        let sum = Self::combine(&self.x, &u2, &self.y, &s2, &self.z);
+        for t in [&mut z1z1, &mut u2, &mut s2] {
+            t.zeroize();
+        }
+        sum
     }
 
     fn conditional_assign(&mut self, other: &Self, choice: Choice) {
@@ -698,6 +626,25 @@ fn signed_digits<C: Params<N>, const N: usize>(k: &SecretScalar<C, N>, digits: &
     bytes.zeroize();
 }
 
+/// The mask of each of the 16 entries of a table row, all ones for the
+/// entry at position `magnitude` (from 1 to 16) and zero for the others,
+/// none for 0. `subtle` makes one mask from each of the five bits of
+/// `magnitude`, and an entry's mask is the AND, over the bits of its
+/// position, of that bit's mask where the position's bit is 1 and its
+/// complement where it is 0. The positions are public, so their bits may
+/// make masks by arithmetic.
+fn entry_masks(magnitude: u8) -> [u64; 16] {
+    let ones: [u64; 5] = core::array::from_fn(|bit| {
+        u64::conditional_select(&0, &u64::MAX, Choice::from((magnitude >> bit) & 1))
+    });
+    core::array::from_fn(|entry| {
+        let position = entry as u64 + 1;
+        (0..).zip(ones).fold(u64::MAX, |mask, (bit, one)| {
+            mask & (one ^ ((position >> bit) & 1).wrapping_sub(1))
+        })
+    })
+}
+
 /// Whether a signed digit is negative, as a `subtle` choice, and its
 /// magnitude, by select.
 fn sign_and_magnitude(digit: i8) -> (Choice, u8) {
@@ -757,21 +704,16 @@ impl<C: Params<N>, const N: usize> Affine<C, N> {
 
     /// Sets `out` to `|digit|` times a row's point, reading all 16 entries,
     /// negated for a negative digit; returns whether the digit is zero, for
-    /// which `out` is left as the row's first entry.
+    /// which `out` is left zero.
     fn select(row: &[[[u64; N]; 2]; 16], digit: i8, out: &mut Self) -> Choice {
         let (negative, magnitude) = sign_and_magnitude(digit);
-        let [x, y] = row[0];
-        *out = Self {
-            x: Fe::<C, N>::from_montgomery(x),
-            y: Fe::<C, N>::from_montgomery(y),
-        };
-        for ([x, y], position) in row.iter().zip(1u8..).skip(1) {
-            let hit = position.ct_eq(&magnitude);
-            out.x
-                .conditional_assign(&Fe::<C, N>::from_montgomery(*x), hit);
-            out.y
-                .conditional_assign(&Fe::<C, N>::from_montgomery(*y), hit);
+        let mut masks = entry_masks(magnitude);
+        *out = Self::ZERO;
+        for ([x, y], &mask) in row.iter().zip(&masks) {
+            out.x.or_masked(&Fe::<C, N>::from_montgomery(*x), mask);
+            out.y.or_masked(&Fe::<C, N>::from_montgomery(*y), mask);
         }
+        masks.zeroize();
         let negated = out.y.neg();
         out.y.conditional_assign(&negated, negative);
         magnitude.ct_eq(&0)
@@ -941,12 +883,6 @@ mod tests {
     }
 
     #[test]
-    fn doubling_through_addition_matches_doubling() {
-        let p = Projective::<P384, 6>::GENERATOR.mul(&secret(&scalar::<P384, 6>(0x1234_5678)));
-        assert!(same_point(&p.add(&p), &p.double()));
-    }
-
-    #[test]
     fn adding_identity_returns_the_point() {
         let g = Projective::<P256, 4>::GENERATOR;
         assert!(same_point(&g.add(&Projective::IDENTITY), &g));
@@ -956,13 +892,6 @@ mod tests {
     fn identity_plus_identity_is_identity() {
         let id = Projective::<P521, 9>::IDENTITY;
         assert!(bool::from(id.add(&id).is_identity()));
-    }
-
-    #[test]
-    fn doubling_identity_is_identity() {
-        assert!(bool::from(
-            Projective::<P256, 4>::IDENTITY.double().is_identity()
-        ));
     }
 
     #[test]
@@ -1055,7 +984,7 @@ mod tests {
         for byte in &bytes[..len] {
             for shift in [4, 0] {
                 for _ in 0..4 {
-                    acc = acc.double();
+                    acc = acc.add(&acc);
                 }
                 acc = acc.add(&table[usize::from((byte >> shift) & 0x0f)]);
             }
@@ -1090,6 +1019,10 @@ mod tests {
         for small in [1, 2, 3, 15, 16, 17, 18, 31, 32, 33] {
             out.push(order_minus::<C, N>(small));
         }
+        let half = scalar::<C, N>(2).invert().neg();
+        out.push(half);
+        out.push(half.add(&Scalar::<C, N>::ONE));
+        out.push(half.sub(&Scalar::<C, N>::ONE));
         for exponent in [4, 5, 19, 20, 21, 64, 100, 128, bits - 6, bits - 2, bits - 1] {
             out.push(power_of_two::<C, N>(exponent));
         }
@@ -1140,7 +1073,7 @@ mod tests {
                 assert!(bool::from(entry.ct_eq(&expected)));
             }
             for _ in 0..WINDOW * TEETH {
-                base = base.double();
+                base = base.add(&base);
             }
         }
         let rows = (<C::Order as Modulus<N>>::BITS + 1).div_ceil(WINDOW * TEETH);
@@ -1152,31 +1085,6 @@ mod tests {
         base_tables_match::<P256, 4>();
         base_tables_match::<P384, 6>();
         base_tables_match::<P521, 9>();
-    }
-
-    fn mixed_addition_matches<C: Params<N>, const N: usize>() {
-        let g = Projective::<C, N>::GENERATOR;
-        for k in [1, 2, 5, 0x1234_5678] {
-            let p = g.mul(&secret(&scalar::<C, N>(k)));
-            let q = p.affine().unwrap();
-            for acc in [
-                Projective::IDENTITY,
-                p,
-                negate(&p),
-                p.double(),
-                g,
-                negate(&g).double(),
-            ] {
-                assert!(same_point(&acc.add_affine(&q), &acc.add(&p)));
-            }
-        }
-    }
-
-    #[test]
-    fn mixed_addition_matches_projective_addition_in_every_case() {
-        mixed_addition_matches::<P256, 4>();
-        mixed_addition_matches::<P384, 6>();
-        mixed_addition_matches::<P521, 9>();
     }
 
     fn comb_matches<C: Params<N>, const N: usize>() {
@@ -1312,26 +1220,8 @@ mod tests {
         assert_eq!(digits[0], -9);
         let above = recompose::<P521, 9>(&digits[1..], 32).mul(&scalar::<P521, 9>(32));
         assert!(bool::from(above.ct_eq(&order_minus::<P521, 9>(9))));
-        let p = Projective::<P521, 9>::GENERATOR.double();
+        let p = Projective::<P521, 9>::GENERATOR.add(&Projective::GENERATOR);
         assert!(same_point(&p.mul(&secret(&k)), &reference_mul(&p, &k)));
-    }
-
-    fn double_times_matches<C: Params<N>, const N: usize>() {
-        let g = Projective::<C, N>::GENERATOR;
-        for p in [Projective::IDENTITY, g, g.double().add(&g), negate(&g)] {
-            let mut expected = p;
-            for times in 0..8 {
-                assert!(same_point(&p.double_times(times), &expected));
-                expected = expected.double();
-            }
-        }
-    }
-
-    #[test]
-    fn runs_of_jacobian_doublings_match_repeated_doubling() {
-        double_times_matches::<P256, 4>();
-        double_times_matches::<P384, 6>();
-        double_times_matches::<P521, 9>();
     }
 
     /// Whether `(X : Y : Z)` satisfies the curve's equation in Jacobian
@@ -1356,7 +1246,7 @@ mod tests {
             Projective::IDENTITY,
             g.add(&negate(&g)),
             g,
-            g.double().add(&g),
+            g.add(&g).add(&g),
         ] {
             let mut point = Jacobian::from_projective(&p);
             for _ in 0..8 {
@@ -1376,12 +1266,60 @@ mod tests {
     }
 
     /// `(0 : 0 : 0)` passes for the identity in `affine`, but adding it to
-    /// a point gives `(0 : 0 : 0)` again; the identity must come back as a
-    /// point that adds like one.
+    /// a point gives `(0 : 0 : 0)` again; the identity must come back from a
+    /// run of Jacobian doublings as a point that adds like one.
     #[test]
     fn the_identity_survives_jacobian_doubling() {
         let p = Projective::<P384, 6>::GENERATOR;
-        let doubled = Projective::<P384, 6>::IDENTITY.double_times(5);
-        assert!(same_point(&doubled.add(&p), &p));
+        let mut point = Jacobian::from_projective(&Projective::<P384, 6>::IDENTITY);
+        for _ in 0..5 {
+            point.double();
+        }
+        assert!(same_point(&point.to_projective().add(&p), &p));
+    }
+
+    fn jacobian_formulas_match<C: Params<N>, const N: usize>() {
+        let g = Projective::<C, N>::GENERATOR;
+        let points: Vec<Projective<C, N>> = [1, 2, 3, 0x1234_5678, 0xdead_beef]
+            .iter()
+            .map(|&k| reference_mul(&g, &scalar::<C, N>(k)))
+            .collect();
+        for p in &points {
+            let mut doubled = Jacobian::from_projective(p);
+            doubled.double();
+            assert!(same_point(&doubled.to_projective(), &p.add(p)));
+            for q in &points {
+                let expected = p.add(q);
+                let (jp, jq) = (Jacobian::from_projective(p), Jacobian::from_projective(q));
+                assert!(same_point(&jp.add_public(&jq).to_projective(), &expected));
+                let affine = q.affine().unwrap();
+                let mixed = jp.add_affine_public(&affine).to_projective();
+                assert!(same_point(&mixed, &expected));
+                if !same_point(p, q) && !same_point(p, &negate(q)) {
+                    assert!(same_point(&jp.add(&jq).to_projective(), &expected));
+                    assert!(same_point(
+                        &jp.add_affine(&affine).to_projective(),
+                        &expected
+                    ));
+                }
+                let opposite = Jacobian::from_projective(&negate(q));
+                let cancelled = Jacobian::from_projective(q).add_public(&opposite);
+                assert!(bool::from(cancelled.to_projective().is_identity()));
+            }
+            let identity = Jacobian::from_projective(&Projective::IDENTITY);
+            let jp = Jacobian::from_projective(p);
+            assert!(same_point(&identity.add_public(&jp).to_projective(), p));
+            assert!(same_point(&jp.add_public(&identity).to_projective(), p));
+        }
+    }
+
+    /// The Jacobian additions match the complete projective addition
+    /// wherever they apply, and the public ones take the identity, equal
+    /// points, and opposite points too.
+    #[test]
+    fn jacobian_additions_match_the_complete_addition() {
+        jacobian_formulas_match::<P256, 4>();
+        jacobian_formulas_match::<P384, 6>();
+        jacobian_formulas_match::<P521, 9>();
     }
 }

@@ -15,10 +15,15 @@
 //! lowest limb itself, and adding that multiple of p moves it up by shifts
 //! (Gueron and Krasnov, "Fast prime field elliptic-curve cryptography with
 //! 256-bit primes", Journal of Cryptographic Engineering, 2015, section 3).
+//!
+//! The group order's residues keep the generic arithmetic, reduced below n,
+//! with an addition chain for the inverse.
 
 use subtle::{Choice, ConditionallySelectable};
+use zeroize::Zeroize;
 
-use super::residue::{adc, mul_wide, sbb, square_wide};
+use super::curves::P256Order;
+use super::residue::{Modulus, adc, mul_wide, sbb, square_wide};
 
 /// `x + c (2^256 - p)`, for `c < 2^32`, as its low 256 bits and the bit
 /// above them. `2^256 - p` is `2^224 - 2^192 - 2^96 + 1`: the positive
@@ -140,6 +145,98 @@ pub(super) fn square(a: &[u64; 4]) -> [u64; 4] {
     finish(low, &high)
 }
 
+/// `a^(p - 2)`, the inverse, by an addition chain of 255 squarings and 12
+/// multiplications. With `xk = a^(2^k - 1)`, `p - 2` is, from the top, 32
+/// ones, 31 zeros and a one, 96 zeros, 94 ones, a zero, and a one. The
+/// powers of a secret are as secret as it is and are wiped.
+pub(super) fn invert(a: &[u64; 4]) -> [u64; 4] {
+    let squarings = |x: &[u64; 4], times: usize| {
+        let mut y = *x;
+        for _ in 0..times {
+            y = square(&y);
+        }
+        y
+    };
+    let mut x2 = mul(&square(a), a);
+    let mut x3 = mul(&square(&x2), a);
+    let mut x6 = mul(&squarings(&x3, 3), &x3);
+    let mut x12 = mul(&squarings(&x6, 6), &x6);
+    let mut x15 = mul(&squarings(&x12, 3), &x3);
+    let mut x30 = mul(&squarings(&x15, 15), &x15);
+    let mut x32 = mul(&squarings(&x30, 2), &x2);
+    let mut t = mul(&squarings(&x32, 32), a);
+    t = mul(&squarings(&t, 128), &x32);
+    t = mul(&squarings(&t, 32), &x32);
+    t = mul(&squarings(&t, 30), &x30);
+    let inverse = mul(&squarings(&t, 2), a);
+    for x in [
+        &mut x2, &mut x3, &mut x6, &mut x12, &mut x15, &mut x30, &mut x32, &mut t,
+    ] {
+        x.zeroize();
+    }
+    inverse
+}
+
+/// `(n - 2) mod 2^128`, the low half of the order's inversion exponent.
+const ORDER_EXPONENT_LOW: u128 = 0xbce6_faad_a717_9e84_f3b9_cac2_fc63_254f;
+
+/// `a^(n - 2)` modulo P-256's group order n, the inverse, in Montgomery
+/// form. The top half of `n - 2` is 32 ones, 32 zeros, and 64 ones, which
+/// an addition chain makes from `xk = a^(2^k - 1)`; the low half goes by
+/// sliding windows of up to five bits over `a, a^3, ..., a^31` (Menezes,
+/// van Oorschot, and Vanstone, Handbook of Applied Cryptography, 1996,
+/// algorithm 14.85): 255 squarings and about 40 multiplications. The
+/// exponent is public; the powers of `a` are wiped.
+pub(super) fn invert_order(a: &[u64; 4]) -> [u64; 4] {
+    let mul = |x: &[u64; 4], y: &[u64; 4]| <P256Order as Modulus<4>>::mul(x, y);
+    let square = |x: &[u64; 4]| <P256Order as Modulus<4>>::square(x);
+    let squarings = |x: &[u64; 4], times: usize| {
+        let mut y = *x;
+        for _ in 0..times {
+            y = square(&y);
+        }
+        y
+    };
+    let mut x2 = mul(&square(a), a);
+    let mut x4 = mul(&squarings(&x2, 2), &x2);
+    let mut x8 = mul(&squarings(&x4, 4), &x4);
+    let mut x16 = mul(&squarings(&x8, 8), &x8);
+    let mut x32 = mul(&squarings(&x16, 16), &x16);
+    let mut t = squarings(&x32, 32);
+    t = mul(&squarings(&t, 32), &x32);
+    t = mul(&squarings(&t, 32), &x32);
+    let mut odd = [*a; 16];
+    let mut a2 = square(a);
+    for i in 1..odd.len() {
+        odd[i] = mul(&odd[i - 1], &a2);
+    }
+    let bit = |i: usize| (ORDER_EXPONENT_LOW >> i) & 1 == 1;
+    let mut i = 128;
+    while i > 0 {
+        if !bit(i - 1) {
+            t = square(&t);
+            i -= 1;
+            continue;
+        }
+        let mut low = i.saturating_sub(5);
+        while !bit(low) {
+            low += 1;
+        }
+        let mut window = 0;
+        for j in (low..i).rev() {
+            window = (window << 1) | usize::from(bit(j));
+            t = square(&t);
+        }
+        t = mul(&t, &odd[window >> 1]);
+        i = low;
+    }
+    for x in [&mut x2, &mut x4, &mut x8, &mut x16, &mut x32, &mut a2] {
+        x.zeroize();
+    }
+    odd.zeroize();
+    t
+}
+
 /// The value in `[0, p)` that `x` stands for: `x - p` when `x` is at or
 /// above `p`, which `x + 2^256 - p` carrying shows.
 pub(super) fn canonicalize(x: &[u64; 4]) -> [u64; 4] {
@@ -240,6 +337,46 @@ mod tests {
                 assert_eq!(reduced(&super::add(a, b)), Exact::add(&ra, &rb));
                 assert_eq!(reduced(&super::sub(a, b)), Exact::sub(&ra, &rb));
                 assert_eq!(reduced(&super::mul(a, b)), Exact::mul(&ra, &rb));
+            }
+        }
+    }
+
+    #[test]
+    fn addition_chain_inverts_as_fermat_does() {
+        for a in loose_values() {
+            let ra = reduced(&a);
+            let fermat = super::super::residue::Residue::<Exact, 4>::from_montgomery(ra)
+                .pow_public(&Exact::M_MINUS_2)
+                .canonical();
+            let chain = super::super::residue::Residue::<Exact, 4>::from_montgomery(reduced(
+                &super::invert(&a),
+            ))
+            .canonical();
+            assert_eq!(chain, fermat);
+        }
+    }
+
+    /// P-256's group order with the generic inverse.
+    #[derive(Clone, Copy)]
+    struct GenericOrder;
+
+    impl Modulus<4> for GenericOrder {
+        const M: [u64; 4] = <super::P256Order as Modulus<4>>::M;
+    }
+
+    #[test]
+    fn order_inverse_matches_fermat() {
+        let n = GenericOrder::M;
+        for a in loose_values() {
+            if bool::from(super::super::residue::is_below(&a, &n)) {
+                let fermat = super::super::residue::Residue::<GenericOrder, 4>::from_montgomery(a)
+                    .pow_public(&GenericOrder::M_MINUS_2)
+                    .canonical();
+                let chain = super::super::residue::Residue::<GenericOrder, 4>::from_montgomery(
+                    super::invert_order(&a),
+                )
+                .canonical();
+                assert_eq!(chain, fermat, "{a:x?}");
             }
         }
     }

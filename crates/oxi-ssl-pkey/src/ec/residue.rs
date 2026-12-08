@@ -84,6 +84,15 @@ pub(crate) trait Modulus<const N: usize>: Copy + 'static {
         mont_square::<Self, N>(a)
     }
 
+    /// `a^(M - 2)`, the inverse by Fermat's little theorem, by sliding
+    /// windows ([`Residue::pow_public`]); a prime with a short addition
+    /// chain for `M - 2` overrides it. Zero maps to zero.
+    fn invert(a: &[u64; N]) -> [u64; N] {
+        Residue::<Self, N>::from_montgomery(*a)
+            .pow_public(&Self::M_MINUS_2)
+            .limbs
+    }
+
     /// The residue in `[0, M)` equal to `x`, for limbs the arithmetic above
     /// returned.
     #[inline(always)]
@@ -170,6 +179,16 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
 
     pub(crate) fn is_zero(&self) -> Choice {
         M::canonicalize(&self.limbs).ct_eq(&[0; N])
+    }
+
+    /// Whether the canonical value is above `(M - 1) / 2`.
+    pub(crate) fn is_above_half(&self) -> Choice {
+        let mut half = M::M;
+        shift_right(&mut half, false);
+        let mut value = self.canonical();
+        let above = is_below(&half, &value);
+        value.zeroize();
+        above
     }
 
     /// Whether the canonical value is odd.
@@ -296,7 +315,17 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
     /// The inverse by Fermat's little theorem, `self^(M - 2)`. Zero maps to
     /// zero. Constant time in `self`.
     pub(crate) fn invert(&self) -> Self {
-        self.pow_public(&M::M_MINUS_2)
+        Self::from_montgomery(M::invert(&self.limbs))
+    }
+
+    /// ORs the limbs of `other` under `mask` into `self`: starting from
+    /// zero, with a mask of all ones for one entry of a table and zero for
+    /// the others, a read of that entry that reads them all.
+    #[inline(always)]
+    pub(crate) fn or_masked(&mut self, other: &Self, mask: u64) {
+        for (limb, &other) in self.limbs.iter_mut().zip(&other.limbs) {
+            *limb |= other & mask;
+        }
     }
 }
 
