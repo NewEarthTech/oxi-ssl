@@ -25,6 +25,12 @@
 //! match the reference. Every process runs under a deadline and is
 //! stopped by its handle.
 //!
+//! Over TLS, oxi-ssl's client and the oracle's post to a TLS responder
+//! this test runs on loopback with oxi-ssl-tls, whose certificate no
+//! client trusts and which answers with a fixture response: both must send
+//! the same request, name the host by SNI alike, and print the same
+//! (`https_requests_match_the_oracles`).
+//!
 //! [`DIFFERENCES`] lists what oxi-ssl prints otherwise, with its rule
 //! (docs/research/cli-ocsp.md); the test fails when one no longer
 //! differs. The binary is built as in cli_dgst.rs.
@@ -215,6 +221,8 @@ fn command(program: &Path, args: &[String]) -> Command {
         .env("no_proxy", "127.0.0.1")
         .env_remove("http_proxy")
         .env_remove("HTTP_PROXY")
+        .env_remove("https_proxy")
+        .env_remove("HTTPS_PROXY")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -689,4 +697,149 @@ fn the_responder_stands_up_to_hostile_clients() {
     drop(partial);
     assert!(exchange(server.port, &good).starts_with(b"HTTP/1.0 200 OK\r\n"));
     server.stop();
+}
+
+/// A TLS responder on loopback that answers `connections` requests, one
+/// per connection, each with `response` in a `200` answer, under the
+/// delegated Ed25519 responder's certificate, which no client is given to
+/// trust; it keeps each request's SNI and bytes. Every read and write runs
+/// under the deadline.
+struct TlsResponder {
+    port: u16,
+    seen: std::thread::JoinHandle<Vec<(Option<String>, Vec<u8>)>>,
+}
+
+impl TlsResponder {
+    fn start(connections: usize, response: Vec<u8>) -> Self {
+        use oxi_ssl::pkcs::PrivateKey;
+        use oxi_ssl::tls::{CertifiedKey, ServerConfig, Stream};
+        use oxi_ssl::x509::Certificate;
+        use std::sync::Arc;
+        let read = |path: &str| std::fs::read(fixtures().join(path)).expect("fixture");
+        let certificate = Certificate::from_pem(&read("certs/resp-ED25519.pem")).expect("cert");
+        let key = PrivateKey::from_pem(&read("keys/resp-ED25519.pem")).expect("key");
+        let config = Arc::new(
+            ServerConfig::builder(vec![
+                CertifiedKey::new(vec![certificate], key).expect("pair"),
+            ])
+            .build()
+            .expect("server config"),
+        );
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("binds");
+        let port = listener.local_addr().expect("address").port();
+        let mut answer = format!(
+            "HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\nContent-Length: {}\r\n\r\n",
+            response.len()
+        )
+        .into_bytes();
+        answer.extend_from_slice(&response);
+        let seen = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for _ in 0..connections {
+                let Ok((tcp, _)) = listener.accept() else {
+                    break;
+                };
+                let _ = tcp.set_read_timeout(Some(DEADLINE));
+                let _ = tcp.set_write_timeout(Some(DEADLINE));
+                let Ok(mut stream) = Stream::accept(Arc::clone(&config), tcp) else {
+                    seen.push((None, Vec::new()));
+                    continue;
+                };
+                let name = stream.connection().server_name().map(str::to_string);
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 4096];
+                while let Ok(n) = stream.read(&mut buffer) {
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..n]);
+                    if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&request[..end]).to_lowercase();
+                        let length = head
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length: "))
+                            .and_then(|value| value.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                let _ = stream.write_all(&answer);
+                let _ = stream.close();
+                seen.push((name, request));
+            }
+            seen
+        });
+        Self { port, seen }
+    }
+}
+
+/// oxi-ssl and each oracle posting to a TLS responder: the same request,
+/// the same SNI as 4.1.1 (the host when it is a name, none for an
+/// address; 3.5.10 sends none), and the same output, the responder's certificate trusted by neither, as neither
+/// checks it; and a responder that is not there fails alike.
+#[test]
+fn https_requests_match_the_oracles() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no oracle");
+        return;
+    }
+    let response = std::fs::read(fixtures().join("responses/ca-no-nonce.der")).expect("fixture");
+    let clients: [(&str, &str); 4] = [
+        ("127.0.0.1", "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem"),
+        ("localhost", "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem -resp_text"),
+        ("127.0.0.1", "-issuer certs/ca.pem -serial 17 -no_nonce -noverify -header X-A=b"),
+        ("127.0.0.1", "-issuer certs/ca.pem -serial 16 -no_nonce"),
+    ];
+    let mut failures = Vec::new();
+    for oracle in &oracles {
+        let mut sides = Vec::new();
+        for program in [&oracle.path, &oxi_ssl().to_path_buf()] {
+            let responder = TlsResponder::start(clients.len(), response.clone());
+            let mut outputs = Vec::new();
+            for (host, options) in clients {
+                let mut args = words(options);
+                args.extend([
+                    "-url".to_string(),
+                    format!("https://{host}:{}/path", responder.port),
+                ]);
+                let output = run(program, &args);
+                outputs.push(format!(
+                    "exit {:?}\n{}{}",
+                    output.status.code(),
+                    clean(&output.stdout, true, true),
+                    clean(&output.stderr, true, true)
+                ));
+            }
+            let seen = responder.seen.join().expect("responder");
+            let port = format!(":{}", responder.port);
+            // 3.5.10 sends no SNI; 4.1.1, the parity target, names the host.
+            let named = oracle.at_least(4, 1);
+            let seen: Vec<(Option<String>, String)> = seen
+                .into_iter()
+                .map(|(name, request)| {
+                    (
+                        name.filter(|_| named),
+                        String::from_utf8_lossy(&request).replace(&port, ":PORT"),
+                    )
+                })
+                .collect();
+            sides.push((outputs, seen));
+        }
+        if sides[0] != sides[1] {
+            failures.push(format!("{}:\n{:#?}\n{:#?}", oracle.version, sides[0], sides[1]));
+        }
+        let absent = words("-issuer certs/ca.pem -serial 16 -url https://127.0.0.1:1/");
+        let (theirs, ours) = (run(&oracle.path, &absent), run(oxi_ssl(), &absent));
+        let shown = |output: &Output| {
+            (output.status.code(), clean(&output.stdout, true, true), clean(&output.stderr, true, true))
+        };
+        if shown(&theirs) != shown(&ours) {
+            failures.push(format!("{}: no responder", oracle.version));
+        }
+        eprintln!("{}: https: {} clients compared", oracle.version, clients.len());
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

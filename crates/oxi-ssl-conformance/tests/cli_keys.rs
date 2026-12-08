@@ -824,6 +824,11 @@ const CIPHERS: &[(&str, &str)] = &[
     ("aes256", "aes-256-cbc"),
     ("AES-256-CBC", "aes-256-cbc"),
     ("2.16.840.1.101.3.4.1.2", "aes-128-cbc"),
+    ("aes-128-ecb", "aes-128-ecb"),
+    ("AES-256-ECB", "aes-256-ecb"),
+    ("2.16.840.1.101.3.4.1.21", "aes-192-ecb"),
+    ("camellia-256-ecb", "camellia-256-ecb"),
+    ("aria-128-ecb", "aria-128-ecb"),
 ];
 
 /// A passphrase source, as the argument names it, with what the command

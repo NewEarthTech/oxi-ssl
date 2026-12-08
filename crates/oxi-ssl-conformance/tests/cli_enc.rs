@@ -28,7 +28,10 @@ use oxi_ssl_conformance::Oracle;
 use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 
 /// Every cipher `enc` runs, with its key length and whether it takes an IV:
-/// AES, ChaCha20, ARIA, Camellia, and Triple DES with three keys and two.
+/// AES, ChaCha20, ARIA, Camellia, and Triple DES with three keys and two,
+/// AES and Camellia with ciphertext stealing, and AES's key wraps, whose IV
+/// is the integrity check value. Triple DES's key wrap draws an IV of its
+/// own, so `triple_des_key_wrap_passes_both_ways` tests it.
 const CIPHERS: &[(&str, usize, bool)] = &[
     ("aes-128-cbc", 16, true),
     ("aes-192-cbc", 24, true),
@@ -92,6 +95,19 @@ const CIPHERS: &[(&str, usize, bool)] = &[
     ("des-ede", 16, false),
     ("des-ede-cfb", 16, true),
     ("des-ede-ofb", 16, true),
+    ("aes-128-cfb", 16, true),
+    ("aes-192-cfb1", 24, true),
+    ("aes-256-cfb8", 32, true),
+    ("aes-128-ofb", 16, true),
+    ("aes-256-ofb", 32, true),
+    ("aes-128-cbc-cts", 16, true),
+    ("aes-256-cbc-cts", 32, true),
+    ("camellia-192-cbc-cts", 24, true),
+    ("aes128-wrap", 16, true),
+    ("aes256-wrap", 32, true),
+    ("aes192-wrap-pad", 24, true),
+    ("aes-128-wrap-inv", 16, true),
+    ("aes-256-wrap-pad-inv", 32, true),
 ];
 
 /// The key derivations: the legacy one over the default and another
@@ -688,5 +704,80 @@ fn short_ciphertexts_fail_as_the_oracles_do() {
             }
         }
         compared
+    });
+}
+
+/// Triple DES's key wrap draws its IV at random, so what each side wraps
+/// the other unwraps, under a key in hex and under a passphrase, for keys
+/// of one block, three blocks, and more than one of the oracle's 8,192-byte
+/// pieces, which 4.1.1 wraps one at a time. What the oracle cannot unwrap,
+/// a short or tampered wrapping, fails alike on both sides.
+#[test]
+fn triple_des_key_wrap_passes_both_ways() {
+    for_each_oracle("enc -des3-wrap", |oracle| {
+        let bench = Bench::new("des3-wrap");
+        let key = "000102030405060708090a0b0c0d0e0f1011121314151617";
+        // 3.5.10 cuts its pieces shorter, so only 4.1.1 is held to its
+        // pieces past 8,192 bytes.
+        let lengths: &[usize] = if oracle.version.starts_with("OpenSSL 4.1") {
+            &[8, 24, 1000, 8176, 20000]
+        } else {
+            &[8, 24, 1000]
+        };
+        let mut compared = 0;
+        for &len in lengths {
+            bench.write("plain.bin", &data(len));
+            for keying in [&["-K", key][..], &["-k", PASSPHRASE, "-S", "0102030405060708"]] {
+                for (wrapper, unwrapper) in both_ways(oracle) {
+                    let mut args = vec![
+                        "enc",
+                        "-des3-wrap",
+                        "-bufsize",
+                        "100000",
+                        "-in",
+                        "plain.bin",
+                        "-out",
+                        "sealed.bin",
+                    ];
+                    args.extend_from_slice(keying);
+                    bench.ok(wrapper, &args, "");
+                    assert_eq!(
+                        bench.read("sealed.bin").len(),
+                        len + 16 * len.div_ceil(8192),
+                        "{}: {len}",
+                        wrapper.display()
+                    );
+                    let mut back = vec![
+                        "enc",
+                        "-d",
+                        "-des3-wrap",
+                        "-bufsize",
+                        "100000",
+                        "-in",
+                        "sealed.bin",
+                        "-out",
+                        "opened.bin",
+                    ];
+                    back.extend_from_slice(keying);
+                    let opened = bench.run(unwrapper, &back, "");
+                    if len + 16 <= 8192 {
+                        assert!(opened.status.success(), "{}: {len}", unwrapper.display());
+                        assert_eq!(bench.read("opened.bin"), data(len), "{len}");
+                    }
+                    // Both unwrap the same wrapping alike, pieces and all.
+                    let mut flat = back.clone();
+                    if let Some(out) = flat.iter_mut().find(|arg| **arg == "opened.bin") {
+                        *out = "out.bin";
+                    }
+                    same(&bench, oracle, &flat, "");
+                    compared += 2;
+                }
+            }
+        }
+        let mut sealed = bench.read("sealed.bin");
+        sealed.truncate(16);
+        bench.write("short.bin", &sealed);
+        same(&bench, oracle, &["enc", "-d", "-des3-wrap", "-K", key, "-in", "short.bin", "-out", "out.bin"], "");
+        compared + 1
     });
 }

@@ -167,6 +167,9 @@ const PBES2_CIPHERS: &[&str] = &[
     "-aria-128-cbc",
     "-aria192",
     "-aria-256-cbc",
+    "-aes-128-ecb",
+    "-camellia-192-ecb",
+    "-aria-256-ecb",
 ];
 
 #[test]
