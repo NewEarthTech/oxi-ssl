@@ -327,12 +327,19 @@ fn compress512(h: &mut [u64; 8], blocks: &[[u8; 128]]) {
     }
 }
 
-/// The SHA-512 blocks of one message, in order: each `L` blocks through
-/// [`lanes512`], and the blocks that do not fill a group through
-/// [`compress_block512`]. The digests take `L` = [`LANES512`].
+/// The SHA-512 blocks of one message, in order: the schedules of each `L`
+/// blocks first ([`schedule512`]), then each block's rounds, and the blocks
+/// that do not fill a group through [`compress_block512`]. The schedules
+/// stay in this function's frame, under [`compress512`]'s stack wipe. The
+/// digests take `L` = [`LANES512`].
 fn compress_blocks512<const L: usize>(h: &mut [u64; 8], blocks: &[[u8; 128]]) {
     let (groups, rest) = blocks.as_chunks::<L>();
-    groups.iter().for_each(|group| lanes512(h, group));
+    let mut wk = [[0u64; L]; 80];
+    for group in groups {
+        schedule512(group, &mut wk);
+        // Block `lane`'s rounds read its column of the schedules.
+        (0..L).for_each(|lane| rounds512(h, |t| wk[t][lane]));
+    }
     rest.iter().for_each(|block| compress_block512(h, block));
 }
 
@@ -357,19 +364,15 @@ fn compress_block512(h: &mut [u64; 8], block: &[u8; 128]) {
     });
 }
 
-/// `L` consecutive SHA-512 blocks of one message: the schedules of all `L`
-/// first, lane `i` holding block `i`, so that each step is one operation on
-/// `L` lanes, which the compiler vectorizes; then each block's rounds, in
-/// order. The schedules do not depend on the chaining value, so they can
-/// run ahead of it.
-fn lanes512<const L: usize>(h: &mut [u64; 8], blocks: &[[u8; 128]; L]) {
-    let mut w = [[0u64; L]; 16];
-    for (lane, block) in blocks.iter().enumerate() {
-        for (row, bytes) in w.iter_mut().zip(block.as_chunks::<8>().0) {
-            row[lane] = u64::from_be_bytes(*bytes);
-        }
-    }
-    let mut wk = [[0u64; L]; 80];
+/// W_t + K_t for `L` blocks at once, lane `i` holding block `i` (FIPS 180-4
+/// section 6.4.2 step 1), so that each step is one operation on `L` lanes,
+/// which the compiler vectorizes. The schedules do not depend on the
+/// chaining value, so they can run ahead of it.
+fn schedule512<const L: usize>(blocks: &[[u8; 128]; L], wk: &mut [[u64; L]; 80]) {
+    // Built word by word, so no zeroed copy comes first.
+    let mut w: [[u64; L]; 16] = core::array::from_fn(|t| {
+        core::array::from_fn(|lane| u64::from_be_bytes(blocks[lane].as_chunks::<8>().0[t]))
+    });
     // The loop over the lanes holds every step written out, so it is the
     // innermost loop, the one the compiler vectorizes.
     for lane in 0..L {
@@ -395,8 +398,6 @@ fn lanes512<const L: usize>(h: &mut [u64; 8], blocks: &[[u8; 128]; L]) {
         }
         sixteen_steps!(0, 16, 32, 48, 64);
     }
-    // Block `lane`'s rounds read its column of the schedules.
-    (0..L).for_each(|lane| rounds512(h, |t| wk[t][lane]));
 }
 
 /// sigma_0 of SHA-512's message schedule (FIPS 180-4 section 4.1.3).
