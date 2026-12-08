@@ -899,6 +899,8 @@ PEM
   issue strict-int-no-name int / root root "$CAI" $NB $NA
   issue strict-no-issuer leaf '/C=US/O=oxi-ssl/CN=leaf' strict-int-no-name int "$EE" $NB $NA
   issue strict-no-subject leaf / int int "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n$IDS" $NB $NA
+  issue strict-crl-sign-no-subject leaf / int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,cRLSign\n$IDS\n$SAN" $NB $NA
   issue strict-no-akid leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
     "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\n$SAN" $NB $NA
   issue strict-ca-no-skid leaf '/C=US/O=oxi-ssl/CN=leaf' int int \

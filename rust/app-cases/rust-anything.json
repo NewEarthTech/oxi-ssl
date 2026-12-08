@@ -10704,6 +10704,8 @@
     "x509-certopt-ext-parse-values",
     "x509-certopt-ext-parse-errors",
     "req-reqopt-ext-parse",
-    "verify-x509-strict-top-needs-no-akid"
+    "verify-x509-strict-top-needs-no-akid",
+    "verify-x509-strict-crl-sign-no-subject",
+    "verify-x509-strict-crl-sign-no-subject-without"
   ]
 }

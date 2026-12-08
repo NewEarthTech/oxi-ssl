@@ -21725,6 +21725,14 @@
       "digest": "f4720237c7ecf1224c86bcd62d84b3c472bc599558e99308514da5cdc479cf15",
       "wild": []
     },
+    "verify-x509-strict-crl-sign-no-subject": {
+      "digest": "a81de5c7bfcce8db00d7f1cd9a357c83f74fcc0cebe1529f981f6b879a7aa7f8",
+      "wild": []
+    },
+    "verify-x509-strict-crl-sign-no-subject-without": {
+      "digest": "37557a15bd09beb1d2d2b6264521da2724897bac714951a8cd20edfe54472965",
+      "wild": []
+    },
     "verify-x509-strict-ee-cert-sign": {
       "digest": "2360b20e3f96ec1b189cdb459e59e55aa6614732cb3f0859cc3f0a2c4c171c8b",
       "wild": []
