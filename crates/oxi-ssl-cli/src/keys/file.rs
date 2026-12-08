@@ -2,12 +2,17 @@
 //!
 //! A key file is read whole into a buffer that is wiped when it is
 //! dropped, and grown by copying into a larger wiped buffer, so no copy of
-//! a private key is left in freed memory.
+//! a private key is left in freed memory. With no format given, a private
+//! key is read as the oracle's store reads it, in any form it knows: DER
+//! (PKCS#8, SEC 1, PKCS#1, or encrypted PKCS#8), PEM (those, and the
+//! traditional PEM encryption), Microsoft's PRIVATEKEYBLOB and PVK, and
+//! the first key of a PKCS #12 file.
 
 use std::io::{ErrorKind, Read, Write};
 
 use oxi_ssl::asn1::{Tag, ber_to_der};
 use oxi_ssl::pem::Pem;
+use oxi_ssl::pkcs::pkcs12::{BagValue, Limits, Pfx};
 use oxi_ssl::pkcs::{
     DecodeOptions, EncryptedPrivateKeyInfo, Error, KeyAlgorithm, PrivateKey, PrivateKeyInfo,
     PublicKey,
@@ -117,10 +122,14 @@ impl KeySource<'_> {
         let key = match self.format {
             Some(FileFormat::Der) => reader.private_from_der(&bytes),
             Some(FileFormat::Pem) => reader.private_from_pem(&bytes),
+            Some(FileFormat::Msblob) => PrivateKey::from_msblob(&bytes).ok(),
+            Some(FileFormat::Pvk) => PrivateKey::from_pvk(&bytes).ok(),
             Some(FileFormat::Any) | None => reader
                 .private_from_der(&bytes)
-                .or_else(|| reader.private_from_pem(&bytes)),
-            Some(FileFormat::Microsoft) => None,
+                .or_else(|| reader.private_from_pem(&bytes))
+                .or_else(|| PrivateKey::from_msblob(&bytes).ok())
+                .or_else(|| PrivateKey::from_pvk(&bytes).ok())
+                .or_else(|| reader.private_from_pkcs12(&bytes)),
         };
         key.ok_or_else(|| self.undecodable_as(what, io))
     }
@@ -144,10 +153,21 @@ impl KeySource<'_> {
         let key = match self.format {
             Some(FileFormat::Der) => reader.public_from_der(&bytes, private),
             Some(FileFormat::Pem) => reader.public_from_pem(&bytes, private),
+            Some(FileFormat::Msblob) => PublicKey::from_msblob(&bytes).ok(),
+            Some(FileFormat::Pvk) => private
+                .then(|| PrivateKey::from_pvk(&bytes).ok())
+                .flatten()
+                .map(|key| key.public_key()),
             Some(FileFormat::Any) | None => reader
                 .public_from_der(&bytes, private)
-                .or_else(|| reader.public_from_pem(&bytes, private)),
-            Some(FileFormat::Microsoft) => None,
+                .or_else(|| reader.public_from_pem(&bytes, private))
+                .or_else(|| PublicKey::from_msblob(&bytes).ok())
+                .or_else(|| {
+                    private
+                        .then(|| PrivateKey::from_pvk(&bytes).ok())
+                        .flatten()
+                        .map(|key| key.public_key())
+                }),
         };
         key.ok_or_else(|| self.undecodable(io))
     }
@@ -298,8 +318,16 @@ impl Reader<'_, '_, '_> {
 
     /// The private key a PEM block holds: PKCS#8 under `PRIVATE KEY` and,
     /// encrypted, `ENCRYPTED PRIVATE KEY`; SEC 1 under `EC PRIVATE KEY`;
-    /// PKCS#1 under `RSA PRIVATE KEY`.
+    /// PKCS#1 under `RSA PRIVATE KEY`; and either of the last two under the
+    /// traditional PEM encryption, whose headers ask for the passphrase.
     fn private_from_block(&mut self, block: &Pem) -> Option<PrivateKey> {
+        if !block.headers().is_empty() {
+            if !matches!(block.label(), EC_PRIVATE_KEY_LABEL | RSA_PRIVATE_KEY_LABEL) {
+                return None;
+            }
+            let passphrase = self.unlock.passphrase(self.io)?;
+            return PrivateKey::from_encrypted_traditional_block(block, passphrase).ok();
+        }
         match block.label() {
             PRIVATE_KEY_LABEL => pkcs8_from_der(block.contents(), self.codecs),
             ENCRYPTED_PRIVATE_KEY_LABEL => self.encrypted_from_der(block.contents()),
@@ -310,10 +338,23 @@ impl Reader<'_, '_, '_> {
     }
 
     fn private_from_pem(&mut self, text: &[u8]) -> Option<PrivateKey> {
-        oxi_ssl::pem::decode_all(text)
+        oxi_ssl::pem::decode_all_with_headers(text)
             .ok()?
             .iter()
             .find_map(|block| self.private_from_block(block))
+    }
+
+    /// The first key of a PKCS #12 file, its MAC checked and its safes and
+    /// shrouded key decrypted with the passphrase, which is asked for only
+    /// when the bytes are a PFX.
+    fn private_from_pkcs12(&mut self, der: &[u8]) -> Option<PrivateKey> {
+        let pfx = Pfx::from_der(der, &Limits::default()).ok()?;
+        let passphrase = self.unlock.passphrase(self.io)?;
+        let (_, bags) = pfx.decrypt_all(passphrase).ok()?;
+        bags.iter().find_map(|bag| match &bag.value {
+            BagValue::Key(key) => key.private_key().ok(),
+            _ => None,
+        })
     }
 
     /// An encrypted PKCS#8 key, decrypted with the passphrase, which is
@@ -356,7 +397,7 @@ impl Reader<'_, '_, '_> {
     }
 
     fn public_from_pem(&mut self, text: &[u8], private: bool) -> Option<PublicKey> {
-        oxi_ssl::pem::decode_all(text)
+        oxi_ssl::pem::decode_all_with_headers(text)
             .ok()?
             .iter()
             .find_map(|block| match block.label() {

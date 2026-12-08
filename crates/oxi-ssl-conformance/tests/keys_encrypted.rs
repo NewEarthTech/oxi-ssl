@@ -7,7 +7,9 @@
 //! oracle's own PrivateKeyInfo for the key (`plain.der`) byte for byte,
 //! reads as that key, and writes back byte for byte when encrypted again
 //! with the same salt, IV, and iteration count. The keys under schemes
-//! oxi-ssl does not read are refused with `Error::UnsupportedEncryption`.
+//! oxi-ssl does not read are refused with `Error::UnsupportedEncryption`;
+//! of the four files the generator made for that, PBE-SHA1-3DES and scrypt
+//! now read as the Ed25519 key they hold.
 //!
 //! A key asking for more PBKDF2 iterations than `DecodeOptions::max_iterations`
 //! is refused before anything is derived, and none is written above
@@ -153,10 +155,18 @@ fn encrypted_key_files_decrypt_to_the_oracle_plaintext() {
 
 #[test]
 fn schemes_oxi_ssl_lacks_are_refused() {
-    let names = ["aes-128-ofb", "hmacWithMD5", "pbe-sha1-3des", "scrypt"];
+    let names = ["aes-128-ofb", "hmacWithMD5"];
+    let read_now = ["pbe-sha1-3des", "scrypt"];
     for version in VERSIONS {
         let pass = passphrase(version);
         let dir = root(version).join("refused");
+        let plain = read(&root(version).join("ED25519").join("plain.der"));
+        for name in read_now {
+            let path = dir.join(format!("{name}.pem"));
+            let key = PrivateKey::from_encrypted_pem(&read(&path), &pass)
+                .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            assert!(*key.to_der() == plain, "{} reads", path.display());
+        }
         for name in names {
             let path = dir.join(format!("{name}.pem"));
             let read_key = PrivateKey::from_encrypted_pem(&read(&path), &pass).map(drop);
@@ -170,7 +180,10 @@ fn schemes_oxi_ssl_lacks_are_refused() {
             let info = EncryptedPrivateKeyInfo::from_der(&der).expect("the container parses");
             assert_eq!(info.parameters(), Err(Error::UnsupportedEncryption));
         }
-        assert_eq!(fs::read_dir(&dir).expect("refused/").count(), names.len());
+        assert_eq!(
+            fs::read_dir(&dir).expect("refused/").count(),
+            names.len() + read_now.len()
+        );
         eprintln!("{version}: {} encrypted key files refused", names.len());
     }
 }

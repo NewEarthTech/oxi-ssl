@@ -182,7 +182,7 @@ impl RsaPrivateKey {
             *slot = *byte;
         }
         super::wiping_stack(|| {
-            let (r, r_inv) = blinding(public.modulus(), rng)?;
+            let (r, r_inv) = blinding(self, rng)?;
             self.decrypt_pkcs1v15_blinded(&c, &r, &r_inv, &padded)
         })
     }
@@ -231,7 +231,7 @@ impl RsaPrivateKey {
             return Err(Error::PkcsDecoding);
         }
         super::wiping_stack(|| {
-            let (r, r_inv) = blinding(public.modulus(), rng)?;
+            let (r, r_inv) = blinding(self, rng)?;
             self.decrypt_pkcs1v15_explicit_rejection_blinded(&c, &r, &r_inv)
         })
     }

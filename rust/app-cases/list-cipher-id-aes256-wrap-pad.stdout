@@ -1,0 +1,5 @@
+Legacy:
+  id-aes256-wrap-pad
+Provided:
+  { 2.16.840.1.101.3.4.1.48, AES-256-WRAP-PAD, AES256-WRAP-PAD, id-aes256-wrap-pad } @ default
+[..]

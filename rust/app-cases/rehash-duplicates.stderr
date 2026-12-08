@@ -1,0 +1,4 @@
+rehash: warning: skipping duplicate certificate in b.pem
+rehash: warning: skipping duplicate CRL in d.crl
+rehash: warning: skipping duplicate certificate in l.pem
+[..]

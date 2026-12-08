@@ -21,8 +21,9 @@ use subtle::Choice;
 /// - a rejected candidate: a nonce or key candidate out of range (FIPS
 ///   186-5 appendices A.2.2 and A.3.2, RFC 6979 section 3.2, SP 800-56A
 ///   Rev. 3 section 5.6.1.1.4), an RSA key from new primes whose `d` is not
-///   above `2^(nlen / 2)` (FIPS 186-5 Appendix A.1.1, step 3.c), or an
-///   ML-DSA signing candidate that fails a norm or hint check (FIPS 204
+///   above `2^(nlen / 2)` (FIPS 186-5 Appendix A.1.1, step 3.c), an RSA
+///   blinding value with no inverse modulo `n`, or an ML-DSA signing
+///   candidate that fails a norm or hint check (FIPS 204
 ///   Algorithm 7, and the module documentation of `crate::ml_dsa`, "Side
 ///   channels"), whose rate of rejection does not depend on the key;
 /// - whether a private key read from its encoding is valid, which the

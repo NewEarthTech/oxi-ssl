@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["asn1parse", "-genstr", "SEQUENCE:s", "-genconf", "g.cnf", "-oid", "o.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "asn1parse-oid-comment-first.in"

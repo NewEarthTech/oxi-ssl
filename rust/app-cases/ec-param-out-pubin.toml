@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ec", "-pubin", "-in", "keys/P-384.pub", "-param_out"]
+status.code = 0
+fs.sandbox = true

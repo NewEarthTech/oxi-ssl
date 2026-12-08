@@ -205,6 +205,13 @@ fn rsa_public_text(
     text.as_str().to_string()
 }
 
+/// EC parameters as `ecparam -text` and `pkeyparam -text` print them: the
+/// header with the curve's sizes, then its names.
+pub fn ec_parameters_text(curve: ec::Curve) -> String {
+    let (header, trailer) = ec_lines("EC-Parameters", curve);
+    format!("{header}\n{trailer}")
+}
+
 /// An EC key's header and trailer: `Private-Key: (256 bit field, 128 bit
 /// security level)` and the curve's names.
 fn ec_lines(kind: &str, curve: ec::Curve) -> (String, String) {

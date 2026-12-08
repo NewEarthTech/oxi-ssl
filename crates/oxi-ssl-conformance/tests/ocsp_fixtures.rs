@@ -93,7 +93,7 @@ fn every_request_reads_writes_back_and_prints_as_the_oracle_prints_it() {
         }
     }
     eprintln!("{count} requests");
-    assert!(count >= 2 * 14);
+    assert!(count >= 2 * 22);
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn every_response_reads_writes_back_and_prints_as_the_oracle_prints_it() {
         }
     }
     eprintln!("{count} responses");
-    assert!(count >= 2 * 79);
+    assert!(count >= 2 * 93);
 }
 
 #[test]
@@ -150,6 +150,14 @@ fn cert_ids_are_the_oracles() {
             [ours(Digest::Sha256, 16), ours(Digest::Sha256, 17)]
         );
         assert_eq!(ids("sha512"), [ours(Digest::Sha512, 16)]);
+        for (name, digest) in [
+            ("md5", Digest::Md5),
+            ("ripemd160", Digest::Ripemd160),
+            ("blake2b512", Digest::Blake2b512),
+            ("blake2s256", Digest::Blake2s256),
+        ] {
+            assert_eq!(ids(name), [ours(digest, 16)], "{name}");
+        }
         let by_serial = |serial: u64| {
             CertId::new(Digest::Sha1, &ca, &SerialNumber::from(serial)).expect("serial id")
         };

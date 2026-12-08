@@ -1,6 +1,6 @@
 # 0012: Where the commands and options outside the tiers go
 
-Status: proposed (2026-12-07)
+Status: accepted (2026-12-07)
 
 ## Context
 

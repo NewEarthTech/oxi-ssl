@@ -1,0 +1,5 @@
+Legacy:
+  AES-128-XTS
+Provided:
+  { 1.3.111.2.1619.0.1.1, AES-128-XTS } @ default
+[..]

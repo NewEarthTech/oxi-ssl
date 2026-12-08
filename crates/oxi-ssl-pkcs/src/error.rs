@@ -49,9 +49,12 @@ pub enum Error {
     Rng(oxi_ssl_rand::Error),
     /// The encrypted key uses an encryption scheme, key derivation function,
     /// pseudorandom function, or cipher oxi-ssl does not implement. oxi-ssl
-    /// reads PBES2 with PBKDF2, HMAC over SHA-1, SHA-2, or SHA-3, and
-    /// AES-CBC; scrypt, DES-EDE3-CBC, the PKCS#12 schemes, and PBES1 are
-    /// refused with this error.
+    /// reads PBES2 with PBKDF2 (HMAC over SHA-1, SHA-2, or SHA-3) or scrypt
+    /// and AES, Triple DES, Camellia, or ARIA in CBC mode, and the PKCS #12
+    /// schemes over Triple DES; PBES1, the schemes over RC2, RC4, and DES,
+    /// which OpenSSL 4.1 leaves to its legacy provider, and the rest are
+    /// refused with this error. So is a traditional PEM encryption cipher
+    /// [`PemCipher`](crate::PemCipher) does not name.
     UnsupportedEncryption,
     /// The encrypted key does not decrypt under the passphrase. A wrong
     /// passphrase, padding that does not check, and decrypted bytes that are
@@ -60,8 +63,10 @@ pub enum Error {
     DecryptionFailed,
     /// The encrypted key asks for more PBKDF2 iterations than
     /// [`DecodeOptions::max_iterations`](crate::DecodeOptions::max_iterations)
-    /// allows. It is refused before any key is derived, since the count, which
-    /// the file sets, decides how long reading it takes.
+    /// allows, or for scrypt's memory or work past OpenSSL's default limits
+    /// (`oxi_ssl_hash::scrypt::Limits`). It is refused before any key is
+    /// derived, since the cost, which the file sets, decides how long
+    /// reading it takes.
     TooManyIterations,
     /// The RSA module refused the key's parts: a modulus or exponent it does
     /// not take, a private key whose parts do not fit together, or a key
@@ -117,6 +122,34 @@ impl core::error::Error for Error {
 impl From<oxi_ssl_asn1::Error> for Error {
     fn from(err: oxi_ssl_asn1::Error) -> Self {
         Self::Der(err)
+    }
+}
+
+/// A scheme's failure as a key file's: what the PKCS #12 schemes and their
+/// parameters can give, the legacy schemes as unsupported, and the file
+/// limits of a PKCS #12 reader, which a key file never meets, as invalid.
+impl From<crate::pkcs12::Error> for Error {
+    fn from(err: crate::pkcs12::Error) -> Self {
+        use crate::pkcs12::Error as Pkcs12;
+        match err {
+            Pkcs12::Der(err) => Self::Der(err),
+            Pkcs12::Key(err) => err,
+            Pkcs12::UnsupportedEncryption | Pkcs12::LegacyAlgorithm(_) => {
+                Self::UnsupportedEncryption
+            }
+            Pkcs12::DecryptionFailed => Self::DecryptionFailed,
+            Pkcs12::TooManyIterations | Pkcs12::WorkLimit => Self::TooManyIterations,
+            Pkcs12::Rng(err) => Self::Rng(err),
+            Pkcs12::InvalidParameters
+            | Pkcs12::UnsupportedContentType
+            | Pkcs12::UnsupportedMac
+            | Pkcs12::MacMismatch
+            | Pkcs12::MissingMac
+            | Pkcs12::TooLarge
+            | Pkcs12::TooManyBags
+            | Pkcs12::NestingTooDeep
+            | Pkcs12::InvalidName => Self::InvalidParameters,
+        }
     }
 }
 

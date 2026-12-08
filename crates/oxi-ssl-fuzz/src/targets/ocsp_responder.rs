@@ -4,7 +4,10 @@
 //! byte; and the request answered by a responder over the 4.1.1
 //! fixtures' Ed25519 CA, whose answer must read back successful, carry
 //! one SingleResponse per CertID, and copy the request's nonce, and go out
-//! in the HTTP response the server writes.
+//! in the HTTP response the server writes. As both oracles answer, a
+//! request with no CertID gets malformedRequest, and one with a CertID
+//! under a hash oxi-ssl cannot compute gets no answer, which the server
+//! turns into internalError.
 //!
 //! The seeds are each fixture request posted, sent by `GET` in base64,
 //! and a few requests the server refuses.
@@ -13,7 +16,9 @@ use std::sync::OnceLock;
 
 use oxi_ssl_asn1::DateTime;
 use oxi_ssl_cli::http::{Lines, Received, read_request_from, response_message};
-use oxi_ssl_ocsp::{CertStatus, OcspRequest, OcspResponse, Responder, StatusSource};
+use oxi_ssl_ocsp::{
+    CertStatus, Error, OcspRequest, OcspResponse, Responder, ResponseStatus, StatusSource,
+};
 use oxi_ssl_pkcs::PrivateKey;
 use oxi_ssl_x509::{Certificate, Extension, SerialNumber};
 
@@ -83,8 +88,12 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
     let Ok(responder) = Responder::new(cas, &ca.certificate, &ca.key) else {
         return Outcome::Mismatch("the CA's key does not fit it".into());
     };
-    let Ok(response) = responder.respond_deterministic(&request, &Alternate, now) else {
-        return Outcome::Mismatch("a request that reads gets no answer".into());
+    let response = match responder.respond_deterministic(&request, &Alternate, now) {
+        Ok(response) => response,
+        Err(Error::UnsupportedDigest) if request.cert_ids().any(|id| id.digest().is_none()) => {
+            return Outcome::Accepted;
+        }
+        Err(_) => return Outcome::Mismatch("a request that reads gets no answer".into()),
     };
     let message = response_message(None, response.to_der());
     let Some(body) = message.get(message.len() - response.to_der().len()..) else {
@@ -93,6 +102,13 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
     let Ok(again) = OcspResponse::from_der(body) else {
         return Outcome::Mismatch("the answer does not read back".into());
     };
+    if request.requests().is_empty() {
+        return if again.status() == ResponseStatus::MalformedRequest {
+            Outcome::Accepted
+        } else {
+            Outcome::Mismatch("a request for nothing is answered".into())
+        };
+    }
     let Ok(basic) = again.basic() else {
         return Outcome::Mismatch("the answer is not successful".into());
     };

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs8", "-topk8", "-in", "keys/ML-DSA-44.pem", "-nocrypt", "-outform", "DER", "-out", "key.der"]
+status.code = 0
+fs.sandbox = true

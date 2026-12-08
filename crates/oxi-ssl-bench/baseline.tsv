@@ -128,35 +128,35 @@ pkcs12/decrypt_all/3des-2des	38478250
 pkcs12/decrypt_all/default	37545113
 pkcs8/decrypt/AES-256-CBC/4098	521440
 pkcs8/decrypt/oracle-default	15362428
-pkey/DH-ffdhe2048/derive	4961148
-pkey/DH-ffdhe2048/keygen	4962405
-pkey/DH-ffdhe3072/derive	14966013
-pkey/DH-ffdhe3072/keygen	14968116
-pkey/DH-ffdhe4096/derive	30444014
-pkey/DH-ffdhe4096/keygen	30438522
-pkey/DH-ffdhe6144/derive	67858775
-pkey/DH-ffdhe6144/keygen	67853654
-pkey/DH-ffdhe8192/derive	136524248
-pkey/DH-ffdhe8192/keygen	136516563
+pkey/DH-ffdhe2048/derive	4433045
+pkey/DH-ffdhe2048/keygen	4434426
+pkey/DH-ffdhe3072/derive	14740909
+pkey/DH-ffdhe3072/keygen	14739855
+pkey/DH-ffdhe4096/derive	29016552
+pkey/DH-ffdhe4096/keygen	29014933
+pkey/DH-ffdhe6144/derive	69308307
+pkey/DH-ffdhe6144/keygen	69304894
+pkey/DH-ffdhe8192/derive	126793458
+pkey/DH-ffdhe8192/keygen	126785908
 pkey/ECDH-P-256/derive	755572
 pkey/ECDH-P-256/keygen	225586
 pkey/ECDH-P-384/derive	3572705
 pkey/ECDH-P-384/keygen	1072689
 pkey/ECDH-P-521/derive	6101762
 pkey/ECDH-P-521/keygen	1821746
-pkey/RSA-2048/decrypt	12605212
-pkey/RSA-2048/decrypt-oaep	12406534
-pkey/RSA-2048/encrypt	270224
-pkey/RSA-2048/encrypt-oaep	315655
-pkey/RSA-2048/keygen	880518634
-pkey/RSA-3072/decrypt	37121236
-pkey/RSA-3072/decrypt-oaep	36881919
-pkey/RSA-3072/encrypt	652949
-pkey/RSA-3072/encrypt-oaep	717986
-pkey/RSA-4096/decrypt	83155134
-pkey/RSA-4096/decrypt-oaep	82870414
-pkey/RSA-4096/encrypt	1104485
-pkey/RSA-4096/encrypt-oaep	1190186
+pkey/RSA-2048/decrypt	12081264
+pkey/RSA-2048/decrypt-oaep	11881698
+pkey/RSA-2048/encrypt	270194
+pkey/RSA-2048/encrypt-oaep	315525
+pkey/RSA-2048/keygen	822901126
+pkey/RSA-3072/decrypt	36194434
+pkey/RSA-3072/decrypt-oaep	35954193
+pkey/RSA-3072/encrypt	745009	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+pkey/RSA-3072/encrypt-oaep	810735	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+pkey/RSA-4096/decrypt	81469973
+pkey/RSA-4096/decrypt-oaep	81183535
+pkey/RSA-4096/encrypt	1231789	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+pkey/RSA-4096/encrypt-oaep	1317773	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
 pkey/X25519/derive	510614
 pkey/X25519/keygen	207026
 pkey/X448/derive	2112228
@@ -182,15 +182,15 @@ sig/ML-DSA-65/verify	302661
 sig/ML-DSA-87/keygen	3141498
 sig/ML-DSA-87/sign	2359817
 sig/ML-DSA-87/verify	419681
-sig/RSA-2048/sign	12319586
-sig/RSA-2048/sign-pss	12354197
-sig/RSA-2048/verify	267240
-sig/RSA-3072/sign	36749544
-sig/RSA-3072/sign-pss	36798589
-sig/RSA-3072/verify	648750
-sig/RSA-4096/sign	82686006
-sig/RSA-4096/sign-pss	82750147
-sig/RSA-4096/verify	1100069
+sig/RSA-2048/sign	11794946
+sig/RSA-2048/sign-pss	11829684
+sig/RSA-2048/verify	267139
+sig/RSA-3072/sign	35821088
+sig/RSA-3072/sign-pss	35870717
+sig/RSA-3072/verify	741157	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+sig/RSA-4096/sign	80998846
+sig/RSA-4096/sign-pss	81063299
+sig/RSA-4096/verify	1227269	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
 sig/SLH-DSA-SHA2-128f/keygen	6538135
 sig/SLH-DSA-SHA2-128f/sign	161192398
 sig/SLH-DSA-SHA2-128f/verify	10124482

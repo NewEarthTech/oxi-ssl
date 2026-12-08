@@ -7,13 +7,13 @@
 //! opened, `-check` and `-pubcheck` answered, text with DER output refused,
 //! and the key and its text written: PKCS#8 or, with `-traditional`, SEC 1
 //! for EC and PKCS#1 for RSA, encrypted with a cipher option under
-//! `-passout`.
+//! `-passout`, PKCS#8 with PBES2 and the traditional forms with the
+//! traditional PEM encryption (`Proc-Type` and `DEK-Info`).
 //!
-//! Not here: `-traditional` with a cipher, whose PEM encryption derives its
-//! key with MD5; explicit EC parameters (`-ec_param_enc explicit`); and the
+//! Not here: explicit EC parameters (`-ec_param_enc explicit`); and the
 //! provider options other than `-provparam`.
 
-use oxi_ssl::pkcs::{PointFormat, PrivateKey, PublicKey};
+use oxi_ssl::pkcs::{PemCipher, PointFormat, PrivateKey, PublicKey};
 use zeroize::Zeroizing;
 
 use super::usage_error;
@@ -353,13 +353,6 @@ fn render(
     if !request.noout {
         match (key, request.pubout) {
             (Key::Private(key), false) => {
-                if request.traditional && request.cipher.is_some() {
-                    let _ = writeln!(
-                        io.stderr,
-                        "pkey: -traditional with a cipher is not supported"
-                    );
-                    return 1;
-                }
                 let passout = match (request.cipher, passout) {
                     (Some(_), Some(passout)) => Some(passout),
                     (Some(_), None) => match pass::prompt_output("-passout", io) {
@@ -373,7 +366,12 @@ fn render(
                     traditional: request.traditional,
                     encryption: request.cipher.zip(passout.as_deref().map(Vec::as_slice)),
                 };
-                let Some(encoded) = write::encode_private(key, &encoding, &request.codecs) else {
+                let encoded = match (request.traditional, request.cipher, &passout) {
+                    (true, Some(cipher), Some(passout)) => PemCipher::from_name(cipher.name())
+                        .and_then(|pem| write::encrypt_traditional(key, pem, passout)),
+                    _ => write::encode_private(key, &encoding, &request.codecs),
+                };
+                let Some(encoded) = encoded else {
                     if let Some(EncoptError::MissingValue(text)) = request.codecs.encopt_error() {
                         say!(io.stderr, "Missing encoder option value: ", text);
                     }

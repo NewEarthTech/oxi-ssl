@@ -27,6 +27,50 @@ const SIGGEN_SHAKE_128S: &str = "acvp/SLH-DSA-sigGen-FIPS205.SHAKE-128s.kat";
 const SIGGEN_TR1: &str = "acvp/SLH-DSA-sigGen-FIPS205-tr1.internal.kat";
 const SIGVER_SHA2_128S: &str = "acvp/SLH-DSA-sigVer-FIPS205.SHA2-128s.kat";
 const SIGVER_SHAKE_128S: &str = "acvp/SLH-DSA-sigVer-FIPS205.SHAKE-128s.kat";
+/// The sigVer files of the ten sets beyond the two above: every modification
+/// of the external pure group, by set name.
+const SIGVER_OTHER_SETS: [(&str, ParameterSet); 10] = [
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHA2-128f.kat",
+        ParameterSet::Sha2_128f,
+    ),
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHA2-192s.kat",
+        ParameterSet::Sha2_192s,
+    ),
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHA2-192f.kat",
+        ParameterSet::Sha2_192f,
+    ),
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHA2-256s.kat",
+        ParameterSet::Sha2_256s,
+    ),
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHA2-256f.kat",
+        ParameterSet::Sha2_256f,
+    ),
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHAKE-128f.kat",
+        ParameterSet::Shake128f,
+    ),
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHAKE-192s.kat",
+        ParameterSet::Shake192s,
+    ),
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHAKE-192f.kat",
+        ParameterSet::Shake192f,
+    ),
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHAKE-256s.kat",
+        ParameterSet::Shake256s,
+    ),
+    (
+        "acvp/SLH-DSA-sigVer-FIPS205.SHAKE-256f.kat",
+        ParameterSet::Shake256f,
+    ),
+];
 const SIGVER_TR1_SHA2: &str = "acvp/SLH-DSA-sigVer-FIPS205-tr1.SHA2-128-24.kat";
 const SIGVER_TR1_SHAKE: &str = "acvp/SLH-DSA-sigVer-FIPS205-tr1.SHAKE-128-24.kat";
 
@@ -266,6 +310,68 @@ per_set! { SIGGEN_TR1, check_sig_gen, 1;
 per_set! { SIGVER_SHA2_128S, check_sig_ver, 22; sigver_sha2_128s => Sha2_128s }
 per_set! { SIGVER_SHAKE_128S, check_sig_ver, 22; sigver_shake_128s => Shake128s }
 
+/// The seven sigVer reasons of an ACVP group, which each of the ten files
+/// holds once.
+const SIGVER_REASONS: [&str; 7] = [
+    "valid signature and message - signature should verify successfully",
+    "modified message",
+    "modified signature - R",
+    "modified signature - SIGFORS",
+    "modified signature - SIGHT",
+    "invalid signature - too large",
+    "invalid signature - too small",
+];
+
+macro_rules! sigver_other_set {
+    ($($test:ident => $index:literal),* $(,)?) => {
+        $(
+            #[test]
+            fn $test() {
+                let (file, set) = SIGVER_OTHER_SETS[$index];
+                let mut reasons: Vec<String> = load(file)
+                    .iter()
+                    .map(|record| text(file, record, "reason").to_string())
+                    .collect();
+                reasons.sort_unstable();
+                let mut expected = SIGVER_REASONS.map(String::from).to_vec();
+                expected.sort_unstable();
+                assert_eq!(
+                    (check_set(file, set, check_sig_ver), reasons),
+                    (7, expected),
+                    "{file}"
+                );
+            }
+        )*
+    };
+}
+
+sigver_other_set! {
+    sigver_sha2_128f => 0,
+    sigver_sha2_192s => 1,
+    sigver_sha2_192f => 2,
+    sigver_sha2_256s => 3,
+    sigver_sha2_256f => 4,
+    sigver_shake_128f => 5,
+    sigver_shake_192s => 6,
+    sigver_shake_192f => 7,
+    sigver_shake_256s => 8,
+    sigver_shake_256f => 9,
+}
+
+/// Every parameter set has sigVer vectors: the two smallest in their own
+/// files, the other ten in theirs.
+#[test]
+fn every_parameter_set_has_sigver_vectors() {
+    let mut covered: Vec<ParameterSet> = SIGVER_OTHER_SETS.iter().map(|(_, set)| *set).collect();
+    covered.extend([ParameterSet::Sha2_128s, ParameterSet::Shake128s]);
+    let missing: Vec<&str> = ParameterSet::ALL
+        .into_iter()
+        .filter(|set| !covered.contains(set))
+        .map(ParameterSet::name)
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
 #[test]
 fn keygen_tr1_skips_the_30_sp800_230_records() {
     assert_eq!(sp800_230_records(KEYGEN_TR1), 30);
@@ -298,6 +404,7 @@ fn sigver_tr1_shake_holds_only_the_21_skipped_sp800_230_records() {
 fn every_record_names_a_fips_205_set_or_an_sp800_230_set() {
     let unknown: Vec<String> = FILES
         .iter()
+        .chain(SIGVER_OTHER_SETS.iter().map(|(file, _)| file))
         .flat_map(|file| {
             load(file).into_iter().filter_map(move |record| {
                 let name = text(file, &record, "parameterSet");

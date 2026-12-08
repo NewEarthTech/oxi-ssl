@@ -1,27 +1,37 @@
 //! The command table and the dispatcher.
 
+mod asn1parse;
 mod ciphers;
 mod cms;
 mod crl;
 mod crl2pkcs7;
 mod dgst;
 mod dhparam;
+mod ec;
+mod ecparam;
 mod enc;
 mod genpkey;
+mod genrsa;
 mod help;
 mod kdf;
+mod key_cipher;
 mod list;
 mod mac;
-pub(crate) mod ocsp;
+pub mod ocsp;
 mod params;
+mod passwd;
 mod pkcs12;
 mod pkcs7;
+mod pkcs8;
 mod pkey;
 mod pkeyparam;
 mod pkeyutl;
+mod prime;
 mod rand;
 mod random;
+mod rehash;
 mod req;
+mod rsa;
 mod s_client;
 mod s_server;
 mod sess_id;
@@ -30,7 +40,7 @@ mod verify;
 mod version;
 mod x509;
 
-use oxi_ssl::hash::Algorithm;
+use oxi_ssl::hash::MessageDigest;
 
 use crate::Io;
 use zeroize::Zeroizing;
@@ -47,6 +57,10 @@ pub struct Command {
 
 /// Every standard command, in the order `help` lists them.
 pub const STANDARD: &[Command] = &[
+    Command {
+        name: "asn1parse",
+        run: asn1parse::run,
+    },
     Command {
         name: "ciphers",
         run: ciphers::run,
@@ -72,12 +86,24 @@ pub const STANDARD: &[Command] = &[
         run: dhparam::run,
     },
     Command {
+        name: "ec",
+        run: ec::run,
+    },
+    Command {
+        name: "ecparam",
+        run: ecparam::run,
+    },
+    Command {
         name: "enc",
         run: enc::run,
     },
     Command {
         name: "genpkey",
         run: genpkey::run,
+    },
+    Command {
+        name: "genrsa",
+        run: genrsa::run,
     },
     Command {
         name: "help",
@@ -100,12 +126,20 @@ pub const STANDARD: &[Command] = &[
         run: ocsp::run,
     },
     Command {
+        name: "passwd",
+        run: passwd::run,
+    },
+    Command {
         name: "pkcs12",
         run: pkcs12::run,
     },
     Command {
         name: "pkcs7",
         run: pkcs7::run,
+    },
+    Command {
+        name: "pkcs8",
+        run: pkcs8::run,
     },
     Command {
         name: "pkey",
@@ -120,12 +154,24 @@ pub const STANDARD: &[Command] = &[
         run: pkeyutl::run,
     },
     Command {
+        name: "prime",
+        run: prime::run,
+    },
+    Command {
         name: "rand",
         run: rand::run,
     },
     Command {
+        name: "rehash",
+        run: rehash::run,
+    },
+    Command {
         name: "req",
         run: req::run,
+    },
+    Command {
+        name: "rsa",
+        run: rsa::run,
     },
     Command {
         name: "s_client",
@@ -162,7 +208,7 @@ pub const CIPHER_COMMANDS: &[&str] = enc::COMMANDS;
 
 /// The digest commands `help` and `list -digest-commands` show, in the
 /// oracle's order. Each runs `dgst` with its digest chosen; so does every
-/// other name `Algorithm::from_name` accepts, as with the oracle.
+/// other name `MessageDigest::from_name` accepts, as with the oracle.
 pub const DIGEST_COMMANDS: &[&str] = &[
     "sha1",
     "sha224",
@@ -208,9 +254,9 @@ pub fn dispatch(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         return (command.run)(rest, io);
     }
     if let Ok(name) = std::str::from_utf8(name)
-        && let Some(algorithm) = Algorithm::from_name(name)
+        && let Some(digest) = MessageDigest::from_name(name)
     {
-        return dgst::run_as(name, Some(algorithm), rest, io);
+        return dgst::run_as(name, Some(digest), rest, io);
     }
     if enc::is_command(name)
         && let Ok(command) = std::str::from_utf8(name)

@@ -1,0 +1,3 @@
+ec: Multiple cipher or unknown options: -aes128 and -aes256
+ec: Use -help for summary.
+[..]

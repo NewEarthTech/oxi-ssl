@@ -1,0 +1,8 @@
+    0:d=0  hl=4 l=1726 cons: SEQUENCE          
+    4:d=1  hl=2 l=   1 prim: INTEGER           :00
+    7:d=1  hl=2 l=  11 cons: SEQUENCE          
+    9:d=2  hl=2 l=   9 prim: OBJECT            :ML-KEM-512
+   20:d=1  hl=4 l=1706 prim: OCTET STRING      
+      0000 - 30 82 06 a6 04 40 00 01-02 03 04 05 06 07 08 09   0....@..........
+      0010 - 0a 0b 0c 0d                                       ....
+[..]

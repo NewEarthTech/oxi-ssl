@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ec", "-in", "pkcs12/files/P-256.p12", "-inform", "P12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-text"]
+status.code = 0
+fs.sandbox = true

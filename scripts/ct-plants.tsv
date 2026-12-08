@@ -68,18 +68,24 @@ P51	slh-dsa	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	self.one_block(adrs, 
 P52	slh-dsa	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	mac.finalize_into(&mut tag);	(**tag).as_ref()[0]
 P53	slh-dsa-keys	pkey	oxi-ssl-pkey/src/slh_dsa/mod.rs	after	1	let addrnd = self.draw(rng, &mut addrnd)?;	self.bytes[0]	in: sign_dyn
 RSA1	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/oaep.rs	after	1	let mut em = self.rsadp(c, r, r_inv)?;	em[0]
-RSA2	-	pkey/rsa	oxi-ssl-pkey/src/rsa/primitive.rs	after	1	let r = n.to_residue(&Uint::from_be_bytes(&bytes));	bytes[0]
+RSA2	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/primitive.rs	after	1	let drawn = Uint::from_be_bytes(bytes);	bytes[0]
 RSA3	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let len = implicit_rejection(self, padded, &mut em);	em[0]
 RSA4	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/ct.rs	after	1	) -> Result<Zeroizing<Vec<u8>>, Error> {	em[0]
 RSA5	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let mut em = self.rsadp(c, r, r_inv)?;	em[0]	in: decrypt_pkcs1v15_explicit_rejection_blinded
 B1	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	let mut inverse = Uint::zero(m.nlimbs());	self.as_limbs()[0] as u8
 B2	rsa-bignum	bignum	oxi-ssl-bignum/src/uint.rs	after	1	pub fn write_be_bytes(&self, out: &mut [u8]) -> Result<(), Error> {	self.as_limbs()[0] as u8
-B3	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let window = window_for(64 * exp.nlimbs());	exp.as_limbs()[0] as u8
+B3	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let window = window_for(bits);	exp.as_limbs()[0] as u8
 B4	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	pub fn gcd(&self, rhs: &Uint) -> Uint {	self.as_limbs()[0] as u8
 B5	rsa-bignum	bignum	oxi-ssl-bignum/src/prime.rs	after	1	let mut base = Uint::from_be_bytes(random).rem(&self.w_minus_3);	base.as_limbs()[0] as u8
 B6	rsa-bignum	bignum	oxi-ssl-bignum/src/kernel.rs	after	1	let first = (K + 1).saturating_sub(N);	x.a[0] as u8
 B7	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let masks = entry_masks::<E>(digit);	(digit as u8) ^ 0x50
 B8	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	let top = limb::word_bits(a_high | b_high);	a_high as u8
+B9	rsa-bignum	bignum	oxi-ssl-bignum/src/kernel.rs	after	1	let multiplier = sum.w0.wrapping_mul(n0inv);	a[0] as u8
+B10	rsa-bignum	bignum	oxi-ssl-bignum/src/kernel.rs	after	1	let (x_blocks, x_rest) = x.as_chunks::<BLOCK>();	x.first().copied().unwrap_or(0) as u8
+B11	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let is_some = x.value.inv_mod_odd(&self.n, &mut inverse);	inverse.as_limbs()[0] as u8
+B12	rsa-bignum	bignum	oxi-ssl-bignum/src/prime.rs	after	1	let left = barrett(sum, prime, multiplier);	left as u8
+DH1	dh	pkey/dh	oxi-ssl-pkey/src/dh/key.rs	before	1	p.to_uint(&p.pow_bounded(&p.to_residue(g), x, bits))	x.as_limbs()[0] as u8
+DH2	dh	pkey/dh	oxi-ssl-pkey/src/dh/key.rs	after	1	let z = p.to_uint(&p.pow_bounded(y, x, bits));	z.as_limbs()[0] as u8
 H1	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	after	1	mac.rekey(salt);	ikm.first().copied().unwrap_or(0)
 H2	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	after	1	mac.rekey(prk);	prk.first().copied().unwrap_or(0)
 H3	kdfs	hash	oxi-ssl-hash/src/pbkdf2.rs	after	1	mac.rekey(password);	password.first().copied().unwrap_or(0)
@@ -113,10 +119,17 @@ K2	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	self.cbc(passphrase, &mut pl
 K3	-	pkcs	oxi-ssl-pkcs/src/ec_der.rs	after	1	out.extend_from_slice(tail);	tail.first().copied().unwrap_or(0)
 K4	-	pkcs	oxi-ssl-pkcs/src/rsa_der.rs	after	1	let [n, e, d, p, q, dp, dq, qinv] = parts;	d.first().copied().unwrap_or(0)
 K5	-	pkcs	oxi-ssl-pkcs/src/ml.rs	before	1	if bool::from(sent.ct_eq(&received)) {	received.as_bytes()[0]
-K6	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = DesEde3::new(&self.key(passphrase));	passphrase.first().copied().unwrap_or(0)
-K7	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Camellia128::new(&self.key(passphrase));	passphrase.first().copied().unwrap_or(0)
-K8	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Aria256::new(&self.key(passphrase));	passphrase.first().copied().unwrap_or(0)
+K6	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = DesEde3::new(&keyed(passphrase, derive));	passphrase.first().copied().unwrap_or(0)
+K7	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Camellia128::new(&keyed(passphrase, derive));	passphrase.first().copied().unwrap_or(0)
+K8	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Aria256::new(&keyed(passphrase, derive));	passphrase.first().copied().unwrap_or(0)
 K9	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	self.cbc(passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
+K10	-	hash	oxi-ssl-pkcs/src/encrypted.rs	after	1	self.cbc(passphrase, limits, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
+K11	-	hash	oxi-ssl-pkcs/src/encrypted.rs	before	1	self.cbc(passphrase, limits, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
+K12	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	let mut key = Zeroizing::new([0u8; MAX_KEY]);	passphrase.first().copied().unwrap_or(0)
+K13	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	cbc(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
+K14	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	before	1	cbc(cipher, iv, passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
+K15	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	let mut chain = Zeroizing::new(*iv);	blocks.first().map_or(0, |block| block[0])
+K16	-	symm	oxi-ssl-pkcs/src/traditional.rs	after	1	stream(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
 PK1	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let start = remaining.ct_eq(&0);	b0
 PK2	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let here = slots[at];	here as u8
 PK3	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let high = !byte.ct_lt(&0x80);	byte

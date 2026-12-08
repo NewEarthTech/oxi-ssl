@@ -1,0 +1,11 @@
+    0:d=0  hl=2 l=   2 prim: OBJECT DESCRIPTOR 
+      0000 - 41 42                                             AB
+    4:d=0  hl=2 l=   2 prim: EXTERNAL          
+      0000 - 41 42                                             AB
+    8:d=0  hl=2 l=   2 prim: VIDEOTEXSTRING    
+      0000 - 41 42                                             AB
+   12:d=0  hl=2 l=   2 prim: GRAPHICSTRING     
+      0000 - 41 42                                             AB
+   16:d=0  hl=2 l=   2 cons: INTEGER           
+Error in encoding
+[..]

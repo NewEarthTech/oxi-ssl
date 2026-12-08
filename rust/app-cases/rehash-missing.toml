@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["rehash", "-v", "d", "missing", "e"]
+status.code = 1
+fs.sandbox = true
+fs.base = "rehash-missing.in"

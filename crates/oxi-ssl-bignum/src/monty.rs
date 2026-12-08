@@ -246,8 +246,18 @@ impl Modulus {
     /// depends on the widths of `n` and `exp` only, so a secret exponent's
     /// bit length does not show.
     pub fn pow(&self, base: &Residue, exp: &Uint) -> Residue {
-        let window = window_for(64 * exp.nlimbs());
-        self.pow_window(base, exp.as_limbs(), window, |_, _| {})
+        self.pow_bounded(base, exp, 64 * exp.nlimbs())
+    }
+
+    /// `base^exp mod n` in constant time, for an exponent below `2^bits`,
+    /// as [`Modulus::pow`] computes it over the low `bits` bits of `exp`
+    /// only: the bits above are not read. `bits` is public, such as the
+    /// length a Diffie-Hellman private value was drawn below, and the time
+    /// depends on it and on the width of `n` only.
+    pub fn pow_bounded(&self, base: &Residue, exp: &Uint, bits: usize) -> Residue {
+        let bits = bits.min(64 * exp.nlimbs());
+        let window = window_for(bits);
+        self.pow_window(base, exp.as_limbs(), bits, window, |_, _| {})
     }
 
     /// `base^exp mod n` by square-and-multiply over the bits of a public
@@ -339,6 +349,15 @@ impl Modulus {
 
     /// `x^-1 mod n` in constant time, when `x` and `n` are coprime.
     pub fn invert(&self, x: &Residue) -> CtOption<Residue> {
+        let (inverse, is_some) = self.invert_parts(x);
+        CtOption::new(inverse, is_some)
+    }
+
+    /// [`Modulus::invert`]'s value and outcome apart: `x^-1 mod n`, and
+    /// whether it exists, for a caller that combines several outcomes
+    /// before it acts on one. The residue is meaningless when there is
+    /// none. The time depends on the width of `n` only.
+    pub fn invert_parts(&self, x: &Residue) -> (Residue, Choice) {
         // x holds x R. Its inverse modulo n is x^-1 R^-1; two Montgomery
         // products with R^2 turn that into x^-1 R. When there is none, the
         // same work runs on a meaningless value.
@@ -350,7 +369,7 @@ impl Modulus {
         let mut t = limb::scratch(2 * len);
         self.mont_mul(&mut once, inverse.as_limbs(), self.r2_limbs(), &mut t);
         self.mont_mul(out.as_limbs_mut(), &once, self.r2_limbs(), &mut t);
-        CtOption::new(Residue { value: out }, is_some)
+        (Residue { value: out }, is_some)
     }
 
     /// The residue `-1`, that is `n - 1` in Montgomery form.
@@ -372,15 +391,17 @@ impl Modulus {
         exp: &[u64],
         observe: impl FnMut(usize, &[u64]),
     ) -> Residue {
-        self.pow_window(base, exp, OBSERVED_WINDOW, observe)
+        self.pow_window(base, exp, 64 * exp.len(), OBSERVED_WINDOW, observe)
     }
 
-    /// Fixed-window exponentiation with windows of `window` bits, at most
-    /// 6, reporting as [`Modulus::pow_observed`] describes.
+    /// Fixed-window exponentiation over the low `bits` bits of `exp`, with
+    /// windows of `window` bits, at most 6, reporting as
+    /// [`Modulus::pow_observed`] describes.
     fn pow_window(
         &self,
         base: &Residue,
         exp: &[u64],
+        bits: usize,
         window: usize,
         mut observe: impl FnMut(usize, &[u64]),
     ) -> Residue {
@@ -414,7 +435,7 @@ impl Modulus {
         let mut acc = limb::widened(self.one_limbs(), len);
         let mut next = limb::scratch(len);
         let mut factor = limb::scratch(len);
-        let windows = (64 * exp.len()).div_ceil(window);
+        let windows = bits.div_ceil(window);
         for index in (0..windows).rev() {
             let bit = window * index;
             let top = index + 1 == windows;
@@ -429,8 +450,8 @@ impl Modulus {
             }
             if top {
                 // The accumulator would be 1 here, so the product is the
-                // entry.
-                select(&mut acc, &table, digit(exp, bit, window));
+                // entry. The top window may be narrower: it stops at `bits`.
+                select(&mut acc, &table, digit(exp, bit, window.min(bits - bit)));
             } else {
                 select(&mut factor, &table, digit(exp, bit, window));
                 self.mont_mul(&mut next, &acc, &factor, &mut t);
@@ -689,7 +710,7 @@ mod tables {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::tally::{self, Tally};
+    use crate::kernel::tally::{self, Kernel, Tally};
 
     fn modulus(n: u64) -> Modulus {
         Modulus::new(&Uint::from_u64(n, 1)).unwrap_or_else(|err| panic!("{err}"))
@@ -828,6 +849,16 @@ mod tests {
         assert_eq!(value(&m, &m.mul(&x, &inverse)), 1);
     }
 
+    #[test]
+    fn invert_parts_says_whether_there_is_an_inverse() {
+        let m = modulus(15);
+        let (inverse, ok) = m.invert_parts(&m.to_residue(&Uint::from_u64(7, 1)));
+        assert!(bool::from(ok));
+        assert_eq!(value(&m, &inverse), 13);
+        let (_, ok) = m.invert_parts(&m.to_residue(&Uint::from_u64(5, 1)));
+        assert!(!bool::from(ok));
+    }
+
     /// A deterministic test generator (xorshift64).
     struct Xorshift(u64);
 
@@ -916,7 +947,8 @@ mod tests {
         let len = m.nlimbs();
         let expected = reference_pow(m, base, exp);
         for window in 4..=6 {
-            let got = m.pow_window(base, exp.as_limbs(), window, |_, _| {});
+            let bits = 64 * exp.nlimbs();
+            let got = m.pow_window(base, exp.as_limbs(), bits, window, |_, _| {});
             assert_eq!(got.value, expected.value, "window {window}, {len} limbs");
         }
         assert_eq!(m.pow(base, exp).value, expected.value, "pow, {len} limbs");
@@ -974,6 +1006,48 @@ mod tests {
         }
     }
 
+    /// An exponent below `2^bits` gives the power of its value at every
+    /// bound to two limbs, whether or not `bits` fills the top window, and
+    /// bits set above the bound are not read.
+    #[test]
+    fn pow_bounded_reads_the_bits_below_its_bound_only() {
+        let mut rng = Xorshift(0x0bad_cafe_f00d_0006);
+        for len in [1, 4, 16, 32] {
+            let n = moduli(&mut rng, len).swap_remove(0);
+            let m = Modulus::new(&n).unwrap_or_else(|err| panic!("{err}"));
+            let base = m.to_residue(&rng.uint(len));
+            for bits in 0..=128usize {
+                let mut below = rng.uint(2);
+                let mut above = below.clone();
+                for (index, (low, high)) in below
+                    .as_limbs_mut()
+                    .iter_mut()
+                    .zip(above.as_limbs_mut())
+                    .enumerate()
+                {
+                    let keep = match bits.saturating_sub(64 * index) {
+                        0 => 0,
+                        kept @ 1..64 => (1 << kept) - 1,
+                        _ => u64::MAX,
+                    };
+                    *low &= keep;
+                    *high |= !keep;
+                }
+                let expected = reference_pow(&m, &base, &below);
+                assert_eq!(
+                    m.pow_bounded(&base, &below, bits).value,
+                    expected.value,
+                    "{len} limbs, {bits} bits"
+                );
+                assert_eq!(
+                    m.pow_bounded(&base, &above, bits).value,
+                    expected.value,
+                    "{len} limbs, {bits} bits, ones above"
+                );
+            }
+        }
+    }
+
     #[test]
     fn pow_uint_vartime_reduces_a_wider_base() {
         let m = modulus(1_000_003);
@@ -1026,6 +1100,14 @@ mod tests {
         // 1027 squares and 262 products at 16 limbs; 1550 and 322 at 24.
         assert_eq!(fixed_window_calls(1024, 4), (1027, 262));
         assert_eq!(fixed_window_calls(1536, 5), (1550, 322));
+        // A bound takes the windows of its bits, not of the exponent's
+        // limbs: ffdhe2048's 225-bit private values in four limbs.
+        let exp = rng.uint(4);
+        let calls = tally::of(|| {
+            m.pow_bounded(&base, &exp, 225);
+        });
+        assert_eq!((calls.squares, calls.products), (231, 63));
+        assert_eq!(fixed_window_calls(225, 4), (231, 63));
     }
 
     /// `e = 65537 = 2^16 + 1` is 16 squarings and one product as an
@@ -1044,7 +1126,7 @@ mod tests {
         let expected = Tally {
             products: 2,
             squares: 16,
-            copy: Some(32),
+            kernel: Kernel::Unrolled(32),
         };
         assert_eq!(calls, expected);
         assert_eq!(power, m.to_uint(&m.pow_vartime(&m.to_residue(&x), &e)));
@@ -1076,7 +1158,7 @@ mod tests {
             let base = m.to_residue(&rng.uint(limbs));
             let exp = rng.uint(2);
             let reached = tables::of(|| {
-                m.pow_window(&base, exp.as_limbs(), window, |_, _| {});
+                m.pow_window(&base, exp.as_limbs(), 128, window, |_, _| {});
             });
             assert_eq!(reached, copy, "{limbs} limbs, window {window}");
         }

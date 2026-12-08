@@ -18,7 +18,9 @@ use std::collections::BTreeMap;
 
 use oxi_ssl::asn1::{DateTime, GeneralizedTime, ObjectIdentifier, Writer};
 use oxi_ssl::ocsp::{CertStatus, RevocationReason, StatusSource, oid};
-use oxi_ssl::x509::{Certificate, CrlReason, Extension, SerialNumber};
+use oxi_ssl::x509::{
+    Certificate, CrlReason, Extension, SerialNumber, date_time_from_unix, unix_from_date_time,
+};
 
 /// What one line says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -232,11 +234,12 @@ impl StatusSource for Lookup<'_> {
 }
 
 /// A revocation field, `TIME[,REASON[,MORE]]`, as the oracle answers it:
-/// TIME a UTCTime; REASON one of `openssl ca`'s names, any case, with
-/// `holdInstruction,OID` giving certificateHold and its hold instruction,
-/// and `keyTime,TIME` and `CAkeyTime,TIME` keyCompromise and cACompromise
-/// with an invalidity date (a GeneralizedTime). A reason that does not
-/// read is noted and left out. `Err` holds a date that does not read.
+/// TIME a UTCTime ([`utc_time`]); REASON one of `openssl ca`'s names, any
+/// case, with `holdInstruction,OID` giving certificateHold and its hold
+/// instruction, and `keyTime,TIME` and `CAkeyTime,TIME` keyCompromise and
+/// cACompromise with an invalidity date (a GeneralizedTime). A reason that
+/// does not read, or lacks its OID or time, is noted and left out. `Err`
+/// holds a date that does not read.
 fn revocation(
     field: &[u8],
     notes: &mut Vec<Vec<u8>>,
@@ -264,7 +267,7 @@ fn revocation(
                 b"certificatehold" => Some(CrlReason::CertificateHold),
                 b"removefromcrl" => Some(CrlReason::RemoveFromCrl),
                 b"holdinstruction" => match more {
-                    None => None,
+                    None => note(b"missing hold instruction", b""),
                     Some(text) => match hold_instruction(text) {
                         Some(instruction) => {
                             extensions.push(instruction);
@@ -274,7 +277,7 @@ fn revocation(
                     },
                 },
                 b"keytime" | b"cakeytime" => match more {
-                    None => None,
+                    None => note(b"missing compromised time", b""),
                     Some(text) => match generalized_time(text) {
                         Some(when) => {
                             let mut writer = Writer::new();
@@ -323,17 +326,42 @@ fn number(digits: &[u8]) -> Option<u16> {
     std::str::from_utf8(digits).ok()?.parse().ok()
 }
 
-/// `YYMMDDHHMMSSZ`, years 50 to 99 in the 1900s.
+/// A UTCTime as both oracles read a revocation date: `YYMMDDHHMMSSZ`,
+/// years 50 to 99 in the 1900s, or the time in a zone `+hhmm` or `-hhmm`
+/// from UTC in place of the `Z`, at most 12 hours 59 minutes, with or
+/// without its seconds, moved to UTC.
 fn utc_time(text: &[u8]) -> Option<DateTime> {
-    let [rest @ .., b'Z'] = text else {
-        return None;
+    let (local, offset) = match text {
+        [local @ .., b'Z'] if local.len() == 12 => (local, 0),
+        _ => {
+            let (local, zone) = text.split_at(text.len().checked_sub(5)?);
+            if local.len() != 10 && local.len() != 12 {
+                return None;
+            }
+            let sign = match zone[0] {
+                b'+' => 1,
+                b'-' => -1,
+                _ => return None,
+            };
+            let (hours, minutes) = (number(&zone[1..3])?, number(&zone[3..5])?);
+            if hours > 12 || minutes > 59 {
+                return None;
+            }
+            (
+                local,
+                sign * (i64::from(hours) * 3600 + i64::from(minutes) * 60),
+            )
+        }
     };
-    if rest.len() != 12 {
-        return None;
-    }
-    let year = number(&rest[..2])?;
+    let year = number(&local[..2])?;
     let year = if year < 50 { 2000 + year } else { 1900 + year };
-    date(year, &rest[2..])
+    let seconds: &[u8] = if local.len() == 12 {
+        &local[10..]
+    } else {
+        b"00"
+    };
+    let time = date(year, &[&local[2..10], seconds].concat())?;
+    date_time_from_unix(unix_from_date_time(time) - offset).ok()
 }
 
 /// `YYYYMMDDHHMMSSZ`.
@@ -390,6 +418,50 @@ mod tests {
         let generalized = |text: &[u8]| super::generalized_time(text).map(|time| time.year());
         assert_eq!(generalized(b"20260201000000Z"), Some(2026));
         assert_eq!(generalized(b"260201000000Z"), None);
+    }
+
+    /// Both oracles' revocation times for dates in a zone, and the forms
+    /// they refuse (docs/research/cli-ocsp.md, "The index file").
+    #[test]
+    fn utc_times_in_a_zone_move_to_utc() {
+        let at = |text: &[u8]| {
+            super::utc_time(text).map(|time| {
+                (
+                    time.year(),
+                    time.month(),
+                    time.day(),
+                    time.hour(),
+                    time.minute(),
+                    time.second(),
+                )
+            })
+        };
+        for (text, utc) in [
+            (&b"250101000000+0100"[..], (2024, 12, 31, 23, 0, 0)),
+            (b"250101000000-0000", (2025, 1, 1, 0, 0, 0)),
+            (b"2501010000-0130", (2025, 1, 1, 1, 30, 0)),
+            (b"250101000000+1259", (2024, 12, 31, 11, 1, 0)),
+            (b"250101000000-1259", (2025, 1, 1, 12, 59, 0)),
+            (b"491231230000-0200", (2050, 1, 1, 1, 0, 0)),
+            (b"500101000000+0100", (1949, 12, 31, 23, 0, 0)),
+            (b"240229230000-0100", (2024, 3, 1, 0, 0, 0)),
+        ] {
+            assert_eq!(at(text), Some(utc), "{}", String::from_utf8_lossy(text));
+        }
+        for refused in [
+            &b"250101000000+1300"[..],
+            b"250101000000-1300",
+            b"250101000000+0060",
+            b"2501010000Z",
+            b"250101000000",
+            b"250101000000+01",
+            b"250101000000+0100Z",
+            b"250101000000Z+0100",
+            b"250101000060+0100",
+            b"250229000000+0100",
+        ] {
+            assert_eq!(at(refused), None, "{}", String::from_utf8_lossy(refused));
+        }
     }
 
     #[test]

@@ -19,12 +19,9 @@ use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroizing;
 
 use crate::Error;
+use crate::cshake::{CSHAKE_SUFFIX, absorb_bytepad};
 use crate::keccak::Sponge;
 use crate::stack::wiping_stack;
-
-/// cSHAKE's domain bits `00` and the first bit of pad10*1 (SP 800-185
-/// section 3.3).
-const CSHAKE_SUFFIX: u8 = 0x04;
 
 /// The stack a KMAC operation may use below its caller, in 64-bit words,
 /// with room to spare: after every KMAC operation in a release build on
@@ -39,15 +36,6 @@ pub const MAX_KEY_LEN: usize = 512;
 /// The longest customization string OpenSSL's KMAC takes, in bytes.
 pub const MAX_CUSTOM_LEN: usize = 512;
 
-/// left_encode(x) of SP 800-185 section 2.3.1: the byte count of `x` in
-/// one byte, then `x` big-endian in as few bytes as hold it, at least one.
-fn left_encode(x: u128, buf: &mut [u8; 17]) -> &[u8] {
-    let len = (16 - x.leading_zeros() as usize / 8).max(1);
-    buf[0] = len as u8;
-    buf[1..=len].copy_from_slice(&x.to_be_bytes()[16 - len..]);
-    &buf[..=len]
-}
-
 /// right_encode(x) of SP 800-185 section 2.3.1: `x` big-endian in as few
 /// bytes as hold it, at least one, then the byte count in one byte.
 fn right_encode(x: u128, buf: &mut [u8; 17]) -> &[u8] {
@@ -55,29 +43,6 @@ fn right_encode(x: u128, buf: &mut [u8; 17]) -> &[u8] {
     buf[..len].copy_from_slice(&x.to_be_bytes()[16 - len..]);
     buf[len] = len as u8;
     &buf[..=len]
-}
-
-/// Absorbs `bytepad(encode_string(a) || encode_string(b), RATE)` (SP 800-185
-/// sections 2.3.2 and 2.3.3), or of `a` alone when `b` is `None`: the
-/// strings go into the sponge as they are, with no buffer in between.
-fn absorb_bytepad<const RATE: usize>(sponge: &mut Sponge<RATE>, a: &[u8], b: Option<&[u8]>) {
-    let mut buf = [0u8; 17];
-    let rate = left_encode(RATE as u128, &mut buf);
-    sponge.absorb(rate);
-    let mut absorbed = rate.len();
-    for string in core::iter::once(a).chain(b) {
-        let encoded = left_encode(8 * string.len() as u128, &mut buf);
-        sponge.absorb(encoded);
-        sponge.absorb(string);
-        absorbed += encoded.len() + string.len();
-    }
-    let zeros = [0u8; 168];
-    let mut padding = (RATE - absorbed % RATE) % RATE;
-    while padding > 0 {
-        let take = padding.min(zeros.len());
-        sponge.absorb(&zeros[..take]);
-        padding -= take;
-    }
 }
 
 /// The two sponges of a KMAC: `start` has absorbed the name, the
@@ -270,8 +235,9 @@ kmac!(
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{Kmac128, Kmac256, left_encode, right_encode};
-    use crate::Error;
+    use super::{Kmac128, Kmac256, right_encode};
+    use crate::cshake::left_encode;
+    use crate::{Error, KeccakKmac128, KeccakKmac256, Xof, XofReader};
 
     fn hex(text: &str) -> Vec<u8> {
         let text: alloc::string::String = text.split_whitespace().collect();
@@ -392,6 +358,55 @@ mod tests {
         (0..len)
             .map(|i| state[i / 8].to_le_bytes()[i % 8])
             .collect()
+    }
+
+    /// The input KMAC hands its sponge (SP 800-185 section 4.3), padding
+    /// aside: `bytepad(encode_string("KMAC") || encode_string(S), rate) ||
+    /// bytepad(encode_string(K), rate) || X || right_encode(L)`.
+    fn kmac_input(key: &[u8], custom: &[u8], message: &[u8], len: usize, rate: usize) -> Vec<u8> {
+        let mut buf = [0u8; 17];
+        let mut input = Vec::new();
+        for strings in [&[&b"KMAC"[..], custom][..], &[key]] {
+            let start = input.len();
+            input.extend_from_slice(left_encode(rate as u128, &mut buf));
+            for string in strings {
+                input.extend_from_slice(left_encode(8 * string.len() as u128, &mut buf));
+                input.extend_from_slice(string);
+            }
+            while !(input.len() - start).is_multiple_of(rate) {
+                input.push(0);
+            }
+        }
+        input.extend_from_slice(message);
+        input.extend_from_slice(right_encode(8 * len as u128, &mut buf));
+        input
+    }
+
+    /// CSHAKE-KECCAK over KMAC's input gives the NIST samples' tags, as
+    /// OpenSSL's KMAC runs over it (the EVP_MD-CSHAKE-KECCAK manual page).
+    #[test]
+    fn keccak_kmac_over_the_kmac_input_gives_the_nist_samples() {
+        let key: Vec<u8> = (0x40..=0x5f).collect();
+        let short: Vec<u8> = (0x00..=0x03).collect();
+        let mut sponge = KeccakKmac128::default();
+        sponge.update(&kmac_input(&key, b"", &short, 32, 168));
+        let mut out = [0u8; 32];
+        sponge.reader().read(&mut out);
+        assert_eq!(
+            out[..],
+            hex("E5780B0D3EA6F7D3A429C5706AA43A00FADBD7D49628839E3187243F456EE14E")
+        );
+        let mut sponge = KeccakKmac256::default();
+        sponge.update(&kmac_input(&key, b"My Tagged Application", &short, 64, 136));
+        let mut out = [0u8; 64];
+        sponge.reader().read(&mut out);
+        assert_eq!(
+            out[..],
+            hex(
+                "20C570C31346F703C9AC36C61C03CB64C3970D0CFC787E9B79599D273A68D2F7
+                 F69D4CC3DE9D104A351689F27CF6F5951F0103F33F4F24871024D9C27773A8DD"
+            )
+        );
     }
 
     /// A 163-byte key, or a 157-byte customization string, fills its
