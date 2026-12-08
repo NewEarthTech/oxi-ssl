@@ -138,8 +138,8 @@ pkey/DH-ffdhe6144/derive	69308307
 pkey/DH-ffdhe6144/keygen	69304894
 pkey/DH-ffdhe8192/derive	126793458
 pkey/DH-ffdhe8192/keygen	126785908
-pkey/ECDH-P-256/derive	755572
-pkey/ECDH-P-256/keygen	225586
+pkey/ECDH-P-256/derive	775680
+pkey/ECDH-P-256/keygen	226470
 pkey/ECDH-P-384/derive	3572705
 pkey/ECDH-P-384/keygen	1072689
 pkey/ECDH-P-521/derive	6101762
@@ -161,8 +161,8 @@ pkey/X25519/derive	510614
 pkey/X25519/keygen	207026
 pkey/X448/derive	2112228
 pkey/X448/keygen	2111943
-sig/ECDSA-P-256/sign	286839
-sig/ECDSA-P-256/verify	802943
+sig/ECDSA-P-256/sign	287717
+sig/ECDSA-P-256/verify	822320
 sig/ECDSA-P-384/sign	1343469
 sig/ECDSA-P-384/verify	3720318
 sig/ECDSA-P-521/sign	2663412

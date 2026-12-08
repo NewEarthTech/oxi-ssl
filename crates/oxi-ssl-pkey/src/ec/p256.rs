@@ -7,7 +7,8 @@
 //! limb folds back in as that small value, added and subtracted at fixed bit
 //! positions. Folding replaces the conditional subtraction that full
 //! reduction takes after every operation, and it needs no select: the carry
-//! goes in as a number, never as a mask. Only comparisons and outputs reduce
+//! goes in as a number, never as a mask, past an optimization barrier that
+//! keeps the compiler from turning it into one ([`fold`]). Only comparisons and outputs reduce
 //! fully, by one subtraction of `p` chosen through `subtle`
 //! ([`canonicalize`]).
 //!
@@ -27,8 +28,13 @@ use super::residue::{adc, mul_wide, sbb, square_wide};
 /// subtractions, each of `c` shifted into place. The sum is not negative,
 /// so the bit above is the carry of the first chain less the borrow of the
 /// second.
+///
+/// `c` is often a carry, and LLVM turns a carry shifted into place into a
+/// select on it, which riscv64 compiles to a branch; `core::hint::black_box`
+/// hides that `c` is a single bit, so it stays arithmetic.
 #[inline(always)]
 fn fold(x: &[u64; 4], c: u64) -> ([u64; 4], u64) {
+    let c = core::hint::black_box(c);
     let (r0, k) = adc(x[0], c, false);
     let (r1, k) = adc(x[1], 0, k);
     let (r2, k) = adc(x[2], 0, k);
@@ -40,9 +46,11 @@ fn fold(x: &[u64; 4], c: u64) -> ([u64; 4], u64) {
 }
 
 /// `x - c (2^256 - p)`, for `c < 2^32`, as its low 256 bits and the borrow
-/// out of them, for a difference above `-2^256`.
+/// out of them, for a difference above `-2^256`. `c` goes through
+/// `core::hint::black_box` as in [`fold`].
 #[inline(always)]
 fn unfold(x: &[u64; 4], c: u64) -> ([u64; 4], u64) {
+    let c = core::hint::black_box(c);
     let (r0, b) = sbb(x[0], c, false);
     let (r1, b) = sbb(x[1], 0, b);
     let (r2, b) = sbb(x[2], 0, b);
