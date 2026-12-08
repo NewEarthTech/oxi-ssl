@@ -16,7 +16,14 @@
 //!   [`ContentInfo::certificates_only`] writes the certs-only form.
 //! - [`SignedData::verify`] checks a message as `openssl cms -verify` does,
 //!   path validation through oxi-ssl-x509 included, and fails with the
-//!   outcome OpenSSL reports ([`Error::reason`]).
+//!   outcome OpenSSL reports ([`Error::reason`]);
+//!   [`SignedData::verify_each`] checks each signer on its own
+//!   (`-verify_partial`).
+//! - [`SignedData::resign`] adds a signer to a signed message (`-resign`),
+//!   [`SignedDataBuilder::message_digest`] signs a digest given in place of
+//!   the content (`-digest`), and [`ReceiptRequest`], [`SignedData::receipt`]
+//!   and [`SignedData::check_receipt`] request, sign and check signed
+//!   receipts (RFC 2634).
 //!
 //! PKCS #7 v1.5's SignedData, EnvelopedData, and certs-only messages, as
 //! `openssl smime`, `pkcs7`, and `crl2pkcs7` write them, read as the
@@ -44,12 +51,15 @@ mod kek;
 mod limits;
 pub mod oid;
 mod print;
+mod receipt;
 mod recipient;
 mod sign;
 mod signed_data;
+#[cfg(test)]
+mod tests;
 mod verify;
 
-pub use algorithm::{AlgorithmIdentifier, RsaPadding, default_digest};
+pub use algorithm::{AlgorithmIdentifier, PssSalt, PssSettings, RsaPadding, default_digest};
 pub use attribute::{AlgorithmProtection, Attribute, Attributes, EssCertId, SigningCertificate};
 pub use cipher::{ContentCipher, KeyWrap};
 pub use content_info::{CMS_PEM_LABEL, Content, ContentInfo, PKCS7_PEM_LABEL};
@@ -63,6 +73,7 @@ pub use error::{ContentFailure, Error};
 pub use kek::{AgreementKdf, KeyTransportPadding};
 pub use limits::Limits;
 pub use print::{ITEMS, print_item};
+pub use receipt::{Receipt, ReceiptRequest, ReceiptsFrom, message_signature_digest_attribute};
 pub use recipient::{
     KekRecipientInfo, KemRecipientInfo, KeyAgreeRecipientInfo, KeyTransRecipientInfo, Originator,
     PasswordRecipientInfo, RecipientEncryptedKey, RecipientInfo,
@@ -72,4 +83,4 @@ pub use signed_data::{
     CertificateChoice, CertificateIdentifier, EncapsulatedContentInfo, RevocationInfoChoice,
     SignedData, SignerInfo,
 };
-pub use verify::{Verified, VerifyOptions};
+pub use verify::{PartialVerification, SignerVerification, Step, Verified, VerifyOptions};

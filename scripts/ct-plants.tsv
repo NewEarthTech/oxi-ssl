@@ -161,6 +161,9 @@ CM12	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	cbc_decrypt_in_place(cipher, &mut
 CM13	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	cbc_encrypt_in_place(cipher, &mut chain, blocks);	blocks[0][0]
 CM14	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	formatted.extend_from_slice(padding);	formatted[4]
 CM15	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	let formatted = cbc_raw(block, kek, iv, &inner, true)?;	formatted[4]
+CM16	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	let cipher = Camellia::new(key)?;	key[0]	in: camellia_cbc_open
+CM17	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	Camellia::new(key)?.decrypt_blocks(&mut plain);	key[0]	in: ecb_open
+CM18	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	cipher.decrypt_blocks(blocks);	blocks[0][0]	in: cbc_whole
 T1	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	let ikm = ikm.unwrap_or(&zeros[..self.suite.hash_len()]);	ikm.first().copied().unwrap_or(0)
 T2	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	self.expand_label(label, context, next.as_mut_bytes())?;	next.as_bytes()[0]
 T4	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {	inner.first().copied().unwrap_or(0)

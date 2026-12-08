@@ -24,6 +24,10 @@ pub struct VerifyOptions<'a> {
     /// Whether the message's own certificates are left out of the search
     /// for signers (`-nointern`); they still serve as intermediates.
     pub no_intern: bool,
+    /// Whether the message's own certificates are left out of the
+    /// intermediates path validation may use (`-nochain`); they are still
+    /// searched for signers.
+    pub no_chain: bool,
     /// Whether the signers' certificate paths go unchecked (`-noverify`).
     pub no_verify: bool,
     /// Whether no signature is checked (`-nosigs`): neither the attributes
@@ -53,6 +57,7 @@ impl<'a> VerifyOptions<'a> {
             content: None,
             certificates: &[],
             no_intern: false,
+            no_chain: false,
             no_verify: false,
             no_signatures: false,
             no_attribute_verify: false,
@@ -124,8 +129,7 @@ impl SignedData {
             })
             .collect::<Result<Vec<_>, _>>()?;
         if !options.no_verify {
-            let mut untrusted: Vec<Certificate> = options.certificates.to_vec();
-            untrusted.extend(self.certificates().cloned());
+            let untrusted = self.untrusted(options);
             for (index, certificate) in signers.iter().enumerate() {
                 oxi_ssl_x509::verify(certificate, &untrusted, store, &options.path).map_err(
                     |error| Error::CertificateVerify {
@@ -172,6 +176,116 @@ impl SignedData {
         Ok(Verified { content, signers })
     }
 
+    /// The untrusted certificates path validation may use: `-certfile`'s,
+    /// then, unless `-nochain`, the message's own.
+    pub(crate) fn untrusted(&self, options: &VerifyOptions<'_>) -> Vec<Certificate> {
+        let mut untrusted: Vec<Certificate> = options.certificates.to_vec();
+        if !options.no_chain {
+            untrusted.extend(self.certificates().cloned());
+        }
+        untrusted
+    }
+
+    /// Verifies each signer on its own, as `openssl cms -verify
+    /// -verify_partial` 4.1.1 does: the content must be present, the
+    /// message must have a signer, and every signer's certificate must be
+    /// found, as for [`SignedData::verify`]; then each signer's path is
+    /// validated, its attributes checked, and the content checked against
+    /// it, each step skipped once one has failed for that signer or when
+    /// `options` turn it off. The message verifies when one signer passes
+    /// (see [`SignerVerification::passed`]); the first failure, in the
+    /// order [`SignedData::verify`] checks, is reported with the others.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoContent`], [`Error::NoSigners`] and
+    /// [`Error::SignerCertificateNotFound`], which end the check for every
+    /// signer.
+    pub fn verify_each<'a>(
+        &'a self,
+        store: &TrustStore,
+        options: &VerifyOptions<'a>,
+    ) -> Result<PartialVerification<'a>, Error> {
+        let content = options
+            .content
+            .or(self.encapsulated_content().content())
+            .ok_or(Error::NoContent)?;
+        if self.signer_infos().is_empty() {
+            return Err(Error::NoSigners);
+        }
+        let mut signers = self
+            .signer_infos()
+            .iter()
+            .enumerate()
+            .map(|(index, signer)| {
+                self.signer_certificate(signer, options)
+                    .cloned()
+                    .map(|certificate| SignerVerification {
+                        certificate,
+                        path: Step::Skipped,
+                        attributes: Step::Skipped,
+                        content: Step::Skipped,
+                    })
+                    .ok_or(Error::SignerCertificateNotFound { signer: index })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if !options.no_verify {
+            let untrusted = self.untrusted(options);
+            for (index, outcome) in signers.iter_mut().enumerate() {
+                outcome.path = match oxi_ssl_x509::verify(
+                    &outcome.certificate,
+                    &untrusted,
+                    store,
+                    &options.path,
+                ) {
+                    Ok(_) => Step::Passed,
+                    Err(error) => Step::Failed(Error::CertificateVerify {
+                        signer: index,
+                        error,
+                    }),
+                };
+            }
+        }
+        let infos = self.signer_infos();
+        if options.signing_certificate {
+            for (index, (signer, outcome)) in infos.iter().zip(signers.iter_mut()).enumerate() {
+                if !outcome.failed()
+                    && let Err(error) =
+                        check_signing_certificate(signer, &outcome.certificate, index)
+                {
+                    outcome.attributes = Step::Failed(error);
+                }
+            }
+        }
+        if !options.no_signatures {
+            let content_type = self.encapsulated_content().content_type();
+            for (index, (signer, outcome)) in infos.iter().zip(signers.iter_mut()).enumerate() {
+                if options.no_attribute_verify || outcome.failed() {
+                    continue;
+                }
+                outcome.attributes =
+                    match check_attributes(signer, &outcome.certificate, content_type) {
+                        Ok(()) => Step::Passed,
+                        Err(error) => Step::Failed(with_signer(error, index)),
+                    };
+            }
+            for (index, (signer, outcome)) in infos.iter().zip(signers.iter_mut()).enumerate() {
+                if options.no_content_verify || outcome.failed() {
+                    continue;
+                }
+                outcome.content = match check_content(signer, &outcome.certificate, content) {
+                    Ok(()) => Step::Passed,
+                    Err(Failure::Content(cause)) => Step::Failed(Error::ContentVerify {
+                        signer: index,
+                        cause,
+                    }),
+                    Err(Failure::Other(error)) => Step::Failed(with_signer(error, index)),
+                };
+            }
+        }
+        Ok(PartialVerification { content, signers })
+    }
+
     /// The certificate `signer` names: from `options.certificates` first,
     /// then, unless `-nointern`, the message's own.
     fn signer_certificate<'c>(
@@ -185,6 +299,121 @@ impl SignedData {
             .iter()
             .chain(own)
             .find(|certificate| signer.sid().matches(certificate))
+    }
+}
+
+/// How one step of a signer's check came out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Step {
+    /// The step ran and passed.
+    Passed,
+    /// The step ran and failed.
+    Failed(Error),
+    /// The step did not run: the options turned it off, or a step before
+    /// it failed.
+    Skipped,
+}
+
+impl Step {
+    /// Whether the step ran and passed.
+    pub fn passed(&self) -> bool {
+        *self == Self::Passed
+    }
+}
+
+/// One signer's outcome under [`SignedData::verify_each`].
+#[derive(Clone, Debug)]
+pub struct SignerVerification {
+    certificate: Certificate,
+    path: Step,
+    attributes: Step,
+    content: Step,
+}
+
+impl SignerVerification {
+    /// The signer's certificate.
+    pub fn certificate(&self) -> &Certificate {
+        &self.certificate
+    }
+
+    /// Path validation.
+    pub fn path(&self) -> &Step {
+        &self.path
+    }
+
+    /// The signed attributes and their signature (with `-cades`, the
+    /// signing-certificate attribute first).
+    pub fn attributes(&self) -> &Step {
+        &self.attributes
+    }
+
+    /// The content against the signer.
+    pub fn content(&self) -> &Step {
+        &self.content
+    }
+
+    /// Whether no step failed: steps the options turned off count as
+    /// passed, as OpenSSL counts them.
+    pub fn passed(&self) -> bool {
+        !self.failed()
+    }
+
+    fn failed(&self) -> bool {
+        [&self.path, &self.attributes, &self.content]
+            .into_iter()
+            .any(|step| matches!(step, Step::Failed(_)))
+    }
+
+    /// The first failure, in the order the steps run.
+    pub fn error(&self) -> Option<&Error> {
+        [&self.path, &self.attributes, &self.content]
+            .into_iter()
+            .find_map(|step| match step {
+                Step::Failed(error) => Some(error),
+                _ => None,
+            })
+    }
+}
+
+/// What [`SignedData::verify_each`] found.
+#[derive(Clone, Debug)]
+pub struct PartialVerification<'a> {
+    content: &'a [u8],
+    signers: Vec<SignerVerification>,
+}
+
+impl<'a> PartialVerification<'a> {
+    /// The signed content.
+    pub fn content(&self) -> &'a [u8] {
+        self.content
+    }
+
+    /// Each signer's outcome, in the order of the SignerInfos.
+    pub fn signers(&self) -> &[SignerVerification] {
+        &self.signers
+    }
+
+    /// Whether one signer passed, which makes the message verify.
+    pub fn verified(&self) -> bool {
+        self.signers.iter().any(SignerVerification::passed)
+    }
+
+    /// The first failure, in the order [`SignedData::verify`] checks:
+    /// every signer's path, then every signer's attributes, then every
+    /// signer's content.
+    pub fn first_error(&self) -> Option<&Error> {
+        let steps: [fn(&SignerVerification) -> &Step; 3] = [
+            SignerVerification::path,
+            SignerVerification::attributes,
+            SignerVerification::content,
+        ];
+        steps.iter().find_map(|step| {
+            self.signers.iter().find_map(|signer| match step(signer) {
+                Step::Failed(error) => Some(error),
+                _ => None,
+            })
+        })
     }
 }
 

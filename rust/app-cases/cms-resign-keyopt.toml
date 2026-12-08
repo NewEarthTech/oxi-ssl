@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/P-256.pem", "-inkey", "cms/keys/P-256.pem", "-md", "sha512", "-keyopt", "nonce-type:1", "-no_signing_time"]
+status.code = 6
+fs.sandbox = true

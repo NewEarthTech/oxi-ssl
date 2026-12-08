@@ -1,0 +1,6 @@
+CMS Verification successful
+Signer 0: CN = ED25519
+  Verification failed (cert: failure or not verified, attrs: failure or not verified, content: failure or not verified)
+Signer 1: CN = tls
+  Verification successful (cert: success, attrs: success, content: success)
+[..]

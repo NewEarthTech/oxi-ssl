@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs7", "-inform", "DER", "-in", "cms/sign/ED25519/econtent-type.der", "-print", "-noout"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-cmsout", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/multi.der", "-print", "-nameopt", "multiline"]
+status.code = 0
+fs.sandbox = true

@@ -261,11 +261,42 @@ pub enum RsaPadding {
     Pss,
 }
 
+/// The salt length of an RSASSA-PSS signature (`-keyopt
+/// rsa_pss_saltlen`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PssSalt {
+    /// As long as the digest (`digest`, -1).
+    Digest,
+    /// As long as the key allows (`max`, -2, and `auto`, -3, which
+    /// signs with the longest).
+    Max,
+    /// As long as the digest, or the longest the key allows when that is
+    /// shorter (`auto-digestmax`, -4).
+    AutoDigestMax,
+    /// This many bytes.
+    Length(u64),
+}
+
+/// The settings of an RSASSA-PSS signer beyond the padding: the salt and
+/// the MGF1 digest (`-keyopt rsa_pss_saltlen`, `rsa_mgf1_md`). Left unset,
+/// a salt as long as the digest and MGF1 over the digest, or an RSA-PSS
+/// key's own restrictions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PssSettings {
+    /// The salt length.
+    pub salt: Option<PssSalt>,
+    /// MGF1's digest.
+    pub mgf1: Option<Digest>,
+}
+
 /// The signatureAlgorithm a signer writes for `key` over `digest`.
 pub(crate) fn signature_algorithm(
     key: &PrivateKey,
     digest: Digest,
     padding: RsaPadding,
+    pss: PssSettings,
 ) -> Result<AlgorithmIdentifier, Error> {
     let algorithm = key.algorithm();
     match (algorithm, padding) {
@@ -278,7 +309,7 @@ pub(crate) fn signature_algorithm(
             ))
         }
         (KeyAlgorithm::Rsa, RsaPadding::Pss) | (KeyAlgorithm::RsaPss, _) => {
-            let parameters = pss_for(key, digest)?;
+            let parameters = pss_for(key, digest, pss)?;
             from_x509(&SignatureAlgorithm::RsaPss(parameters))
         }
         (KeyAlgorithm::Ec, _) => {
@@ -301,23 +332,52 @@ pub(crate) fn signature_algorithm(
 }
 
 /// The PSS parameters a signer writes: the key's restrictions when it has
-/// them, else MGF1 over `digest` and a salt of the digest's length.
-fn pss_for(key: &PrivateKey, digest: Digest) -> Result<RsaPssParameters, Error> {
-    if let PrivateKey::RsaPss {
-        parameters: Some(restriction),
-        ..
-    } = key
-    {
-        return Ok(RsaPssParameters {
-            digest: restriction.digest(),
-            mgf1_digest: restriction.mgf1_digest(),
-            salt_length: restriction.salt_length(),
-        });
+/// them, else MGF1 over `digest` and a salt of the digest's length, each
+/// changed by `settings`. A salt longer than the key allows (RFC 8017
+/// section 9.1.1: the encoded message holds the digest, the salt and two
+/// more bytes), or shorter than a restricted key's least, fails as the
+/// signature would.
+fn pss_for(
+    key: &PrivateKey,
+    digest: Digest,
+    settings: PssSettings,
+) -> Result<RsaPssParameters, Error> {
+    let (digest, mgf1, salt, least) = match key {
+        PrivateKey::RsaPss {
+            parameters: Some(restriction),
+            ..
+        } => (
+            restriction.digest(),
+            restriction.mgf1_digest(),
+            restriction.salt_length(),
+            restriction.salt_length(),
+        ),
+        _ => {
+            let salt =
+                u64::try_from(digest.output_len()).map_err(|_| Error::UnsupportedAlgorithm)?;
+            (digest, digest, salt, 0)
+        }
+    };
+    let hash_len = u64::try_from(digest.output_len()).map_err(|_| Error::UnsupportedAlgorithm)?;
+    let bits = match key.public_key() {
+        PublicKey::Rsa(rsa) | PublicKey::RsaPss { key: rsa, .. } => rsa.bits(),
+        _ => return Err(Error::UnsupportedKey),
+    };
+    let encoded = u64::try_from(bits.saturating_sub(1).div_ceil(8)).unwrap_or(u64::MAX);
+    let longest = encoded.checked_sub(hash_len + 2).ok_or(Error::Signing)?;
+    let salt = match settings.salt {
+        None => salt,
+        Some(PssSalt::Digest) => hash_len,
+        Some(PssSalt::Max) => longest,
+        Some(PssSalt::AutoDigestMax) => hash_len.min(longest),
+        Some(PssSalt::Length(length)) => length,
+    };
+    if salt > longest || salt < least {
+        return Err(Error::Signing);
     }
-    let salt = u64::try_from(digest.output_len()).map_err(|_| Error::UnsupportedAlgorithm)?;
     Ok(RsaPssParameters {
         digest,
-        mgf1_digest: digest,
+        mgf1_digest: settings.mgf1.unwrap_or(mgf1),
         salt_length: salt,
     })
 }

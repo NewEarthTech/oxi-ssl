@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-no_attr_verify"]
+status.code = 0
+fs.sandbox = true

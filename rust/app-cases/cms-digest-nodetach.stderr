@@ -1,0 +1,2 @@
+Cannot use -digest when -in, -nodetach or streaming is used
+[..]

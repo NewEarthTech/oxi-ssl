@@ -1,0 +1,11 @@
+CMS Verification successful
+Signer 1:
+  Signed Content ID:
+    0000 - 00 70 9e 9f af 7f 6b 56-1a c2 a8 16 47 5f b2 7d   .p....kV....G_.}
+    0010 - de 14 ac 87 97 fa c3 8b-63 ff 72 50 b9 30 02 97   ........c.rP.0..
+  Receipts From List:
+    email:x@example
+    email:y@example
+  Receipts To:
+    email:a@example
+[..]

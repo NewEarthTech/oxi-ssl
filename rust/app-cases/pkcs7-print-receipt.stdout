@@ -1,0 +1,220 @@
+PKCS7: 
+  type: pkcs7-signedData (1.2.840.113549.1.7.2)
+  d.sign: 
+    version: 3
+    md_algs:
+        algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+        parameter: <ABSENT>
+    contents: 
+      type: id-smime-ct-receipt (1.2.840.113549.1.9.16.1.1)
+      d.other: OCTET STRING:
+        0000 - 30 72 02 01 01 06 09 2a-86 48 86 f7 0d 01 07   0r.....*.H.....
+        000f - 01 04 20 e0 e4 09 a9 b0-f0 2b b1 06 c5 57 32   .. ......+...W2
+        001e - ed ca 97 b0 fb a4 e8 ea-c4 1f c3 05 5a a3 5b   ............Z.[
+        002d - 9e 4a f6 94 a1 04 40 8d-6c 4c a7 37 37 08 95   .J....@.lL.77..
+        003c - 83 7e 89 75 a7 f5 42 3f-5c 16 e3 64 b7 51 03   .~.u..B?\..d.Q.
+        004b - 2b 10 36 f7 ed af 42 7b-8d ad a3 5d 43 15 70   +.6...B{...]C.p
+        005a - 8d 25 b6 c2 83 a0 b4 b1-17 91 e4 21 23 e6 76   .%.........!#.v
+        0069 - 72 cf ff bc b5 ae 42 a5-0e 73 00               r.....B..s.
+    cert:
+        cert_info: 
+          version: 2
+          serialNumber: 2
+          signature: 
+            algorithm: ED25519 (1.3.101.112)
+            parameter: <ABSENT>
+          issuer: CN=ca
+          validity: 
+            notBefore: Jan  1 00:00:00 2026 GMT
+            notAfter: Jan  1 00:00:00 2036 GMT
+          subject: CN=int
+          key:           X509_PUBKEY: 
+            algor: 
+              algorithm: ED25519 (1.3.101.112)
+              parameter: <ABSENT>
+            public_key:  (0 unused bits)
+              0000 - 43 cd c0 23 d2 2d 5f 9e-10 7d 1a 06 93 45   C..#.-_..}...E
+              000e - 7d 35 d1 d1 0e b7 d2 1c-72 11 92 f5 6f 5d   }5......r...o]
+              001c - e4 06 65 d3                                 ..e.
+          issuerUID: <ABSENT>
+          subjectUID: <ABSENT>
+          extensions:
+              object: X509v3 Basic Constraints (2.5.29.19)
+              critical: TRUE
+              value: 
+                0000 - 30 03 01 01 ff                           0....
+
+              object: X509v3 Key Usage (2.5.29.15)
+              critical: TRUE
+              value: 
+                0000 - 03 02 01 06                              ....
+
+              object: X509v3 Subject Key Identifier (2.5.29.14)
+              critical: FALSE
+              value: 
+                0000 - 04 14 f9 b2 09 c0 79 77-68 57 19 ab fc   ......ywhW...
+                000d - 8f 0d 22 56 7d 6b a3 0c-0a               .."V}k...
+
+              object: X509v3 Authority Key Identifier (2.5.29.35)
+              critical: FALSE
+              value: 
+                0000 - 30 16 80 14 4e 1c f1 bb-15 20 cd 0d 9a   0...N.... ...
+                000d - 99 ee 1f 4a e7 52 16 47-dd 6a 53         ...J.R.G.jS
+        sig_alg: 
+          algorithm: ED25519 (1.3.101.112)
+          parameter: <ABSENT>
+        signature:  (0 unused bits)
+          0000 - c7 c4 26 dd d8 9e 1b 8e-d7 c7 30 cb 83 04 1c   ..&.......0....
+          000f - 63 5c 1e c2 1e af f9 b1-12 11 f7 02 e6 10 13   c\.............
+          001e - 2f d6 25 48 02 49 ae 96-49 0f 8c 94 d3 82 e5   /.%H.I..I......
+          002d - 43 ef 85 21 8c 1c 0c d5-71 9c 04 e6 68 b3 66   C..!....q...h.f
+          003c - fb 5b fd 06                                    .[..
+
+        cert_info: 
+          version: 2
+          serialNumber: 16
+          signature: 
+            algorithm: ED25519 (1.3.101.112)
+            parameter: <ABSENT>
+          issuer: CN=int
+          validity: 
+            notBefore: Jan  1 00:00:00 2026 GMT
+            notAfter: Jan  1 00:00:00 2036 GMT
+          subject: CN=RSA
+          key:           X509_PUBKEY: 
+            algor: 
+              algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+              parameter: NULL
+            public_key:  (0 unused bits)
+              0000 - 30 82 01 0a 02 82 01 01-00 c6 6c 2d ae f8   0.........l-..
+              000e - 8b 31 ec ab dd 0c b7 44-fa 4e 5d 3b dc 76   .1.....D.N];.v
+              001c - 6a 59 0b fd ec 30 a8 c6-dd 33 1e 90 22 c6   jY...0...3..".
+              002a - fb 36 9a 7f ca 08 83 fc-a6 9c d1 ce 35 39   .6..........59
+              0038 - aa 77 04 a4 5d aa de 4c-1c 31 c0 83 d6 fe   .w..]..L.1....
+              0046 - 5e 91 df 47 6e ff d9 f5-c3 6b dc 29 b6 5d   ^..Gn....k.).]
+              0054 - a9 08 7b be 56 16 0d ff-bf b2 af 80 f8 0c   ..{.V.........
+              0062 - e8 f7 73 16 ad 6d e9 e8-81 ed ea c3 35 98   ..s..m......5.
+              0070 - a8 2c 85 53 d9 63 5a 74-61 01 ca f4 59 c4   .,.S.cZta...Y.
+              007e - 50 fb 78 2f 1b 2c c6 f1-fe 6f 78 02 96 c2   P.x/.,...ox...
+              008c - 90 16 0c 70 e6 9c 21 63-1e 0c 0f a7 14 d2   ...p..!c......
+              009a - 74 2a 2e 86 d9 a8 44 3d-a9 c6 18 25 cb b5   t*....D=...%..
+              00a8 - e8 71 50 b9 dd 00 b8 75-76 12 ae 20 66 90   .qP....uv.. f.
+              00b6 - 62 25 f4 38 21 dd ed 77-81 b8 b2 ed e9 b0   b%.8!..w......
+              00c4 - f2 5d f3 54 eb 9c a6 a7-13 55 4d a7 e6 67   .].T.....UM..g
+              00d2 - 9e 7f 62 d8 cc 0e d2 61-dd ed b5 93 ab 93   ..b....a......
+              00e0 - 9d 3b 98 1d 2b 0d 0e bf-95 dd 43 7c 46 e9   .;..+.....C|F.
+              00ee - b6 b9 00 32 64 ba 82 60-2e db 6c d9 e1 e7   ...2d..`..l...
+              00fc - b6 3d 57 2c 88 55 3f d1-98 26 16 e6 53 02   .=W,.U?..&..S.
+              010a - 03 01 00 01                                 ....
+          issuerUID: <ABSENT>
+          subjectUID: <ABSENT>
+          extensions:
+              object: X509v3 Basic Constraints (2.5.29.19)
+              critical: FALSE
+              value: 
+                0000 - 30 00                                    0.
+
+              object: X509v3 Key Usage (2.5.29.15)
+              critical: TRUE
+              value: 
+                0000 - 03 02 05 e0                              ....
+
+              object: X509v3 Extended Key Usage (2.5.29.37)
+              critical: FALSE
+              value: 
+                0000 - 30 0a 06 08 2b 06 01 05-05 07 03 04      0...+.......
+
+              object: X509v3 Subject Alternative Name (2.5.29.17)
+              critical: FALSE
+              value: 
+                0000 - 30 14 81 12 73 69 67 6e-65 72 40 65 78   0...signer@ex
+                000d - 61 6d 70 6c 65 2e 63 6f-6d               ample.com
+
+              object: X509v3 Subject Key Identifier (2.5.29.14)
+              critical: FALSE
+              value: 
+                0000 - 04 14 74 ba 96 a9 17 81-86 13 56 ef cc   ..t.......V..
+                000d - e0 43 68 ed 7a 09 72 4e-a9               .Ch.z.rN.
+
+              object: X509v3 Authority Key Identifier (2.5.29.35)
+              critical: FALSE
+              value: 
+                0000 - 30 16 80 14 f9 b2 09 c0-79 77 68 57 19   0.......ywhW.
+                000d - ab fc 8f 0d 22 56 7d 6b-a3 0c 0a         ...."V}k...
+        sig_alg: 
+          algorithm: ED25519 (1.3.101.112)
+          parameter: <ABSENT>
+        signature:  (0 unused bits)
+          0000 - a2 4c 38 c5 38 87 46 6f-c7 65 ef 92 97 f7 b0   .L8.8.Fo.e.....
+          000f - b3 f4 5c 71 dd fb 32 d5-ad 70 19 f4 e2 df 4f   ..\q..2..p....O
+          001e - 0f 5a 86 87 61 54 c6 f0-e3 80 52 20 2d e5 48   .Z..aT....R -.H
+          002d - 80 7c a9 2c 52 70 34 01-ed 26 57 d7 2f 3a 22   .|.,Rp4..&W./:"
+          003c - a5 93 b8 0f                                    ....
+    crl:
+      <ABSENT>
+    signer_info:
+        version: 1
+        issuer_and_serial: 
+          issuer: CN=int
+          serial: 16
+        digest_alg: 
+          algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+          parameter: <ABSENT>
+        auth_attr:
+            object: contentType (1.2.840.113549.1.9.3)
+            set:
+              OBJECT:id-smime-ct-receipt (1.2.840.113549.1.9.16.1.1)
+
+            object: messageDigest (1.2.840.113549.1.9.4)
+            set:
+              OCTET STRING:
+                0000 - 28 2b 83 bc 19 4e 44 d3-de b0 bd 32 54   (+...ND....2T
+                000d - 8f ec cf d1 aa d7 91 6d-29 9c 23 25 b6   .......m).#%.
+                001a - d2 b5 20 a9 ac 2d                        .. ..-
+
+            object: S/MIME Capabilities (1.2.840.113549.1.9.15)
+            set:
+              SEQUENCE:
+    0:d=0  hl=2 l=  51 cons: SEQUENCE          
+    2:d=1  hl=2 l=  11 cons:  SEQUENCE          
+    4:d=2  hl=2 l=   9 prim:   OBJECT            :aes-256-cbc
+   15:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   17:d=2  hl=2 l=   9 prim:   OBJECT            :aes-192-cbc
+   28:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   30:d=2  hl=2 l=   9 prim:   OBJECT            :aes-128-cbc
+   41:d=1  hl=2 l=  10 cons:  SEQUENCE          
+   43:d=2  hl=2 l=   8 prim:   OBJECT            :des-ede3-cbc
+
+            object: id-smime-aa-msgSigDigest (1.2.840.113549.1.9.16.2.5)
+            set:
+              OCTET STRING:
+                0000 - f3 b0 35 01 ca c9 94 3e-93 51 69 c6 f7   ..5....>.Qi..
+                000d - 0d e4 4b f1 ce d7 26 55-e6 cc e2 f4 27   ..K...&U....'
+                001a - 2f b9 a2 07 47 02 30 6b-c9 6d ad 09 cc   /...G.0k.m...
+                0027 - c4 c1 08 dd e2 98 29 a9-12 b8 cf 7a 81   ......)....z.
+                0034 - 92 8b ec ad d3 fb 8b f7-c2 3a 0c b6      .........:..
+        digest_enc_alg: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        enc_digest: 
+          0000 - bb e3 9f b6 71 a5 f0 c8-ab fa 6d df 53 5d 71   ....q.....m.S]q
+          000f - 04 da 32 0e 5f 78 40 39-48 04 b8 ef 19 57 ee   ..2._x@9H....W.
+          001e - b8 bf 48 52 b6 1a c8 a9-7b 37 94 39 89 2c a3   ..HR....{7.9.,.
+          002d - 5d 78 21 a5 1a ed a0 f2-2f 94 3f c2 e7 90 c2   ]x!...../.?....
+          003c - 23 7a 60 76 f0 c9 fc 0a-a1 89 45 2d a5 24 63   #z`v......E-.$c
+          004b - a8 1d 4b dc a5 df fd f2-a8 c9 04 64 9e ec 13   ..K........d...
+          005a - c2 09 9c 45 01 3e e2 bf-06 64 09 0c a7 6b 48   ...E.>...d...kH
+          0069 - 5f 0b 77 c2 98 03 3c b3-a2 5e 70 6e 22 e1 f4   _.w...<..^pn"..
+          0078 - 23 72 3c 06 81 b6 09 33-de f1 0f bc 4c 50 20   #r<....3....LP 
+          0087 - 55 dd a3 fe 03 a4 b9 b8-ef a3 64 a6 15 09 9d   U.........d....
+          0096 - 7b 87 a8 38 21 f1 7f fb-bd 61 15 5d a1 02 a5   {..8!....a.]...
+          00a5 - b3 b1 86 64 3c 70 a6 3c-b2 8a 5e 72 db 0b c2   ...d<p.<..^r...
+          00b4 - 9f e2 9a 26 b6 52 34 47-e9 cf 1f be 26 50 fc   ...&.R4G....&P.
+          00c3 - 1a 66 f3 86 0a 9f 3d 49-dd 54 e3 c3 fe a5 5e   .f....=I.T....^
+          00d2 - df d7 27 0a 7f ae 1e af-d2 9d 44 e7 ae 90 e6   ..'.......D....
+          00e1 - 70 44 5b 8d 07 71 41 1b-c2 fc 6b a6 0b 86 ab   pD[..qA...k....
+          00f0 - e4 8e c0 f8 2f 46 8c 30-4c 04 43 83 18 8a 46   ..../F.0L.C...F
+          00ff - d1                                             .
+        unauth_attr:
+          <ABSENT>
+[..]

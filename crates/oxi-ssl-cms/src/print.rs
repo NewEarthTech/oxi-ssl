@@ -9,7 +9,9 @@
 //! as a hex dump, and a value of open type by its universal type. The types
 //! are a table here (`Ty` and its fields); one walker prints any of them
 //! from the DER of the message. The formats come from 4.1.1's output on the
-//! fixtures (docs/research/cms-oracle.md).
+//! fixtures (docs/research/cms-oracle.md). `pkcs7 -print` walks the same
+//! way over PKCS #7's own template (RFC 2315), whose fields OpenSSL names
+//! differently (`d.sign`, `md_algs`, `contents`, `signer_info`).
 
 use alloc::format;
 use alloc::string::String;
@@ -68,15 +70,126 @@ impl ContentInfo {
     /// None for a parsed message; the `Result` leaves room for a message
     /// built by hand.
     pub fn print(&self) -> Result<Vec<u8>, Error> {
+        self.print_with(NameFlags::DEFAULT)
+    }
+
+    /// [`ContentInfo::print`] with names printed under `flags`
+    /// (`-nameopt`): each after its field's label and the field's indent,
+    /// a multiline name's lines indented as far, except under `compat` and
+    /// exactly `oneline`, which OpenSSL prints as `compat` does in one
+    /// line with no indent.
+    ///
+    /// # Errors
+    ///
+    /// As [`ContentInfo::print`].
+    pub fn print_with(&self, flags: NameFlags) -> Result<Vec<u8>, Error> {
         let mut printer = Printer {
             out: Vec::new(),
-            indented_names: true,
+            names: flags,
         };
         if let Some(info) = Cursor::new(self.to_ber()).next() {
             printer.push("CMS_ContentInfo: \n");
             printer.content_info(2, info.contents);
         }
         Ok(printer.out)
+    }
+
+    /// What `openssl pkcs7 -print` writes for the message: PKCS #7's
+    /// template (RFC 2315) with OpenSSL's field names, every field of
+    /// signed, enveloped, signed-and-enveloped, digested and encrypted
+    /// data, names in `compat`'s one line.
+    ///
+    /// # Errors
+    ///
+    /// As [`ContentInfo::print`].
+    pub fn print_pkcs7(&self) -> Result<Vec<u8>, Error> {
+        let mut printer = Printer {
+            out: Vec::new(),
+            names: NameFlags::COMPAT,
+        };
+        if let Some(info) = Cursor::new(self.to_ber()).next() {
+            printer.push("PKCS7: \n");
+            printer.pkcs7(2, info.contents);
+        }
+        Ok(printer.out)
+    }
+}
+
+impl crate::ReceiptRequest {
+    /// The lines `openssl cms -verify -receipt_request_print` prints for
+    /// the request under its `Signer N:` line: the content identifier as a
+    /// hex dump, whom receipts are asked from, and whom they go to, each
+    /// name as `email:`, `DNS:` and the rest.
+    pub fn print(&self) -> Vec<u8> {
+        let mut printer = Printer {
+            out: Vec::new(),
+            names: NameFlags::ONELINE,
+        };
+        printer.line(2, "Signed Content ID:");
+        printer.dump(4, &self.signed_content_identifier);
+        match &self.receipts_from {
+            crate::ReceiptsFrom::AllOrFirstTier(0) => printer.line(2, "Receipts From: All"),
+            crate::ReceiptsFrom::AllOrFirstTier(1) => printer.line(2, "Receipts From: First Tier"),
+            crate::ReceiptsFrom::AllOrFirstTier(other) => {
+                printer.line(2, &format!("Receipts From Unknown ({other})"));
+            }
+            crate::ReceiptsFrom::ReceiptList(list) => {
+                printer.line(2, "Receipts From List:");
+                printer.general_names(list);
+            }
+        }
+        printer.line(2, "Receipts To:");
+        printer.general_names(&self.receipts_to);
+        printer.out
+    }
+}
+
+impl Printer {
+    /// Each GeneralName of each GeneralNames in `list`, one a line, four
+    /// spaces in.
+    fn general_names(&mut self, list: &[Vec<oxi_ssl_x509::GeneralName>]) {
+        use oxi_ssl_x509::GeneralName;
+        for name in list.iter().flatten() {
+            let text = match name {
+                GeneralName::Rfc822Name(text) => format!("email:{text}"),
+                GeneralName::DnsName(text) => format!("DNS:{text}"),
+                GeneralName::Uri(text) => format!("URI:{text}"),
+                GeneralName::DirectoryName(name) => format!(
+                    "DirName:{}",
+                    String::from_utf8_lossy(
+                        &name.print(NameFlags::ONELINE, NameContext::Indented(0))
+                    )
+                ),
+                GeneralName::IpAddress(octets) => format!("IP Address:{}", ip_address(octets)),
+                GeneralName::RegisteredId(oid) => format!(
+                    "Registered ID:{}",
+                    object_name(oid)
+                        .map_or_else(|| format!("{oid}"), |(_, long)| String::from(long))
+                ),
+                GeneralName::OtherName { .. } => String::from("othername:<unsupported>"),
+                GeneralName::X400Address(_) => String::from("X400Name:<unsupported>"),
+                GeneralName::EdiPartyName(_) => String::from("EdiPartyName:<unsupported>"),
+            };
+            self.line(4, &text);
+        }
+    }
+}
+
+/// An IP address as OpenSSL prints one: dotted decimal, colon-separated
+/// hex groups, or `<invalid>`.
+fn ip_address(octets: &[u8]) -> String {
+    match octets.len() {
+        4 => octets
+            .iter()
+            .map(|octet| format!("{octet}"))
+            .collect::<Vec<_>>()
+            .join("."),
+        16 => octets
+            .chunks(2)
+            .map(|pair| format!("{:X}", u16::from_be_bytes([pair[0], pair[1]])))
+            .collect::<Vec<_>>()
+            .join(":"),
+        _ => String::from("<invalid>"),
     }
 }
 
@@ -92,7 +205,7 @@ pub fn print_item(name: &str, der: &[u8]) -> Option<Vec<u8>> {
     let element = Cursor::new(der).next()?;
     let mut printer = Printer {
         out: Vec::new(),
-        indented_names: false,
+        names: NameFlags::COMPAT,
     };
     match name {
         "CMS_ContentInfo" => {
@@ -146,6 +259,8 @@ enum Ty {
     SeqOf(&'static Ty),
     /// An attribute's values: a SET OF an open type.
     Values,
+    /// A PKCS #7 ContentInfo, inside SignedData and DigestedData.
+    Pkcs7,
 }
 
 #[derive(Clone, Copy)]
@@ -422,6 +537,59 @@ const ENCRYPTED_DATA: Ty = Ty::Seq(&[
     implicit("unprotectedAttrs", 1, Ty::SetOf(&ATTRIBUTE)),
 ]);
 
+// PKCS #7's template (RFC 2315), with the names `pkcs7 -print` gives its
+// fields.
+const P7_ISSUER_AND_SERIAL: Ty = Ty::Seq(&[req("issuer", Ty::Name), req("serial", Ty::Integer)]);
+const P7_SIGNER_INFO: Ty = Ty::Seq(&[
+    req("version", Ty::Integer),
+    req("issuer_and_serial", P7_ISSUER_AND_SERIAL),
+    req("digest_alg", ALGORITHM),
+    implicit("auth_attr", 0, Ty::SetOf(&ATTRIBUTE)),
+    req("digest_enc_alg", ALGORITHM),
+    req("enc_digest", Ty::Octets),
+    implicit("unauth_attr", 1, Ty::SetOf(&ATTRIBUTE)),
+]);
+const P7_RECIP_INFO: Ty = Ty::Seq(&[
+    req("version", Ty::Integer),
+    req("issuer_and_serial", P7_ISSUER_AND_SERIAL),
+    req("key_enc_algor", ALGORITHM),
+    req("enc_key", Ty::Octets),
+]);
+const P7_ENC_CONTENT: Ty = Ty::Seq(&[
+    req("content_type", Ty::Oid),
+    req("algorithm", ALGORITHM),
+    implicit("enc_data", 0, Ty::Octets),
+]);
+const P7_SIGNED: Ty = Ty::Seq(&[
+    req("version", Ty::Integer),
+    req("md_algs", Ty::SetOf(&ALGORITHM)),
+    req("contents", Ty::Pkcs7),
+    implicit("cert", 0, Ty::SetOf(&CERTIFICATE)),
+    implicit("crl", 1, Ty::SetOf(&CRL)),
+    req("signer_info", Ty::SetOf(&P7_SIGNER_INFO)),
+]);
+const P7_ENVELOPED: Ty = Ty::Seq(&[
+    req("version", Ty::Integer),
+    req("recipientinfo", Ty::SetOf(&P7_RECIP_INFO)),
+    req("enc_data", P7_ENC_CONTENT),
+]);
+const P7_SIGNED_AND_ENVELOPED: Ty = Ty::Seq(&[
+    req("version", Ty::Integer),
+    req("recipientinfo", Ty::SetOf(&P7_RECIP_INFO)),
+    req("md_algs", Ty::SetOf(&ALGORITHM)),
+    req("enc_data", P7_ENC_CONTENT),
+    implicit("cert", 0, Ty::SetOf(&CERTIFICATE)),
+    implicit("crl", 1, Ty::SetOf(&CRL)),
+    req("signer_info", Ty::SetOf(&P7_SIGNER_INFO)),
+]);
+const P7_DIGEST: Ty = Ty::Seq(&[
+    req("version", Ty::Integer),
+    req("md", ALGORITHM),
+    req("contents", Ty::Pkcs7),
+    req("digest", Ty::Octets),
+]);
+const P7_ENCRYPTED: Ty = Ty::Seq(&[req("version", Ty::Integer), req("enc_data", P7_ENC_CONTENT)]);
+
 /// One BER element: its identifier's class and constructed bit, its tag
 /// number, the length of its header, its contents (without the
 /// end-of-contents octets of an indefinite length), and its whole length.
@@ -519,7 +687,7 @@ fn is(ty: Ty, tlv: &Tlv<'_>) -> bool {
         Ty::Bits => tlv.universal(3),
         Ty::Boolean => tlv.universal(1),
         Ty::Time => tlv.universal(23) || tlv.universal(24),
-        Ty::Name | Ty::PublicKey | Ty::Seq(_) | Ty::SeqOf(_) => tlv.universal(16),
+        Ty::Name | Ty::PublicKey | Ty::Seq(_) | Ty::SeqOf(_) | Ty::Pkcs7 => tlv.universal(16),
         Ty::SetOf(_) | Ty::Values => tlv.universal(17),
         Ty::Choice(alts) => alts.iter().any(|alt| tagged(alt.tagging, alt.ty, tlv)),
         Ty::Any => true,
@@ -536,11 +704,8 @@ fn tagged(tagging: Tagging, ty: Ty, tlv: &Tlv<'_>) -> bool {
 
 struct Printer {
     out: Vec<u8>,
-    /// Whether a Name follows its field's name after as many spaces as
-    /// the indent, with `-nameopt`'s default flags, as `cms -print` writes
-    /// it; `asn1parse -item` writes it right after, in the old form
-    /// (`X509_NAME_print`).
-    indented_names: bool,
+    /// How names print.
+    names: NameFlags,
 }
 
 impl Printer {
@@ -588,6 +753,40 @@ impl Printer {
         match named.iter().find(|(known, ..)| Some(known) == oid.as_ref()) {
             Some(&(_, name, ty)) => self.field(indent, name, ty, content),
             None => self.field(indent, "d.other", Ty::Any, content),
+        }
+    }
+
+    /// A PKCS #7 ContentInfo's fields: the type, and the content it names,
+    /// `<ABSENT>` when left out.
+    fn pkcs7(&mut self, indent: usize, contents: &[u8]) {
+        let mut fields = Cursor::new(contents);
+        let Some(content_type) = fields.next() else {
+            return;
+        };
+        self.field(indent, "type", Ty::Oid, content_type);
+        let named = [
+            (oid::DATA, "d.data", Ty::Octets),
+            (oid::SIGNED_DATA, "d.sign", P7_SIGNED),
+            (oid::ENVELOPED_DATA, "d.enveloped", P7_ENVELOPED),
+            (
+                oid::SIGNED_AND_ENVELOPED_DATA,
+                "d.signed_and_enveloped",
+                P7_SIGNED_AND_ENVELOPED,
+            ),
+            (oid::DIGESTED_DATA, "d.digest", P7_DIGEST),
+            (oid::ENCRYPTED_DATA, "d.encrypted", P7_ENCRYPTED),
+        ];
+        let oid = oid_of(content_type.contents);
+        let (name, ty) = named
+            .iter()
+            .find(|(known, ..)| Some(known) == oid.as_ref())
+            .map_or(("d.other", Ty::Any), |&(_, name, ty)| (name, ty));
+        match fields
+            .next()
+            .and_then(|wrapper| Cursor::new(wrapper.contents).next())
+        {
+            Some(content) => self.field(indent, name, ty, content),
+            None => self.line(indent, &format!("{name}: <ABSENT>")),
         }
     }
 
@@ -647,14 +846,12 @@ impl Printer {
             Ty::Name => {
                 self.spaces(indent);
                 self.push(&format!("{name}: "));
-                let text = if self.indented_names {
-                    self.spaces(indent);
-                    name_text(&tlv, NameFlags::DEFAULT, NameContext::Field)
-                } else {
-                    name_text(&tlv, NameFlags::COMPAT, NameContext::Indented(0))
-                };
-                self.push(&text);
+                self.name(indent, &tlv);
                 self.push("\n");
+            }
+            Ty::Pkcs7 => {
+                self.line(indent, &format!("{name}: "));
+                self.pkcs7(indent + 2, tlv.contents);
             }
             Ty::PublicKey => {
                 self.spaces(indent);
@@ -984,12 +1181,28 @@ fn time(tlv: &Tlv<'_>) -> String {
     )
 }
 
-/// A Name on one line, as `-nameopt` prints it under `flags`.
-fn name_text(tlv: &Tlv<'_>, flags: NameFlags, context: NameContext) -> String {
-    Name::from_der(&encode_tlv(tlv)).map_or_else(
-        |_| String::from("<INVALID>"),
-        |name| String::from_utf8_lossy(&name.print(flags, context)).into_owned(),
-    )
+impl Printer {
+    /// A Name after its field's label, under the printer's flags: as
+    /// `compat` prints it in one line with no indent for `compat` and
+    /// exactly `oneline`; a multiline name with each line indented as far
+    /// as its field; any other after as many spaces.
+    fn name(&mut self, indent: usize, tlv: &Tlv<'_>) {
+        let Ok(name) = Name::from_der(&encode_tlv(tlv)) else {
+            self.push("<INVALID>");
+            return;
+        };
+        let flags = self.names;
+        if flags == NameFlags::COMPAT || flags == NameFlags::ONELINE {
+            self.out
+                .extend(name.print(NameFlags::COMPAT, NameContext::Indented(0)));
+            return;
+        }
+        if !flags.is_multiline() {
+            self.spaces(indent);
+        }
+        self.out
+            .extend(name.print(flags, NameContext::Indented(indent)));
+    }
 }
 
 /// The name `asn1parse` gives an element's type.

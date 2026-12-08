@@ -44,6 +44,11 @@ pub const SIGNING_CERTIFICATE: ObjectIdentifier =
 /// `id-aa-signingCertificateV2` (RFC 5035 section 3).
 pub const SIGNING_CERTIFICATE_V2: ObjectIdentifier =
     ObjectIdentifier::from_dotted("1.2.840.113549.1.9.16.2.47");
+/// `id-ct-receipt` (RFC 2634 section 2.8): a signed receipt's content.
+pub const RECEIPT: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.9.16.1.1");
+/// `id-aa-msgSigDigest` (RFC 2634 section 2.10).
+pub const MSG_SIG_DIGEST: ObjectIdentifier =
+    ObjectIdentifier::from_dotted("1.2.840.113549.1.9.16.2.5");
 /// `id-aa-receiptRequest` (RFC 2634 section 2.7).
 pub const RECEIPT_REQUEST: ObjectIdentifier =
     ObjectIdentifier::from_dotted("1.2.840.113549.1.9.16.2.1");

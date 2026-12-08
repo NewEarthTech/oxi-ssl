@@ -236,12 +236,13 @@ impl AgreementKdf {
         SCHEMES.iter().find(|s| s.oid == *oid).map(|s| s.kdf)
     }
 
-    /// The identifier of standard Diffie-Hellman with this KDF, or `None`
-    /// for a pairing no scheme names.
-    pub(crate) fn scheme_oid(self) -> Option<ObjectIdentifier> {
+    /// The identifier of standard Diffie-Hellman with this KDF, or of
+    /// cofactor Diffie-Hellman when `cofactor` is set, or `None` for a
+    /// pairing no scheme names.
+    pub(crate) fn scheme_oid(self, cofactor: bool) -> Option<ObjectIdentifier> {
         SCHEMES
             .iter()
-            .find(|s| s.kdf == self && !s.cofactor)
+            .find(|s| s.kdf == self && s.cofactor == cofactor)
             .map(|s| s.oid.clone())
     }
 

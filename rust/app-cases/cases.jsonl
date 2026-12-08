@@ -5294,6 +5294,175 @@
 {"name": "cms-encrypt-recip-before-encrypt", "args": ["cms", "-recip", "cms/certs/RSA.pem", "-encrypt", "-in", "cms/msg.txt"]}
 {"name": "cms-verify-retcode-signer-not-found", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/sign/ED25519/nocerts.der", "-CAfile", "cms/certs/ca.pem", "-verify_retcode"]}
 {"name": "cms-verify-retcode-not-signed", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/other/data.der", "-CAfile", "cms/certs/ca.pem", "-verify_retcode"]}
+{"name": "cms-receipt-request-print", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-receipt_request_print"]}
+{"name": "cms-receipt-request-print-all", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/ca.pem", "-receipt_request_print"]}
+{"name": "cms-receipt-request-print-first", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/receipt/first.der", "-CAfile", "cms/certs/ca.pem", "-receipt_request_print"]}
+{"name": "cms-receipt-request-print-from", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/receipt/from.der", "-CAfile", "cms/certs/ca.pem", "-receipt_request_print"]}
+{"name": "cms-receipt-request-print-to", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/receipt/to.der", "-CAfile", "cms/certs/ca.pem", "-receipt_request_print"]}
+{"name": "cms-receipt-request-print-detached", "args": ["cms", "-verify", "-in", "cms/receipt/detached.eml", "-CAfile", "cms/certs/ca.pem", "-receipt_request_print"]}
+{"name": "cms-receipt-request-print-two-signers", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/receipt/resigned.der", "-noverify", "-nosigs", "-receipt_request_print"]}
+{"name": "cms-receipt-request-print-failed", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/other.pem", "-receipt_request_print"]}
+{"name": "cms-receipt-request-no-to", "args": ["cms", "-sign", "-receipt_request_all"]}
+{"name": "cms-receipt-request-no-to-verify", "args": ["cms", "-verify", "-receipt_request_first", "-in", "cms/opaque.eml", "-noverify"]}
+{"name": "cms-sign-receipt", "args": ["cms", "-sign_receipt", "-in", "cms/opaque.eml", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem"]}
+{"name": "cms-sign-receipt-rsa", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/all.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-certfile", "cms/certs/int.pem", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-receipt-smime", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/all.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-no_signing_time"]}
+{"name": "cms-sign-receipt-ed25519-pem", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/first.der", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-no_signing_time", "-outform", "PEM"]}
+{"name": "cms-sign-receipt-keyid-nosmimecap", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/from.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-no_signing_time", "-nosmimecap", "-keyid", "-outform", "DER"]}
+{"name": "cms-sign-receipt-cades-md", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/all.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-no_signing_time", "-cades", "-md", "sha384", "-outform", "DER"]}
+{"name": "cms-sign-receipt-first-signer-asks-nothing", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/resigned.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-receipt-enveloped", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/ktri.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-no_signing_time"]}
+{"name": "cms-sign-receipt-no-signer", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/all.der", "-no_signing_time"]}
+{"name": "cms-sign-receipt-no-key", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/all.der", "-signer", "cms/certs/RSA.pem", "-no_signing_time"]}
+{"name": "cms-sign-receipt-two-signers", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/all.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-signer", "cms/certs/ED25519.pem", "-no_signing_time"]}
+{"name": "cms-sign-receipt-nodetach", "args": ["cms", "-sign_receipt", "-nodetach", "-inform", "DER", "-in", "cms/receipt/all.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-verify-receipt", "args": ["cms", "-verify_receipt", "r.der", "-in", "cms/opaque.eml"]}
+{"name": "cms-verify-receipt-der", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.der", "-rctform", "DER", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-receipt-pem", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.pem", "-rctform", "PEM", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-receipt-smime", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.eml", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-verify-receipt-wrong-form", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.der", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-receipt-other-message", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.der", "-rctform", "DER", "-inform", "DER", "-in", "cms/receipt/first.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-receipt-ed25519", "args": ["cms", "-verify_receipt", "cms/receipt/first-ed.der", "-rctform", "DER", "-inform", "DER", "-in", "cms/receipt/first.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-receipt-untrusted", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.der", "-rctform", "DER", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/other.pem"]}
+{"name": "cms-verify-receipt-not-receipt", "args": ["cms", "-verify_receipt", "cms/opaque.eml", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-receipt-no-content", "args": ["cms", "-verify_receipt", "cms/signed.eml", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-receipt-enveloped", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.der", "-rctform", "DER", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/ktri.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-receipt-unreadable", "args": ["cms", "-verify_receipt", "cms/msg.txt", "-rctform", "DER", "-in", "cms/opaque.eml"]}
+{"name": "cms-rctform", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-rctform", "DER"]}
+{"name": "cms-rctform-smime", "args": ["cms", "-rctform", "SMIME", "-verify", "-in", "cms/opaque.eml", "-noverify"]}
+{"name": "cms-resign", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-no_signing_time"]}
+{"name": "cms-resign-multipart", "args": ["cms", "-resign", "-in", "cms/signed.eml", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-md", "sha512", "-no_signing_time"]}
+{"name": "cms-resign-multipart-der", "args": ["cms", "-resign", "-in", "cms/signed.eml", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-md", "sha512", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-resign-detached-der", "args": ["cms", "-resign", "-inform", "DER", "-in", "cms/sign/ED25519/detached.der", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-no_signing_time"]}
+{"name": "cms-resign-content", "args": ["cms", "-resign", "-inform", "DER", "-in", "cms/sign/ED25519/detached.der", "-content", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-no_signing_time"]}
+{"name": "cms-resign-no-matching-digest", "args": ["cms", "-resign", "-inform", "DER", "-in", "cms/sign/ED25519/noattr.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-md", "sha512", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-resign-noattr", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-noattr", "-outform", "DER"]}
+{"name": "cms-resign-two", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-md", "sha512", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-resign-two-second-refused", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-no_signing_time"]}
+{"name": "cms-resign-keyopt", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/P-256.pem", "-inkey", "cms/keys/P-256.pem", "-md", "sha512", "-keyopt", "nonce-type:1", "-no_signing_time"]}
+{"name": "cms-resign-keyid-cades", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-md", "sha512", "-keyid", "-no_signing_time", "-cades", "-outform", "DER"]}
+{"name": "cms-resign-nocerts", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-md", "sha512", "-nocerts", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-resign-certfile-ignored", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-certfile", "cms/certs/ca.pem", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-resign-enveloped", "args": ["cms", "-resign", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/ktri.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-resign-no-signer", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-no_signing_time"]}
+{"name": "cms-resign-receipt-request", "args": ["cms", "-resign", "-inform", "DER", "-in", "cms/receipt/all.der", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-digest-hex", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "-no_signing_time"]}
+{"name": "cms-digest-short", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "abababababababababababababababababababababababababababababababab", "-no_signing_time"]}
+{"name": "cms-digest-noattr", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "-no_signing_time", "-noattr"]}
+{"name": "cms-digest-with-in", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "-no_signing_time", "-in", "cms/msg.txt"]}
+{"name": "cms-digest-nodetach", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "-no_signing_time", "-nodetach"]}
+{"name": "cms-digest-stream", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "-no_signing_time", "-stream"]}
+{"name": "cms-digest-bad-hex", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "zz", "-no_signing_time"]}
+{"name": "cms-digest-empty", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "", "-no_signing_time"]}
+{"name": "cms-digest-odd", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "000", "-no_signing_time"]}
+{"name": "cms-digest-rsa-pem", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-digest", "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "-md", "sha512", "-no_signing_time", "-outform", "PEM"]}
+{"name": "cms-digest-two-signers", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "abababababababababababababababababababababababababababababababab", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-digest-p256", "args": ["cms", "-sign", "-signer", "cms/certs/P-256.pem", "-inkey", "cms/keys/P-256.pem", "-digest", "abababababababababababababababababababababababababababababababab", "-keyopt", "nonce-type:1", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-digest-with-verify", "args": ["cms", "-verify", "-digest", "zz", "-in", "cms/opaque.eml"]}
+{"name": "cms-digest-before-signer", "args": ["cms", "-sign", "-digest", "zz", "-signer", "nope.pem"]}
+{"name": "cms-digest-receipt-request", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-digest", "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "-receipt_request_to", "a@example", "-receipt_request_all", "-no_signing_time", "-noout"]}
+{"name": "cms-verify-partial", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-noverify", "-verify_partial"]}
+{"name": "cms-verify-partial-multi", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/sign/multi/attached.der", "-CAfile", "cms/certs/ca.pem", "-verify_partial"]}
+{"name": "cms-verify-partial-all-fail", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/sign/multi/attached.der", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-purpose", "sslserver"]}
+{"name": "cms-verify-partial-not-found", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/sign/multi/attached.der", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-certfile", "cms/certs/P-256.pem", "-nointern"]}
+{"name": "cms-verify-partial-cert", "args": ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial"]}
+{"name": "cms-verify-partial-retcode", "args": ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-verify_retcode"]}
+{"name": "cms-verify-partial-no-attr-verify", "args": ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-no_attr_verify"]}
+{"name": "cms-verify-partial-nosigs", "args": ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-nosigs"]}
+{"name": "cms-verify-partial-no-content-verify", "args": ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-no_content_verify"]}
+{"name": "cms-verify-partial-bad-content", "args": ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-content", "cms/bad.txt"]}
+{"name": "cms-verify-partial-purpose", "args": ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-purpose", "sslserver"]}
+{"name": "cms-verify-partial-noverify", "args": ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-noverify"]}
+{"name": "cms-verify-partial-signer", "args": ["cms", "-verify", "-in", "cms/options/partial-tls.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-signer", "s.pem"]}
+{"name": "cms-verify-partial-badsig", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/options/partial-badsig.der", "-CAfile", "cms/certs/ca.pem", "-verify_partial"]}
+{"name": "cms-verify-partial-badsig-print", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/options/partial-badsig.der", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-receipt_request_print"]}
+{"name": "cms-verify-partial-one-fails", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/crafted/bad-signature.der", "-CAfile", "cms/certs/ca.pem", "-verify_partial"]}
+{"name": "cms-verify-partial-untrusted", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/other.pem", "-verify_partial"]}
+{"name": "cms-verify-partial-cades", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-verify_partial", "-cades"]}
+{"name": "cms-originator", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/kari.der", "-inkey", "cms/keys/ecdh.pem", "-originator", "cms/certs/ecdh2.pem"]}
+{"name": "cms-originator-own", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/kari.der", "-inkey", "cms/keys/ecdh.pem", "-originator", "cms/certs/ecdh.pem"]}
+{"name": "cms-originator-rsa", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/kari.der", "-inkey", "cms/keys/ecdh.pem", "-originator", "cms/certs/RSA.pem"]}
+{"name": "cms-originator-p384", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/kari.der", "-inkey", "cms/keys/ecdh.pem", "-originator", "cms/certs/p384.pem"]}
+{"name": "cms-originator-ktri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/ktri.der", "-inkey", "cms/keys/RSA.pem", "-originator", "cms/certs/ecdh2.pem"]}
+{"name": "cms-originator-missing", "args": ["cms", "-decrypt", "-originator", "nope.pem", "-inkey", "nope2.pem", "-in", "nope3.der"]}
+{"name": "cms-originator-after-recip", "args": ["cms", "-decrypt", "-originator", "nope.pem", "-inkey", "cms/keys/ecdh.pem", "-recip", "nope4.pem", "-in", "cms/enc.eml"]}
+{"name": "cms-originator-encrypt", "args": ["cms", "-encrypt", "-originator", "cms/certs/ecdh2.pem", "-in", "cms/msg.txt", "cms/certs/ecdh.pem"]}
+{"name": "smime-verify-nochain", "args": ["smime", "-verify", "-in", "cms/smime-signed.eml", "-CAfile", "cms/certs/ca.pem", "-nochain"]}
+{"name": "smime-verify-nochain-certfile", "args": ["smime", "-verify", "-in", "cms/smime-signed.eml", "-CAfile", "cms/certs/ca.pem", "-nochain", "-certfile", "cms/certs/int.pem"]}
+{"name": "cms-verify-nochain", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-nochain"]}
+{"name": "cms-verify-nochain-certfile", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-nochain", "-certfile", "cms/certs/int.pem"]}
+{"name": "cms-print-nameopt", "args": ["cms", "-cmsout", "-in", "cms/opaque.eml", "-print", "-nameopt", "multiline"]}
+{"name": "cms-print-nameopt-oneline", "args": ["cms", "-cmsout", "-in", "cms/opaque.eml", "-print", "-nameopt", "oneline"]}
+{"name": "cms-print-nameopt-compat", "args": ["cms", "-cmsout", "-in", "cms/opaque.eml", "-print", "-nameopt", "compat"]}
+{"name": "cms-print-nameopt-rfc2253", "args": ["cms", "-cmsout", "-in", "cms/opaque.eml", "-print", "-nameopt", "RFC2253"]}
+{"name": "cms-print-nameopt-oneline--esc-msb", "args": ["cms", "-cmsout", "-in", "cms/opaque.eml", "-print", "-nameopt", "oneline,-esc_msb"]}
+{"name": "cms-print-nameopt-sep-multiline-space-eq", "args": ["cms", "-cmsout", "-in", "cms/opaque.eml", "-print", "-nameopt", "sep_multiline,space_eq"]}
+{"name": "cms-print-nameopt-lname-nofname", "args": ["cms", "-cmsout", "-in", "cms/opaque.eml", "-print", "-nameopt", "lname,nofname"]}
+{"name": "cms-print-nameopt-recipients", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/multi.der", "-print", "-nameopt", "multiline"]}
+{"name": "pkcs7-print", "args": ["pkcs7", "-in", "cms/pkcs7/certs3.pem", "-print"]}
+{"name": "pkcs7-print-signed", "args": ["pkcs7", "-in", "cms/pkcs7/smime-rsa.pem", "-print", "-noout"]}
+{"name": "pkcs7-print-detached", "args": ["pkcs7", "-inform", "DER", "-in", "cms/smime/RSA/detached.der", "-print", "-noout"]}
+{"name": "pkcs7-print-noattr", "args": ["pkcs7", "-inform", "DER", "-in", "cms/smime/RSA/noattr.der", "-print", "-noout"]}
+{"name": "pkcs7-print-enveloped", "args": ["pkcs7", "-inform", "DER", "-in", "cms/other/pkcs7-enveloped.der", "-print"]}
+{"name": "pkcs7-print-data", "args": ["pkcs7", "-inform", "DER", "-in", "cms/other/data.der", "-print", "-noout"]}
+{"name": "pkcs7-print-digested", "args": ["pkcs7", "-inform", "DER", "-in", "cms/other/digested.der", "-print", "-noout"]}
+{"name": "pkcs7-print-encrypted", "args": ["pkcs7", "-inform", "DER", "-in", "cms/other/encrypted.der", "-print", "-noout"]}
+{"name": "pkcs7-print-crl", "args": ["pkcs7", "-inform", "DER", "-in", "cms/pkcs7/certs-crl.der", "-print", "-noout"]}
+{"name": "pkcs7-print-empty", "args": ["pkcs7", "-inform", "DER", "-in", "cms/pkcs7/empty.der", "-print", "-outform", "DER"]}
+{"name": "pkcs7-print-print-certs", "args": ["pkcs7", "-inform", "DER", "-in", "cms/pkcs7/crl.der", "-print", "-print_certs"]}
+{"name": "pkcs7-print-other-content", "args": ["pkcs7", "-inform", "DER", "-in", "cms/sign/ED25519/econtent-type.der", "-print", "-noout"]}
+{"name": "pkcs7-print-receipt", "args": ["pkcs7", "-inform", "DER", "-in", "cms/receipt/all-rsa.der", "-print", "-noout"]}
+{"name": "pkcs7-print-smime-enveloped", "args": ["pkcs7", "-inform", "DER", "-in", "cms/enc/smime/default.der", "-print", "-noout"]}
+{"name": "cms-decrypt-camellia128", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia128.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-camellia256", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia256.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-camellia128-ecb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia128-ecb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aes128-ecb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aes128-ecb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-camellia-kari", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia-kari.der", "-inkey", "cms/keys/ecdh.pem"]}
+{"name": "cms-decrypt-camellia-kek", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-camellia-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia-pwri.der", "-pwri_password", "fixture"]}
+{"name": "cms-decrypt-ecb-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/ecb-pwri.der", "-pwri_password", "fixture"]}
+{"name": "cms-decrypt-ecb-pwri-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/ecb-pwri.der", "-pwri_password", "wrong"]}
+{"name": "cms-print-camellia", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/camellia128.der", "-print"]}
+{"name": "cms-print-ecb-pwri", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/ecb-pwri.der", "-print"]}
+{"name": "cms-decrypt-cofactor", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/cofactor.der", "-inkey", "cms/keys/ecdh.pem"]}
+{"name": "cms-decrypt-cofactor-sha256", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/cofactor-sha256.der", "-inkey", "cms/keys/ecdh.pem"]}
+{"name": "cms-decrypt-cofactor-p384", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/cofactor-p384.der", "-inkey", "cms/keys/p384.pem"]}
+{"name": "cms-decrypt-cofactor-wrong-key", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/cofactor.der", "-inkey", "cms/keys/ecdh2.pem"]}
+{"name": "cms-encrypt-cofactor-mode-2", "args": ["cms", "-encrypt", "-recip", "cms/certs/ecdh.pem", "-keyopt", "ecdh_cofactor_mode:2", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-encrypt-cofactor-mode-x", "args": ["cms", "-encrypt", "-recip", "cms/certs/ecdh.pem", "-keyopt", "ecdh_cofactor_mode:x", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-encrypt-cofactor-mode-1-x25519", "args": ["cms", "-encrypt", "-recip", "cms/certs/x25519.pem", "-keyopt", "ecdh_cofactor_mode:1", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-encrypt-cofactor-mode-1-rsa", "args": ["cms", "-encrypt", "-recip", "cms/certs/RSA.pem", "-keyopt", "ecdh_cofactor_mode:1", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-encrypt-cofactor-mode-1-kem", "args": ["cms", "-encrypt", "-recip", "cms/certs/kem.pem", "-keyopt", "ecdh_cofactor_mode:1", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-sign-pss-saltlen-0", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_padding_mode:pss", "-keyopt", "rsa_pss_saltlen:0", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-pss-saltlen-0-mgf1", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_padding_mode:pss", "-keyopt", "rsa_pss_saltlen:0", "-keyopt", "rsa_mgf1_md:sha384", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-pss-saltlen-0-mgf1-sha1", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_padding_mode:pss", "-keyopt", "rsa_pss_saltlen:0", "-keyopt", "rsa_mgf1_md:sha1", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "PEM"]}
+{"name": "cms-sign-pss-saltlen-0-sha384", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_padding_mode:pss", "-keyopt", "rsa_pss_saltlen:0", "-md", "sha384", "-in", "cms/msg.txt", "-no_signing_time", "-nodetach"]}
+{"name": "cms-sign-pss-key-saltlen-0", "args": ["cms", "-sign", "-signer", "cms/certs/RSA-PSS.pem", "-inkey", "cms/keys/RSA-PSS.pem", "-keyopt", "rsa_pss_saltlen:0", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-pss-saltlen-too-long", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_padding_mode:pss", "-keyopt", "rsa_pss_saltlen:223", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-pss-saltlen-bad", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_padding_mode:pss", "-keyopt", "rsa_pss_saltlen:x", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-pss-mgf1-md5", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_padding_mode:pss", "-keyopt", "rsa_mgf1_md:md5", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-pss-mgf1-bogus", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_padding_mode:pss", "-keyopt", "rsa_mgf1_md:bogus", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-pss-saltlen-without-pss", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_pss_saltlen:0", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-pss-saltlen-ec", "args": ["cms", "-sign", "-signer", "cms/certs/P-256.pem", "-inkey", "cms/keys/P-256.pem", "-keyopt", "rsa_pss_saltlen:0", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-sign-pss-saltlen-before-pss", "args": ["cms", "-sign", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "rsa_pss_saltlen:0", "-keyopt", "rsa_padding_mode:pss", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "DER"]}
+{"name": "cms-verify-pss-20", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/options/pss-20.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-pss-max", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/options/pss-max.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-pss-digest", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/options/pss-digest.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-policy", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-policy", "1.2.3.4", "-explicit_policy"]}
+{"name": "cms-verify-policy-explicit", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-explicit_policy"]}
+{"name": "smime-verify-policy", "args": ["smime", "-verify", "-in", "cms/smime-signed.eml", "-CAfile", "cms/certs/ca.pem", "-policy", "1.2.3.4", "-explicit_policy"]}
+{"name": "cms-verify-nodetach", "args": ["cms", "-verify", "-nodetach", "-in", "cms/opaque.eml", "-noverify"]}
+{"name": "cms-cmsout-nodetach", "args": ["cms", "-cmsout", "-nodetach", "-in", "cms/opaque.eml", "-noout"]}
+{"name": "smime-verify-nodetach", "args": ["smime", "-verify", "-nodetach", "-in", "cms/smime-signed.eml", "-noverify"]}
+{"name": "cms-sign-noout", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-in", "cms/msg.txt", "-no_signing_time", "-noout"]}
+{"name": "cms-encrypt-noout", "args": ["cms", "-encrypt", "-in", "cms/msg.txt", "-noout", "cms/certs/RSA.pem"]}
+{"name": "cms-resign-noout", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-no_signing_time", "-noout"]}
+{"name": "cms-sign-receipt-noout", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/all.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-no_signing_time", "-noout"]}
+{"name": "cms-data-create-noout", "args": ["cms", "-data_create", "-in", "cms/msg.txt", "-noout"]}
+{"name": "smime-verify-pem-cms-label", "args": ["smime", "-verify", "-inform", "PEM", "-in", "cms/sign/ED25519/detached.pem", "-CAfile", "cms/certs/ca.pem", "-content", "cms/msg.txt"]}
+{"name": "smime-pk7out-pem-cms-label", "args": ["smime", "-pk7out", "-inform", "PEM", "-in", "cms/sign/ED25519/detached.pem"]}
+{"name": "smime-verify-pem-not-pem", "args": ["smime", "-verify", "-inform", "PEM", "-in", "cms/msg.txt"]}
+{"name": "cms-verify-pem-certificate", "args": ["cms", "-verify", "-inform", "PEM", "-in", "cms/certs/ca.pem"]}
 {"name": "pkcs12-help", "args": ["pkcs12", "-help"]}
 {"name": "pkcs12-unknown-option", "args": ["pkcs12", "-bogus"]}
 {"name": "pkcs12-unknown-option-help", "args": ["pkcs12", "-bogus", "-help"]}

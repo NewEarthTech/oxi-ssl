@@ -1,17 +1,22 @@
 //! CMS and PKCS #7 messages from BER and PEM, written back byte for byte;
-//! their DER rewrite read again and printed as `cms -print` prints it;
-//! every SignedData signer's attributes read through each view and its
-//! signatures checked without path validation; a DigestedData's digest
-//! checked; every EnvelopedData and AuthEnvelopedData decrypted with a KEK,
-//! a password, and fixed ML-KEM-768, X25519, and P-256 keys, every
-//! recipient written back as DER that reads as the same recipient.
+//! their DER rewrite read again and printed as `cms -print` prints it,
+//! under the multiline name options too, and as `pkcs7 -print` prints it;
+//! every SignedData signer's attributes read through each view, a receipt
+//! request among them written back and read again as itself, and its signatures
+//! checked without path validation, all at once and signer by signer; a
+//! receipt's content read and written back, and checked against the
+//! message, and the receipt for the message's first signer made; a
+//! DigestedData's digest checked; every EnvelopedData and AuthEnvelopedData
+//! decrypted with a KEK, a password, and fixed ML-KEM-768, X25519, and
+//! P-256 keys, every recipient written back as DER that reads as the same
+//! recipient.
 
 use std::sync::OnceLock;
 
 use oxi_ssl_asn1::DateTime;
 use oxi_ssl_cms::{
-    Content, ContentInfo, DecryptOptions, DecryptionKey, Limits, PKCS7_PEM_LABEL, RecipientInfo,
-    SignedData, VerifyOptions,
+    Content, ContentInfo, DecryptOptions, DecryptionKey, Limits, PKCS7_PEM_LABEL, Receipt,
+    ReceiptRequest, RecipientInfo, SignedData, VerifyOptions, oid,
 };
 use oxi_ssl_pkcs::PrivateKey;
 use oxi_ssl_pkey::{ec, ml_kem, x25519};
@@ -46,8 +51,10 @@ fn check(message: &ContentInfo) -> Outcome {
         });
     }
     let _ = message.print();
+    let _ = message.print_with(NameFlags::MULTILINE);
+    let _ = message.print_pkcs7();
     match message.content() {
-        Content::SignedData(signed) => signed_data(signed),
+        Content::SignedData(signed) => outcomes.push(signed_data(signed)),
         Content::DigestedData(digested) => {
             let _ = digested.verify(Some(b"content"));
         }
@@ -179,10 +186,14 @@ fn reread(message: &ContentInfo) -> Outcome {
     }
 }
 
-/// Reads every signer's attributes through every view and checks the
-/// signatures with path validation off, against detached content when
-/// the message carries none.
-fn signed_data(signed: &SignedData) {
+/// Reads every signer's attributes through every view, a receipt request
+/// written back and read again as itself, and checks the signatures
+/// with path validation off, against detached content when the message
+/// carries none, all at once and signer by signer. A receipt's Receipt is
+/// read and written back and checked against the message itself, and the
+/// receipt for the first signer's request is made.
+fn signed_data(signed: &SignedData) -> Outcome {
+    let mut outcomes = Vec::new();
     for signer in signed.signer_infos() {
         if let Some(attributes) = signer.signed_attributes() {
             let _ = (
@@ -192,16 +203,36 @@ fn signed_data(signed: &SignedData) {
                 attributes.signing_time(),
                 attributes.algorithm_protection(),
                 attributes.signing_certificate(),
+                attributes.message_signature_digest(),
             );
+            if let Some(Ok(request)) = attributes.receipt_request() {
+                let _ = request.print();
+                if ReceiptRequest::from_der(&request.to_der()).as_ref() != Ok(&request) {
+                    outcomes.push(Outcome::Mismatch(String::from(
+                        "a receipt request reads back as another",
+                    )));
+                }
+            }
         }
         let _ = (signer.sid(), signer.digest_algorithm().digest());
     }
+    let content = signed.encapsulated_content();
+    if *content.content_type() == oid::RECEIPT
+        && let Some(der) = content.content()
+        && let Ok(receipt) = Receipt::from_der(der)
+    {
+        outcomes.push(round_trip("Receipt", der, &receipt.to_der()));
+        let _ = signed.check_receipt(signed);
+    }
+    let _ = signed.receipt();
     let _ = signed.print_certificates(NameFlags::DEFAULT);
     let Ok(time) = DateTime::new(2026, 6, 1, 0, 0, 0) else {
-        return;
+        return combine(outcomes);
     };
     let mut options = VerifyOptions::new(time);
     options.no_verify = true;
     options.content = Some(b"content");
     let _ = signed.verify(&TrustStore::new(), &options);
+    let _ = signed.verify_each(&TrustStore::new(), &options);
+    combine(outcomes)
 }

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/ktri.der", "-inkey", "cms/keys/RSA.pem", "-originator", "cms/certs/ecdh2.pem"]
+status.code = 0
+fs.sandbox = true
