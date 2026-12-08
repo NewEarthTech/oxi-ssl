@@ -273,10 +273,10 @@ const LANES256_STACK_WORDS: usize = if cfg!(target_feature = "avx2") {
 const COMPRESS512_STACK_WORDS: usize = 84;
 
 /// The stack [`compress512`] uses below it when it schedules [`LANES512`]
-/// blocks at once, in 64-bit words: one and a half times the 3,208 bytes an
+/// blocks at once, in 64-bit words: one and a half times the 4,568 bytes an
 /// x86-64-v3 build reaches with four lanes. Builds without AVX2 never take
 /// that path.
-const LANES512_STACK_WORDS: usize = 602;
+const LANES512_STACK_WORDS: usize = 857;
 
 /// The SHA-256 blocks of one message, in order, through [`sha256`]: under a
 /// stack wipe, which clears the working variables and schedule words the
