@@ -70,6 +70,10 @@ cli	password sources	crates/oxi-ssl-cli/src/keys/pass.rs	Source>::parse	command 
 cli	-pkeyopt values (split, hex, integers)	crates/oxi-ssl-cli/src/keys/mod.rs	keys::	command lines
 cli	-kdfopt, -macopt, -pkeyopt parameters	crates/oxi-ssl-cli/src/commands/params.rs	params::from_text	command lines
 cli	key files (format detection, PEM and DER)	crates/oxi-ssl-cli/src/keys/file.rs	keys::file::	files, standard input
+cli	URLs (-url, CRL distribution points, AIA, Location)	crates/oxi-ssl-cli/src/http.rs	Url>::parse	command lines, certificates, servers
+cli	CRL download answers (status, headers, Location, DER)	crates/oxi-ssl-cli/src/http.rs	http::read_answer	CRL distribution points
+cli	OCSP responses over HTTP	crates/oxi-ssl-cli/src/http.rs	http::read_response	OCSP responders
+cli	OCSP requests over HTTP (ocsp -port)	crates/oxi-ssl-cli/src/http.rs	http::read_request_from	OCSP clients
 cli	cipher strings (ciphers)	crates/oxi-ssl-cli/src/commands/ciphers.rs	CipherList>::evaluate	command lines
 cli	cipher strings, groups, sigalgs (s_client, s_server)	crates/oxi-ssl-cli/src/net/names.rs	names::	command lines
 cli	s_client and s_server shared options	crates/oxi-ssl-cli/src/net/options.rs	Tls>::settings	command lines

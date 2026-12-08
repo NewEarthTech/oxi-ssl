@@ -26,6 +26,7 @@ mod selftest;
 mod session;
 mod symm;
 mod tls;
+mod url;
 mod utils;
 mod values;
 mod x509;
@@ -421,6 +422,19 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: crl_answer::run,
+    },
+    Target {
+        name: "url",
+        about: "the URLs the HTTP clients read (ocsp -url, CRL distribution points, AIA, Location), each one taken written into a GET head directly and through a proxy, which must be refused or hold no CR, LF or NUL beyond its own line ends",
+        format: Format::Pem,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/url/*"],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 4096,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: url::run,
     },
     Target {
         name: "ocsp-index",
