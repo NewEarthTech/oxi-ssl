@@ -23,7 +23,10 @@
 //! refused handshakes, a failed connect, a mebibyte each way through
 //! `-rev`, the server's full output with and without `-www`, and `-msg`
 //! on both sides of TLS 1.3 and TLS 1.2 handshakes, a HelloRetryRequest,
-//! resumption, client authentication, and an alert.
+//! resumption, client authentication, and an alert; and the options the
+//! TLS library carries for them: keying material export, the record
+//! settings, GREASE and the fallback SCSV, a server's second certificate,
+//! and its answer to a name it does not know.
 //!
 //! One process pair runs at a time, each server on a loopback port of its
 //! own; a client that finds the port not yet open is started again, for
