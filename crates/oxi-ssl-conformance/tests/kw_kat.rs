@@ -205,7 +205,7 @@ fn rfc_3217_example() {
         assert_eq!(wrap.wrap(&cek, &iv).as_ref(), Ok(&result));
         assert_eq!(wrap.unwrap(&result).as_ref(), Ok(&cek));
         let mut temp2 = cbc_decrypt(
-            &DesEde3::new(&kek),
+            DesEde3::new(&kek),
             &DES3_WRAP_IV,
             &result,
             oxi_ssl::symm::Padding::None,

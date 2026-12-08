@@ -42,7 +42,7 @@ fn triple_des(kek: &[u8; 24], wrapped: &[u8]) -> Outcome {
     let Ok(key) = wrap.unwrap(wrapped) else {
         return Outcome::Rejected;
     };
-    let Ok(mut temp2) = cbc_decrypt(&DesEde3::new(kek), &DES3_WRAP_IV, wrapped, Padding::None)
+    let Ok(mut temp2) = cbc_decrypt(DesEde3::new(kek), &DES3_WRAP_IV, wrapped, Padding::None)
     else {
         return Outcome::Rejected;
     };
