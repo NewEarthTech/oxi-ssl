@@ -31,27 +31,34 @@
 //!
 //! Field elements and scalars are Montgomery residues (Montgomery,
 //! "Modular multiplication without trial division", 1985); P-521's Mersenne
-//! prime reduces without multiplying. Points add by the complete formulas
-//! of Renes, Costello, and Batina ("Complete addition formulas for prime
-//! order elliptic curves", EUROCRYPT 2016, algorithms 4, 5, and 6); runs of
-//! doublings between additions use Jacobian coordinates (Hankerson,
+//! prime reduces without multiplying, and P-256's field keeps its residues
+//! below 2^256 rather than below p, folding a carry back in as
+//! `2^256 mod p` so that no operation needs a select (`p256`). Runs of
+//! doublings and most additions use Jacobian coordinates (Hankerson,
 //! Menezes, and Vanstone, "Guide to Elliptic Curve Cryptography", 2004,
-//! section 3.2.2), which is exception-free on a curve of prime order.
+//! section 3.2.2), whose addition is not complete; each use below rules out
+//! the cases it misses, and the rest add by the complete formulas of Renes,
+//! Costello, and Batina ("Complete addition formulas for prime order
+//! elliptic curves", EUROCRYPT 2016, algorithm 4).
 //!
 //! - `k G` (key generation, signing) uses the fixed-base comb of Lim and Lee
 //!   ("More flexible exponentiation with precomputation", CRYPTO 1994) over
 //!   signed 5-bit digits and a precomputed affine table, 13, 20, and 27 rows
 //!   of 16 points (13,312, 30,720, and 62,208 bytes), that
-//!   `scripts/ec-base-tables.py` writes: 15 doublings and one mixed addition
-//!   per digit.
+//!   `scripts/ec-base-tables.py` writes: 15 doublings and one mixed
+//!   addition per digit, on `min(k, n - k)`, which keeps the accumulator
+//!   from ever equalling plus or minus the entry it adds.
 //! - `d Q` (ECDH) uses signed 5-bit windows over a table of `1..=16` times
-//!   `Q`: five doublings and one addition per digit.
+//!   `Q`: five doublings and one addition per digit, the last addition by
+//!   the complete formulas.
 //! - `u1 G + u2 Q` (verification) interleaves width-5 NAFs in variable time,
 //!   inverts `s` by the binary extended Euclidean algorithm, and compares
 //!   `x mod n` with `r` in projective coordinates.
-//! - Inversion of a secret raises it to `m - 2` by sliding windows (Menezes,
-//!   van Oorschot, and Vanstone, "Handbook of Applied Cryptography", 1996,
-//!   algorithm 14.85), whose exponent is public.
+//! - Inversion of a secret raises it to `m - 2`, by an addition chain for
+//!   P-256's field and by sliding windows (Menezes, van Oorschot, and
+//!   Vanstone, "Handbook of Applied Cryptography", 1996, algorithm 14.85)
+//!   for the others, whose exponent is public; a P-256 nonce is inverted by
+//!   the constant-time divsteps of Bernstein and Yang (`safegcd`).
 //!
 //! # Side channels
 //!

@@ -1023,6 +1023,11 @@ mod tests {
         out.push(half);
         out.push(half.add(&Scalar::<C, N>::ONE));
         out.push(half.sub(&Scalar::<C, N>::ONE));
+        // n - c 2^240: on P-256 a comb run on these, rather than on
+        // n - k, adds an entry equal to its accumulator in the last tooth.
+        for c in [11, 15] {
+            out.push(power_of_two::<C, N>(240).mul(&scalar::<C, N>(c)).neg());
+        }
         for exponent in [4, 5, 19, 20, 21, 64, 100, 128, bits - 6, bits - 2, bits - 1] {
             out.push(power_of_two::<C, N>(exponent));
         }
