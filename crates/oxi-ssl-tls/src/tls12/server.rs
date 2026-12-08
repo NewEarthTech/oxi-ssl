@@ -730,7 +730,20 @@ fn signing_for<'c>(
     client_groups: Option<&CodeSet>,
     offered: U16List<'_>,
 ) -> Option<Signing<'c>> {
-    candidates.iter().find_map(|certified| {
+    let allowed = config.signature_schemes();
+    let ranked = crate::config::by_client_order(
+        candidates,
+        |certified| {
+            certified
+                .tls12_schemes()
+                .iter()
+                .filter(|scheme| allowed.contains(scheme))
+                .map(|scheme| scheme.code())
+                .collect()
+        },
+        offered,
+    );
+    ranked.into_iter().find_map(|certified| {
         let key = certified.key();
         if Tls12Authentication::of_private(key) != Some(kind) {
             return None;

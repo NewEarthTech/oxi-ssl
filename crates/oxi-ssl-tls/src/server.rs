@@ -36,7 +36,7 @@ use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
 use zeroize::Zeroizing;
 
-use crate::codec::CodeSet;
+use crate::codec::{CodeSet, U16List};
 use crate::config::{CertifiedKey, ClientAuth, EXTERNAL_PSK_SUITE, MAX_RECORD_SIZE_LIMIT};
 use crate::connection::{
     Context, EARLY_DATA_SKIP, EarlyData, EarlySkip, Phase, RecordWriter, Session, Traffic,
@@ -136,8 +136,9 @@ struct Choice<'h> {
     group: NamedGroup,
     /// The client's share for `group`, if it sent one.
     share: Option<&'h [u8]>,
-    /// The client's `signature_algorithms`.
+    /// The client's `signature_algorithms`, and the list in its order.
     schemes: CodeSet,
+    scheme_order: U16List<'h>,
     alpn: Option<&'h [u8]>,
     server_name: Option<String>,
     /// The modes of the client's `psk_key_exchange_modes`.
@@ -384,12 +385,24 @@ impl WaitClientHello {
             Some(_) => None,
             None => {
                 let chosen = config.certificates_for(choice.server_name.as_deref())?;
-                let (certified, scheme) = chosen
-                    .candidates
-                    .iter()
+                let preference = config.signature_schemes();
+                let candidates = crate::config::by_client_order(
+                    chosen.candidates,
+                    |certified| {
+                        certified
+                            .schemes()
+                            .iter()
+                            .filter(|scheme| preference.contains(scheme))
+                            .map(|scheme| scheme.code())
+                            .collect()
+                    },
+                    choice.scheme_order,
+                );
+                let (certified, scheme) = candidates
+                    .into_iter()
                     .find_map(|certified| {
                         certified
-                            .choose_scheme(config.signature_schemes(), |scheme| {
+                            .choose_scheme(preference, |scheme| {
                                 choice.schemes.contains(scheme.code())
                             })
                             .map(|scheme| (certified, scheme))
@@ -850,13 +863,12 @@ fn choose<'h>(
             .find(|suite| suites.contains(suite.code()))
             .ok_or(Error::NoCommonCipherSuite)?,
     };
-    let schemes: CodeSet = read_scheme_list(
+    let scheme_order = read_scheme_list(
         extensions
             .get(SIGNATURE_ALGORITHMS)
             .ok_or(Error::MissingExtension)?,
-    )?
-    .iter()
-    .collect();
+    )?;
+    let schemes: CodeSet = scheme_order.iter().collect();
     let listed = read_group_list(
         extensions
             .get(SUPPORTED_GROUPS)
@@ -931,6 +943,7 @@ fn choose<'h>(
         group,
         share: share_for(group),
         schemes,
+        scheme_order,
         alpn,
         server_name,
         modes,

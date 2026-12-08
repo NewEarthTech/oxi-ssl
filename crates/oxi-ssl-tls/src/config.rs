@@ -121,6 +121,11 @@ impl CertifiedKey {
     pub(crate) fn key(&self) -> &PrivateKey {
         &self.key
     }
+
+    /// The schemes the key signs with in TLS 1.2.
+    pub(crate) fn tls12_schemes(&self) -> &[SignatureScheme] {
+        &self.tls12_schemes
+    }
 }
 
 impl fmt::Debug for CertifiedKey {
@@ -1264,6 +1269,38 @@ impl fmt::Debug for ClientAuth {
             Self::Required(_) => "Required",
         })
     }
+}
+
+/// `candidates` in the order a client's `order` of schemes ranks them: by
+/// the first code it lists that `usable` gives for each, as OpenSSL picks
+/// among a server's certificates by the client's preference (`s_server
+/// -cert` and `-dcert`); those with none keep their order after them. One
+/// candidate is returned as it is. Each code of the client's list costs a
+/// scan of the candidates' few usable codes, however long the list.
+pub(crate) fn by_client_order<'c>(
+    candidates: &'c [CertifiedKey],
+    usable: impl Fn(&CertifiedKey) -> Vec<u16>,
+    order: crate::codec::U16List<'_>,
+) -> Vec<&'c CertifiedKey> {
+    let mut ranked: Vec<(usize, &CertifiedKey)> = candidates
+        .iter()
+        .map(|certified| (usize::MAX, certified))
+        .collect();
+    if candidates.len() > 1 {
+        let codes: Vec<Vec<u16>> = candidates.iter().map(&usable).collect();
+        for (position, code) in order.iter().enumerate() {
+            for (rank, codes) in ranked.iter_mut().zip(&codes) {
+                if rank.0 == usize::MAX && codes.contains(&code) {
+                    rank.0 = position;
+                }
+            }
+            if ranked.iter().all(|(position, _)| *position != usize::MAX) {
+                break;
+            }
+        }
+        ranked.sort_by_key(|(position, _)| *position);
+    }
+    ranked.into_iter().map(|(_, certified)| certified).collect()
 }
 
 /// The certificates a server presents: one set for each server name it

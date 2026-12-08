@@ -291,3 +291,53 @@ fn an_unknown_name_is_served_warned_of_in_tls12_or_refused_as_set() {
         assert_eq!((first.0, ended), (22, Ok(())));
     }
 }
+
+/// Two certificates, an ECDSA one and an Ed25519 one, in `order`; the
+/// client's schemes in `client`; returns the scheme the server signed with.
+fn signed_with(
+    versions: &[crate::ProtocolVersion],
+    ed25519_first: bool,
+    client: &[SignatureScheme],
+) -> SignatureScheme {
+    let make = |key: oxi_ssl_pkcs::PrivateKey, serial| {
+        let certificate = self_signed(&key, serial);
+        (
+            certificate.clone(),
+            CertifiedKey::new(alloc::vec![certificate], key).expect("pair"),
+        )
+    };
+    let (ec_cert, ec) = make(p256_key(84), 84);
+    let (ed_cert, ed) = make(super::ed25519_key(85), 85);
+    let set = if ed25519_first {
+        alloc::vec![ed, ec]
+    } else {
+        alloc::vec![ec, ed]
+    };
+    let client = ClientConfig::builder(Arc::new(TrustAny(alloc::vec![ec_cert, ed_cert])))
+        .protocol_versions(versions)
+        .signature_schemes(client)
+        .build()
+        .expect("client config");
+    let pair = super::Pair {
+        client: Arc::new(client),
+        server: Arc::new(ServerConfig::builder(set).build().expect("server config")),
+        client_log: Arc::default(),
+        server_log: Arc::default(),
+    };
+    let (mut client, mut server, _) = connect(pair, 920);
+    pump(&mut client, &mut server).expect("handshake");
+    server.signature_scheme().expect("signed")
+}
+
+#[test]
+fn the_client_s_scheme_order_picks_among_a_server_s_certificates() {
+    use crate::ProtocolVersion::{Tls12, Tls13};
+    use SignatureScheme::{EcdsaSecp256r1Sha256 as Ec, Ed25519 as Ed};
+    for versions in [&[Tls13][..], &[Tls12]] {
+        for ed25519_first in [false, true] {
+            assert_eq!(signed_with(versions, ed25519_first, &[Ed, Ec]), Ed);
+            assert_eq!(signed_with(versions, ed25519_first, &[Ec, Ed]), Ec);
+            assert_eq!(signed_with(versions, ed25519_first, &[Ed]), Ed);
+        }
+    }
+}

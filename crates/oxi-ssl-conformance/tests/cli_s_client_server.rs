@@ -3148,6 +3148,61 @@ fn record_lines() -> Vec<u8> {
     data
 }
 
+/// `-dcert` and `-dkey`: a second certificate beside `-cert`, which the
+/// client's signature algorithms choose between, in their order, whichever
+/// of the two comes first, in both versions; and `-dcert_chain`.
+#[test]
+fn second_certificate() {
+    let mut cases = Vec::new();
+    let ec = "ecdsa_secp256r1_sha256";
+    for version in ["-tls1_3", "-tls1_2"] {
+        for (first, second) in [(ec, "ed25519"), ("ed25519", ec)] {
+            for (name, sigalgs) in [
+                ("default", &[][..]),
+                (
+                    "ed25519-first",
+                    &["-sigalgs", "ed25519:ecdsa_secp256r1_sha256"],
+                ),
+                (
+                    "ecdsa-first",
+                    &["-sigalgs", "ecdsa_secp256r1_sha256:ed25519"],
+                ),
+            ] {
+                let mut server = identity(first);
+                server.extend(strings(&["-brief", version, "-dcert"]));
+                server.extend([
+                    fixture(&format!("self/{second}.pem")),
+                    "-dkey".into(),
+                    fixture(&format!("self/{second}.key")),
+                ]);
+                let mut client = strings(&["-brief"]);
+                client.extend(strings(sigalgs));
+                cases.push(Case::new(
+                    &format!("dcert/{first}-then-{second}-{name}{version}"),
+                    server,
+                    client,
+                    PING,
+                ));
+            }
+        }
+    }
+    // A chain for the second certificate, which the client verifies.
+    let mut server = identity("ed25519");
+    server.extend(strings(&["-brief", "-tls1_3", "-dcert"]));
+    server.extend([
+        fixture("chain/leaf.pem"),
+        "-dkey".into(),
+        fixture("chain/leaf.key"),
+        "-dcert_chain".into(),
+        fixture("chain/intermediate.pem"),
+    ]);
+    let mut client = strings(&["-brief", "-sigalgs", "mldsa44"]);
+    client.extend(strings(&["-verify_return_error", "-CAfile"]));
+    client.push(fixture("chain/root.pem"));
+    cases.push(Case::new("dcert/chain", server, client, PING));
+    matrix("second_certificate", &cases);
+}
+
 /// `-servername` with a second certificate, and `-servername_fatal`: a
 /// client that names another server is served the first certificate,
 /// after a warning `unrecognized_name` in TLS 1.2 (none in TLS 1.3), or

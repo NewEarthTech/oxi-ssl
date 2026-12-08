@@ -60,7 +60,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 92] = [
+const HEAD: [Entry; 98] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -142,6 +142,36 @@ const HEAD: [Entry; 92] = [
         "-Private Key file to use for servername if not in -cert2",
     ),
     Entry::opt("keyform", Value::Format, "Key format (DER/PEM)"),
+    Entry::opt(
+        "dcert",
+        Value::InFile,
+        "Second server certificate file to use (usually for DSA)",
+    ),
+    Entry::opt(
+        "dcertform",
+        Value::PemDer,
+        "Second server certificate file format (PEM/DER/P12); has no effect",
+    ),
+    Entry::opt(
+        "dcert_chain",
+        Value::InFile,
+        "second server certificate chain file in PEM format",
+    ),
+    Entry::opt(
+        "dkey",
+        Value::InFile,
+        "Second private key file to use (usually for DSA)",
+    ),
+    Entry::opt(
+        "dkeyform",
+        Value::Format,
+        "Second key file format (DER/PEM)",
+    ),
+    Entry::opt(
+        "dpass",
+        Value::Str,
+        "Second private key and cert file pass phrase source",
+    ),
     Entry::opt(
         "pass",
         Value::Str,
@@ -336,7 +366,7 @@ const HEAD: [Entry; 92] = [
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 117] = join(&[&HEAD, &VALIDATION]);
+const ENTRIES: [Entry; 123] = join(&[&HEAD, &VALIDATION]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,6 +386,14 @@ struct Request<'a> {
     cert_chain: Option<&'a [u8]>,
     keyform: Option<FileFormat>,
     pass: Option<&'a [u8]>,
+    /// `-dcert`, `-dkey`, `-dcert_chain`, `-dkeyform` and `-dpass`: a
+    /// second certificate beside the first, which the client's schemes
+    /// choose between.
+    dcert: Option<&'a [u8]>,
+    dkey: Option<&'a [u8]>,
+    dcert_chain: Option<&'a [u8]>,
+    dkeyform: Option<FileFormat>,
+    dpass: Option<&'a [u8]>,
     nocert: bool,
     servername: Option<&'a [u8]>,
     /// `-servername_fatal`: refuse an unknown name, where the oracle
@@ -464,6 +502,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         cert_chain: None,
         keyform: None,
         pass: None,
+        dcert: None,
+        dkey: None,
+        dcert_chain: None,
+        dkeyform: None,
+        dpass: None,
         nocert: false,
         servername: None,
         servername_fatal: false,
@@ -551,6 +594,11 @@ fn option<'a>(
         "cert_chain" => request.cert_chain = Some(value),
         "keyform" => request.keyform = FileFormat::parse(value).ok(),
         "pass" => request.pass = Some(value),
+        "dcert" => request.dcert = Some(value),
+        "dkey" => request.dkey = Some(value),
+        "dcert_chain" => request.dcert_chain = Some(value),
+        "dkeyform" => request.dkeyform = FileFormat::parse(value).ok(),
+        "dpass" => request.dpass = Some(value),
         "nocert" => request.nocert = true,
         "servername" => request.servername = Some(value),
         "servername_fatal" => request.servername_fatal = true,
@@ -650,11 +698,12 @@ impl AntiReplay for NoAntiReplay {
 
 /// A certified key from a key file and a certificate file, named in the
 /// messages with `prefix`: "server certificate" or "second server
-/// certificate". The key goes straight into the certified key, which
-/// wipes it, and never through a collection whose buffer would be freed
-/// with a copy in it.
+/// certificate", and the key `prefix` and "private key", but for
+/// `-dcert`'s, which the oracle calls "second certificate private key".
+/// The key goes straight into the certified key, which wipes it, and never
+/// through a collection whose buffer would be freed with a copy in it.
 fn identity(
-    key: &[u8],
+    (key, key_name): (&[u8], &str),
     cert: &[u8],
     chain_file: Option<&[u8]>,
     prefix: &str,
@@ -669,7 +718,7 @@ fn identity(
         passphrase,
     };
     let private = source
-        .private_key_as(&format!("{prefix} private key"), &KeyCodecs::default(), io)
+        .private_key_as(key_name, &KeyCodecs::default(), io)
         .map_err(|_| Stop(1))?;
     let bytes = read_file(&store_path(cert), cert, prefix, io)?;
     let Some(leaf) = certificates(&bytes).into_iter().next() else {
@@ -723,13 +772,21 @@ fn prepare(
         }
         None => None,
     };
+    let dpassphrase = match request.dpass {
+        Some(source) => {
+            pass::fetch("s_server", Some(source), None, pass::PASSWORD_FAILURE, io)
+                .map_err(|_| Stop(1))?
+                .input
+        }
+        None => None,
+    };
     let passphrase_bytes = passphrase.as_deref().map(Vec::as_slice);
-    let mut certified = Vec::with_capacity(1);
+    let mut certified = Vec::with_capacity(2);
     if !request.nocert {
         let cert = request.cert.unwrap_or(b"server.pem");
         let key = request.key.unwrap_or(cert);
         certified.push(identity(
-            key,
+            (key, "server certificate private key"),
             cert,
             request.cert_chain,
             "server certificate",
@@ -738,12 +795,25 @@ fn prepare(
             io,
         )?);
     }
+    if let Some(cert) = request.dcert {
+        let key = request.dkey.unwrap_or(cert);
+        certified.push(identity(
+            (key, "second certificate private key"),
+            cert,
+            request.dcert_chain,
+            "second server certificate",
+            request.dkeyform,
+            dpassphrase.as_deref().map(Vec::as_slice),
+            io,
+        )?);
+    }
+    drop(dpassphrase);
     let mut second = None;
     if request.servername.is_some() {
         let cert = request.cert2.unwrap_or(b"server2.pem");
         let key = request.key2.unwrap_or(cert);
         second = Some(identity(
-            key,
+            (key, "second server certificate private key"),
             cert,
             None,
             "second server certificate",
