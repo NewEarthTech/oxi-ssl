@@ -121,7 +121,9 @@ pub fn groups(value: &[u8]) -> Option<Groups> {
             let share = word.contains('*');
             let name: String = word.chars().filter(|c| *c != '?' && *c != '*').collect();
             match group_named(&name) {
-                Some(group) if !tuple.contains(&group) && !tuples.iter().flatten().any(|g| *g == group) => {
+                Some(group)
+                    if !tuple.contains(&group) && !tuples.iter().flatten().any(|g| *g == group) =>
+                {
                     tuple.push(group);
                     if share {
                         key_shares.push(group);

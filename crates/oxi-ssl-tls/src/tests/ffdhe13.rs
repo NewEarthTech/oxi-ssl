@@ -152,7 +152,11 @@ fn a_server_picks_by_tuple_then_by_the_clients_order_as_openssl_does() {
         (&[Ffdhe4096], &[Ffdhe4096], None),
         // An FFDHE share loses to a stronger tuple the client lists.
         (&[Ffdhe2048, X25519], &[Ffdhe2048], Some((X25519, retry))),
-        (&[Ffdhe2048, Secp521r1], &[Ffdhe2048], Some((Secp521r1, retry))),
+        (
+            &[Ffdhe2048, Secp521r1],
+            &[Ffdhe2048],
+            Some((Secp521r1, retry)),
+        ),
         (
             &[Ffdhe2048, SecP256r1MlKem768],
             &[Ffdhe2048],
@@ -170,10 +174,18 @@ fn a_server_picks_by_tuple_then_by_the_clients_order_as_openssl_does() {
             &[Ffdhe3072],
             Some((Ffdhe3072, !retry)),
         ),
-        (&[Secp256r1, X25519], &[Secp256r1], Some((Secp256r1, !retry))),
+        (
+            &[Secp256r1, X25519],
+            &[Secp256r1],
+            Some((Secp256r1, !retry)),
+        ),
         (&[Secp521r1, X448], &[Secp521r1], Some((Secp521r1, !retry))),
         // The share wins over a group the client lists before it there.
-        (&[X25519, Secp256r1], &[Secp256r1], Some((Secp256r1, !retry))),
+        (
+            &[X25519, Secp256r1],
+            &[Secp256r1],
+            Some((Secp256r1, !retry)),
+        ),
         (
             &[Ffdhe2048, Ffdhe3072],
             &[Ffdhe3072],
@@ -256,7 +268,9 @@ fn a_client_that_refuses_the_servers_share_still_names_its_group() {
         |s| s.groups(&[Ffdhe2048]),
     );
     let (mut client, mut server, _) = connect(pair, 650);
-    server.receive(&client.take_output(), NOW).expect("a ServerHello");
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("a ServerHello");
     let mut flight = server.take_output();
     // The ServerHello's share ends its first record: make its Y = 1.
     let end = 5 + usize::from(u16::from_be_bytes([flight[3], flight[4]]));

@@ -137,9 +137,7 @@ fn expected_groups(oracle: &str) -> String {
     let kept: Vec<&str> = oracle
         .trim_end()
         .split(':')
-        .filter(|group| {
-            !group.starts_with("brainpool") && !group.starts_with("curveSM2")
-        })
+        .filter(|group| !group.starts_with("brainpool") && !group.starts_with("curveSM2"))
         .collect();
     format!("{}\n", kept.join(":"))
 }

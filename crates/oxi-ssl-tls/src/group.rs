@@ -837,11 +837,7 @@ mod tests {
 
     #[test]
     fn tier_3_and_4_groups_are_named_but_not_supported() {
-        for name in [
-            "brainpoolP256r1tls13",
-            "curveSM2",
-            "curveSM2MLKEM768",
-        ] {
+        for name in ["brainpoolP256r1tls13", "curveSM2", "curveSM2MLKEM768"] {
             let group = NamedGroup::from_name(name).expect(name);
             assert!(!group.is_supported(), "{name}");
             let mut rng = TestRng::new(0);

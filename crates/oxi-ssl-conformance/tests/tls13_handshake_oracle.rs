@@ -645,8 +645,7 @@ fn hello_retry_requests_both_roles() {
         let args = www(None, "ffdhe2048", identity());
         let run = as_client(oracle, &dir, "hrr-ffdhe2048", args, config, get_page);
         assert!(run.retried && run.group == Some(NamedGroup::Ffdhe2048));
-        let config =
-            server_config(self_certified(MATRIX_SCHEME)).groups(&[NamedGroup::Ffdhe3072]);
+        let config = server_config(self_certified(MATRIX_SCHEME)).groups(&[NamedGroup::Ffdhe3072]);
         let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
         args.extend(strings(&["-groups", "x25519:ffdhe3072"]));
         let run = as_server(
@@ -725,8 +724,7 @@ fn ffdhe_among_other_groups_both_roles() {
             let run = as_client(oracle, &dir, &tag, args, config, get_page);
             assert_eq!((run.group, run.retried), (Some(group), retried), "{tag}");
         }
-        for (at, (server, set, client, group, retried)) in as_server_cases.into_iter().enumerate()
-        {
+        for (at, (server, set, client, group, retried)) in as_server_cases.into_iter().enumerate() {
             let tag = format!("ffdhe-mixed-server-{at}");
             let config = set(server_config(self_certified(MATRIX_SCHEME)));
             let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));

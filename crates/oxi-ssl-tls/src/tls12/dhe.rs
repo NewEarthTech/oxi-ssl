@@ -63,11 +63,7 @@ pub(crate) const fn is_ffdhe_code(code: u16) -> bool {
 /// [`Error::InsufficientSecurity`] for parameters of any other group (RFC
 /// 7919 §3), and [`Error::IllegalParameter`] for an FFDHE group the client
 /// did not offer, which RFC 7919 §4 forbids a server to pick.
-pub(crate) fn server_group(
-    p: &[u8],
-    g: &[u8],
-    offered: &[NamedGroup],
-) -> Result<dh::Group, Error> {
+pub(crate) fn server_group(p: &[u8], g: &[u8], offered: &[NamedGroup]) -> Result<dh::Group, Error> {
     let group = dh::Params::new(p, g, None)
         .ok()
         .and_then(|params| params.group())

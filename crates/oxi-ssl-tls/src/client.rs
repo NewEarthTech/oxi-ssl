@@ -426,9 +426,7 @@ fn encode_client_hello(
         });
     let ffdhe = config.lists_ffdhe();
     let groups = config.groups().iter().copied().filter(|&group| {
-        tls13
-            || (ecc && tls12::client::is_tls12_group(group))
-            || (ffdhe && group.ffdhe().is_some())
+        tls13 || (ecc && tls12::client::is_tls12_group(group)) || (ffdhe && group.ffdhe().is_some())
     });
     let listed = groups.clone().next().is_some();
     let schemes = config

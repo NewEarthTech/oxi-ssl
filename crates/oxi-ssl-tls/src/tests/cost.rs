@@ -491,5 +491,9 @@ fn an_ffdhe_client_hello_costs_a_server_one_key_and_one_agreement() {
     let second = client.take_output();
     exponentiations::take();
     server.receive(&second, NOW).expect("a ServerHello");
-    assert_eq!(exponentiations::take(), (2, 2 * 1024), "the second ClientHello");
+    assert_eq!(
+        exponentiations::take(),
+        (2, 2 * 1024),
+        "the second ClientHello"
+    );
 }

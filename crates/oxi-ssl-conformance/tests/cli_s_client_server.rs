@@ -1912,7 +1912,11 @@ fn every_tls13_group_and_suite() {
         ("ffdhe-server-default-client", "ffdhe2048", ""),
         ("one-tuple", "x25519:ffdhe2048", "ffdhe2048:x25519"),
         ("two-tuples", "x25519/ffdhe2048", "ffdhe2048:x25519"),
-        ("client-order-in-a-tuple", "ffdhe2048:ffdhe3072", "*ffdhe3072:*ffdhe2048"),
+        (
+            "client-order-in-a-tuple",
+            "ffdhe2048:ffdhe3072",
+            "*ffdhe3072:*ffdhe2048",
+        ),
         ("ffdhe4096-to-default", "", "ffdhe4096"),
     ] {
         let mut server = identity("mldsa65");
