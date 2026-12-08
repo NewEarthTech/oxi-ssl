@@ -22,6 +22,12 @@
 # on the result of CBC's constant-time padding check, which decryption
 # reveals by failing.
 #
+# Triple-DES key wrap (RFC 3217) runs in two out-of-line cores, des3_wrap
+# and des3_unwrap, over the cipher and the buffer that holds the key and
+# its checksum; both are named. The checksum's SHA-1 is the caller's,
+# behind a function pointer. release_if branches on the result of the
+# constant-time checksum comparison, which the unwrap reveals by failing.
+#
 # ARIA-GCM and ARIA-CCM are their own instantiations of the generic AEAD
 # code, so they are rooted here as symm-aes-gcm.scan and
 # symm-aes-modes.scan root the AES ones: seal and open through the Aead
@@ -48,6 +54,8 @@ root NtB5_7Aria19214decrypt_blocks:blocks.0
 root NtB5_7Aria2563new:key
 root NtB5_7Aria25614encrypt_blocks:blocks.0
 root NtB5_7Aria25614decrypt_blocks:blocks.0
+root 8des_wrap9des3_wrap:cipher,s.0
+root 8des_wrap11des3_unwrap:cipher,work.0
 root 3cbc21cbc_encrypt_blocks_64:cipher.0,chain,blocks.0
 root 3cbc21cbc_decrypt_blocks_64:cipher.0,chain,blocks.0
 root 3cbc21cbc_encrypt_update_64:#3

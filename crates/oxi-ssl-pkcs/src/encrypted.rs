@@ -1107,9 +1107,16 @@ fn run<const N: usize, C: BlockCipher<N>>(
         return;
     };
     if ecb {
-        match direction {
-            Direction::Decrypt => cipher.decrypt_blocks(blocks),
-            Direction::Encrypt => cipher.encrypt_blocks(blocks),
+        // ECB runs each block alone and takes no IV: each block is a
+        // one-block CBC message under a zero IV, through the CBC core the
+        // constant-time scans root.
+        for block in blocks.iter_mut() {
+            let mut chain = [0u8; N];
+            let block = core::slice::from_mut(block);
+            match direction {
+                Direction::Decrypt => cbc_decrypt_in_place(cipher, &mut chain, block),
+                Direction::Encrypt => cbc_encrypt_in_place(cipher, &mut chain, block),
+            }
         }
         return;
     }
