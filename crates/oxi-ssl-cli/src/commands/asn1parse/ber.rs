@@ -672,6 +672,15 @@ mod tests {
             Some((4, 1, 11))
         );
         assert_eq!(read(&[0x1f, 0x80, 0x80, 0x01, 0x01, 0x00]), Some((1, 1, 5)));
+        assert_eq!(
+            read(&[0x9f, 0x84, 0xcc, 0xd8, 0x85, 0x52, 0x00]),
+            Some((1_234_567_890, 0, 7))
+        );
+        assert_eq!(
+            read(&[0x9f, 0x87, 0xff, 0xff, 0xff, 0x7f, 0x00]),
+            Some((i32::MAX as u32, 0, 7))
+        );
+        assert_eq!(read(&[0x9f, 0x88, 0x80, 0x80, 0x80, 0x00, 0x00]), None);
         for broken in [
             &[0x04, 0x80][..],
             &[0x04, 0x80, 0, 0],
@@ -786,6 +795,20 @@ mod tests {
             Dig::Bytes(vec![0x9f, 0x22, 0x01, 0x41])
         );
         assert_eq!(dig(&[0x1f, 0x22, 0x01, 0x41]), Dig::Bytes(vec![0x41]));
+        assert_eq!(dig(&[0x26, 0x03, 0x06, 0x01, 0x2a]), Dig::Broken);
+        // A nested indefinite segment ends with its own two zero octets,
+        // and an element with tag 0 but a length does not end anything:
+        // both as the oracle's -strparse -out wrote them.
+        assert_eq!(
+            dig(&[
+                0x24, 0x80, 0x24, 0x80, 0x04, 0x01, 0x61, 0x00, 0x00, 0x04, 0x01, 0x62, 0x00, 0x00
+            ]),
+            Dig::Bytes(b"ab".to_vec())
+        );
+        assert_eq!(
+            dig(&[0x30, 0x80, 0x00, 0x01, 0xff, 0x00, 0x00]),
+            Dig::Bytes(vec![0x30, 0x80, 0x00, 0x01, 0xff, 0x00, 0x00])
+        );
     }
 
     #[test]

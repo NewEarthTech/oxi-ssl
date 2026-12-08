@@ -16,7 +16,7 @@
 
 mod crypt;
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 
 use oxi_ssl::rand::{Rng, SystemRng};
 use zeroize::Zeroizing;
@@ -108,7 +108,8 @@ fn hash_all(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Resu
     let request =
         parse(args, random).map_err(|error| usage_error(SPEC.command, &SPEC, &error, io))?;
     random.load(io)?;
-    let reader: Box<dyn BufRead + '_> = match request.source {
+    let mut file;
+    let reader: &mut dyn Read = match request.source {
         Source::Arguments(ref passwords) => {
             for password in passwords {
                 let password = cut(Zeroizing::new(password.to_vec()), request.quiet, io.stderr);
@@ -125,10 +126,13 @@ fn hash_all(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Resu
             return Ok(0);
         }
         Source::File(path) => match open_input(Some(path), io).map_err(|_| 1u8)? {
-            Input::File(file) => Box::new(BufReader::new(file)),
-            Input::Stdin { .. } => Box::new(BufReader::new(&mut io.stdin)),
+            Input::File(opened) => {
+                file = opened;
+                &mut file
+            }
+            Input::Stdin { .. } => &mut io.stdin,
         },
-        Source::Stdin => Box::new(BufReader::new(&mut io.stdin)),
+        Source::Stdin => &mut io.stdin,
     };
     let mut lines = Lines::new(reader);
     while let Some(password) = lines.next_password() {
@@ -280,16 +284,28 @@ fn random_salt(len: usize) -> Result<Vec<u8>, ()> {
 }
 
 /// The passwords of a file or of stdin, one a line, read as the oracle
-/// reads them; see the module's notes.
+/// reads them; see the module's notes. What is read waits in a wiped
+/// buffer, so no copy of a password outlives the command.
 struct Lines<'a> {
-    reader: Box<dyn BufRead + 'a>,
+    reader: &'a mut dyn Read,
+    buffer: Zeroizing<[u8; READ_SIZE]>,
+    start: usize,
+    filled: usize,
+    end: bool,
     done: bool,
 }
 
+/// The bytes the password reader asks for at a time.
+const READ_SIZE: usize = 4096;
+
 impl<'a> Lines<'a> {
-    fn new(reader: Box<dyn BufRead + 'a>) -> Self {
+    fn new(reader: &'a mut dyn Read) -> Self {
         Self {
             reader,
+            buffer: Zeroizing::new([0; READ_SIZE]),
+            start: 0,
+            filled: 0,
+            end: false,
             done: false,
         }
     }
@@ -326,11 +342,39 @@ impl<'a> Lines<'a> {
     /// At most `max` bytes, ending at the first newline: what `fgets`
     /// reads. Empty at the end of the input or on a read error.
     fn piece(&mut self, max: usize) -> Zeroizing<Vec<u8>> {
-        let mut piece = Zeroizing::new(Vec::new());
-        let _ = (&mut self.reader)
-            .take(max as u64)
-            .read_until(b'\n', &mut piece);
+        let mut piece = Zeroizing::new(Vec::with_capacity(max));
+        while piece.len() < max {
+            if self.start == self.filled && !self.refill() {
+                break;
+            }
+            let Some(&byte) = self.buffer.get(self.start) else {
+                break;
+            };
+            self.start += 1;
+            piece.push(byte);
+            if byte == b'\n' {
+                break;
+            }
+        }
         piece
+    }
+
+    /// Reads more input over what the buffer held. False at the end of
+    /// the input or on a read error.
+    fn refill(&mut self) -> bool {
+        while !self.end {
+            match self.reader.read(&mut self.buffer[..]) {
+                Ok(0) => self.end = true,
+                Ok(read) => {
+                    self.start = 0;
+                    self.filled = read;
+                    return true;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => self.end = true,
+            }
+        }
+        false
     }
 }
 
@@ -348,8 +392,8 @@ mod tests {
     use super::Lines;
     use crate::commands::testing::run;
 
-    fn lines(input: &[u8]) -> Vec<Vec<u8>> {
-        let mut lines = Lines::new(Box::new(input));
+    fn lines(mut input: &[u8]) -> Vec<Vec<u8>> {
+        let mut lines = Lines::new(&mut input);
         std::iter::from_fn(|| lines.next_password().map(|line| line.to_vec())).collect()
     }
 
@@ -471,6 +515,36 @@ mod tests {
         assert!(salts.iter().all(
             |salt| salt.len() == 16 && salt.bytes().all(|byte| super::ALPHABET.contains(&byte))
         ));
+    }
+
+    #[test]
+    fn random_salts_draw_from_the_whole_alphabet() {
+        let drawn: Vec<u8> = (0..20)
+            .flat_map(|_| super::random_salt(16).unwrap_or_default())
+            .collect();
+        assert_eq!(drawn.len(), 320);
+        assert!(
+            drawn
+                .iter()
+                .any(|byte| super::ALPHABET[32..].contains(byte))
+        );
+        assert!(
+            drawn
+                .iter()
+                .any(|byte| super::ALPHABET[..32].contains(byte))
+        );
+    }
+
+    #[test]
+    fn stdin_and_in_each_name_the_source() {
+        assert_eq!(
+            run(&["passwd", "-stdin", "-salt", "ab"], b"a\n"),
+            (0, "$1$ab$NM4FR4Dl/CzoTSJTd3YJ3.\n".into(), String::new())
+        );
+        assert_eq!(
+            run(&["passwd", "-in", "-", "-salt", "ab"], b"a\n"),
+            (0, "$1$ab$NM4FR4Dl/CzoTSJTd3YJ3.\n".into(), String::new())
+        );
     }
 
     #[test]
