@@ -155,12 +155,23 @@ fn identity(seed: u8) -> Option<CertifiedKey> {
     CertifiedKey::new(vec![certificate], key).ok()
 }
 
+/// Every group the library runs, the five FFDHE groups among them.
+fn every_group() -> Vec<NamedGroup> {
+    NamedGroup::ALL
+        .iter()
+        .copied()
+        .filter(|group| group.is_supported())
+        .collect()
+}
+
 /// A client that offers every group but sends an X25519 share, keeps
-/// tickets, and offers 0-RTT data; and a server that asks for a client
-/// certificate, issues tickets under a fixed key, and takes 0-RTT data.
+/// tickets, and offers 0-RTT data; and a server that takes every group in
+/// one tuple, so the X25519 share serves, asks for a client certificate,
+/// issues tickets under a fixed key, and takes 0-RTT data.
 fn build() -> Option<Peers> {
     let verifier: Arc<dyn CertificateVerifier> = Arc::new(AcceptAll);
     let client = ClientConfig::builder(Arc::clone(&verifier))
+        .groups(&every_group())
         .key_shares(&[NamedGroup::X25519])
         .server_name("localhost")
         .alpn_protocols(&[b"h2", b"http/1.1"])
@@ -172,6 +183,7 @@ fn build() -> Option<Peers> {
         .build()
         .ok()?;
     let server = ServerConfig::builder(vec![identity(1)?])
+        .groups(&every_group())
         .alpn_protocols(&[b"http/1.1"])
         .client_auth(ClientAuth::Optional(verifier))
         .ticket_key(TicketKey::new([7; 16], &[9; 32]))
@@ -349,21 +361,26 @@ fn resumption(peers: &Peers) -> Option<Resumption> {
 }
 
 /// Servers that answer the client of mode 0 with a HelloRetryRequest: one
-/// that takes only P-256, so the client's X25519 share does not serve, and
-/// one that starts every handshake with a cookie, as `s_server
-/// -stateless` does.
-fn retry_servers() -> Option<[Connection; 2]> {
-    let p256 = ServerConfig::builder(vec![identity(1)?])
-        .groups(&[NamedGroup::Secp256r1])
-        .key_log(Arc::new(Secrets))
-        .build()
-        .ok()?;
+/// that takes only P-256 and one that takes only ffdhe2048, so the
+/// client's X25519 share does not serve and its second ClientHello and the
+/// ServerHello carry an EC or an FFDHE share, and one that starts every
+/// handshake with a cookie, as `s_server -stateless` does.
+fn retry_servers() -> Option<[Connection; 3]> {
+    let group = |group: NamedGroup| {
+        ServerConfig::builder(vec![identity(1)?])
+            .groups(&[group])
+            .key_log(Arc::new(Secrets))
+            .build()
+            .ok()
+    };
+    let p256 = group(NamedGroup::Secp256r1)?;
+    let ffdhe = group(NamedGroup::Ffdhe2048)?;
     let cookie = ServerConfig::builder(vec![identity(1)?])
         .hello_retry_cookie(true)
         .key_log(Arc::new(Secrets))
         .build()
         .ok()?;
-    Some([p256, cookie].map(|config| Connection::server(Arc::new(config), rng(1))))
+    Some([p256, ffdhe, cookie].map(|config| Connection::server(Arc::new(config), rng(1))))
 }
 
 /// Each HelloRetryRequest the client of mode 0 draws, alone and followed
@@ -621,7 +638,9 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
         seed(2, 31, AFTER_HANDSHAKE),
         seed(3, 31, &raw),
     ];
-    if !role_is_server {
+    if role_is_server {
+        seeds.extend(ffdhe_hello().map(|hello| seed(0, 31, &hello)));
+    } else {
         seeds.extend(
             retry_flights(peers)
                 .iter()
@@ -655,6 +674,18 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
     seeds
 }
 
+/// The first ClientHello of a client that shares ffdhe2048 alone, which
+/// the server of mode 0 answers with an FFDHE share of its own.
+fn ffdhe_hello() -> Option<Vec<u8>> {
+    let config = ClientConfig::builder(Arc::new(AcceptAll))
+        .groups(&[NamedGroup::Ffdhe2048])
+        .key_shares(&[NamedGroup::Ffdhe2048])
+        .build()
+        .ok()?;
+    let mut client = Connection::client(Arc::new(config), rng(5), NOW).ok()?;
+    Some(client.take_output())
+}
+
 pub(crate) fn server_seeds() -> Vec<Vec<u8>> {
     seeds(true)
 }
@@ -666,15 +697,24 @@ pub(crate) fn client_seeds() -> Vec<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Exchange, NOW, Resumption, client, exchange, open, peers, resumption, retry_flights, seal,
-        secret, split_protected,
+        Exchange, NOW, NamedGroup, Resumption, client, exchange, ffdhe_hello, open, peers,
+        resumption, retry_flights, seal, secret, server, split_protected,
     };
+
+    #[test]
+    fn the_ffdhe_hello_draws_an_ffdhe_share_from_the_server() {
+        let peers = peers().expect("peers");
+        let mut server = server(peers, 1);
+        let hello = ffdhe_hello().expect("a ClientHello");
+        server.receive(&hello, NOW).expect("a ServerHello");
+        assert_eq!(server.group(), Some(NamedGroup::Ffdhe2048));
+    }
 
     #[test]
     fn the_retry_seeds_take_the_client_past_a_hello_retry_request() {
         let peers = peers().expect("peers");
         let flights = retry_flights(peers);
-        assert_eq!(flights.len(), 4, "a HelloRetryRequest from each server");
+        assert_eq!(flights.len(), 6, "a HelloRetryRequest from each server");
         for flight in flights {
             let mut client = client(peers, 2).expect("client");
             let _ = client.take_output();
