@@ -10622,6 +10622,7 @@
     "list-cipher-aria-192-ccm",
     "list-cipher-camellia-128-cbc-cts",
     "list-cipher-chacha20-poly1305",
-    "list-tls1-2-alone"
+    "list-tls1-2-alone",
+    "ocsp-md5-certid"
   ]
 }

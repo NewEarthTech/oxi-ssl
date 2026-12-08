@@ -12317,6 +12317,10 @@
       "digest": "b9675c54380554e36de3840e0b84c3d16df1eb50f98cb2a12ef7f5387fddc1ce",
       "wild": []
     },
+    "ocsp-md5-certid": {
+      "digest": "78596814f872f58b0ed2191f5d70de2d114444e5fa93dbd6e8bc23dcc2db4889",
+      "wild": []
+    },
     "ocsp-refuse-cafile-missing": {
       "digest": "e188d7bcefd47d2cc5cc96cd3ac27e535cb7b7b3fa2d8212673b8ac0b342843b",
       "wild": []
