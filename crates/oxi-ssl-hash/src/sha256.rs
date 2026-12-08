@@ -227,6 +227,32 @@ fn schedule<const L: usize>(blocks: &[[u8; 64]; L], wk: &mut [[u32; L]; 64]) {
     }
 }
 
+/// Sigma_0 of SHA-256 (FIPS 180-4 section 4.1.2), ROTR^2 ^ ROTR^13 ^
+/// ROTR^22. See [`big_sigma1`] for the two forms.
+#[inline(always)]
+fn big_sigma0(a: u32) -> u32 {
+    if cfg!(target_feature = "bmi2") {
+        a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)
+    } else {
+        ((a.rotate_right(9) ^ a).rotate_right(11) ^ a).rotate_right(2)
+    }
+}
+
+/// Sigma_1 of SHA-256 (FIPS 180-4 section 4.1.2), ROTR^6 ^ ROTR^11 ^
+/// ROTR^25. Without BMI2, x86-64 rotates a register in place, so each
+/// rotation of the same word costs a copy, and nesting them as
+/// ROTR^6(ROTR^5(ROTR^14(e) ^ e) ^ e) takes two copies fewer. With BMI2's
+/// `rorx` the side-by-side rotations cost no copy either and are two steps
+/// shorter on the round's critical path.
+#[inline(always)]
+fn big_sigma1(e: u32) -> u32 {
+    if cfg!(target_feature = "bmi2") {
+        e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25)
+    } else {
+        ((e.rotate_right(14) ^ e).rotate_right(5) ^ e).rotate_right(6)
+    }
+}
+
 /// sigma_0 of SHA-256's message schedule (FIPS 180-4 section 4.1.2).
 fn small_sigma0(x: u32) -> u32 {
     x.rotate_right(7) ^ x.rotate_right(18) ^ (x >> 3)
@@ -241,9 +267,7 @@ fn small_sigma1(x: u32) -> u32 {
 /// chaining value's update of step 4, where `kw(t)` is W_t + K_t and is
 /// called once per round, in order.
 ///
-/// Sigma_1(e) = ROTR^6(e) ^ ROTR^11(e) ^ ROTR^25(e) is computed as
-/// ROTR^6(ROTR^5(ROTR^14(e) ^ e) ^ e), and Sigma_0 the same way, which takes
-/// two copies of the word fewer on x86-64 without BMI2. Maj is ((a ^ b) &
+/// Sigma is [`big_sigma0`] and [`big_sigma1`]. Maj is ((a ^ b) &
 /// (b ^ c)) ^ b, the same value on every input as section 4.1.2's form, and
 /// the next round's b ^ c is this round's a ^ b.
 #[inline(always)]
@@ -254,13 +278,13 @@ fn rounds(state: &mut [u32; 8], mut kw: impl FnMut(usize) -> u32) {
     // bring them back.
     macro_rules! round {
         ($t:expr, $a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident) => {{
-            let big_s1 = (($e.rotate_right(14) ^ $e).rotate_right(5) ^ $e).rotate_right(6);
+            let big_s1 = big_sigma1($e);
             let ch = (($f ^ $g) & $e) ^ $g;
             let t1 = $h
                 .wrapping_add(kw($t))
                 .wrapping_add(ch)
                 .wrapping_add(big_s1);
-            let big_s0 = (($a.rotate_right(9) ^ $a).rotate_right(11) ^ $a).rotate_right(2);
+            let big_s0 = big_sigma0($a);
             let maj = (($a ^ $b) & ($b ^ $c)) ^ $b;
             $d = $d.wrapping_add(t1);
             $h = t1.wrapping_add(big_s0).wrapping_add(maj);

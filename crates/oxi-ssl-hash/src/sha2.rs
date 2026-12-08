@@ -254,29 +254,29 @@ impl State512 {
 /// The stack [`compress256`] uses below it for blocks it compresses one at a
 /// time, in 64-bit words: one and a half times the 376 bytes a release build
 /// on x86-64 reaches (return addresses, saved registers, frames, and the red
-/// zone below them), and the 356 of an x86-64-v3 build.
+/// zone below them), and the 372 of an x86-64-v3 build.
 const COMPRESS256_STACK_WORDS: usize = 71;
 
 /// The stack [`compress256`] uses below it when it schedules
 /// [`sha256::LANES`] blocks at once, in 64-bit words: one and a half times
 /// the 1,928 bytes a release build on x86-64 reaches with four lanes, and
-/// the 4,476 bytes an x86-64-v3 build reaches with eight.
+/// the 4,492 bytes an x86-64-v3 build reaches with eight.
 const LANES256_STACK_WORDS: usize = if cfg!(target_feature = "avx2") {
-    840
+    843
 } else {
     362
 };
 
 /// The stack [`compress512`] uses below it for blocks it compresses one at a
-/// time, in 64-bit words: one and a half times the 448 bytes an x86-64-v3
+/// time, in 64-bit words: one and a half times the 472 bytes an x86-64-v3
 /// release build reaches, and the 432 of the default build.
-const COMPRESS512_STACK_WORDS: usize = 84;
+const COMPRESS512_STACK_WORDS: usize = 89;
 
 /// The stack [`compress512`] uses below it when it schedules [`LANES512`]
-/// blocks at once, in 64-bit words: one and a half times the 4,568 bytes an
+/// blocks at once, in 64-bit words: one and a half times the 4,592 bytes an
 /// x86-64-v3 build reaches with four lanes. Builds without AVX2 never take
 /// that path.
-const LANES512_STACK_WORDS: usize = 857;
+const LANES512_STACK_WORDS: usize = 861;
 
 /// The SHA-256 blocks of one message, in order, through [`sha256`]: under a
 /// stack wipe, which clears the working variables and schedule words the
@@ -400,6 +400,32 @@ fn schedule512<const L: usize>(blocks: &[[u8; 128]; L], wk: &mut [[u64; L]; 80])
     }
 }
 
+/// Sigma_0 of SHA-512 (FIPS 180-4 section 4.1.3), ROTR^28 ^ ROTR^34 ^
+/// ROTR^39. See [`big_sigma1`] for the two forms.
+#[inline(always)]
+fn big_sigma0(a: u64) -> u64 {
+    if cfg!(target_feature = "bmi2") {
+        a.rotate_right(28) ^ a.rotate_right(34) ^ a.rotate_right(39)
+    } else {
+        ((a.rotate_right(5) ^ a).rotate_right(6) ^ a).rotate_right(28)
+    }
+}
+
+/// Sigma_1 of SHA-512 (FIPS 180-4 section 4.1.3), ROTR^14 ^ ROTR^18 ^
+/// ROTR^41. Without BMI2, x86-64 rotates a register in place, so each
+/// rotation of the same word costs a copy, and nesting them as
+/// ROTR^14(ROTR^4(ROTR^23(e) ^ e) ^ e) takes two copies fewer. With BMI2's
+/// `rorx` the side-by-side rotations cost no copy either and are two steps
+/// shorter on the round's critical path.
+#[inline(always)]
+fn big_sigma1(e: u64) -> u64 {
+    if cfg!(target_feature = "bmi2") {
+        e.rotate_right(14) ^ e.rotate_right(18) ^ e.rotate_right(41)
+    } else {
+        ((e.rotate_right(23) ^ e).rotate_right(4) ^ e).rotate_right(14)
+    }
+}
+
 /// sigma_0 of SHA-512's message schedule (FIPS 180-4 section 4.1.3).
 fn small_sigma0(x: u64) -> u64 {
     x.rotate_right(1) ^ x.rotate_right(8) ^ (x >> 7)
@@ -414,9 +440,7 @@ fn small_sigma1(x: u64) -> u64 {
 /// chaining value's update of step 4, where `kw(t)` is W_t + K_t and is
 /// called once per round, in order.
 ///
-/// Sigma_1(e) = ROTR^14(e) ^ ROTR^18(e) ^ ROTR^41(e) is computed as
-/// ROTR^14(ROTR^4(ROTR^23(e) ^ e) ^ e), and Sigma_0 the same way, which
-/// takes two copies of the word fewer on x86-64 without BMI2. Maj is
+/// Sigma is [`big_sigma0`] and [`big_sigma1`]. Maj is
 /// ((a ^ b) & (b ^ c)) ^ b, the same value on every input as section 4.1.3's
 /// form, and the next round's b ^ c is this round's a ^ b.
 #[inline(always)]
@@ -427,13 +451,13 @@ fn rounds512(h: &mut [u64; 8], mut kw: impl FnMut(usize) -> u64) {
     // bring them back.
     macro_rules! round {
         ($t:expr, $a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident) => {{
-            let big_s1 = (($e.rotate_right(23) ^ $e).rotate_right(4) ^ $e).rotate_right(14);
+            let big_s1 = big_sigma1($e);
             let ch = (($f ^ $g) & $e) ^ $g;
             let t1 = $h
                 .wrapping_add(kw($t))
                 .wrapping_add(ch)
                 .wrapping_add(big_s1);
-            let big_s0 = (($a.rotate_right(5) ^ $a).rotate_right(6) ^ $a).rotate_right(28);
+            let big_s0 = big_sigma0($a);
             let maj = (($a ^ $b) & ($b ^ $c)) ^ $b;
             $d = $d.wrapping_add(t1);
             $h = t1.wrapping_add(big_s0).wrapping_add(maj);
