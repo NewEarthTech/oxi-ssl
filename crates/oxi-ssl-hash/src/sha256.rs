@@ -149,6 +149,10 @@ pub(crate) const LANES: usize = if !cfg!(target_arch = "x86_64") {
     4
 };
 
+/// Whether the rounds that read schedules computed ahead rotate Sigma's
+/// three ways side by side: where the build has BMI2 (see [`big_sigma1`]).
+const SIDE_BY_SIDE: bool = cfg!(target_feature = "bmi2");
+
 /// One block of one message: the chaining value `state` absorbs `block`
 /// (FIPS 180-4 section 6.2.2), with the message schedule run in place in the
 /// block's 16 words, in the round that reads it. A caller whose input is
@@ -159,7 +163,7 @@ pub(crate) fn compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
     for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {
         *word = u32::from_be_bytes(*bytes);
     }
-    rounds(state, |t| {
+    rounds::<false>(state, |t| {
         let j = t % 16;
         if t >= 16 {
             w[j] = w[j]
@@ -184,7 +188,7 @@ pub(crate) fn compress_blocks<const L: usize>(state: &mut [u32; 8], blocks: &[[u
     for group in groups {
         schedule(group, &mut wk);
         // Block `lane`'s rounds read its column of the schedules.
-        (0..L).for_each(|lane| rounds(state, |t| wk[t][lane]));
+        (0..L).for_each(|lane| rounds::<SIDE_BY_SIDE>(state, |t| wk[t][lane]));
     }
     for block in rest {
         compress_block(state, block);
@@ -230,8 +234,8 @@ fn schedule<const L: usize>(blocks: &[[u8; 64]; L], wk: &mut [[u32; L]; 64]) {
 /// Sigma_0 of SHA-256 (FIPS 180-4 section 4.1.2), ROTR^2 ^ ROTR^13 ^
 /// ROTR^22. See [`big_sigma1`] for the two forms.
 #[inline(always)]
-fn big_sigma0(a: u32) -> u32 {
-    if cfg!(target_feature = "bmi2") {
+fn big_sigma0<const SIDE_BY_SIDE: bool>(a: u32) -> u32 {
+    if SIDE_BY_SIDE {
         a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)
     } else {
         ((a.rotate_right(9) ^ a).rotate_right(11) ^ a).rotate_right(2)
@@ -239,14 +243,18 @@ fn big_sigma0(a: u32) -> u32 {
 }
 
 /// Sigma_1 of SHA-256 (FIPS 180-4 section 4.1.2), ROTR^6 ^ ROTR^11 ^
-/// ROTR^25. Without BMI2, x86-64 rotates a register in place, so each
+/// ROTR^25. The rotations side by side when `SIDE_BY_SIDE`, else
+/// nested. Without BMI2, x86-64 rotates a register in place, so each
 /// rotation of the same word costs a copy, and nesting them as
 /// ROTR^6(ROTR^5(ROTR^14(e) ^ e) ^ e) takes two copies fewer. With BMI2's
-/// `rorx` the side-by-side rotations cost no copy either and are two steps
-/// shorter on the round's critical path.
+/// `rorx` the side-by-side form costs no copy either and is two steps
+/// shorter on the round's critical path. That paid where the rounds read
+/// schedules computed ahead (1.15 to 1.17 times faster at 16 KiB in an
+/// x86-64-v3 build); where they compute the schedule themselves, one block
+/// at a time, the nested form still took 6% fewer instructions there.
 #[inline(always)]
-fn big_sigma1(e: u32) -> u32 {
-    if cfg!(target_feature = "bmi2") {
+fn big_sigma1<const SIDE_BY_SIDE: bool>(e: u32) -> u32 {
+    if SIDE_BY_SIDE {
         e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25)
     } else {
         ((e.rotate_right(14) ^ e).rotate_right(5) ^ e).rotate_right(6)
@@ -267,24 +275,24 @@ fn small_sigma1(x: u32) -> u32 {
 /// chaining value's update of step 4, where `kw(t)` is W_t + K_t and is
 /// called once per round, in order.
 ///
-/// Sigma is [`big_sigma0`] and [`big_sigma1`]. Maj is ((a ^ b) &
+/// Sigma is [`big_sigma0`] and [`big_sigma1`], in the form `SIDE_BY_SIDE` names. Maj is ((a ^ b) &
 /// (b ^ c)) ^ b, the same value on every input as section 4.1.2's form, and
 /// the next round's b ^ c is this round's a ^ b.
 #[inline(always)]
-fn rounds(state: &mut [u32; 8], mut kw: impl FnMut(usize) -> u32) {
+fn rounds<const SIDE_BY_SIDE: bool>(state: &mut [u32; 8], mut kw: impl FnMut(usize) -> u32) {
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
     // Round t, with the variables named in their roles for that round: the
     // eight rotate through the roles instead of moving, so eight rounds
     // bring them back.
     macro_rules! round {
         ($t:expr, $a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident) => {{
-            let big_s1 = big_sigma1($e);
+            let big_s1 = big_sigma1::<SIDE_BY_SIDE>($e);
             let ch = (($f ^ $g) & $e) ^ $g;
             let t1 = $h
                 .wrapping_add(kw($t))
                 .wrapping_add(ch)
                 .wrapping_add(big_s1);
-            let big_s0 = big_sigma0($a);
+            let big_s0 = big_sigma0::<SIDE_BY_SIDE>($a);
             let maj = (($a ^ $b) & ($b ^ $c)) ^ $b;
             $d = $d.wrapping_add(t1);
             $h = t1.wrapping_add(big_s0).wrapping_add(maj);
@@ -312,7 +320,7 @@ fn rounds(state: &mut [u32; 8], mut kw: impl FnMut(usize) -> u32) {
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{IV, compress, compress_block, compress_blocks};
+    use super::{IV, big_sigma0, big_sigma1, compress, compress_block, compress_blocks};
     use crate::{Digest, Sha256};
 
     /// `message` padded as FIPS 180-4 section 5.1.1 writes it, as words.
@@ -439,6 +447,18 @@ mod tests {
                 }
                 assert_ne!(out[odd], Sha256::digest(&base), "{L} lanes, {len} bytes");
             }
+        }
+    }
+
+    /// Sigma's side-by-side and nested forms agree, so the build that takes
+    /// one and the build that takes the other hash alike.
+    #[test]
+    fn both_forms_of_sigma_agree() {
+        let mut x = 0x0123_4567_u32;
+        for _ in 0..1000 {
+            x = x.wrapping_mul(0x9e37_79b9).rotate_left(7) ^ 0x5bd1_e995;
+            assert_eq!(big_sigma0::<true>(x), big_sigma0::<false>(x), "{x:#x}");
+            assert_eq!(big_sigma1::<true>(x), big_sigma1::<false>(x), "{x:#x}");
         }
     }
 
