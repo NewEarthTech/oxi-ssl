@@ -20,8 +20,8 @@ use core::fmt;
 use oxi_ssl_hash::{Md5, bytes_to_key};
 use oxi_ssl_symm::{
     Aes, Aes128, Aes192, Aes256, Aria, Aria128, Aria192, Aria256, BlockCipher, Camellia,
-    Camellia128, Camellia192, Camellia256, Cfb, Cfb1, Cfb8, ChaCha20, Ctr, CtsMode, DesEde,
-    DesEde3, Ofb, cbc_cts_decrypt, cbc_cts_encrypt, cbc_decrypt_in_place, cbc_encrypt_in_place,
+    Camellia128, Camellia192, Camellia256, Cfb, Cfb1, Cfb8, Ctr, CtsMode, DesEde, DesEde3, Ofb,
+    cbc_cts_decrypt, cbc_cts_encrypt, cbc_decrypt_in_place, cbc_encrypt_in_place, chacha20_xor,
 };
 use zeroize::Zeroizing;
 
@@ -438,11 +438,10 @@ fn open_cbc(
     (plaintext, padding)
 }
 
-/// [`open`] in the modes with no padding. Kept out of line; no scan
-/// starts here (`scripts/ct-plants.tsv`, K16): the modes' streams carry
-/// their state through `wiping_stack` closures, which the scan counts as
-/// secret, so it holds their positions and IVs secret where oxi-ssl-symm's
-/// scans hold them public.
+/// [`open`] in the modes with no padding: not generic and kept out of
+/// line, so that `scripts/ct-scans/pkcs8.scan` starts at it. oxi-ssl-symm's
+/// modes take their positions and IVs by value, so the scan holds them
+/// public.
 #[inline(never)]
 fn open_stream(
     cipher: PemCipher,
@@ -487,7 +486,8 @@ fn seal_cbc(cipher: PemCipher, iv: &[u8], passphrase: &[u8], buffer: &mut [u8]) 
 }
 
 /// The encryption of [`seal`] in the modes with no padding, as
-/// [`open_stream`] decrypts.
+/// [`open_stream`] decrypts. Not generic and kept out of line, so that the
+/// constant-time scan starts at it.
 #[inline(never)]
 fn seal_stream(cipher: PemCipher, iv: &[u8], passphrase: &[u8], buffer: &mut [u8]) {
     stream(cipher, iv, passphrase, buffer, Direction::Encrypt);
@@ -671,7 +671,7 @@ fn stream(
             let key = derive(passphrase, salt);
             // A key holds far less than ChaCha20's 256 GiB of keystream, so
             // the stream cannot run out.
-            let _ = ChaCha20::new(&key, nonce, counter).apply_keystream(buffer);
+            let _ = chacha20_xor(&key, nonce, counter, buffer);
         }
     }
 }
@@ -698,11 +698,15 @@ fn run16<C: BlockCipher>(
         Mode::Ctr => Ctr::new(cipher, iv).apply_keystream(buffer),
         // A buffer shorter than a block, which `DekInfo::check` and the
         // DER's length rule out, is left as it is.
+        // The cipher is lent, so it is dropped here and not under the stack
+        // wipe, whose closure lets its address escape: the constant-time scan
+        // would then count the enum's tag, which the drop matches on, as
+        // secret.
         Mode::CbcCts if direction == Direction::Encrypt => {
-            let _ = cbc_cts_encrypt(cipher, iv, buffer, CtsMode::Cs1);
+            let _ = cbc_cts_encrypt(&cipher, iv, buffer, CtsMode::Cs1);
         }
         Mode::CbcCts => {
-            let _ = cbc_cts_decrypt(cipher, iv, buffer, CtsMode::Cs1);
+            let _ = cbc_cts_decrypt(&cipher, iv, buffer, CtsMode::Cs1);
         }
         _ => run_n(cipher, mode, iv, buffer, direction),
     }

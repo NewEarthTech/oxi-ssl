@@ -108,6 +108,9 @@ S4	symm-ciphers	symm	oxi-ssl-symm/src/cbc.rs	after	1	cipher.encrypt_blocks(core:
 S7	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	held.copy_from_slice(last);	held[0]
 S5	symm-aes-modes	symm	oxi-ssl-symm/src/ctr.rs	after	1	cipher.encrypt_blocks(blocks);	blocks[0][0]
 S6	symm-cores	symm	oxi-ssl-symm/src/aes.rs	after	1	expand_key(key, &mut words[..4 * N]);	words[0][0]	hits: 2
+S8	symm-cores	symm	oxi-ssl-symm/src/aes.rs	before	1	if let Ok(key) = key.try_into() {	key.first().copied().unwrap_or(0)	hits: 3
+S9	symm-ciphers	symm	oxi-ssl-symm/src/aria.rs	before	1	if let Ok(key) = key.try_into() {	key.first().copied().unwrap_or(0)	hits: 3
+S10	symm-ciphers	symm	oxi-ssl-symm/src/camellia.rs	before	1	if let Ok(key) = key.try_into() {	key.first().copied().unwrap_or(0)	hits: 3
 A1	symm-ciphers	symm	oxi-ssl-symm/src/gcm.rs	after	1	self.cipher.encrypt_blocks(&mut blocks[..count]);	blocks[1][0]
 A2	symm-ciphers	symm	oxi-ssl-symm/src/ccm.rs	after	1	check_lengths(nonce.len(), tag.len(), buffer.len())?;	buffer.first().copied().unwrap_or(0)	in: encrypt_in_place_detached
 A3	symm-aes-gcm	symm	oxi-ssl-symm/src/gcm.rs	after	1	cipher.encrypt_blocks(&mut blocks[..count]);	blocks[0][0]	in: seal_update
@@ -123,13 +126,15 @@ K6	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = DesEde3::new(&k
 K7	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Camellia128::new(&keyed(passphrase, derive));	passphrase.first().copied().unwrap_or(0)
 K8	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Aria256::new(&keyed(passphrase, derive));	passphrase.first().copied().unwrap_or(0)
 K9	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	self.cbc(passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
-K10	-	hash	oxi-ssl-pkcs/src/encrypted.rs	after	1	self.cbc(passphrase, limits, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
-K11	-	hash	oxi-ssl-pkcs/src/encrypted.rs	before	1	self.cbc(passphrase, limits, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
+K10	pkcs8	hash	oxi-ssl-pkcs/src/encrypted.rs	after	1	self.cbc(passphrase, limits, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
+K11	pkcs8	hash	oxi-ssl-pkcs/src/encrypted.rs	before	1	self.cbc(passphrase, limits, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
 K12	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	let mut key = Zeroizing::new([0u8; MAX_KEY]);	passphrase.first().copied().unwrap_or(0)
 K13	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	cbc(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
 K14	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	before	1	cbc(cipher, iv, passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
 K15	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	let mut chain = Zeroizing::new(*iv);	blocks.first().map_or(0, |block| block[0])
-K16	-	symm	oxi-ssl-pkcs/src/traditional.rs	after	1	stream(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
+K16	pkcs8	symm	oxi-ssl-pkcs/src/traditional.rs	after	1	stream(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
+K17	pkcs8	symm	oxi-ssl-pkcs/src/traditional.rs	before	1	stream(cipher, iv, passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
+K18	scrypt	hash	oxi-ssl-hash/src/scrypt.rs	after	1	let (b, work, v, n) = (&mut **b, &mut **work, &mut **v, params.n);	password.first().copied().unwrap_or(0)
 PK1	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let start = remaining.ct_eq(&0);	b0
 PK2	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let here = slots[at];	here as u8
 PK3	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let high = !byte.ct_lt(&0x80);	byte
@@ -216,6 +221,7 @@ Q7	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	xor_
 Q8	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	input.set(key, nonce);	key[0]
 Q9	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	self.mac.absorb(chunk);	chunk[0]
 Q10	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	finish_mac(&mut self.mac, self.aad_len, self.text_len, tag);	tag[0]
+Q11	symm-cores	symm	oxi-ssl-symm/src/chacha20.rs	after	1	xor_keystream_at(&KeyNonce::new(key, nonce), counter, data);	data.first().copied().unwrap_or(0)
 T3K1	kdfs	hash	oxi-ssl-hash/src/tls13_kdf.rs	after	1	hmac_extract::<D>(salt, ikm.unwrap_or((*zeros).as_ref()), prk);	prk.as_ref()[0]
 T3K2	kdfs	hash	oxi-ssl-hash/src/ikev2kdf.rs	after	1	mac.finish_into(out);	out.as_ref()[0]
 T3K3	kdfs	hash	oxi-ssl-hash/src/ikev2kdf.rs	after	1	mac.absorb(&[counter]);	key.first().copied().unwrap_or(0)
