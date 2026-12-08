@@ -11,8 +11,10 @@
 //!
 //! `-generate` draws a random number of `-bits` bits with its top two bits
 //! set and searches upward from it, by a sieve of the odd primes below
-//! 2,048 and a Fermat test to base 2, for one that passes the full test;
-//! with `-safe`, `(p - 1) / 2` must pass too. A search that runs past
+//! 32,768 and a Fermat test to base 2, for one that passes Miller-Rabin with
+//! the rounds FIPS 186-5 Table B.1 gives a random candidate of its size (4
+//! from 1,536 bits, 5 from 1,024, 64 below); with `-safe`, `(p - 1) / 2`
+//! must pass too. A search that runs past
 //! `-bits` bits starts again from a new number. The number is printed, so
 //! it is public, and every test on it is the variable-time one.
 //!
@@ -20,7 +22,7 @@
 
 use std::io::{BufRead, BufReader, Read};
 
-use oxi_ssl::bignum::prime::is_probable_prime_vartime;
+use oxi_ssl::bignum::prime::{is_probable_prime_vartime, miller_rabin, rsa_rounds};
 use oxi_ssl::bignum::{Error, Modulus, Uint};
 use oxi_ssl::rand::{Rng, SystemRng};
 use subtle::ConstantTimeEq;
@@ -65,8 +67,8 @@ const LINE_PIECE: usize = 4097;
 /// Sieve primes are the odd primes below this bound; only candidates of
 /// more bits than [`SIEVE_FROM`] are sieved, so no candidate is a sieve
 /// prime itself, nor is half of one.
-const SIEVE_LIMIT: u32 = 1 << 11;
-const SIEVE_FROM: usize = 12;
+const SIEVE_LIMIT: u32 = 1 << 15;
+const SIEVE_FROM: usize = 17;
 
 /// How far one search runs from its random start before drawing another.
 const MAX_DELTA: u32 = 1 << 20;
@@ -271,59 +273,87 @@ fn search(
     primes: &[u32],
     rng: &mut impl Rng,
 ) -> Result<Option<Uint>, Error> {
-    let step = if safe { 4 } else { 2 };
+    let step: u64 = if safe { 4 } else { 2 };
     let base = Uint::from_be_bytes(start);
     let sieved = bits > SIEVE_FROM;
-    let mut residues: Vec<u32> = if sieved {
-        primes
-            .iter()
-            .map(|&prime| {
-                start
-                    .iter()
-                    .fold(0u32, |rest, &byte| (rest * 256 + u32::from(byte)) % prime)
-            })
-            .collect()
+    let steps = usize::try_from(u64::from(MAX_DELTA) / step).unwrap_or(0) + 1;
+    let composite = if sieved {
+        sieve(start, step, safe, primes, steps)
     } else {
         Vec::new()
     };
-    let mut delta = 0;
-    while delta <= MAX_DELTA {
-        // p = 2q + 1, so q has a factor r just when p is 1 mod r.
-        let passes = residues
-            .iter()
-            .zip(primes)
-            .all(|(&rest, _)| rest != 0 && (!safe || rest != 1));
-        if passes {
-            let mut candidate = base.resize(base.nlimbs() + 1)?;
-            candidate.add_assign(&Uint::from_u64(u64::from(delta), 1));
-            if candidate.bits_vartime() > bits {
-                return Ok(None);
-            }
-            if is_prime(&candidate, safe, sieved, rng)? {
-                return Ok(Some(candidate));
-            }
+    for k in 0..steps {
+        if composite.get(k).copied().unwrap_or(false) {
+            continue;
         }
-        for (rest, &prime) in residues.iter_mut().zip(primes) {
-            *rest = (*rest + step) % prime;
+        let mut candidate = base.resize(base.nlimbs() + 1)?;
+        candidate.add_assign(&Uint::from_u64(k as u64 * step, 1));
+        if candidate.bits_vartime() > bits {
+            return Ok(None);
         }
-        delta += step;
+        if is_prime(&candidate, safe, sieved, rng)? {
+            return Ok(Some(candidate));
+        }
     }
     Ok(None)
 }
 
+/// Which of the `steps` candidates `start + k * step` a sieve prime
+/// divides, or, for a safe prime, divides `(p - 1) / 2` of, which is when
+/// `p` is 1 mod the prime. Each prime marks its multiples from the first
+/// `k` it divides, so the sieve costs about `steps` times the sum of the
+/// primes' reciprocals.
+fn sieve(start: &[u8], step: u64, safe: bool, primes: &[u32], steps: usize) -> Vec<bool> {
+    let mut composite = vec![false; steps];
+    for &prime in primes {
+        let modulus = u64::from(prime);
+        let rest = start
+            .iter()
+            .fold(0u64, |rest, &byte| (rest * 256 + u64::from(byte)) % modulus);
+        // The inverse of 2 is (r + 1) / 2, so 4's is its square.
+        let half = modulus.div_ceil(2);
+        let inverse = if step == 2 {
+            half
+        } else {
+            half * half % modulus
+        };
+        let targets: &[u64] = if safe { &[0, 1] } else { &[0] };
+        for &target in targets {
+            let first = (target + modulus - rest) % modulus * inverse % modulus;
+            let mut k = usize::try_from(first).unwrap_or(usize::MAX);
+            while let Some(flag) = composite.get_mut(k) {
+                *flag = true;
+                k += prime as usize;
+            }
+        }
+    }
+    composite
+}
+
 /// Whether `p` is prime, and `(p - 1) / 2` too when `safe`: a Fermat test
-/// to base 2 on each first when they were sieved, then the full test.
+/// to base 2 on each first when they were sieved, then Miller-Rabin with
+/// the rounds of FIPS 186-5 Table B.1 for a random candidate; unsieved
+/// small values take the full test, exact below 2^16.
 fn is_prime(p: &Uint, safe: bool, sieved: bool, rng: &mut impl Rng) -> Result<bool, Error> {
     let q = if safe { Some(half(p)) } else { None };
-    if sieved && (!fermat(p)? || q.as_ref().map(fermat).transpose()? == Some(false)) {
+    if !sieved {
+        if let Some(q) = &q
+            && !is_probable_prime_vartime(q, rng)?
+        {
+            return Ok(false);
+        }
+        return is_probable_prime_vartime(p, rng);
+    }
+    if !fermat(p)? || q.as_ref().map(fermat).transpose()? == Some(false) {
         return Ok(false);
     }
+    let rounds = rsa_rounds(p.bits_vartime());
     if let Some(q) = &q
-        && !is_probable_prime_vartime(q, rng)?
+        && !bool::from(miller_rabin(q, rounds, rng)?)
     {
         return Ok(false);
     }
-    is_probable_prime_vartime(p, rng)
+    Ok(bool::from(miller_rabin(p, rounds, rng)?))
 }
 
 /// `(p - 1) / 2` of an odd `p`: `p` shifted right one bit.
@@ -459,11 +489,11 @@ mod tests {
     }
 
     #[test]
-    fn the_sieve_holds_the_odd_primes_below_2048() {
+    fn the_sieve_holds_the_odd_primes_below_32768() {
         let primes = sieve_primes();
         assert_eq!(
             (primes.len(), primes.first(), primes.last()),
-            (308, Some(&3), Some(&2039))
+            (3511, Some(&3), Some(&32749))
         );
         assert_eq!(upper_hex(&Uint::zero(2)), "0");
         assert_eq!(super::byte_hex(&Uint::from_u64(13, 1)), "0D");
