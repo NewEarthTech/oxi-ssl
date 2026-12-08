@@ -1,9 +1,19 @@
 //! The TLS options `s_client` and `s_server` share: versions, suites,
-//! groups, signature algorithms, ALPN, pre-shared keys, and the key log.
+//! groups, signature algorithms, ALPN, pre-shared keys, the key log, and
+//! the `SSL_CONF` flags ADR 0012 places in 1.0.
 //!
 //! The list options are the oracle's `SSL_CONF_cmd` settings, applied in
 //! command-line order once the options are read, so the first that fails
-//! is the one reported: `Call to SSL_CONF_cmd(-cipher, BOGUS) failed`.
+//! is the one reported: `Call to SSL_CONF_cmd(-cipher, BOGUS) failed`. The
+//! flags that serve a server alone (`-serverpref`, `-prioritize_chacha`,
+//! `-no_resumption_on_reneg`) fail that way on a client, with `<NULL>` for
+//! their value, as the oracle's do, and `-named_curve`, which the oracle
+//! takes for TLS 1.0 and 1.1 alone, fails for any value in either.
+//!
+//! `-bugs`, `-no_renegotiation`, `-no_legacy_server_connect`,
+//! `-no_tx_cert_comp` and `-no_rx_cert_comp` are taken and change nothing
+//! (ADR 0012): oxi-ssl has none of the workarounds `-bugs` turns on, never
+//! renegotiates, and compresses no certificates.
 
 use oxi_ssl::tls::{
     CipherSuite, ClientConfigBuilder, Connection, ExternalPsk, NamedGroup, ProtocolVersion,
@@ -102,6 +112,16 @@ pub struct Tls<'a> {
     pub max_pipelines: Option<i64>,
     /// `-maxfraglen`, a client's, checked as it is read.
     pub maxfraglen: Option<u16>,
+    /// Whether these are a server's options: the server-only `SSL_CONF`
+    /// flags fail on a client.
+    pub server: bool,
+    /// `-strict`.
+    pub strict: bool,
+    /// `-nbio`: the socket does not block.
+    pub nbio: bool,
+    /// `-ignore_unexpected_eof`: a peer that closes without
+    /// `close_notify` has closed, not failed.
+    pub ignore_unexpected_eof: bool,
 }
 
 /// What the list options set; `None` leaves the library's default.
@@ -121,9 +141,24 @@ pub struct Settings {
     /// `-record_padding`: the block for application data, and for
     /// handshake messages and alerts.
     pub padding: Option<(u16, u16)>,
+    /// `-client_sigalgs`: the schemes a server asks a client to sign with,
+    /// and those a client signs with.
+    pub client_sigalgs: Option<Vec<SignatureScheme>>,
+    /// `-serverpref`, a server's.
+    pub server_preference: bool,
+    /// `-prioritize_chacha`, a server's.
+    pub prioritize_chacha: bool,
 }
 
 impl<'a> Tls<'a> {
+    /// A server's options, on which the server-only `SSL_CONF` flags take.
+    pub fn server() -> Self {
+        Self {
+            server: true,
+            ..Self::default()
+        }
+    }
+
     /// Records the shared option `name`, and returns whether it was one.
     pub fn option(&mut self, name: &'static str, value: &'a [u8]) -> bool {
         if let Some(proto) = Proto::from_flag(name) {
@@ -135,8 +170,30 @@ impl<'a> Tls<'a> {
             return true;
         }
         match name {
-            "cipher" | "ciphersuites" | "groups" | "curves" | "sigalgs" | "min_protocol"
-            | "max_protocol" | "record_padding" => self.conf.push((name, value)),
+            "cipher"
+            | "ciphersuites"
+            | "groups"
+            | "curves"
+            | "sigalgs"
+            | "min_protocol"
+            | "max_protocol"
+            | "record_padding"
+            | "client_sigalgs"
+            | "named_curve"
+            | "serverpref"
+            | "prioritize_chacha"
+            | "no_resumption_on_reneg" => {
+                self.conf.push((name, value));
+            }
+            "strict" => self.strict = true,
+            "nbio" => self.nbio = true,
+            "ignore_unexpected_eof" => self.ignore_unexpected_eof = true,
+            // Accepted, changing nothing (ADR 0012).
+            "bugs"
+            | "no_renegotiation"
+            | "no_legacy_server_connect"
+            | "no_tx_cert_comp"
+            | "no_rx_cert_comp" => {}
             "max_send_frag" => self.max_send_frag = Some(crate::verification::number(value)),
             "split_send_frag" => self.split_send_frag = Some(crate::verification::number(value)),
             "max_pipelines" => self.max_pipelines = Some(crate::verification::number(value)),
@@ -181,7 +238,27 @@ impl<'a> Tls<'a> {
         let mut settings = Settings::default();
         let (mut min, mut max) = (None, None);
         for &(name, value) in &self.conf {
+            let flag = matches!(
+                name,
+                "serverpref" | "prioritize_chacha" | "no_resumption_on_reneg"
+            );
             let ok = match name {
+                "serverpref" | "prioritize_chacha" | "no_resumption_on_reneg" if !self.server => {
+                    None
+                }
+                "serverpref" => {
+                    settings.server_preference = true;
+                    Some(())
+                }
+                "prioritize_chacha" => {
+                    settings.prioritize_chacha = true;
+                    Some(())
+                }
+                "no_resumption_on_reneg" => Some(()),
+                "named_curve" => None,
+                "client_sigalgs" => {
+                    names::sigalgs(value).map(|list| settings.client_sigalgs = Some(list))
+                }
                 "cipher" => {
                     names::tls12_suites(value).map(|list| settings.tls12_suites = Some(list))
                 }
@@ -197,10 +274,12 @@ impl<'a> Tls<'a> {
                 _ => Proto::from_name(value).map(|bound| max = bound),
             };
             if ok.is_none() {
-                return Err(format!(
-                    "Call to SSL_CONF_cmd(-{name}, {}) failed",
+                let value = if flag {
+                    "<NULL>".into()
+                } else {
                     String::from_utf8_lossy(value)
-                ));
+                };
+                return Err(format!("Call to SSL_CONF_cmd(-{name}, {value}) failed"));
             }
         }
         if let Some(&only) = self.protocols.first() {
@@ -377,7 +456,12 @@ pub fn client(
     if let Some(len) = tls.maxfraglen {
         builder = builder.max_fragment_length(len);
     }
-    // `-prefer_no_dhe_kex` changes nothing on a client: the server picks.
+    if let Some(schemes) = &settings.client_sigalgs {
+        builder = builder.client_signature_schemes(schemes);
+    }
+    // `-prefer_no_dhe_kex` changes nothing on a client: the server picks;
+    // nor does `-strict`, whose checks of a client's own chain never
+    // changed what 4.1.1's client sent.
     builder
         .middlebox_compatibility(!tls.no_middlebox)
         .encrypt_then_mac(!tls.no_etm)
@@ -411,7 +495,14 @@ pub fn server(
     if let Some(len) = tls.max_send_frag.and_then(|len| u16::try_from(len).ok()) {
         builder = builder.max_send_fragment(len);
     }
+    if let Some(schemes) = &settings.client_sigalgs {
+        builder = builder.client_signature_schemes(schemes);
+    }
+    // The client's order picks unless `-serverpref`, as OpenSSL's does.
     builder
+        .server_preference(settings.server_preference)
+        .prioritize_chacha(settings.prioritize_chacha)
+        .strict(tls.strict)
         .encrypt_then_mac(!tls.no_etm)
         .extended_master_secret(!tls.no_ems)
         .psk_ke(tls.allow_no_dhe_kex)

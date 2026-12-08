@@ -355,7 +355,9 @@ pub(crate) fn encode_certificate_request(
 }
 
 /// The names of a CertificateRequest's `certificate_authorities`, when it
-/// has the extension.
+/// has the extension. An empty list, which RFC 9846 §4.2.4 does not allow,
+/// is taken as none: OpenSSL's server sends one under `-no_ca_names`, and
+/// its client takes it.
 ///
 /// # Errors
 ///
@@ -370,7 +372,7 @@ pub(crate) fn requested_authorities(
         return Ok(None);
     };
     let mut reader = Reader::new(data);
-    let list = Reader::new(reader.vec16(3, 0xffff)?);
+    let list = Reader::new(reader.vec16(0, 0xffff)?);
     reader.finish()?;
     crate::extension::read_authorities(list).map(Some)
 }

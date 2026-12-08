@@ -17,9 +17,9 @@
 
 use std::collections::VecDeque;
 use std::io::Read;
-use std::net::TcpStream;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
+use super::socket::Socket;
 use crate::Io;
 
 /// The most bytes one read of stdin takes, as one chunk: a command letter
@@ -126,14 +126,14 @@ fn process_stdin() -> Option<std::fs::File> {
 pub fn pump_socket<'scope>(
     scope: &'scope std::thread::Scope<'scope, '_>,
     id: u64,
-    socket: TcpStream,
+    socket: Socket,
     events: SyncSender<Event>,
 ) {
     scope.spawn(move || {
         let mut socket = socket;
         let mut buffer = vec![0u8; CHUNK + 512];
         loop {
-            match socket.read(&mut buffer) {
+            match socket.receive(&mut buffer) {
                 Ok(0) | Err(_) => {
                     let _ = events.send(Event::NetEnd(id));
                     return;

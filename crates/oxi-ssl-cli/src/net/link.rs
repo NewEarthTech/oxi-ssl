@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::io::Write;
-use std::net::{Shutdown, TcpStream};
+use std::net::Shutdown;
 use std::sync::mpsc::Receiver;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,6 +12,7 @@ use oxi_ssl::tls::{Connection, Error, UnixTime};
 
 use super::hello::{Capture, Offer};
 use super::input::Event;
+use super::socket::Socket;
 
 /// The record header: type, version, and length (RFC 9846 §5.1).
 const HEADER: usize = 5;
@@ -41,7 +42,7 @@ pub enum Failure {
 pub struct Link<'e> {
     /// Which connection the socket's events belong to.
     id: u64,
-    socket: TcpStream,
+    socket: Socket,
     events: &'e Receiver<Event>,
     /// Stdin events that came while the connection was not reading stdin.
     pending: VecDeque<Event>,
@@ -63,7 +64,7 @@ impl<'e> Link<'e> {
     /// to `events` from [`super::input::pump_socket`].
     pub fn new(
         id: u64,
-        socket: TcpStream,
+        socket: Socket,
         events: &'e Receiver<Event>,
         pending: VecDeque<Event>,
     ) -> Self {
@@ -101,8 +102,16 @@ impl<'e> Link<'e> {
         self.pending
     }
 
+    /// Counts the bytes a proxy's tunnel or a STARTTLS dialogue read and
+    /// wrote before the handshake, which the oracle counts among the
+    /// handshake's.
+    pub fn count_before_tls(&mut self, read: usize, written: usize) {
+        self.handshake_read += read;
+        self.written += written;
+    }
+
     /// The socket.
-    pub fn socket(&self) -> &TcpStream {
+    pub fn socket(&self) -> &Socket {
         &self.socket
     }
 
@@ -118,14 +127,14 @@ impl<'e> Link<'e> {
         }
         self.written += output.len();
         self.socket
-            .write_all(&output)
+            .send_all(&output)
             .and_then(|()| self.socket.flush())
             .map_err(|_| Failure::Socket)
     }
 
     /// Writes `bytes` to the socket as they are, outside TLS.
     pub fn write_raw(&mut self, bytes: &[u8]) {
-        let _ = self.socket.write_all(bytes);
+        let _ = self.socket.send_all(bytes);
     }
 
     /// Runs the handshake to its end, a record at a time as
@@ -283,6 +292,7 @@ mod tests {
     use std::time::Duration;
 
     use super::super::input;
+    use super::super::socket::Socket;
     use super::{Link, take_record};
 
     #[test]
@@ -330,7 +340,7 @@ mod tests {
             let reader = socket.try_clone().expect("clones");
             let (events, received) = input::channel();
             let sent = std::thread::scope(|scope| {
-                input::pump_socket(scope, 1, reader, events.clone());
+                input::pump_socket(scope, 1, Socket::Tcp(reader), events.clone());
                 peer.set_write_timeout(Some(Duration::from_secs(2)))
                     .expect("timeout");
                 let chunk = vec![b'x'; 1 << 16];
@@ -341,7 +351,7 @@ mod tests {
                         Err(_) => break,
                     }
                 }
-                Link::new(1, socket, &received, VecDeque::new()).into_pending();
+                Link::new(1, Socket::Tcp(socket), &received, VecDeque::new()).into_pending();
                 sent
             });
             let _ = done.send(sent);
