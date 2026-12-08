@@ -100,6 +100,7 @@ mod p256;
 mod point;
 mod residue;
 mod rfc6979;
+mod safegcd;
 mod secret;
 
 pub use ecdsa::Signature;

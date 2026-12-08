@@ -3,7 +3,7 @@
 //! a generator `G` of prime order `n` and cofactor 1.
 
 use super::residue::{Modulus, Residue, adc, limbs_from_hex, shl_mod};
-use super::{Curve, base_table, p256};
+use super::{Curve, base_table, p256, safegcd};
 
 /// A curve's parameters, with `N` limbs per field element and per scalar.
 pub(crate) trait Params<const N: usize>: Copy + 'static {
@@ -97,7 +97,7 @@ impl Modulus<4> for P256Field {
         p256::canonicalize(x)
     }
 }
-/// P-256's group order, with an addition chain for its inverse (`p256`).
+/// P-256's group order, inverted by divsteps (`safegcd`).
 #[derive(Clone, Copy)]
 pub(crate) struct P256Order;
 
@@ -106,7 +106,7 @@ impl Modulus<4> for P256Order {
         limbs_from_hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
 
     fn invert(a: &[u64; 4]) -> [u64; 4] {
-        p256::invert_order(a)
+        safegcd::invert::<Self>(a)
     }
 }
 modulus!(
