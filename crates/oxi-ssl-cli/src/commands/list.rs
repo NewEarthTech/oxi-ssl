@@ -658,13 +658,12 @@ fn entries(table: &[&str], select: Option<&str>) -> String {
 /// oracle's order: those of TLS 1.3, or with `tls12` those of TLS 1.2,
 /// whose ECDHE and DHE suites take the ECDHE and FFDHE groups. With
 /// `aliases`, each NIST curve's `P-` name follows it. The oracle also
-/// lists the brainpool and SM2 groups, and in TLS 1.3 the FFDHE groups,
-/// which oxi-ssl-tls does not run there.
+/// lists the brainpool and SM2 groups, which oxi-ssl-tls does not run.
 fn tls_groups(tls12: bool, aliases: bool) -> String {
     let mut names = Vec::new();
     for group in NamedGroup::ALL {
         let runs = if tls12 {
-            matches!(group.kind(), GroupKind::Ecdhe(_) | GroupKind::Ffdhe)
+            matches!(group.kind(), GroupKind::Ecdhe(_) | GroupKind::Ffdhe(_))
         } else {
             group.is_supported()
         };
@@ -958,7 +957,8 @@ mod tests {
             line.extend_from_slice(args);
             run(&line, b"").1
         };
-        let tls13 = "secp256r1:secp384r1:secp521r1:x25519:x448:MLKEM512:MLKEM768:MLKEM1024:\
+        let tls13 = "secp256r1:secp384r1:secp521r1:x25519:x448:\
+                     ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192:MLKEM512:MLKEM768:MLKEM1024:\
                      SecP256r1MLKEM768:X25519MLKEM768:SecP384r1MLKEM1024\n";
         let tls12 = "secp256r1:secp384r1:secp521r1:x25519:x448:\
                      ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192\n";

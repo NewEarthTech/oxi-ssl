@@ -5,7 +5,8 @@
 # it the candidate's buffer and the generator fills it, and assign_candidate
 # turns the random bytes into x, rooted on its own as well;
 # parse_private reads x from its bytes; public_value computes g^x and
-# shared_secret y^x, writing Z out; PrivateKey::to_bytes writes x out,
+# shared_secret y^x, writing Z out at the length of p, which is the shared
+# secret TLS 1.3 takes for an FFDHE group; PrivateKey::to_bytes writes x out,
 # which sits behind the key's heap pointer and so needs no parameter named;
 # and strip_leading_zeros moves an unpadded Z to the front of its buffer. Every
 # number lives on the heap, which the scan counts as secret wherever it is

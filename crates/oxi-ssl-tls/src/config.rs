@@ -466,22 +466,30 @@ pub(crate) const DEFAULT_SUITES: [CipherSuite; 3] = [
     CipherSuite::Aes128GcmSha256,
 ];
 
-const DEFAULT_GROUPS: [NamedGroup; 8] = [
+/// The groups offered and taken by default, in OpenSSL 4.1.1's order: the
+/// hybrids, x25519 and secp256r1, the other curves, then ffdhe2048 and
+/// ffdhe3072. 4.1.1 leaves SecP384r1MLKEM1024 out and has the SM2 groups;
+/// a server takes them in the tuples [`DEFAULT_TUPLE_ENDS`] cuts. The FFDHE
+/// groups serve TLS 1.3 and TLS 1.2's DHE suites alike.
+const DEFAULT_GROUPS: [NamedGroup; 10] = [
     NamedGroup::X25519MlKem768,
+    NamedGroup::SecP256r1MlKem768,
+    NamedGroup::SecP384r1MlKem1024,
     NamedGroup::X25519,
     NamedGroup::Secp256r1,
     NamedGroup::X448,
     NamedGroup::Secp384r1,
     NamedGroup::Secp521r1,
-    NamedGroup::SecP256r1MlKem768,
-    NamedGroup::SecP384r1MlKem1024,
+    NamedGroup::Ffdhe2048,
+    NamedGroup::Ffdhe3072,
 ];
 
-const DEFAULT_KEY_SHARES: [NamedGroup; 2] = [NamedGroup::X25519MlKem768, NamedGroup::X25519];
+/// Where each of a server's default tuples ends in [`DEFAULT_GROUPS`]: the
+/// hybrids / x25519 and secp256r1 / x448, secp384r1, and secp521r1 /
+/// ffdhe2048 and ffdhe3072, as 4.1.1's server takes its default groups.
+const DEFAULT_TUPLE_ENDS: [usize; 4] = [3, 5, 8, 10];
 
-/// The FFDHE groups of TLS 1.2's DHE suites, those OpenSSL 4.1.1 offers
-/// and takes by default.
-const DEFAULT_DHE_GROUPS: [NamedGroup; 2] = [NamedGroup::Ffdhe2048, NamedGroup::Ffdhe3072];
+const DEFAULT_KEY_SHARES: [NamedGroup; 2] = [NamedGroup::X25519MlKem768, NamedGroup::X25519];
 
 /// Every supported scheme, post-quantum first, in the order the oracle's
 /// client lists them: the TLS 1.3 CertificateVerify schemes, and the
@@ -527,8 +535,10 @@ struct Common {
     encrypt_then_mac: bool,
     cipher_suites: Vec<CipherSuite>,
     groups: Vec<NamedGroup>,
-    /// The FFDHE groups of TLS 1.2's DHE and DHE_PSK suites (RFC 7919).
-    dhe_groups: Vec<NamedGroup>,
+    /// Where each tuple of `groups` ends: groups of comparable strength,
+    /// which a server goes through in order (SSL_CTX_set1_groups_list(3)).
+    /// A client lists `groups` in order and passes over the tuples.
+    tuple_ends: Vec<usize>,
     signature_schemes: Vec<SignatureScheme>,
     alpn_protocols: Vec<Vec<u8>>,
     key_log: Option<Arc<dyn KeyLog>>,
@@ -546,7 +556,7 @@ impl Default for Common {
             encrypt_then_mac: true,
             cipher_suites: DEFAULT_SUITES.to_vec(),
             groups: DEFAULT_GROUPS.to_vec(),
-            dhe_groups: DEFAULT_DHE_GROUPS.to_vec(),
+            tuple_ends: DEFAULT_TUPLE_ENDS.to_vec(),
             signature_schemes: DEFAULT_SCHEMES.to_vec(),
             alpn_protocols: Vec::new(),
             key_log: None,
@@ -570,11 +580,9 @@ impl Common {
         let groups_ok = !self.groups.is_empty()
             && !has_duplicates(&self.groups)
             && self.groups.iter().all(|group| group.is_supported())
-            && !has_duplicates(&self.dhe_groups)
-            && self
-                .dhe_groups
-                .iter()
-                .all(|group| crate::tls12::dhe::ffdhe(*group).is_some());
+            && self.tuple_ends.first().is_some_and(|&end| end > 0)
+            && self.tuple_ends.windows(2).all(|pair| pair[0] < pair[1])
+            && self.tuple_ends.last() == Some(&self.groups.len());
         let schemes_ok = !self.signature_schemes.is_empty()
             && !has_duplicates(&self.signature_schemes)
             && self
@@ -599,6 +607,28 @@ impl Common {
 impl Common {
     pub(crate) fn offers(&self, version: ProtocolVersion) -> bool {
         self.versions.contains(&version)
+    }
+
+    /// Sets the groups, in one tuple.
+    fn set_groups(&mut self, groups: &[NamedGroup]) {
+        self.groups = groups.to_vec();
+        self.tuple_ends = alloc::vec![groups.len()];
+    }
+
+    /// The groups in their tuples, most preferred first.
+    fn group_tuples(&self) -> impl Iterator<Item = &[NamedGroup]> {
+        let mut start = 0;
+        self.tuple_ends.iter().map(move |&end| {
+            let tuple = self.groups.get(start..end).unwrap_or_default();
+            start = end;
+            tuple
+        })
+    }
+
+    /// Whether the groups hold an FFDHE group, which TLS 1.2's DHE and
+    /// DHE_PSK suites need.
+    pub(crate) fn has_ffdhe(&self) -> bool {
+        self.groups.iter().any(|group| group.ffdhe().is_some())
     }
 
     /// The highest version offered.
@@ -660,9 +690,10 @@ pub struct ClientConfig {
 
 impl ClientConfig {
     /// A builder whose certificates are checked by `verifier`, with the
-    /// defaults: the three suites, the groups X25519MLKEM768, x25519,
-    /// secp256r1, x448, secp384r1, secp521r1, SecP256r1MLKEM768, and
-    /// SecP384r1MLKEM1024 with shares for the first two, every supported
+    /// defaults: the three suites, the groups X25519MLKEM768,
+    /// SecP256r1MLKEM768, SecP384r1MLKEM1024, x25519, secp256r1, x448,
+    /// secp384r1, secp521r1, ffdhe2048, and ffdhe3072 with shares for
+    /// X25519MLKEM768 and x25519, every supported
     /// signature scheme, no ALPN, no server name, no client certificate,
     /// middlebox compatibility mode on, no session store (so no
     /// resumption), no 0-RTT data, no post-handshake authentication, and no
@@ -703,7 +734,7 @@ impl ClientConfig {
             .iter()
             .copied()
             .filter(|suite| self.psk.is_some() || !suite.key_exchange().uses_psk())
-            .filter(|suite| !self.common.dhe_groups.is_empty() || !suite.key_exchange().uses_dhe())
+            .filter(|suite| self.common.has_ffdhe() || !suite.key_exchange().uses_dhe())
     }
 
     /// Whether the client offers `suite`.
@@ -750,16 +781,14 @@ impl ClientConfig {
         &self.common.groups
     }
 
-    /// The FFDHE groups the ClientHello lists (RFC 7919 §3): those set,
-    /// when the client offers TLS 1.2 alone and a DHE suite. A client that
-    /// offers TLS 1.3 too leaves them out, as its TLS 1.3 runs no FFDHE
-    /// group, and a TLS 1.3 server may pick any group listed.
-    pub(crate) fn offered_dhe_groups(&self) -> Option<&[NamedGroup]> {
-        let dhe = !self.offers(ProtocolVersion::Tls13)
-            && self
+    /// Whether the ClientHello lists the FFDHE groups (RFC 7919 §3): one
+    /// that offers TLS 1.3 lists every group, and one of TLS 1.2 alone
+    /// lists them when it offers a DHE suite.
+    pub(crate) fn lists_ffdhe(&self) -> bool {
+        self.offers(ProtocolVersion::Tls13)
+            || self
                 .tls12_cipher_suites()
-                .any(|suite| suite.key_exchange().uses_dhe());
-        dhe.then_some(&self.common.dhe_groups[..])
+                .any(|suite| suite.key_exchange().uses_dhe())
     }
 
     pub(crate) fn key_shares(&self) -> &[NamedGroup] {
@@ -889,24 +918,16 @@ impl ClientConfigBuilder {
         self
     }
 
-    /// The groups to offer in `supported_groups`, in preference order.
+    /// The groups to offer in `supported_groups`, in preference order. The
+    /// FFDHE groups among them (RFC 7919) serve TLS 1.3 and TLS 1.2's DHE
+    /// and DHE_PSK suites alike: without one, no DHE suite is offered. A
+    /// ClientHello of TLS 1.2 alone lists the ECDHE groups with an ECC
+    /// suite and the FFDHE groups with a DHE suite. From a TLS 1.2 server,
+    /// the client takes the FFDHE groups listed here and the MODP groups of
+    /// RFC 3526 of 2048 bits or more, which a server that does not know RFC
+    /// 7919 picks, and no other finite-field group.
     pub fn groups(mut self, groups: &[NamedGroup]) -> Self {
-        self.config.common.groups = groups.to_vec();
-        self
-    }
-
-    /// The FFDHE groups (RFC 7919) of TLS 1.2's DHE and DHE_PSK suites, in
-    /// preference order: by default ffdhe2048 and ffdhe3072, as OpenSSL
-    /// offers. A ClientHello of TLS 1.2 alone that offers a DHE suite lists
-    /// them in `supported_groups` after the groups above; one that offers
-    /// TLS 1.3 too leaves them out, as TLS 1.3 here runs no FFDHE group.
-    /// From a server, the client takes these and the MODP groups of RFC
-    /// 3526 of 2048 bits or more, which a server that does not know RFC
-    /// 7919 picks, and no other group. An empty list offers no DHE suite;
-    /// any other group than the five FFDHE ones fails
-    /// [`build`](Self::build).
-    pub fn dhe_groups(mut self, groups: &[NamedGroup]) -> Self {
-        self.config.common.dhe_groups = groups.to_vec();
+        self.config.common.set_groups(groups);
         self
     }
 
@@ -1253,8 +1274,9 @@ impl ServerConfig {
         &self.common.groups
     }
 
-    pub(crate) fn dhe_groups(&self) -> &[NamedGroup] {
-        &self.common.dhe_groups
+    /// The groups in their tuples, most preferred first.
+    pub(crate) fn group_tuples(&self) -> impl Iterator<Item = &[NamedGroup]> {
+        self.common.group_tuples()
     }
 
     pub(crate) fn signature_schemes(&self) -> &[SignatureScheme] {
@@ -1497,24 +1519,42 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// The groups to accept, in preference order. A group the client sent
-    /// a share for wins over a more preferred one it did not; with no such
-    /// group, the server asks for the most preferred one in a
-    /// HelloRetryRequest.
+    /// The groups to accept, as one tuple of comparable strength
+    /// ([`group_tuples`](Self::group_tuples) says how a server picks among
+    /// them): the client's first share among them, or with none a
+    /// HelloRetryRequest for the client's first listed one, as from
+    /// OpenSSL's `-groups` without `/`. The FFDHE groups among them serve
+    /// TLS 1.3 and TLS 1.2's DHE and DHE_PSK suites alike: a client that
+    /// lists FFDHE groups gets the first of them that is here for DHE, or
+    /// no DHE suite when none is (RFC 7919 §4), and a client that lists
+    /// none gets the first FFDHE group here.
     pub fn groups(mut self, groups: &[NamedGroup]) -> Self {
-        self.config.common.groups = groups.to_vec();
+        self.config.common.set_groups(groups);
         self
     }
 
-    /// The FFDHE groups (RFC 7919) of TLS 1.2's DHE and DHE_PSK suites, in
-    /// preference order: by default ffdhe2048 and ffdhe3072, as OpenSSL
-    /// takes. A client that lists FFDHE groups gets the first of its own
-    /// that is here, or no DHE suite when none is (RFC 7919 §4); a client
-    /// that lists none gets the first here. An empty list takes no DHE
-    /// suite; any other group than the five FFDHE ones fails
+    /// The groups to accept, as tuples of comparable strength, most
+    /// preferred first, as OpenSSL's `-groups` separates them with `/`. A
+    /// server answers a ClientHello from the first tuple that holds a
+    /// group the client lists: with the client's first share in that
+    /// tuple, or, when it sent none there, a HelloRetryRequest for the
+    /// client's first listed group in it (SSL_CTX_set1_groups_list(3)), so
+    /// a share in a weaker tuple never wins over a stronger group the
+    /// client lists. By default: X25519MLKEM768, SecP256r1MLKEM768 and
+    /// SecP384r1MLKEM1024 / x25519 and secp256r1 / x448, secp384r1 and
+    /// secp521r1 / ffdhe2048 and ffdhe3072. TLS 1.2 takes the groups in
+    /// the same order. An empty tuple, or a group in two, fails
     /// [`build`](Self::build).
-    pub fn dhe_groups(mut self, groups: &[NamedGroup]) -> Self {
-        self.config.common.dhe_groups = groups.to_vec();
+    pub fn group_tuples(mut self, tuples: &[&[NamedGroup]]) -> Self {
+        let common = &mut self.config.common;
+        common.groups = tuples.concat();
+        common.tuple_ends = tuples
+            .iter()
+            .scan(0, |end, tuple| {
+                *end += tuple.len();
+                Some(*end)
+            })
+            .collect();
         self
     }
 

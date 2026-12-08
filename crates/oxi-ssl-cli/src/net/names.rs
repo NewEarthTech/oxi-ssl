@@ -83,60 +83,65 @@ pub fn tls13_suites(value: &[u8]) -> Option<Vec<CipherSuite>> {
         .collect::<Option<Vec<_>>>()
 }
 
-/// What a `-groups` string asks for: the groups in order, those that get
-/// a key share in the first ClientHello, and the FFDHE groups, which
-/// serve TLS 1.2's DHE suites.
+/// What a `-groups` string asks for: the groups in tuples of comparable
+/// strength, which a server goes through in order, and those that get a
+/// key share in a client's first ClientHello. The FFDHE groups among them
+/// serve TLS 1.3 and TLS 1.2's DHE suites alike.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Groups {
-    /// The groups other than FFDHE.
-    pub groups: Vec<NamedGroup>,
+    /// The groups, each tuple in order, the tuples in order.
+    pub tuples: Vec<Vec<NamedGroup>>,
     /// The groups with a key share: those marked `*`, or the first when
     /// none is.
     pub key_shares: Vec<NamedGroup>,
-    /// The FFDHE groups, for the DHE suites.
-    pub dhe: Vec<NamedGroup>,
+}
+
+impl Groups {
+    /// The groups in order, as a client lists them.
+    pub fn list(&self) -> Vec<NamedGroup> {
+        self.tuples.concat()
+    }
 }
 
 /// The groups a `-groups` or `-curves` string names, split at `:` and at
-/// `/`, which in the oracle ends a set of groups of equal preference. A
-/// name may carry `?`, which passes it over when it names no group oxi-ssl
-/// has, and `*`, which gives it a key share. `prime256v1` and the curve
-/// names `P-256`, `P-384` and `P-521` name their groups, case aside, as in
-/// the oracle.
+/// `/`, which in the oracle ends a tuple of groups of comparable strength.
+/// A name may carry `?`, which passes it over when it names no group
+/// oxi-ssl has, and `*`, which gives it a key share. `prime256v1` and the
+/// curve names `P-256`, `P-384` and `P-521` name their groups, case aside,
+/// as in the oracle. A group named twice keeps its first place, and a tuple
+/// left with no group is dropped.
 pub fn groups(value: &[u8]) -> Option<Groups> {
     let value = std::str::from_utf8(value).ok()?;
-    let mut groups = Vec::new();
+    let mut tuples: Vec<Vec<NamedGroup>> = Vec::new();
     let mut key_shares = Vec::new();
-    let mut dhe = Vec::new();
-    for word in words(value, &[':', '/']) {
-        let optional = word.contains('?');
-        let share = word.contains('*');
-        let name: String = word.chars().filter(|c| *c != '?' && *c != '*').collect();
-        match group_named(&name) {
-            Some(group) if group.kind() == GroupKind::Ffdhe => {
-                if !dhe.contains(&group) {
-                    dhe.push(group);
+    for words_of_tuple in value.split('/') {
+        let mut tuple = Vec::new();
+        for word in words(words_of_tuple, &[':']) {
+            let optional = word.contains('?');
+            let share = word.contains('*');
+            let name: String = word.chars().filter(|c| *c != '?' && *c != '*').collect();
+            match group_named(&name) {
+                Some(group)
+                    if !tuple.contains(&group) && !tuples.iter().flatten().any(|g| *g == group) =>
+                {
+                    tuple.push(group);
+                    if share {
+                        key_shares.push(group);
+                    }
                 }
+                Some(_) => {}
+                None if optional => {}
+                None => return None,
             }
-            Some(group) if !groups.contains(&group) => {
-                groups.push(group);
-                if share {
-                    key_shares.push(group);
-                }
-            }
-            Some(_) => {}
-            None if optional => {}
-            None => return None,
+        }
+        if !tuple.is_empty() {
+            tuples.push(tuple);
         }
     }
     if key_shares.is_empty() {
-        key_shares.extend(groups.first());
+        key_shares.extend(tuples.first().and_then(|tuple| tuple.first()));
     }
-    Some(Groups {
-        groups,
-        key_shares,
-        dhe,
-    })
+    Some(Groups { tuples, key_shares })
 }
 
 fn group_named(name: &str) -> Option<NamedGroup> {
@@ -153,17 +158,7 @@ fn group_named(name: &str) -> Option<NamedGroup> {
                 .copied()
                 .find(|group| group.name().eq_ignore_ascii_case(name))
         })
-        .filter(|group| {
-            group.is_supported()
-                || matches!(
-                    group,
-                    NamedGroup::Ffdhe2048
-                        | NamedGroup::Ffdhe3072
-                        | NamedGroup::Ffdhe4096
-                        | NamedGroup::Ffdhe6144
-                        | NamedGroup::Ffdhe8192
-                )
-        })
+        .filter(|group| group.is_supported())
 }
 
 /// The signature schemes a `-sigalgs` string names, split at `:`: each by
@@ -225,11 +220,11 @@ pub fn version_name(version: ProtocolVersion) -> &'static str {
 /// What `-brief` prints about the key exchange: `Negotiated TLS1.3
 /// group: NAME` for an ML-KEM or hybrid group, and `Peer Temp Key: ...`
 /// with the curve and its size for ECDHE, or `DH, 2048 bits` for an FFDHE
-/// group of TLS 1.2's DHE.
+/// group, in TLS 1.3 as in TLS 1.2's DHE.
 pub fn key_exchange_line(group: NamedGroup) -> String {
     match group.kind() {
         GroupKind::Ecdhe(curve) => format!("Peer Temp Key: {}", temp_key(curve)),
-        GroupKind::Ffdhe => format!(
+        GroupKind::Ffdhe(_) => format!(
             "Peer Temp Key: DH, {} bits",
             group.name().trim_start_matches("ffdhe")
         ),
@@ -313,9 +308,8 @@ mod tests {
         assert_eq!(
             groups(b"x25519:?bogus:*secp256r1"),
             Some(Groups {
-                groups: vec![NamedGroup::X25519, NamedGroup::Secp256r1],
+                tuples: vec![vec![NamedGroup::X25519, NamedGroup::Secp256r1]],
                 key_shares: vec![NamedGroup::Secp256r1],
-                dhe: Vec::new(),
             })
         );
         assert_eq!(
@@ -323,9 +317,19 @@ mod tests {
             Some(vec![NamedGroup::Secp384r1])
         );
         assert_eq!(groups(b"x25519:bogus"), None);
+        let ffdhe = groups(b"ffdhe3072:x25519").expect("names groups");
+        assert_eq!(ffdhe.list(), [NamedGroup::Ffdhe3072, NamedGroup::X25519]);
+        assert_eq!(ffdhe.key_shares, [NamedGroup::Ffdhe3072]);
+    }
+
+    #[test]
+    fn a_slash_ends_a_tuple_and_a_repeated_or_emptied_tuple_drops_out() {
         assert_eq!(
-            groups(b"ffdhe3072:x25519").map(|g| (g.groups, g.dhe)),
-            Some((vec![NamedGroup::X25519], vec![NamedGroup::Ffdhe3072]))
+            groups(b"x25519/?bogus/ffdhe2048:ffdhe3072:x25519/x25519").map(|g| g.tuples),
+            Some(vec![
+                vec![NamedGroup::X25519],
+                vec![NamedGroup::Ffdhe2048, NamedGroup::Ffdhe3072],
+            ])
         );
     }
 

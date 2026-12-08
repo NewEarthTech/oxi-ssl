@@ -570,8 +570,7 @@ impl WaitServerKeyExchange {
     /// §3): a group the client takes, and a value in range and in the
     /// subgroup. The session records an FFDHE group by name.
     fn dh_share(&self, dh: &DhParams<'_>, cx: &mut Context<'_>) -> Result<dh::PublicKey, Error> {
-        let offered = self.shared.config.offered_dhe_groups();
-        let group = dhe::server_group(dh.p, dh.g, offered)?;
+        let group = dhe::server_group(dh.p, dh.g, self.shared.config.groups())?;
         let peer = dhe::peer_key(group, dh.ys)?;
         cx.session.group = dhe::named(group);
         cx.session.origin_group = dhe::named(group);
