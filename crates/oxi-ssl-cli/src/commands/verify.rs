@@ -337,7 +337,7 @@ fn print_chain(report: &VerifyReport, flags: NameFlags, io: &mut Io<'_>) {
 }
 
 /// The policy sets, as `-policy_print` and error 43 print them.
-fn print_policies(sets: &PolicySets, io: &mut Io<'_>) {
+pub(super) fn print_policies(sets: &PolicySets, io: &mut Io<'_>) {
     let explicit = if sets.require_explicit() {
         "True"
     } else {

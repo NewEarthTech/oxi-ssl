@@ -144,6 +144,33 @@ pub enum Error {
     KeyAgreement,
     /// The message is not EnvelopedData or AuthEnvelopedData.
     NotEnveloped,
+    /// No SignerInfo of the message signed attributes with the digest a
+    /// signer added by `-resign` uses, so there is no message digest to
+    /// copy.
+    NoMatchingDigest,
+    /// A signer without attributes cannot sign a digest given in place of
+    /// the content (`-digest`).
+    OperationUnsupported,
+    /// The SignerInfo a receipt answers carries no receipt request.
+    NoReceiptRequest,
+    /// A signed receipt's content is not a Receipt.
+    NotReceipt,
+    /// A signed receipt's Receipt does not parse.
+    ReceiptDecode,
+    /// No SignerInfo of the original message has the signature a receipt
+    /// names.
+    NoMatchingSignature,
+    /// A receipt's content identifier is not the request's.
+    ContentIdentifierMismatch,
+    /// A signed receipt's signer carries no msgSigDigest attribute.
+    NoMsgSigDigest,
+    /// A signed receipt's msgSigDigest is not the digest of the original
+    /// signer's signed attributes.
+    MsgSigDigestMismatch,
+    /// A signed receipt's content types do not match: its signer's content
+    /// type is not a receipt's, or its Receipt names another content type
+    /// than the original's.
+    ReceiptContentTypeMismatch,
 }
 
 /// How a content check failed.
@@ -199,6 +226,16 @@ impl Error {
             Self::TagLength => "cipher aead set tag error",
             Self::KeyAgreement => "peer key error",
             Self::NotEnveloped => "content type not enveloped data",
+            Self::NoMatchingDigest => "no matching digest",
+            Self::OperationUnsupported => "operation unsupported",
+            Self::NoReceiptRequest => "no receipt request",
+            Self::NotReceipt => "content type not receipt",
+            Self::ReceiptDecode => "receipt decode error",
+            Self::NoMatchingSignature => "no matching signature",
+            Self::ContentIdentifierMismatch => "contentidentifier mismatch",
+            Self::NoMsgSigDigest => "no msgsigdigest",
+            Self::MsgSigDigestMismatch => "msgsigdigest verification failure",
+            Self::ReceiptContentTypeMismatch => "contenttype mismatch",
         }
     }
 }

@@ -44,12 +44,13 @@ mod kek;
 mod limits;
 pub mod oid;
 mod print;
+mod receipt;
 mod recipient;
 mod sign;
 mod signed_data;
 mod verify;
 
-pub use algorithm::{AlgorithmIdentifier, RsaPadding, default_digest};
+pub use algorithm::{AlgorithmIdentifier, PssSalt, PssSettings, RsaPadding, default_digest};
 pub use attribute::{AlgorithmProtection, Attribute, Attributes, EssCertId, SigningCertificate};
 pub use cipher::{ContentCipher, KeyWrap};
 pub use content_info::{CMS_PEM_LABEL, Content, ContentInfo, PKCS7_PEM_LABEL};
@@ -62,6 +63,7 @@ pub use enveloped::{
 pub use error::{ContentFailure, Error};
 pub use kek::{AgreementKdf, KeyTransportPadding};
 pub use limits::Limits;
+pub use receipt::{Receipt, ReceiptRequest, ReceiptsFrom, message_signature_digest_attribute};
 pub use recipient::{
     KekRecipientInfo, KemRecipientInfo, KeyAgreeRecipientInfo, KeyTransRecipientInfo, Originator,
     PasswordRecipientInfo, RecipientEncryptedKey, RecipientInfo,
@@ -71,4 +73,4 @@ pub use signed_data::{
     CertificateChoice, CertificateIdentifier, EncapsulatedContentInfo, RevocationInfoChoice,
     SignedData, SignerInfo,
 };
-pub use verify::{Verified, VerifyOptions};
+pub use verify::{PartialVerification, SignerVerification, Step, Verified, VerifyOptions};

@@ -29,6 +29,12 @@ pub struct Inputs {
     pub recip: Option<Certificate>,
     /// The private key that decrypts.
     pub key: Option<PrivateKey>,
+    /// `-originator`'s certificate.
+    pub originator: Option<Certificate>,
+    /// `-sign_receipt`'s signer and its key.
+    pub receipt_signer: Option<(Certificate, PrivateKey)>,
+    /// `-digest`'s bytes.
+    pub digest: Option<Vec<u8>>,
 }
 
 /// A loaded certificate file failed, and the message is out.
@@ -55,6 +61,19 @@ pub fn certificates(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Cert
         return Err(Loaded);
     }
     Ok(found)
+}
+
+/// The first certificate on stdin, named `what` in the message, as the
+/// oracle reads a certificate file it was given no name for.
+pub fn stdin_certificate(what: &str, io: &mut Io<'_>) -> Result<Certificate, Loaded> {
+    let mut bytes = Vec::new();
+    let _ = io.stdin.read_to_end(&mut bytes);
+    let mut found = certificates_in(&bytes);
+    if found.is_empty() {
+        say!(io.stderr, "Could not find or decode ", what, " from <stdin>");
+        return Err(Loaded);
+    }
+    Ok(found.swap_remove(0))
 }
 
 /// Every certificate `-certfile` gives, as the oracle reads that file:

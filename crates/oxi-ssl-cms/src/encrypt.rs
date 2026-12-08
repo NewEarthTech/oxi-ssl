@@ -54,6 +54,7 @@ pub struct Recipient<'a> {
     key_id: bool,
     padding: KeyTransportPadding,
     agreement_kdf: Option<AgreementKdf>,
+    cofactor: bool,
     kem_kdf: Digest,
     wrap: Option<KeyWrap>,
     ukm: Option<Vec<u8>>,
@@ -90,6 +91,7 @@ impl<'a> Recipient<'a> {
             key_id: false,
             padding: KeyTransportPadding::Pkcs1v15,
             agreement_kdf: None,
+            cofactor: false,
             kem_kdf: Digest::Sha256,
             wrap: None,
             ukm: None,
@@ -150,6 +152,18 @@ impl<'a> Recipient<'a> {
     #[must_use]
     pub fn kem_kdf(mut self, digest: Digest) -> Self {
         self.kem_kdf = digest;
+        self
+    }
+
+    /// Key agreement by cofactor Diffie-Hellman, an EC recipient's
+    /// `dhSinglePass-cofactorDH` schemes (RFC 5753 section 7.1.4;
+    /// `-keyopt ecdh_cofactor_mode:1`). On the NIST curves, whose cofactor
+    /// is 1, the shared secret is standard Diffie-Hellman's, and only the
+    /// scheme's identifier differs. X25519 and X448 have no cofactor
+    /// scheme (RFC 8418), so such a recipient is refused.
+    #[must_use]
+    pub fn cofactor(mut self) -> Self {
+        self.cofactor = true;
         self
     }
 
@@ -672,7 +686,11 @@ fn recipient_info(
                     key_derivation_algorithm: Some(kdf.identifier()),
                     key_encryption_algorithm: AlgorithmIdentifier::with_parameters(
                         oid::PWRI_KEK,
-                        kek_cipher.identifier(&iv).to_der(),
+                        if kek_cipher.is_ecb() {
+                            AlgorithmIdentifier::new(kek_cipher.oid()).to_der()
+                        } else {
+                            kek_cipher.identifier(&iv).to_der()
+                        },
                     ),
                     encrypted_key,
                 },
@@ -742,8 +760,11 @@ fn agreement(
         }
         _ => return Err(Error::UnsupportedKey),
     };
+    if recipient.cofactor && !matches!(key, PublicKey::Ec { .. }) {
+        return Err(Error::UnsupportedAlgorithm);
+    }
     let scheme = default_kdf
-        .scheme_oid()
+        .scheme_oid(recipient.cofactor)
         .ok_or(Error::UnsupportedAlgorithm)?;
     let mut bits = vec![0];
     bits.extend_from_slice(&public);

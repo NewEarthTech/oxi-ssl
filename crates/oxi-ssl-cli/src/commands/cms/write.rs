@@ -117,6 +117,19 @@ impl<'a> MessageOut<'a> {
     }
 
     /// Ends the message and writes what waits.
+    /// Writes out what is buffered, the headers `open` wrote, and stops
+    /// there, as the oracle does when it cannot write the message after
+    /// them.
+    pub fn flush_headers(
+        mut self,
+        request: &Request<'_>,
+        stdout: &mut dyn Write,
+        stderr: &mut dyn Write,
+    ) -> Result<(), Stop> {
+        let flushed = self.sink.flush(stdout);
+        flushed.map_err(|error| self.failed(request, &error, stderr))
+    }
+
     pub fn close(
         mut self,
         request: &Request<'_>,
