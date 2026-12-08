@@ -16,7 +16,14 @@
 //!   [`ContentInfo::certificates_only`] writes the certs-only form.
 //! - [`SignedData::verify`] checks a message as `openssl cms -verify` does,
 //!   path validation through oxi-ssl-x509 included, and fails with the
-//!   outcome OpenSSL reports ([`Error::reason`]).
+//!   outcome OpenSSL reports ([`Error::reason`]);
+//!   [`SignedData::verify_each`] checks each signer on its own
+//!   (`-verify_partial`).
+//! - [`SignedData::resign`] adds a signer to a signed message (`-resign`),
+//!   [`SignedDataBuilder::message_digest`] signs a digest given in place of
+//!   the content (`-digest`), and [`ReceiptRequest`], [`SignedData::receipt`]
+//!   and [`SignedData::check_receipt`] request, sign and check signed
+//!   receipts (RFC 2634).
 //!
 //! PKCS #7 v1.5's SignedData, EnvelopedData, and certs-only messages, as
 //! `openssl smime`, `pkcs7`, and `crl2pkcs7` write them, read as the

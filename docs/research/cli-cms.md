@@ -109,6 +109,16 @@ After `rsa_padding_mode:pss`, or for an RSA-PSS key, `-keyopt rsa_pss_saltlen:` 
 | | 3.5.10 (ECDH) | 3 | 3 | | |
 | X25519, X448, ECDH and ML-KEM recipients with CBC, GCM, CCM and ChaCha20-Poly1305 content, oxi-ssl both ways | none | 32 | 32 | | |
 
+`crates/oxi-ssl-conformance/tests/cli_cms_options.rs`, run with both oracles on 2026-12-07, every run agreeing:
+
+| Comparison | Oracle | Runs |
+| --- | --- | ---: |
+| a receipt requested by one side, signed by either, verified and its request printed by each | 4.1.1, 3.5.10 | 6 each |
+| P-256 and P-384 signers added by `-resign` on one side, every signer verified on each | 4.1.1, 3.5.10 | 4 each |
+| Camellia-CBC, Camellia and AES in ECB mode to RSA, P-256 and password recipients, and cofactor ECDH on P-256, P-384 and P-521, encrypted on one side and decrypted on each | 4.1.1, 3.5.10 | 40 each |
+| RSA-PSS with salts of 0, 20, the longest and the digest's and MGF1 over SHA-1 and SHA-384, signed on one side and verified on each | 4.1.1, 3.5.10 | 24 each |
+| malformed receipt requests (printed and answered) and receipts (verified) that oxi-ssl builds: exit code, lines and last reason | 4.1.1 | 16 |
+
 Limits: what an oracle cannot make or read at all (3.5.10 has no ML-KEM and no default digest for EdDSA, ML-DSA and SLH-DSA; 4.1.1 signs Ed448 only without attributes and cannot verify those attached; both label an RSA-PSS key's signature rsaEncryption and refuse it). The corpus holds 576 cases recorded from 4.1.1; both replays pass them all.
 
 ## Differences, each with its rule
