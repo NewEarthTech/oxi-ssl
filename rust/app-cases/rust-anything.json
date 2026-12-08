@@ -2,7 +2,7 @@
   "schema": "rust-anything/app-cases@1",
   "name": "openssl",
   "run": [
-    "openssl"
+    "/home/linuxbrew/.linuxbrew/Cellar/openssl@4/4.1.1/bin/openssl"
   ],
   "normalizers": {
     "boundary": "----[0-9A-F]{32}",
@@ -434,6 +434,12 @@
       "stderr"
     ],
     "cms-verify-verify-name-ssl": [
+      "stderr"
+    ],
+    "cms-verify-x509-strict-no-akid": [
+      "stderr"
+    ],
+    "cms-verify-x509-strict-no-akid-without": [
       "stderr"
     ],
     "crl-gendelta-ed25519": [
@@ -3941,6 +3947,9 @@
     "s-client-ocsp-check-leaf": [
       "stderr"
     ],
+    "s-client-option-x509-strict": [
+      "stderr"
+    ],
     "s-client-policy-bad": [
       "stderr"
     ],
@@ -4101,6 +4110,12 @@
       "stderr"
     ],
     "verify-xp-issuer-wrong-key": [
+      "stderr"
+    ],
+    "x509-certopt-ext-parse-errors": [
+      "stderr"
+    ],
+    "x509-certopt-ext-parse-values": [
       "stderr"
     ],
     "x509-checkemail": [
@@ -11890,6 +11905,74 @@
     "passwd-5-empty-password",
     "passwd-6-empty-password-stdin",
     "passwd-1-empty-password",
-    "asn1parse-ber-tagged-long-names"
+    "asn1parse-ber-tagged-long-names",
+    "verify-partial-chain-target-in-store",
+    "verify-partial-chain-untrusted-below-store",
+    "verify-policy-by-name",
+    "verify-policy-by-long-name",
+    "verify-policy-by-name-print",
+    "verify-policy-by-attribute-name",
+    "verify-policy-name-case-matters",
+    "cms-verify-x509-strict",
+    "cms-verify-x509-strict-no-akid",
+    "cms-verify-x509-strict-no-akid-without",
+    "req-vfyopt",
+    "req-vfyopt-load",
+    "req-vfyopt-new-verify",
+    "req-vfyopt-new",
+    "s-client-option-x509-strict",
+    "verify-vfyopt",
+    "verify-vfyopt-each-target",
+    "verify-x509-strict",
+    "verify-x509-strict-ku-cert-sign",
+    "verify-x509-strict-ku-cert-sign-without",
+    "verify-x509-strict-ee-pathlen",
+    "verify-x509-strict-ee-cert-sign",
+    "verify-x509-strict-ee-cert-sign-without",
+    "verify-x509-strict-no-subject",
+    "verify-x509-strict-no-subject-without",
+    "verify-x509-strict-no-akid",
+    "verify-x509-strict-no-akid-without",
+    "verify-x509-strict-ca-no-skid",
+    "verify-x509-strict-ca-no-skid-without",
+    "verify-x509-strict-empty-san",
+    "verify-x509-strict-ca-no-ku",
+    "verify-x509-strict-ca-no-ku-without",
+    "verify-x509-strict-akid-serial",
+    "verify-x509-strict-many",
+    "verify-x509-strict-ca-pathlen",
+    "verify-x509-strict-ca-pathlen-without",
+    "verify-x509-strict-no-issuer",
+    "verify-x509-strict-no-issuer-without",
+    "verify-x509-strict-signature-fields",
+    "verify-x509-strict-signature-fields-without",
+    "verify-x509-strict-many-expired",
+    "verify-x509-strict-goes-on-past-85",
+    "verify-x509-strict-stops-at-103",
+    "verify-x509-strict-show-chain",
+    "x509-vfyopt",
+    "x509-vfyopt-ca",
+    "x509-vfyopt-certificate-input",
+    "ocsp-x509-strict",
+    "x509-x509toreq-text",
+    "x509-x509toreq-text-dates",
+    "x509-x509toreq-prints",
+    "x509-x509toreq-subj",
+    "x509-x509toreq-set-issuer",
+    "x509-x509toreq-force-pubkey",
+    "x509-x509toreq-set-serial",
+    "x509-x509toreq-dates-reversed",
+    "x509-x509toreq-rsa-key-text",
+    "x509-x509toreq-out-order",
+    "verify-crl-download",
+    "verify-crl-download-no-point",
+    "verify-crl-download-crlfile-in-scope",
+    "x509-certopt-ext-parse",
+    "x509-certopt-ext-parse-values",
+    "x509-certopt-ext-parse-errors",
+    "req-reqopt-ext-parse",
+    "verify-x509-strict-top-needs-no-akid",
+    "verify-x509-strict-crl-sign-no-subject",
+    "verify-x509-strict-crl-sign-no-subject-without"
   ]
 }
