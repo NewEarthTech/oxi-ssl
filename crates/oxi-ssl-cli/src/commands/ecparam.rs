@@ -224,12 +224,13 @@ fn ecparam(request: &EcparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     let parameters = EcParameters::new(curve);
     let mut pieces: Vec<Zeroizing<Vec<u8>>> = Vec::new();
     if request.text {
-        pieces.push(Zeroizing::new(
-            text::ec_parameters_text(curve).into_bytes(),
-        ));
+        pieces.push(Zeroizing::new(text::ec_parameters_text(curve).into_bytes()));
     }
     if request.explicit && !request.noout {
-        say!(io.stderr, "ecparam: explicit EC parameters are not supported");
+        say!(
+            io.stderr,
+            "ecparam: explicit EC parameters are not supported"
+        );
         return Err(1);
     }
     if !request.noout {
@@ -288,14 +289,16 @@ fn read(request: &EcparamRequest<'_>, io: &mut Io<'_>) -> Result<Curve, u8> {
             }
         })
         .and_then(Result::ok);
-    parameters.map(|parameters| parameters.curve()).ok_or_else(|| {
-        say!(
-            io.stderr,
-            "Unable to load parameters from ",
-            request.input.unwrap_or(b"(null)")
-        );
-        1
-    })
+    parameters
+        .map(|parameters| parameters.curve())
+        .ok_or_else(|| {
+            say!(
+                io.stderr,
+                "Unable to load parameters from ",
+                request.input.unwrap_or(b"(null)")
+            );
+            1
+        })
 }
 
 #[cfg(test)]

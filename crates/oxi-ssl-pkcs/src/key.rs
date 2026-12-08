@@ -22,8 +22,8 @@ use crate::dh_der::{self, DhForm, DhParameters, Pkcs3, X942};
 use crate::ec_der::{self, PointFormat};
 use crate::encrypted::Padding;
 use crate::ml::{self, Chosen, SeededKey};
-use crate::rsa_der;
 use crate::pkcs12::EncryptionScheme;
+use crate::rsa_der;
 use crate::traditional::{self, DekInfo, PemCipher};
 use crate::{
     AlgorithmIdentifier, DecodeOptions, EncodeOptions, EncryptOptions, EncryptedPrivateKeyInfo,
@@ -852,15 +852,13 @@ impl PrivateKey {
     ) -> Result<Self, Error> {
         let read = ber_to_der_prefix(plaintext, &[], MAX_KEY_DER).ok();
         let ends = padding.ends_at(read.as_ref().map_or(0, |(_, len)| *len));
-        let key = read
-            .ok_or(Error::DecryptionFailed)
-            .and_then(|(der, _)| {
-                if sec1 {
-                    Self::from_sec1_der(&der)
-                } else {
-                    Self::from_pkcs1_der(&der)
-                }
-            });
+        let key = read.ok_or(Error::DecryptionFailed).and_then(|(der, _)| {
+            if sec1 {
+                Self::from_sec1_der(&der)
+            } else {
+                Self::from_pkcs1_der(&der)
+            }
+        });
         match key {
             Ok(key) if bool::from(ends) => Ok(key),
             _ => Err(Error::DecryptionFailed),

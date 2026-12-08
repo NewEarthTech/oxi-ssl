@@ -96,7 +96,14 @@ fn traditional_files_pass_both_ways_byte_for_byte() {
             let public = key.public_key();
             for cipher in PemCipher::all() {
                 let option = format!("-{}", cipher.name().to_lowercase());
-                let mut args = vec![command, "-in", "key.pem", &option, "-passout", "pass:secret"];
+                let mut args = vec![
+                    command,
+                    "-in",
+                    "key.pem",
+                    &option,
+                    "-passout",
+                    "pass:secret",
+                ];
                 if command == "rsa" {
                     args.push("-traditional");
                 }
@@ -126,7 +133,14 @@ fn traditional_files_pass_both_ways_byte_for_byte() {
                 let read_back = run(
                     &oracle,
                     &dir,
-                    &["pkey", "-in", "ours.pem", "-passin", "pass:secret", "-pubout"],
+                    &[
+                        "pkey",
+                        "-in",
+                        "ours.pem",
+                        "-passin",
+                        "pass:secret",
+                        "-pubout",
+                    ],
                 );
                 assert_eq!(
                     read_back.status.success(),
@@ -162,7 +176,14 @@ fn pkcs8_v1_and_scrypt_files_pass_both_ways() {
                 &["-scrypt", "-v2", "camellia-192-cbc"],
             ];
             for option in options {
-                let mut args = vec!["pkcs8", "-topk8", "-in", "key.pem", "-passout", "pass:secret"];
+                let mut args = vec![
+                    "pkcs8",
+                    "-topk8",
+                    "-in",
+                    "key.pem",
+                    "-passout",
+                    "pass:secret",
+                ];
                 args.extend_from_slice(option);
                 args.extend_from_slice(&["-outform", "DER"]);
                 let theirs = stdout(&oracle, &dir, &args);
@@ -189,7 +210,11 @@ fn pkcs8_v1_and_scrypt_files_pass_both_ways() {
                 }),
                 EncryptionScheme::Scrypt(ScryptParameters {
                     salt: vec![3; 16],
-                    params: scrypt::Params { n: 1024, r: 8, p: 1 },
+                    params: scrypt::Params {
+                        n: 1024,
+                        r: 8,
+                        p: 1,
+                    },
                     cipher: Pbes2Cipher::Aes256Cbc,
                     iv: vec![4; 16],
                 }),
@@ -221,7 +246,10 @@ fn pkcs8_v1_and_scrypt_files_pass_both_ways() {
             }
         }
         assert_eq!(checked, 2 * 7);
-        eprintln!("{}: {checked} encrypted PKCS#8 files both ways", oracle.version);
+        eprintln!(
+            "{}: {checked} encrypted PKCS#8 files both ways",
+            oracle.version
+        );
     }
 }
 
@@ -232,12 +260,18 @@ fn microsoft_blobs_pass_both_ways_byte_for_byte() {
         let [_, (_, key)] = keys();
         write(&dir.join("key.pem"), key.to_pem().as_bytes());
         let forms: [(&[&str], Vec<u8>); 3] = [
-            (&["-outform", "MSBLOB"], key.to_msblob().expect("writes").to_vec()),
+            (
+                &["-outform", "MSBLOB"],
+                key.to_msblob().expect("writes").to_vec(),
+            ),
             (
                 &["-pubout", "-outform", "MSBLOB"],
                 key.public_key().to_msblob().expect("writes"),
             ),
-            (&["-outform", "PVK", "-pvk-none"], key.to_pvk().expect("writes").to_vec()),
+            (
+                &["-outform", "PVK", "-pvk-none"],
+                key.to_pvk().expect("writes").to_vec(),
+            ),
         ];
         for (options, ours) in forms {
             let mut args = vec!["rsa", "-in", "key.pem"];
@@ -266,7 +300,11 @@ fn ec_parameters_match_byte_for_byte() {
             ("P-521", Curve::P521),
         ] {
             let pem = stdout(&oracle, &dir, &["ecparam", "-name", name]);
-            let der = stdout(&oracle, &dir, &["ecparam", "-name", name, "-outform", "DER"]);
+            let der = stdout(
+                &oracle,
+                &dir,
+                &["ecparam", "-name", name, "-outform", "DER"],
+            );
             let params = EcParameters::new(curve);
             assert_eq!(params.to_pem().into_bytes(), pem, "{name}");
             assert_eq!(params.to_der(), der, "{name}");

@@ -65,10 +65,7 @@ const SPEC: Spec = Spec {
         Entry::flag("modulus", "Print the RSA key modulus"),
         Entry::flag("traditional", "Use traditional format for private keys"),
         Entry::Section("PVK options"),
-        Entry::flag(
-            "pvk-strong",
-            "Enable 'Strong' PVK encoding level (default)",
-        ),
+        Entry::flag("pvk-strong", "Enable 'Strong' PVK encoding level (default)"),
         Entry::flag("pvk-weak", "Enable 'Weak' PVK encoding level"),
         Entry::flag("pvk-none", "Don't enforce PVK encoding"),
         Entry::Section("Provider options"),

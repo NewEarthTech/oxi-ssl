@@ -234,9 +234,12 @@ fn parse<'a>(
         }
         let value = value.unwrap_or_default();
         match opt {
-            "v1" => request.scheme = Some(v1_scheme(value).ok_or_else(|| {
-                usage_line(&[b"Unknown PBE algorithm ", value].concat(), io)
-            })?),
+            "v1" => {
+                request.scheme =
+                    Some(v1_scheme(value).ok_or_else(|| {
+                        usage_line(&[b"Unknown PBE algorithm ", value].concat(), io)
+                    })?)
+            }
             "v2" => {
                 let cipher = key_cipher::lookup(value).map_err(|refusal| {
                     key_cipher::refuse("pkcs8", &SPEC, value, refusal, true, io)
@@ -248,9 +251,7 @@ fn parse<'a>(
                     .ok()
                     .and_then(Pbkdf2Prf::from_name)
                     .filter(|prf| !is_sha3(prf.digest()))
-                    .ok_or_else(|| {
-                        usage_line(&[b"Unknown PRF algorithm ", value].concat(), io)
-                    })?;
+                    .ok_or_else(|| usage_line(&[b"Unknown PRF algorithm ", value].concat(), io))?;
                 request.scheme = Some(Scheme::Prf(prf));
                 request.prf_given = true;
             }
@@ -341,9 +342,7 @@ fn convert(request: &Pkcs8Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             passphrase: passphrases.input.as_deref().map(Vec::as_slice),
         };
         drop(input);
-        let key = source
-            .private_key(&request.codecs, io)
-            .map_err(|_| 1u8)?;
+        let key = source.private_key(&request.codecs, io).map_err(|_| 1u8)?;
         let encoded = if request.nocrypt {
             let encoding = Encoding {
                 der: request.der_out,
@@ -511,10 +510,7 @@ fn encrypt(
     Ok(if request.der_out {
         Zeroizing::new(encrypted)
     } else {
-        write::pem_bytes(oxi_ssl::pem::encode(
-            "ENCRYPTED PRIVATE KEY",
-            &encrypted,
-        ))
+        write::pem_bytes(oxi_ssl::pem::encode("ENCRYPTED PRIVATE KEY", &encrypted))
     })
 }
 

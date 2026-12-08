@@ -488,8 +488,8 @@ fn run(dek: &DekInfo, passphrase: &[u8], buffer: &mut [u8], direction: Direction
             {
                 // A key holds far less than ChaCha20's 256 GiB of
                 // keystream, so the stream cannot run out.
-                let _ = ChaCha20::new(key, nonce, u32::from_le_bytes(*counter))
-                    .apply_keystream(buffer);
+                let _ =
+                    ChaCha20::new(key, nonce, u32::from_le_bytes(*counter)).apply_keystream(buffer);
             }
         }
     }
@@ -579,6 +579,109 @@ mod tests {
         lines.iter().map(|line| (*line).to_string()).collect()
     }
 
+    /// The PEM text of an EC key under AES-128-CBC with `ciphertext`.
+    fn pem_of(ciphertext: &[u8]) -> alloc::string::String {
+        let dek = DekInfo {
+            cipher: PemCipher::from_name("aes-128-cbc").expect("known"),
+            iv: vec![2; 16],
+        };
+        let block = oxi_ssl_pem::encode("EC PRIVATE KEY", ciphertext);
+        let (begin, body) = block.split_at(block.find('\n').map_or(0, |end| end + 1));
+        [begin, &dek.headers(), "\n", body].concat()
+    }
+
+    /// A P-256 key in SEC 1 sealed under "pass" with AES-128-CBC, and its
+    /// ciphertext changed each way a padding oracle attack changes it: the
+    /// padding broken, the padding ending one byte early, the padding
+    /// ending one byte late, and the padding intact with a byte of the key
+    /// changed a block back. Only the last decrypts to padding that checks
+    /// and ends where the key's DER does.
+    fn tampered_keys() -> (
+        alloc::string::String,
+        Vec<(&'static str, alloc::string::String)>,
+    ) {
+        let key = oxi_ssl_pkey::ec::PrivateKey::from_bytes(oxi_ssl_pkey::ec::Curve::P256, &[7; 32])
+            .expect("scalar");
+        let plaintext = crate::PrivateKey::from(key).to_sec1_der().expect("SEC 1");
+        let len = plaintext.len();
+        let pad = 16 - len % 16;
+        assert!((2..16).contains(&pad), "padding of {pad}");
+        let dek = DekInfo {
+            cipher: PemCipher::from_name("aes-128-cbc").expect("known"),
+            iv: vec![2; 16],
+        };
+        let sealed = seal(&dek, &plaintext, b"pass");
+        // XOR on this block lands on the last block of the plaintext.
+        let previous = sealed.len() - 32;
+        let changed = |change: &dyn Fn(&mut [u8])| {
+            let mut ciphertext = sealed.clone();
+            change(&mut ciphertext);
+            pem_of(&ciphertext)
+        };
+        let pad = pad as u8;
+        let tampers = vec![
+            ("bad padding", changed(&|c| c[previous + 15] ^= 0x80)),
+            ("padding of 1", changed(&|c| c[previous + 15] ^= pad ^ 1)),
+            (
+                "padding one longer",
+                changed(&|c| {
+                    for byte in &mut c[previous + 16 - usize::from(pad)..previous + 16] {
+                        *byte ^= pad ^ (pad + 1);
+                    }
+                    c[previous + 15 - usize::from(pad)] ^= plaintext[len - 1] ^ (pad + 1);
+                }),
+            ),
+            ("a key byte", changed(&|c| c[previous - 16] ^= 1)),
+        ];
+        (pem_of(&sealed), tampers)
+    }
+
+    /// Each change gives the error a wrong passphrase gives, whatever the
+    /// padding says.
+    #[test]
+    fn a_tampered_key_fails_as_a_wrong_passphrase_does() {
+        let (pem, tampers) = tampered_keys();
+        let read = |pem: &str, pass: &[u8]| {
+            crate::PrivateKey::from_encrypted_traditional_pem(pem.as_bytes(), pass).err()
+        };
+        assert_eq!(read(&pem, b"pass"), None);
+        assert_eq!(read(&pem, b"wrong"), Some(Error::DecryptionFailed));
+        for (what, pem) in &tampers {
+            assert_eq!(read(pem, b"pass"), Some(Error::DecryptionFailed), "{what}");
+        }
+    }
+
+    /// And each takes as long: the key inside is read whether or not the
+    /// padding checks. The fastest of 21 interleaved runs of the broken
+    /// padding and of the changed key byte, which noise on a busy machine
+    /// only slows, may differ by a factor of 1.5; reading the key only when
+    /// the padding checked makes the first several times as fast.
+    #[test]
+    fn a_tampered_key_takes_as_long_whatever_its_padding_says() {
+        let (_, tampers) = tampered_keys();
+        let blocks: Vec<oxi_ssl_pem::Pem> = [&tampers[0].1, &tampers[3].1]
+            .iter()
+            .map(|pem| {
+                oxi_ssl_pem::decode_all_with_headers(pem.as_bytes())
+                    .expect("PEM")
+                    .remove(0)
+            })
+            .collect();
+        let fastest = |block: &oxi_ssl_pem::Pem, best: &mut std::time::Duration| {
+            let start = std::time::Instant::now();
+            let read = crate::PrivateKey::from_encrypted_traditional_block(block, b"pass");
+            *best = (*best).min(start.elapsed());
+            assert!(read.is_err());
+        };
+        let (mut padding, mut key) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..21 {
+            fastest(&blocks[0], &mut padding);
+            fastest(&blocks[1], &mut key);
+        }
+        let ratio = padding.max(key).as_secs_f64() / padding.min(key).as_secs_f64();
+        assert!(ratio < 1.5, "bad padding {padding:?}, key byte {key:?}");
+    }
+
     #[test]
     fn cbc_cts_is_written_and_not_read() {
         let refused = DekInfo::parse(&headers(&[
@@ -642,7 +745,10 @@ mod tests {
             refused(&["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC, 1011"]),
             Some(Error::InvalidParameters)
         );
-        assert_eq!(refused(&["Proc-Type: 4,ENCRYPTED"]), Some(Error::InvalidParameters));
+        assert_eq!(
+            refused(&["Proc-Type: 4,ENCRYPTED"]),
+            Some(Error::InvalidParameters)
+        );
     }
 
     #[test]

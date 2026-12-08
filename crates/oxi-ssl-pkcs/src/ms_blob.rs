@@ -106,9 +106,7 @@ fn le32(bytes: &[u8]) -> u32 {
 /// The next `len` little-endian bytes of `rest` as a big-endian number in
 /// a buffer wiped on drop.
 fn take_be(rest: &mut &[u8], len: usize) -> Result<Zeroizing<Vec<u8>>, Error> {
-    let (field, after) = rest
-        .split_at_checked(len)
-        .ok_or(Error::InvalidPrivateKey)?;
+    let (field, after) = rest.split_at_checked(len).ok_or(Error::InvalidPrivateKey)?;
     *rest = after;
     let mut value = Zeroizing::new(field.to_vec());
     value.reverse();
@@ -315,7 +313,10 @@ mod tests {
         let key = key();
         let blob = key.to_msblob().expect("writes");
         let public = key.public_key().to_msblob().expect("writes");
-        assert_eq!(&public[..12], [6, 2, 0, 0, 0, 0xa4, 0, 0, b'R', b'S', b'A', b'1']);
+        assert_eq!(
+            &public[..12],
+            [6, 2, 0, 0, 0, 0xa4, 0, 0, b'R', b'S', b'A', b'1']
+        );
         assert_eq!(public[20..], blob[20..20 + public.len() - 20]);
         assert_eq!(PublicKey::from_msblob(&blob), Ok(key.public_key()));
         assert_eq!(PublicKey::from_msblob(&public), Ok(key.public_key()));

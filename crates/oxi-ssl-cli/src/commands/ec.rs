@@ -153,12 +153,7 @@ pub(super) fn param_enc(value: &[u8]) -> Option<bool> {
 
 /// Says a `-conv_form` or `-param_enc` value is not one of `choices`, as
 /// the oracle does, and returns the exit code.
-pub(super) fn refuse_value(
-    command: &str,
-    spec: &Spec,
-    choices: &[&str],
-    io: &mut Io<'_>,
-) -> u8 {
+pub(super) fn refuse_value(command: &str, spec: &Spec, choices: &[&str], io: &mut Io<'_>) -> u8 {
     say!(io.stderr, command, ": Value must be one of:");
     for choice in choices {
         say!(io.stderr, "\t", choice);
@@ -255,14 +250,8 @@ impl Key {
 }
 
 fn convert(request: &EcRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
-    let passphrases = pass::fetch(
-        "ec",
-        request.passin,
-        request.passout,
-        PASSWORDS_FAILURE,
-        io,
-    )
-    .map_err(|_| 1u8)?;
+    let passphrases = pass::fetch("ec", request.passin, request.passout, PASSWORDS_FAILURE, io)
+        .map_err(|_| 1u8)?;
     let source = KeySource {
         path: request.input,
         format: request.inform,

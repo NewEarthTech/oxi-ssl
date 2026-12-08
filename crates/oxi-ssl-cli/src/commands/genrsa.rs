@@ -187,7 +187,11 @@ fn parse<'a>(
             1u8
         })?;
         let Some(bits) = usize::try_from(bits).ok().filter(|&bits| bits > 0) else {
-            say!(io.stderr, "genrsa: Invalid number of bits: ", bits.to_string());
+            say!(
+                io.stderr,
+                "genrsa: Invalid number of bits: ",
+                bits.to_string()
+            );
             return Err(1);
         };
         request.bits = Some(bits);
@@ -211,7 +215,12 @@ fn generate(request: &GenrsaRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     }
     let exponent: &[u8] = if request.exponent_three { &[3] } else { &F4 };
     if request.verbose {
-        say!(io.stderr, "Generating RSA key with ", bits.to_string(), " bits");
+        say!(
+            io.stderr,
+            "Generating RSA key with ",
+            bits.to_string(),
+            " bits"
+        );
     }
     let key = (request.primes.unwrap_or(2) == 2)
         .then(|| RsaPrivateKey::generate(bits, exponent, &mut SystemRng).ok())
@@ -222,7 +231,14 @@ fn generate(request: &GenrsaRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     };
     if request.verbose {
         let e = if request.exponent_three { 3 } else { 65537 };
-        say!(io.stderr, "e is ", e.to_string(), " (0x", format!("{e:06X}"), ")");
+        say!(
+            io.stderr,
+            "e is ",
+            e.to_string(),
+            " (0x",
+            format!("{e:06X}"),
+            ")"
+        );
     }
     let key = PrivateKey::from(key);
     let passout = match (request.cipher, passphrases.output) {

@@ -471,7 +471,12 @@ mod tests {
         let no_blank = alloc::format!("-----BEGIN K-----\nA: b\n{body}-----END K-----\n");
         let short = alloc::format!(
             "-----BEGIN K-----\nA: b\n\n{}\n-----END K-----\n",
-            body.replace('\n', "").as_bytes().chunks(40).map(|c| core::str::from_utf8(c).unwrap_or_default()).collect::<Vec<_>>().join("\n")
+            body.replace('\n', "")
+                .as_bytes()
+                .chunks(40)
+                .map(|c| core::str::from_utf8(c).unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join("\n")
         );
         let plain = alloc::format!("-----BEGIN K-----\n{body}-----END K-----\n");
         let decoded = |text: &str| {
