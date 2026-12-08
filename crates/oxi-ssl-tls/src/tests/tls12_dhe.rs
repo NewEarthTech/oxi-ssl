@@ -478,6 +478,7 @@ fn dhe_rsa_takes_a_client_certificate_and_dhe_psk_does_not() {
     let request = crate::tls12::message::encode_certificate_request(
         &[crate::tls12::message::RSA_SIGN],
         [0x0804],
+        &[],
     )
     .expect("encodes");
     let mut forged = Vec::new();

@@ -1129,6 +1129,7 @@ impl WaitCertificateOrRequest {
             .ok_or(Error::MissingExtension)?;
         let list = read_scheme_list(schemes)?;
         cx.session.requested_schemes = Some(list.iter().collect());
+        cx.session.requested_authorities = crate::message::requested_authorities(&request)?;
         let schemes = list.iter().collect();
         self.shared.transcript.add(encoded);
         Ok(client_phase(WaitCertificate {
@@ -1281,7 +1282,7 @@ impl WaitFinished {
         if let Some(schemes) = request {
             let certified = config.certificate().and_then(|certified| {
                 certified
-                    .choose_scheme(config.signature_schemes(), |scheme| {
+                    .choose_scheme(config.client_signature_schemes(), |scheme| {
                         schemes.contains(scheme.code())
                     })
                     .map(|scheme| (certified, scheme))

@@ -77,6 +77,8 @@ pub(crate) const SUPPORTED_VERSIONS: u16 = 43;
 pub(crate) const COOKIE: u16 = 44;
 pub(crate) const PSK_KEY_EXCHANGE_MODES: u16 = 45;
 pub(crate) const POST_HANDSHAKE_AUTH: u16 = 49;
+/// `certificate_authorities` (RFC 9846 §4.2.4).
+pub(crate) const CERTIFICATE_AUTHORITIES: u16 = 47;
 pub(crate) const KEY_SHARE: u16 = 51;
 pub(crate) const RENEGOTIATION_INFO: u16 = 0xff01;
 
@@ -324,6 +326,27 @@ pub(crate) fn selected_version(data: &[u8]) -> Result<u16, Error> {
 }
 
 /// Reads a `signature_algorithms` or `signature_algorithms_cert` list.
+/// Reads a list of distinguished names, each the DER of a Name, as the
+/// `certificate_authorities` extension (RFC 9846 §4.2.4) and TLS 1.2's
+/// CertificateRequest (RFC 5246 §7.4.4) carry them, from a reader of the
+/// list's contents.
+pub(crate) fn read_authorities(mut list: Reader<'_>) -> Result<Vec<Vec<u8>>, Error> {
+    let mut names = Vec::new();
+    while !list.is_empty() {
+        names.push(list.vec16(1, 0xffff)?.to_vec());
+    }
+    Ok(names)
+}
+
+/// Writes `names` as a list of distinguished names, its length first.
+pub(crate) fn write_authorities(w: &mut Writer, names: &[Vec<u8>]) {
+    w.vec16(|w| {
+        for name in names {
+            w.vec16(|w| w.bytes(name));
+        }
+    });
+}
+
 pub(crate) fn read_scheme_list(data: &[u8]) -> Result<U16List<'_>, Error> {
     let mut reader = Reader::new(data);
     let list = reader.u16_list(2, 0xfffe)?;

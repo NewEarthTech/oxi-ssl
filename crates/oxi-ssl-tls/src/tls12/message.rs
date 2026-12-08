@@ -197,10 +197,12 @@ pub(crate) fn encode_server_key_exchange(
 /// A TLS 1.2 CertificateRequest (RFC 5246 §7.4.4): the certificate types
 /// and signature schemes the server takes. The authorities it names are
 /// read and passed over.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct CertificateRequest12<'a> {
     pub(crate) certificate_types: &'a [u8],
     pub(crate) schemes: U16List<'a>,
+    /// The DER names of the authorities it lists.
+    pub(crate) authorities: Vec<Vec<u8>>,
 }
 
 impl<'a> CertificateRequest12<'a> {
@@ -208,14 +210,12 @@ impl<'a> CertificateRequest12<'a> {
         let mut reader = Reader::new(body);
         let certificate_types = reader.vec8(1, 0xff)?;
         let schemes = reader.u16_list(2, 0xfffe)?;
-        let mut authorities = Reader::new(reader.vec16(0, 0xffff)?);
+        let authorities = Reader::new(reader.vec16(0, 0xffff)?);
         reader.finish()?;
-        while !authorities.is_empty() {
-            authorities.vec16(1, 0xffff)?;
-        }
         Ok(Self {
             certificate_types,
             schemes,
+            authorities: crate::extension::read_authorities(authorities)?,
         })
     }
 }
@@ -223,11 +223,12 @@ impl<'a> CertificateRequest12<'a> {
 pub(crate) fn encode_certificate_request(
     certificate_types: &[u8],
     schemes: impl IntoIterator<Item = u16>,
+    authorities: &[Vec<u8>],
 ) -> Result<Vec<u8>, Error> {
     encode(kind::CERTIFICATE_REQUEST, |w| {
         w.vec8(|w| w.bytes(certificate_types));
         crate::extension::write_u16_list(w, schemes);
-        w.vec16(|_| {});
+        crate::extension::write_authorities(w, authorities);
     })
 }
 
@@ -452,7 +453,7 @@ mod tests {
 
     #[test]
     fn a_certificate_request_round_trips_and_needs_a_type_and_a_scheme() {
-        let message = encode_certificate_request(&[1, 64], [0x0403, 0x0804]).expect("encodes");
+        let message = encode_certificate_request(&[1, 64], [0x0403, 0x0804], &[]).expect("encodes");
         let decoded = CertificateRequest12::decode(&message[4..]).expect("decodes");
         assert_eq!(decoded.certificate_types, [1, 64]);
         assert_eq!(decoded.schemes.iter().collect::<Vec<_>>(), [0x0403, 0x0804]);

@@ -988,3 +988,25 @@ fn a_session_written_as_a_session_file_and_read_back_resumes() {
         );
     }
 }
+
+#[test]
+fn without_ephemeral_resumption_no_session_of_an_ephemeral_exchange_is_kept() {
+    for (suite, ephemeral) in [
+        (Tls12CipherSuite::EcdheEcdsaAes128GcmSha256, true),
+        (Tls12CipherSuite::EcdhePskChaCha20Poly1305, true),
+        (Tls12CipherSuite::RsaAes128CbcSha, false),
+        (Tls12CipherSuite::PskAes128Ccm8, false),
+    ] {
+        for tickets in [true, false] {
+            let (pair, store) = resumable12(suite, tickets, |s| s.resume_ephemeral(false));
+            let _ = handshake(&pair, 10);
+            let (client, server) = handshake(&pair, 20);
+            assert_eq!(
+                client.is_resumed() || server.is_resumed(),
+                !ephemeral,
+                "{suite:?} {tickets}"
+            );
+            assert_eq!(store.len(), usize::from(!ephemeral), "{suite:?} {tickets}");
+        }
+    }
+}

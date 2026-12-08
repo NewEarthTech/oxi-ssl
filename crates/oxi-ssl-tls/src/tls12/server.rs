@@ -14,12 +14,15 @@
 //!   WaitChangeCipherSpec ─ChangeCipherSpec→ WaitFinished ─Finished→ connected
 //! ```
 //!
-//! The server picks the suite in its own order of preference, which puts
-//! ChaCha20-Poly1305 first by default, where OpenSSL's follows the
-//! client's order unless told otherwise (SSL_CTX_set_options(3),
-//! `SSL_OP_CIPHER_SERVER_PREFERENCE`). It follows the client's preferences
-//! for the group and the signature scheme, as OpenSSL does, and takes only
-//! what its configuration allows. It resumes a session from a ticket it
+//! By default the server picks the suite in its own order of preference,
+//! which puts ChaCha20-Poly1305 first, where OpenSSL's follows the client's
+//! order unless told otherwise (SSL_CTX_set_options(3),
+//! `SSL_OP_CIPHER_SERVER_PREFERENCE`), and follows the client's preferences
+//! for the group and the signature scheme, as OpenSSL does;
+//! [`ServerConfigBuilder::server_preference`](crate::ServerConfigBuilder::server_preference)
+//! sets whose order picks all three. It takes only what its configuration
+//! allows, and with `strict` only a certificate chain the client's lists
+//! cover. It resumes a session from a ticket it
 //! sealed (RFC 5077) or from its session cache (RFC 5246 §7.4.1.2), and
 //! only a session with the extended master secret (RFC 7627 §5.3); after a
 //! full handshake with the extended master secret it issues a ticket to a
@@ -62,7 +65,7 @@ use crate::tls12::message::{
 };
 use crate::tls12::prf::{FinishedLabel, MasterSecret};
 use crate::tls12::record::{Opener12, Sealer12};
-use crate::tls12::suite::{Tls12Authentication, Tls12KeyExchange, curve_group};
+use crate::tls12::suite::{RecordCipher, Tls12Authentication, Tls12KeyExchange, curve_group};
 use crate::tls12::{DOWNGRADE_TLS12, EMPTY_RENEGOTIATION_INFO_SCSV, Traffic12};
 use crate::{
     CertificateVerifier, Error, NamedGroup, ProtocolVersion, ServerConfig, SignatureScheme,
@@ -78,6 +81,8 @@ type Signing<'c> = (&'c CertifiedKey, SignatureScheme);
 struct ClientOffer<'h> {
     /// The client's suites, to find a session's suite among them.
     suites: CodeSet,
+    /// The client's suites in its order.
+    suite_order: U16List<'h>,
     /// Whether the client sent an empty `renegotiation_info` or the
     /// signaling suite (RFC 5746 §3.6).
     secure_renegotiation: bool,
@@ -174,6 +179,7 @@ impl<'h> ClientOffer<'h> {
             .transpose()?;
         Ok(Self {
             suites,
+            suite_order: hello.cipher_suites,
             secure_renegotiation,
             groups,
             point_formats: point_formats.is_some(),
@@ -388,26 +394,30 @@ fn full_handshake(
     alpn: Option<&[u8]>,
     cx: &mut Context<'_>,
 ) -> Result<Phase, Error> {
-    // The client's first group the server takes; with no list, the
-    // server's first (RFC 8422 §4).
+    // The first group both take in the order the server follows, the
+    // client's by default; with no list, the server's first (RFC 8422 §4).
+    let by_server = config.others_by_server();
+    let both = |list: U16List<'_>| {
+        crate::config::in_order(
+            config.groups(),
+            |group| group.code(),
+            list.iter(),
+            by_server,
+        )
+    };
     let group = match offer.groups {
-        Some(list) => list
-            .iter()
-            .filter_map(NamedGroup::from_code)
-            .find(|group| is_tls12_group(*group) && config.groups().contains(group)),
+        Some(list) => both(list).into_iter().find(|group| is_tls12_group(*group)),
         None => config.groups().iter().copied().find(|g| is_tls12_group(*g)),
     };
     // The group of a DHE suite (RFC 7919 §4): for a client that lists
-    // FFDHE groups, its first FFDHE group that the server takes, and none,
-    // so no DHE suite, when the server takes none of them; for one that
-    // lists none, the server's first.
+    // FFDHE groups, the first FFDHE group both take, and none, so no DHE
+    // suite, when the server takes none of them; for one that lists none,
+    // the server's first.
     let server_ffdhe = || config.groups().iter().filter_map(|group| group.ffdhe());
     let dhe_group = match offer.groups {
-        Some(list) if list.iter().any(dhe::is_ffdhe_code) => list
-            .iter()
-            .filter_map(NamedGroup::from_code)
-            .filter(|group| config.groups().contains(group))
-            .find_map(NamedGroup::ffdhe),
+        Some(list) if list.iter().any(dhe::is_ffdhe_code) => {
+            both(list).into_iter().find_map(NamedGroup::ffdhe)
+        }
         _ => server_ffdhe().next(),
     };
     let client_groups: Option<CodeSet> = offer.groups.map(|list| list.iter().collect());
@@ -435,13 +445,26 @@ fn full_handshake(
     // Whether a suite the server could otherwise run wanted a group, so a
     // ClientHello with no group in common is told so.
     let mut wanted_group = false;
-    // The server's order, which puts ChaCha20-Poly1305 first by default,
-    // not the client's (ServerConfigBuilder::tls12_cipher_suites).
-    let (suite, plan) = config
-        .tls12_cipher_suites()
-        .iter()
-        .copied()
-        .filter(|suite| offer.suites.contains(suite.code()))
+    // The server's order by default, which puts ChaCha20-Poly1305 first
+    // (ServerConfigBuilder::tls12_cipher_suites), or the client's.
+    let mut ordered = crate::config::in_order(
+        config.tls12_cipher_suites(),
+        |suite| suite.code(),
+        offer.suite_order.iter(),
+        config.suite_by_server(),
+    );
+    if config.prioritize_chacha()
+        && offer
+            .suite_order
+            .iter()
+            .next()
+            .and_then(Tls12CipherSuite::from_code)
+            .is_some_and(|suite| suite.record_cipher() == RecordCipher::ChaCha20Poly1305)
+    {
+        ordered.sort_by_key(|suite| suite.record_cipher() != RecordCipher::ChaCha20Poly1305);
+    }
+    let (suite, plan) = ordered
+        .into_iter()
         .find_map(|suite| {
             let kx = suite.key_exchange();
             let signing = match suite.authentication() {
@@ -479,7 +502,10 @@ fn full_handshake(
     // A session goes on only with the extended master secret (RFC 7627
     // §5.3): in a ticket for a client that asks for one, and under a new
     // session ID otherwise.
-    let issue = if !extended_master_secret {
+    // `-no_resume_ephemeral` keeps no session of an ephemeral key
+    // exchange.
+    let resumable = config.resume_ephemeral() || !(kx.uses_ecdhe() || kx.uses_dhe());
+    let issue = if !extended_master_secret || !resumable {
         Issue::None
     } else if offer.ticket.is_some() && config.ticket_keys().is_some() {
         Issue::Ticket
@@ -648,15 +674,16 @@ fn full_handshake(
         ClientAuth::Required(verifier) => Some((Arc::clone(verifier), true)),
     };
     let requested: Vec<SignatureScheme> = config
-        .signature_schemes()
+        .requested_schemes()
         .iter()
         .copied()
         .filter(|scheme| scheme.is_supported_tls12())
         .collect();
     if verifier.is_some() {
         let request = encode_certificate_request(
-            &[RSA_SIGN, ECDSA_SIGN],
+            &certificate_types(&requested),
             requested.iter().map(|scheme| scheme.code()),
+            config.certificate_authorities(),
         )?;
         core.send(&request, cx)?;
     }
@@ -729,6 +756,7 @@ fn signing_for<'c>(
     client_groups: Option<&CodeSet>,
     offered: U16List<'_>,
 ) -> Option<Signing<'c>> {
+    let offered_set: CodeSet = offered.iter().collect();
     let allowed = config.signature_schemes();
     let ranked = crate::config::by_client_order(
         candidates,
@@ -751,13 +779,119 @@ fn signing_for<'c>(
             (Some(group), Some(groups)) => groups.contains(group.code()),
             _ => true,
         };
-        if !curve_ok {
+        if !curve_ok
+            || (config.strict() && !strictly_covered(certified, &offered_set, client_groups))
+        {
             return None;
         }
-        certified
-            .choose_scheme_tls12(config.signature_schemes(), offered.iter())
-            .map(|scheme| (certified, scheme))
+        if config.others_by_server() {
+            certified.choose_scheme_tls12_by_server(config.signature_schemes(), &offered_set)
+        } else {
+            certified.choose_scheme_tls12(config.signature_schemes(), offered.iter())
+        }
+        .map(|scheme| (certified, scheme))
     })
+}
+
+/// The certificate types a TLS 1.2 CertificateRequest asks for, by the
+/// schemes it names (RFC 5246 §7.4.4, RFC 8422 §5.5), as OpenSSL derives
+/// them: `rsa_sign` for an RSA scheme and `ecdsa_sign` for an ECDSA or
+/// EdDSA one.
+fn certificate_types(requested: &[SignatureScheme]) -> Vec<u8> {
+    let has = |kind: Tls12Authentication| {
+        requested.iter().any(|scheme| {
+            let fits = match scheme.key() {
+                crate::signature::SchemeKey::Ecdsa(_)
+                | crate::signature::SchemeKey::Ed25519
+                | crate::signature::SchemeKey::Ed448 => Tls12Authentication::Ecdsa,
+                crate::signature::SchemeKey::RsaPssRsae
+                | crate::signature::SchemeKey::RsaPssPss
+                | crate::signature::SchemeKey::RsaPkcs1 => Tls12Authentication::Rsa,
+                _ => return false,
+            };
+            fits == kind
+        })
+    };
+    let mut types = Vec::new();
+    if has(Tls12Authentication::Rsa) {
+        types.push(RSA_SIGN);
+    }
+    if has(Tls12Authentication::Ecdsa) {
+        types.push(ECDSA_SIGN);
+    }
+    types
+}
+
+/// Whether the client's lists cover `certified`'s chain, as `s_server
+/// -strict` holds a TLS 1.2 chain to them: each certificate signed with a
+/// scheme the client offered, and each authority's EC key on a curve it
+/// listed.
+fn strictly_covered(
+    certified: &CertifiedKey,
+    offered: &CodeSet,
+    client_groups: Option<&CodeSet>,
+) -> bool {
+    certified
+        .chain()
+        .iter()
+        .enumerate()
+        .all(|(index, certificate)| {
+            let signed = certificate_schemes(certificate)
+                .iter()
+                .any(|scheme| offered.contains(scheme.code()));
+            let curve_listed = index == 0
+                || match (certificate_curve(certificate), client_groups) {
+                    (Some(group), Some(groups)) => groups.contains(group.code()),
+                    _ => true,
+                };
+            signed && curve_listed
+        })
+}
+
+/// The TLS signature schemes that name `certificate`'s signature
+/// algorithm: in TLS 1.2 an ECDSA scheme of the digest on any curve.
+fn certificate_schemes(certificate: &Certificate) -> Vec<SignatureScheme> {
+    use crate::signature::SchemeKey;
+    use oxi_ssl_pkcs::KeyAlgorithm;
+    use oxi_ssl_x509::SignatureAlgorithm;
+    let (key, digest, pss) = match certificate.signature_algorithm() {
+        SignatureAlgorithm::Known(algorithm) | SignatureAlgorithm::KnownWithoutNull(algorithm) => {
+            (algorithm.key(), algorithm.digest(), false)
+        }
+        SignatureAlgorithm::RsaPss(parameters) => {
+            (Some(KeyAlgorithm::Rsa), Some(parameters.digest), true)
+        }
+        _ => return Vec::new(),
+    };
+    SignatureScheme::ALL
+        .iter()
+        .copied()
+        .filter(|scheme| match (scheme.key(), key) {
+            (SchemeKey::Ecdsa(_), Some(KeyAlgorithm::Ec)) => scheme.digest() == digest,
+            (SchemeKey::RsaPkcs1, Some(KeyAlgorithm::Rsa)) => !pss && scheme.digest() == digest,
+            (SchemeKey::RsaPssRsae | SchemeKey::RsaPssPss, Some(KeyAlgorithm::Rsa)) => {
+                pss && scheme.digest() == digest
+            }
+            (SchemeKey::Ed25519, Some(KeyAlgorithm::Ed25519))
+            | (SchemeKey::Ed448, Some(KeyAlgorithm::Ed448)) => true,
+            (SchemeKey::MlDsa(set), Some(KeyAlgorithm::MlDsa(key))) => set == key,
+            (SchemeKey::SlhDsa(set), Some(KeyAlgorithm::SlhDsa(key))) => set == key,
+            _ => false,
+        })
+        .collect()
+}
+
+/// The group of an authority's EC key's curve.
+fn certificate_curve(certificate: &Certificate) -> Option<NamedGroup> {
+    match certificate.public_key().ok()? {
+        PublicKey::Ec { key, .. } => match key.curve() {
+            oxi_ssl_pkey::ec::Curve::P256 => Some(NamedGroup::Secp256r1),
+            oxi_ssl_pkey::ec::Curve::P384 => Some(NamedGroup::Secp384r1),
+            oxi_ssl_pkey::ec::Curve::P521 => Some(NamedGroup::Secp521r1),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// A TLS 1.2 ServerHello: version 0x0303, `session_id`, the suite, no

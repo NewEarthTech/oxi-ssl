@@ -118,6 +118,37 @@ impl CertifiedKey {
             .find_map(|code| usable.iter().copied().find(|scheme| scheme.code() == code))
     }
 
+    /// The TLS 1.3 scheme to sign with in the peer's order: the first of
+    /// its `offered` schemes that the key signs with and `allowed` holds.
+    pub(crate) fn choose_scheme_by_peer(
+        &self,
+        allowed: &[SignatureScheme],
+        offered: impl IntoIterator<Item = u16>,
+    ) -> Option<SignatureScheme> {
+        let usable: Vec<SignatureScheme> = self
+            .schemes
+            .iter()
+            .copied()
+            .filter(|scheme| allowed.contains(scheme))
+            .collect();
+        offered
+            .into_iter()
+            .find_map(|code| usable.iter().copied().find(|scheme| scheme.code() == code))
+    }
+
+    /// The TLS 1.2 scheme to sign with in the server's order: the first of
+    /// `allowed` that the key signs with in TLS 1.2 and the peer `offered`.
+    pub(crate) fn choose_scheme_tls12_by_server(
+        &self,
+        allowed: &[SignatureScheme],
+        offered: &crate::codec::CodeSet,
+    ) -> Option<SignatureScheme> {
+        allowed
+            .iter()
+            .copied()
+            .find(|scheme| self.tls12_schemes.contains(scheme) && offered.contains(scheme.code()))
+    }
+
     pub(crate) fn key(&self) -> &PrivateKey {
         &self.key
     }
@@ -545,6 +576,10 @@ struct Common {
     /// A client lists `groups` in order and passes over the tuples.
     tuple_ends: Vec<usize>,
     signature_schemes: Vec<SignatureScheme>,
+    /// The schemes of client authentication (`-client_sigalgs`): those a
+    /// server's CertificateRequest names and a client signs with; when
+    /// unset, `signature_schemes`.
+    client_signature_schemes: Option<Vec<SignatureScheme>>,
     alpn_protocols: Vec<Vec<u8>>,
     key_log: Option<Arc<dyn KeyLog>>,
     message_callback: Option<Arc<dyn MessageCallback>>,
@@ -584,6 +619,7 @@ impl Default for Common {
             groups: DEFAULT_GROUPS.to_vec(),
             tuple_ends: DEFAULT_TUPLE_ENDS.to_vec(),
             signature_schemes: DEFAULT_SCHEMES.to_vec(),
+            client_signature_schemes: None,
             alpn_protocols: Vec::new(),
             key_log: None,
             message_callback: None,
@@ -611,12 +647,19 @@ impl Common {
             && self.tuple_ends.first().is_some_and(|&end| end > 0)
             && self.tuple_ends.windows(2).all(|pair| pair[0] < pair[1])
             && self.tuple_ends.last() == Some(&self.groups.len());
-        let schemes_ok = !self.signature_schemes.is_empty()
-            && !has_duplicates(&self.signature_schemes)
-            && self
-                .signature_schemes
-                .iter()
-                .all(|scheme| scheme.is_supported() || scheme.is_supported_tls12());
+        let schemes_ok = [
+            Some(&self.signature_schemes),
+            self.client_signature_schemes.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .all(|schemes| {
+            !schemes.is_empty()
+                && !has_duplicates(schemes)
+                && schemes
+                    .iter()
+                    .all(|scheme| scheme.is_supported() || scheme.is_supported_tls12())
+        });
         let alpn_ok = self
             .alpn_protocols
             .iter()
@@ -654,6 +697,13 @@ impl Common {
         self.versions.contains(&version)
     }
 
+    /// The schemes of client authentication.
+    pub(crate) fn client_schemes(&self) -> &[SignatureScheme] {
+        self.client_signature_schemes
+            .as_deref()
+            .unwrap_or(&self.signature_schemes)
+    }
+
     /// Sets the groups, in one tuple.
     fn set_groups(&mut self, groups: &[NamedGroup]) {
         self.groups = groups.to_vec();
@@ -686,6 +736,46 @@ impl Common {
     }
 }
 
+/// Whether a CertificateRequest can list `authorities`: each name and the
+/// list in a field of 16-bit length (RFC 9846 §4.2.4).
+fn authorities_fit(authorities: &[Vec<u8>]) -> bool {
+    let total: usize = authorities.iter().map(|name| name.len() + 2).sum();
+    authorities
+        .iter()
+        .all(|name| (1..=0xffff).contains(&name.len()))
+        && total <= 0xffff
+}
+
+/// The candidates both sides take, `ours` in the order the server follows:
+/// its own (`by_server`), or that of the client's `offered` codes. Each
+/// offered code costs a scan of `ours`, which a configuration holds to a
+/// few dozen, however long the client's list.
+pub(crate) fn in_order<T: Copy>(
+    ours: &[T],
+    code: impl Fn(T) -> u16,
+    offered: impl IntoIterator<Item = u16>,
+    by_server: bool,
+) -> Vec<T> {
+    let offered = offered.into_iter();
+    if by_server {
+        let offered: crate::codec::CodeSet = offered.collect();
+        ours.iter()
+            .copied()
+            .filter(|&item| offered.contains(code(item)))
+            .collect()
+    } else {
+        let mut taken: Vec<T> = Vec::new();
+        for wanted in offered {
+            if let Some(&item) = ours.iter().find(|&&item| code(item) == wanted)
+                && !taken.iter().any(|&kept| code(kept) == wanted)
+            {
+                taken.push(item);
+            }
+        }
+        taken
+    }
+}
+
 fn has_duplicates<T: PartialEq>(items: &[T]) -> bool {
     items
         .iter()
@@ -703,6 +793,7 @@ impl fmt::Debug for Common {
             .field("cipher_suites", &self.cipher_suites)
             .field("groups", &self.groups)
             .field("signature_schemes", &self.signature_schemes)
+            .field("client_signature_schemes", &self.client_signature_schemes)
             .field("alpn_protocols", &self.alpn_protocols.len())
             .field("key_log", &self.key_log.is_some())
             .field("message_callback", &self.message_callback.is_some())
@@ -851,6 +942,12 @@ impl ClientConfig {
 
     pub(crate) fn signature_schemes(&self) -> &[SignatureScheme] {
         &self.common.signature_schemes
+    }
+
+    /// The schemes the client signs its CertificateVerify with, in its
+    /// order of preference.
+    pub(crate) fn client_signature_schemes(&self) -> &[SignatureScheme] {
+        self.common.client_schemes()
     }
 
     pub(crate) fn alpn_protocols(&self) -> &[Vec<u8>] {
@@ -1016,6 +1113,16 @@ impl ClientConfigBuilder {
     /// preference order.
     pub fn signature_schemes(mut self, schemes: &[SignatureScheme]) -> Self {
         self.config.common.signature_schemes = schemes.to_vec();
+        self
+    }
+
+    /// The signature schemes the client signs its certificate's
+    /// CertificateVerify with, in preference order, among those the
+    /// server's CertificateRequest names, as `s_client -client_sigalgs`
+    /// sets them; by default those of
+    /// [`signature_schemes`](ClientConfigBuilder::signature_schemes).
+    pub fn client_signature_schemes(mut self, schemes: &[SignatureScheme]) -> Self {
+        self.config.common.client_signature_schemes = Some(schemes.to_vec());
         self
     }
 
@@ -1358,6 +1465,14 @@ pub struct ServerConfig {
     prefer_psk_ke: bool,
     ocsp_stapler: Option<Arc<dyn OcspStapler>>,
     unknown_name: UnknownName,
+    /// Whose order picks: `None` the library's default, the server's for
+    /// the suite and the client's for the rest.
+    preference: Option<bool>,
+    prioritize_chacha: bool,
+    /// The DER of the names a CertificateRequest lists.
+    certificate_authorities: Vec<Vec<u8>>,
+    resume_ephemeral: bool,
+    strict: bool,
 }
 
 /// What a server does with a client's `server_name` that names none of
@@ -1414,6 +1529,11 @@ impl ServerConfig {
                 session_cache: None,
                 prefer_psk_ke: false,
                 ocsp_stapler: None,
+                preference: None,
+                prioritize_chacha: false,
+                certificate_authorities: Vec::new(),
+                resume_ephemeral: true,
+                strict: false,
             },
             certificates: Certificates {
                 default: certificates,
@@ -1469,6 +1589,47 @@ impl ServerConfig {
 
     pub(crate) fn signature_schemes(&self) -> &[SignatureScheme] {
         &self.common.signature_schemes
+    }
+
+    /// The schemes a CertificateRequest names and a client's
+    /// CertificateVerify may use.
+    pub(crate) fn requested_schemes(&self) -> &[SignatureScheme] {
+        self.common.client_schemes()
+    }
+
+    /// Whether the server's order picks the cipher suite; by default it
+    /// does (ADR 0011).
+    pub(crate) fn suite_by_server(&self) -> bool {
+        self.preference.unwrap_or(true)
+    }
+
+    /// Whether the server's order picks the group and the signature
+    /// scheme; by default the client's does, as OpenSSL's.
+    pub(crate) fn others_by_server(&self) -> bool {
+        self.preference.unwrap_or(false)
+    }
+
+    /// Whether ChaCha20-Poly1305 goes first for a client that puts it
+    /// first, when the server's order picks the suite.
+    pub(crate) fn prioritize_chacha(&self) -> bool {
+        self.prioritize_chacha && self.suite_by_server()
+    }
+
+    /// The names a CertificateRequest lists, as DER.
+    pub(crate) fn certificate_authorities(&self) -> &[Vec<u8>] {
+        &self.certificate_authorities
+    }
+
+    /// Whether a TLS 1.2 session with an ephemeral key exchange is kept for
+    /// resumption.
+    pub(crate) fn resume_ephemeral(&self) -> bool {
+        self.resume_ephemeral
+    }
+
+    /// Whether a TLS 1.2 server uses only certificate chains that the
+    /// client's signature schemes and groups cover.
+    pub(crate) fn strict(&self) -> bool {
+        self.strict
     }
 
     pub(crate) fn alpn_protocols(&self) -> &[Vec<u8>] {
@@ -1681,6 +1842,14 @@ impl fmt::Debug for ServerConfig {
             .field("psk_identity_hint", &self.psk_identity_hint)
             .field("session_cache", &self.session_cache.is_some())
             .field("ocsp_stapler", &self.ocsp_stapler.is_some())
+            .field("preference", &self.preference)
+            .field("prioritize_chacha", &self.prioritize_chacha)
+            .field(
+                "certificate_authorities",
+                &self.certificate_authorities.len(),
+            )
+            .field("resume_ephemeral", &self.resume_ephemeral)
+            .field("strict", &self.strict)
             .finish()
     }
 }
@@ -1780,10 +1949,70 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// The signature schemes to sign with and to ask a client certificate
-    /// to use.
+    /// The signature schemes to sign with and, unless
+    /// [`client_signature_schemes`](ServerConfigBuilder::client_signature_schemes)
+    /// says otherwise, to ask a client certificate to use.
     pub fn signature_schemes(mut self, schemes: &[SignatureScheme]) -> Self {
         self.config.common.signature_schemes = schemes.to_vec();
+        self
+    }
+
+    /// The signature schemes a CertificateRequest names, which a client's
+    /// CertificateVerify must use, as `s_server -client_sigalgs` sets
+    /// them; in TLS 1.2 they set the certificate types it asks for too.
+    pub fn client_signature_schemes(mut self, schemes: &[SignatureScheme]) -> Self {
+        self.config.common.client_signature_schemes = Some(schemes.to_vec());
+        self
+    }
+
+    /// Whose order of preference picks what both sides take: with `true`
+    /// the server's picks the cipher suite, the group and the signature
+    /// scheme, as `s_server -serverpref` makes it; with `false` the
+    /// client's picks all three, as OpenSSL's server does by default. By
+    /// default the server's order picks the suite, ChaCha20-Poly1305 first,
+    /// as AES-GCM without AES-NI is slow here (ADR 0011), and the client's
+    /// the group and the scheme.
+    pub fn server_preference(mut self, on: bool) -> Self {
+        self.config.preference = Some(on);
+        self
+    }
+
+    /// Whether a client whose first suite is a ChaCha20-Poly1305 one gets
+    /// one, when the server's order picks the suite, as `s_server
+    /// -prioritize_chacha` asks (a client that puts ChaCha20 first likely
+    /// has no AES hardware).
+    pub fn prioritize_chacha(mut self, on: bool) -> Self {
+        self.config.prioritize_chacha = on;
+        self
+    }
+
+    /// The certificate authorities a CertificateRequest names, by their
+    /// subjects (RFC 9846 §4.2.4, RFC 5246 §7.4.4), as `s_server` names
+    /// those of its `-CAfile` unless `-no_ca_names`; none by default.
+    pub fn certificate_authorities(mut self, authorities: &[Certificate]) -> Self {
+        self.config.certificate_authorities = authorities
+            .iter()
+            .map(|authority| authority.subject().to_der())
+            .collect();
+        self
+    }
+
+    /// Whether a TLS 1.2 session whose key exchange is ephemeral (ECDHE,
+    /// DHE, ECDHE_PSK, DHE_PSK) may be resumed: with `false` the server
+    /// issues it no ticket and caches it under no session ID, as `s_server
+    /// -no_resume_ephemeral` does. On by default.
+    pub fn resume_ephemeral(mut self, on: bool) -> Self {
+        self.config.resume_ephemeral = on;
+        self
+    }
+
+    /// Whether a TLS 1.2 server serves only a certificate chain whose
+    /// every signature uses a scheme the client's `signature_algorithms`
+    /// lists and whose authorities' curves its `supported_groups` lists,
+    /// as `s_server -strict` does; otherwise it fails the handshake. TLS
+    /// 1.3 is not affected, as in the oracle.
+    pub fn strict(mut self, on: bool) -> Self {
+        self.config.strict = on;
         self
     }
 
@@ -2057,6 +2286,7 @@ impl ServerConfigBuilder {
             || !(certified || has_psk)
             || config.common.versions.is_empty()
             || config.ticket_lifetime > MAX_TICKET_LIFETIME
+            || !authorities_fit(&config.certificate_authorities)
         {
             return Err(Error::InvalidConfig);
         }

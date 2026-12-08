@@ -332,7 +332,8 @@ fn a_key_update_inside_the_answer_is_unexpected_message() {
 fn a_certificate_request_to_a_client_that_did_not_offer_is_unexpected_message() {
     let pair = pair_with(ml_dsa_key(64), |c| c, |s| s.num_tickets(0));
     let (mut client, _) = connected(&pair, 820);
-    let request = crate::message::encode_certificate_request(&[1; 32], [0x0904]).expect("encodes");
+    let request =
+        crate::message::encode_certificate_request(&[1; 32], [0x0904], &[]).expect("encodes");
     let secret = pair.server_log.secret("SERVER_TRAFFIC_SECRET_0");
     let mut sealer = Sealer::new(
         TrafficSecret::from_bytes(SUITE, &secret)
@@ -346,7 +347,7 @@ fn a_certificate_request_to_a_client_that_did_not_offer_is_unexpected_message() 
     // An empty context is refused too, by a client that offered.
     let pair = pha_pair(true, true, 60);
     let (mut client, _) = connected(&pair, 830);
-    let request = crate::message::encode_certificate_request(&[], [0x0904]).expect("encodes");
+    let request = crate::message::encode_certificate_request(&[], [0x0904], &[]).expect("encodes");
     let secret = pair.server_log.secret("SERVER_TRAFFIC_SECRET_0");
     let mut sealer = Sealer::new(
         TrafficSecret::from_bytes(SUITE, &secret)
