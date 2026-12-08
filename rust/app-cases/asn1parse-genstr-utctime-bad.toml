@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-genstr", "UTC:20260101"]
+status.code = 1
+fs.sandbox = true

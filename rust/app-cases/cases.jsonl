@@ -7328,3 +7328,42 @@
 {"name": "verify-x509-strict-top-needs-no-akid", "args": ["verify", "-x509_strict", "-partial_chain", "-CAfile", "verify/strict-no-akid.pem", "-attime", "1780272000", "verify/strict-no-akid.pem"]}
 {"name": "verify-x509-strict-crl-sign-no-subject", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-crl-sign-no-subject.pem"]}
 {"name": "verify-x509-strict-crl-sign-no-subject-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-crl-sign-no-subject.pem"]}
+{"name": "asn1parse-genstr-utctime-bad", "args": ["asn1parse", "-genstr", "UTC:20260101"]}
+{"name": "asn1parse-genstr-oid-leading-zero", "args": ["asn1parse", "-genstr", "OID:1.2.03.4"]}
+{"name": "asn1parse-genstr-oid-final-dot", "args": ["asn1parse", "-genstr", "OID:1.2.3.4."]}
+{"name": "asn1parse-genstr-utctime-offset", "args": ["asn1parse", "-genstr", "UTC:260101000000-1259"]}
+{"name": "asn1parse-genstr-utctime-offset-no-seconds", "args": ["asn1parse", "-genstr", "UTC:2601010000+0100"]}
+{"name": "asn1parse-genstr-utctime-z-no-seconds", "args": ["asn1parse", "-genstr", "UTC:2601010000Z"]}
+{"name": "asn1parse-genstr-utctime-offset-13", "args": ["asn1parse", "-genstr", "UTC:260101000000+1300"]}
+{"name": "asn1parse-genstr-utctime-feb-29", "args": ["asn1parse", "-genstr", "UTC:260229000000Z"]}
+{"name": "asn1parse-genstr-utctime-leap-2048", "args": ["asn1parse", "-genstr", "UTC:480229000000Z"]}
+{"name": "asn1parse-genstr-utctime-1950-feb-29", "args": ["asn1parse", "-genstr", "UTC:500229000000Z"]}
+{"name": "asn1parse-genstr-utctime-second-60", "args": ["asn1parse", "-genstr", "UTC:260101000060Z"]}
+{"name": "asn1parse-genstr-utctime-space", "args": ["asn1parse", "-genstr", "UTC: 260101000000Z"]}
+{"name": "asn1parse-genstr-gentime-fraction", "args": ["asn1parse", "-genstr", "GENTIME:20260101000000.123Z"]}
+{"name": "asn1parse-genstr-gentime-empty-fraction", "args": ["asn1parse", "-genstr", "GENTIME:20260101000000.Z"]}
+{"name": "asn1parse-genstr-gentime-z-no-seconds", "args": ["asn1parse", "-genstr", "GENTIME:202601010000Z"]}
+{"name": "asn1parse-genstr-gentime-offset-no-seconds", "args": ["asn1parse", "-genstr", "GENTIME:202601010000-0100"]}
+{"name": "asn1parse-genstr-gentime-1900-feb-29", "args": ["asn1parse", "-genstr", "GENTIME:19000229000000Z"]}
+{"name": "asn1parse-genstr-gentime-2000-feb-29", "args": ["asn1parse", "-genstr", "GENTIME:20000229000000Z"]}
+{"name": "asn1parse-genstr-gentime-bad", "args": ["asn1parse", "-genstr", "GENTIME:20260101"]}
+{"name": "asn1parse-genstr-oid-spaces", "args": ["asn1parse", "-genstr", "OID:1 2 3"]}
+{"name": "asn1parse-genstr-oid-empty-arc", "args": ["asn1parse", "-genstr", "OID:1.2..3"]}
+{"name": "asn1parse-genstr-oid-two-final-dots", "args": ["asn1parse", "-genstr", "OID:1.2.3.4.."]}
+{"name": "asn1parse-genstr-oid-final-space", "args": ["asn1parse", "-genstr", "OID:2.5.4.3 "]}
+{"name": "asn1parse-genstr-oid-first-arc-zero-pad", "args": ["asn1parse", "-genstr", "OID:01.2.3"]}
+{"name": "asn1parse-genstr-oid-one-arc-dot", "args": ["asn1parse", "-genstr", "OID:1."]}
+{"name": "asn1parse-genstr-oid-second-arc-040", "args": ["asn1parse", "-genstr", "OID:0.040"]}
+{"name": "asn1parse-genstr-oid-tab", "args": ["asn1parse", "-genstr", "OID:1\t2.3"]}
+{"name": "ec-der-inform-pem-file", "args": ["ec", "-in", "keys/P-256.pem", "-inform", "DER"]}
+{"name": "ec-folder", "args": ["ec", "-in", "keys"]}
+{"name": "ec-bad-inform", "args": ["ec", "-in", "keys/P-256.pem", "-inform", "PVK"]}
+{"name": "ec-trad-badpad", "args": ["ec", "-in", "keys/P-256.trad.badpad.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-short", "args": ["ec", "-in", "keys/P-256.trad.short.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-badiv", "args": ["ec", "-in", "keys/P-256.trad.badiv.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-bogus", "args": ["ec", "-in", "keys/P-256.trad.bogus.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-noproc", "args": ["ec", "-in", "keys/P-256.trad.noproc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-plain", "args": ["ec", "-in", "keys/P-256.trad.plain.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-wrong-pass", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:wrong"]}
+{"name": "ec-trad-wrong-pass-ctr", "args": ["ec", "-in", "keys/P-256.trad.aes-128-ctr.pem", "-passin", "pass:wrong"]}
+{"name": "ec-p8-md5des", "args": ["ec", "-in", "keys/P-256.p8-md5des.pem", "-passin", "pass:secret"]}
