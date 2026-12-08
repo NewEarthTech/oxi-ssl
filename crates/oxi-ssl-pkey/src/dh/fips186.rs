@@ -126,7 +126,7 @@ impl Params {
                 Fips186Method::Fips186_4 => seed,
                 Fips186Method::Fips186_2 => seed.get(..plan.seed_len).unwrap_or(seed),
             };
-            if let Some(found) = plan.from_seed(seed, rng)? {
+            if let Some(found) = plan.try_seed(seed, rng)? {
                 return Ok(found);
             }
             if request.method == Fips186Method::Fips186_4 {
@@ -136,7 +136,7 @@ impl Params {
         let mut seed = vec![0u8; plan.seed_len];
         for _ in 0..MAX_SEEDS {
             rng.fill_bytes(&mut seed)?;
-            if let Some(found) = plan.from_seed(&seed, rng)? {
+            if let Some(found) = plan.try_seed(&seed, rng)? {
                 return Ok(found);
             }
         }
@@ -159,7 +159,7 @@ fn small_prime_groups() -> Vec<(u32, Vec<u32>)> {
         if (3..n)
             .step_by(2)
             .take_while(|d| d * d <= n)
-            .any(|d| n % d == 0)
+            .any(|d| n.is_multiple_of(d))
         {
             continue;
         }
@@ -178,7 +178,7 @@ fn small_prime_groups() -> Vec<(u32, Vec<u32>)> {
 fn has_small_factor(x: &Uint, groups: &[(u32, Vec<u32>)]) -> bool {
     groups.iter().any(|(product, primes)| {
         let rem = small_rem(x, *product);
-        primes.iter().any(|prime| rem % prime == 0)
+        primes.iter().any(|prime| rem.is_multiple_of(*prime))
     })
 }
 
@@ -260,7 +260,7 @@ impl Plan {
 
     /// The parameters `seed` yields, or `None` when its `q` is not prime
     /// or no `p` comes within the counter's bound.
-    fn from_seed(&self, seed: &[u8], rng: &mut impl Rng) -> Result<Option<Fips186Params>, Error> {
+    fn try_seed(&self, seed: &[u8], rng: &mut impl Rng) -> Result<Option<Fips186Params>, Error> {
         let q = Uint::from_be_bytes(&self.q_bytes(seed));
         if has_small_factor(&q, &self.small_primes) || !prime(&q, rng)? {
             return Ok(None);

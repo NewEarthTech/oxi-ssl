@@ -264,11 +264,12 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         (None, None) => return Err(fail(&ParseError::Incomplete, io)),
         (None, Some(name)) => {
             let key_type = std::str::from_utf8(name).ok().and_then(KeyType::find);
+            // RSA keys have no parameters to generate.
             let rsa = |key_type: &KeyType| {
                 matches!(key_type.algorithm, KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss)
             };
             match key_type {
-                Some(key_type) if !(request.genparam && rsa(&key_type)) => {
+                Some(key_type) if !(request.genparam && rsa(key_type)) => {
                     Source::Algorithm(name, *key_type)
                 }
                 _ => {
