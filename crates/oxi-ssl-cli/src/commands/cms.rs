@@ -1986,17 +1986,18 @@ fn read_message(
     // The text goes once it is decoded, before the message is parsed.
     let (bytes, content) = match request.inform {
         MailFormat::Der => (raw, None),
+        // cms reads the CMS and PKCS7 labels, smime only PKCS7.
         MailFormat::Pem => {
             let block = oxi_ssl::pem::decode_all(&raw).ok().and_then(|blocks| {
                 blocks.into_iter().find(|block| {
-                    block.label() == oxi_ssl::cms::CMS_PEM_LABEL
-                        || block.label() == oxi_ssl::cms::PKCS7_PEM_LABEL
+                    block.label() == oxi_ssl::cms::PKCS7_PEM_LABEL
+                        || (flavor == Flavor::Cms && block.label() == oxi_ssl::cms::CMS_PEM_LABEL)
                 })
             });
             drop(raw);
             match block {
                 Some(block) => (block.contents().to_vec(), None),
-                None => return Err(fail(io, "")),
+                None => return Err(fail(io, "no start line")),
             }
         }
         MailFormat::Smime => {

@@ -10,7 +10,7 @@ Black-box behavior of the four commands in OpenSSL 4.1.1 that openssl-cms(1), op
 | --- | --- | --- |
 | messages | CMS | PKCS #7 v1.5 (`SignedDataBuilder::pkcs7`, `EnvelopedDataBuilder::pkcs7`) |
 | MIME types | `application/pkcs7-mime`, `application/pkcs7-signature` | `application/x-pkcs7-mime`, `application/x-pkcs7-signature` |
-| PEM label | `CMS` (reads `CMS` and `PKCS7`) | `PKCS7` |
+| PEM label | `CMS` (reads `CMS` and `PKCS7`) | `PKCS7` (reads `PKCS7` only: a `CMS` block is `Error reading S/MIME message`, exit 2) |
 | exit after a usage error | 1 | 0, for every usage error |
 | no operation | `No operation option (-encrypt\|-decrypt\|-sign\|-verify\|...) specified.` | `No operation (-encrypt\|-sign\|...) specified` |
 | verify lines | `CMS Verification successful` / `failure` (`CAdES Verification ...` with `-cades`) | `Verification successful` / `failure` |
@@ -119,7 +119,7 @@ After `rsa_padding_mode:pss`, or for an RSA-PSS key, `-keyopt rsa_pss_saltlen:` 
 | RSA-PSS with salts of 0, 20, the longest and the digest's and MGF1 over SHA-1 and SHA-384, signed on one side and verified on each | 4.1.1, 3.5.10 | 24 each |
 | malformed receipt requests (printed and answered) and receipts (verified) that oxi-ssl builds: exit code, lines and last reason | 4.1.1 | 16 |
 
-Limits: what an oracle cannot make or read at all (3.5.10 has no ML-KEM and no default digest for EdDSA, ML-DSA and SLH-DSA; 4.1.1 signs Ed448 only without attributes and cannot verify those attached; both label an RSA-PSS key's signature rsaEncryption and refuse it). The corpus holds 576 cases recorded from 4.1.1; both replays pass them all.
+Limits: what an oracle cannot make or read at all (3.5.10 has no ML-KEM and no default digest for EdDSA, ML-DSA and SLH-DSA; 4.1.1 signs Ed448 only without attributes and cannot verify those attached; both label an RSA-PSS key's signature rsaEncryption and refuse it). The corpus holds 580 cases recorded from 4.1.1; both replays pass them all.
 
 ## Differences, each with its rule
 

@@ -2053,6 +2053,10 @@
       "digest": "6bc2bee97d7614fe28758fddb5e0dae3128416183586f349bb63160e62aff9cc",
       "wild": []
     },
+    "cms-verify-pem-certificate": {
+      "digest": "2d7a40f85e8d2241d84b40d001f967d62a74139584ee1cfd8a56c22c8bc38432",
+      "wild": []
+    },
     "cms-verify-policy": {
       "digest": "70742e991e04e088cfd567f4776ffd0448230e2ceee5b203a0fd0da1186763b5",
       "wild": []
@@ -21001,6 +21005,10 @@
       "digest": "a73e0d16c56e2f474926d615bf8ec53ec17b3abe408ec6470cca900eb7c7f8ec",
       "wild": []
     },
+    "smime-pk7out-pem-cms-label": {
+      "digest": "37ffc16c01fcabd359cb9500818fcb4dbb66dd89c455c08d56313e54a763d143",
+      "wild": []
+    },
     "smime-sign-ed25519-refused": {
       "digest": "5bd2d6454c5efe051c5223b1aa74eaad98df0635a8918cdddbe2bf0261693f48",
       "wild": []
@@ -21111,6 +21119,14 @@
     },
     "smime-verify-pem": {
       "digest": "129aa366f5d7eb424b8538e07e85c7fbbbc9513524c75f4287602752442a752c",
+      "wild": []
+    },
+    "smime-verify-pem-cms-label": {
+      "digest": "56060e0ececfa7d815a7dad8db171493decb26f72a21eed9e26a1c4711e5251a",
+      "wild": []
+    },
+    "smime-verify-pem-not-pem": {
+      "digest": "9ca456ca24b2a7902b676b8a66f53031f143deb4608e62590ada9710a8524f94",
       "wild": []
     },
     "smime-verify-policy": {

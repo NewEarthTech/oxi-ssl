@@ -5459,6 +5459,10 @@
 {"name": "cms-resign-noout", "args": ["cms", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-no_signing_time", "-noout"]}
 {"name": "cms-sign-receipt-noout", "args": ["cms", "-sign_receipt", "-inform", "DER", "-in", "cms/receipt/all.der", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-no_signing_time", "-noout"]}
 {"name": "cms-data-create-noout", "args": ["cms", "-data_create", "-in", "cms/msg.txt", "-noout"]}
+{"name": "smime-verify-pem-cms-label", "args": ["smime", "-verify", "-inform", "PEM", "-in", "cms/sign/ED25519/detached.pem", "-CAfile", "cms/certs/ca.pem", "-content", "cms/msg.txt"]}
+{"name": "smime-pk7out-pem-cms-label", "args": ["smime", "-pk7out", "-inform", "PEM", "-in", "cms/sign/ED25519/detached.pem"]}
+{"name": "smime-verify-pem-not-pem", "args": ["smime", "-verify", "-inform", "PEM", "-in", "cms/msg.txt"]}
+{"name": "cms-verify-pem-certificate", "args": ["cms", "-verify", "-inform", "PEM", "-in", "cms/certs/ca.pem"]}
 {"name": "pkcs12-help", "args": ["pkcs12", "-help"]}
 {"name": "pkcs12-unknown-option", "args": ["pkcs12", "-bogus"]}
 {"name": "pkcs12-unknown-option-help", "args": ["pkcs12", "-bogus", "-help"]}

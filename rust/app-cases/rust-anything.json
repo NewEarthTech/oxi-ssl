@@ -358,6 +358,9 @@
     "cms-verify-partial-untrusted": [
       "stderr"
     ],
+    "cms-verify-pem-certificate": [
+      "stderr"
+    ],
     "cms-verify-policy": [
       "stderr"
     ],
@@ -3767,6 +3770,9 @@
     "smime-encrypt-ec-refused": [
       "stderr"
     ],
+    "smime-pk7out-pem-cms-label": [
+      "stderr"
+    ],
     "smime-sign-ed25519-refused": [
       "stderr"
     ],
@@ -3789,6 +3795,12 @@
       "stderr"
     ],
     "smime-verify-nointern": [
+      "stderr"
+    ],
+    "smime-verify-pem-cms-label": [
+      "stderr"
+    ],
+    "smime-verify-pem-not-pem": [
       "stderr"
     ],
     "smime-verify-policy": [
@@ -10014,6 +10026,10 @@
     "cms-resign-noout",
     "cms-sign-receipt-noout",
     "cms-data-create-noout",
+    "smime-verify-pem-cms-label",
+    "smime-pk7out-pem-cms-label",
+    "smime-verify-pem-not-pem",
+    "cms-verify-pem-certificate",
     "pkcs12-help",
     "pkcs12-unknown-option",
     "pkcs12-unknown-option-help",
