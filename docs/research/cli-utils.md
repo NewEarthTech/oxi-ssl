@@ -1,6 +1,6 @@
 # `asn1parse`, `passwd`, `prime`, and `rehash` as the oracles run them
 
-Black-box behavior of `openssl` 4.1.1 that the man pages do not spell out, found by running the binary, and where 3.5.10 differs. `oxi-ssl` follows 4.1.1 (ADR 0005). The corpus in `rust/app-cases/` records 342 command lines of these four commands; `pending.jsonl` holds 14 more with their reasons; `crates/oxi-ssl-conformance/tests/cli_utils.rs` checks against both oracles what no recording can hold: random salts and primes, links made before `rehash` runs, a folder nobody may write, and 400 BER inputs built at random from a fixed seed.
+Black-box behavior of `openssl` 4.1.1 that the man pages do not spell out, found by running the binary, and where 3.5.10 differs. `oxi-ssl` follows 4.1.1 (ADR 0005). The corpus in `rust/app-cases/` records 348 command lines of these four commands; `pending.jsonl` holds 16 more with their reasons; `crates/oxi-ssl-conformance/tests/cli_utils.rs` checks against both oracles what no recording can hold: random salts and primes, links made before `rehash` runs, a folder nobody may write, and 400 BER inputs built at random from a fixed seed.
 
 ## Differences between 3.5.10 and 4.1.1
 
@@ -93,10 +93,10 @@ The generator is the one the x509v3 `ASN1:` values use (`crates/oxi-ssl-cli/src/
 
 ## Evidence
 
-- The corpus: 342 lines of the four commands replay against oxi-ssl with the rest of the corpus (`cargo test -p oxi-ssl-cli --test corpus`).
+- The corpus: 348 lines of the four commands replay against oxi-ssl with the rest of the corpus (`cargo test -p oxi-ssl-cli --test corpus`).
 - asn1parse against 4.1.1, run outside the repository while it was built: 1,145 hand-picked lines (every universal type, BER of each odd kind, `-strparse`, `-offset`, `-length`, `-out`, every input format, `-genstr`, `-genconf`, `-oid` files, nesting depth) agree but for the six generator lines now pending; 172 `-item` lines over the fixtures' certificates, CRLs, and CMS messages all agree; 13,500 random BER inputs with random options, mutated fixture DER among them, all agree. `cli_utils.rs` keeps 400 of the random ones, from a fixed seed, against both oracles.
 - rehash: 91 scenarios run with both binaries over the same folders, their links compared by name and target, agree but for `-help`; ten of them, the links made before the run, stay in `cli_utils.rs` against both oracles.
-- Fuzzing, 60 CPU seconds each: `asn1parse` 120,063 runs, `passwd` 2,307, no crash.
+- Fuzzing, 60 CPU seconds each: `asn1parse` 120,063 runs, `passwd` 2,307, no crash. 600 CPU seconds each, 2026-12-08: `rehash` 1,504,850 runs and `asn1parse-oid` 49,822,888, no crash; and of the key formats, `ms-blob` 6,605,026 and `traditional-pem` 1,762,544, no crash.
 
 ## Measured
 
