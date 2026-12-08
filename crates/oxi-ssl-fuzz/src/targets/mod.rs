@@ -25,6 +25,7 @@ mod selftest;
 mod session;
 mod symm;
 mod tls;
+mod utils;
 mod values;
 mod x509;
 
@@ -558,6 +559,37 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 30_000,
         run: cli_commands::run,
+    },
+    Target {
+        name: "asn1parse",
+        about: "asn1parse's BER walk over the input, printed with indents and dumps, dug into, read as base64 and PEM, and printed as a certificate, CRL, and CMS message for -item",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle-der/*.der",
+            "rust/app-cases/files/verify/*.der",
+            "rust/app-cases/files/cms/sign/*/*.der",
+            "crates/oxi-ssl-fuzz/corpus/asn1parse/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: utils::asn1parse,
+    },
+    Target {
+        name: "passwd",
+        about: "passwd's salt reader, SHA-crypt's rounds prefix among them, and its fgets line reader, the input a salt, a NUL, and password lines hashed with each scheme",
+        format: Format::Args,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/passwd/*"],
+        generate: utils::passwd_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 4096,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 30_000,
+        run: utils::passwd,
     },
     Target {
         name: "saved-session",

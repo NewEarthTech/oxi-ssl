@@ -1,0 +1,7 @@
+EC-Parameters: (521 bit field, 256 bit security level)
+ASN1 OID: secp521r1
+NIST CURVE: P-521
+-----BEGIN EC PARAMETERS-----
+BgUrgQQAIw==
+-----END EC PARAMETERS-----
+[..]

@@ -1,0 +1,4 @@
+asn1parse: Bad format "smime"; must be one of:  pem der b64
+asn1parse: Invalid format "smime" for option -inform
+asn1parse: Use -help for summary.
+[..]

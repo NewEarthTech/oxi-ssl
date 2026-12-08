@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["passwd", "-in", "sub", "-salt", "ab"]
+status.code = 0
+fs.sandbox = true
+fs.base = "passwd-in-folder.in"

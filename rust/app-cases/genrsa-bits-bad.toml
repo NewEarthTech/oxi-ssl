@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["genrsa", "x"]
+status.code = 1
+fs.sandbox = true

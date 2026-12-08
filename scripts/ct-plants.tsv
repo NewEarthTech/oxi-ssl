@@ -119,10 +119,17 @@ K2	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	self.cbc(passphrase, &mut pl
 K3	-	pkcs	oxi-ssl-pkcs/src/ec_der.rs	after	1	out.extend_from_slice(tail);	tail.first().copied().unwrap_or(0)
 K4	-	pkcs	oxi-ssl-pkcs/src/rsa_der.rs	after	1	let [n, e, d, p, q, dp, dq, qinv] = parts;	d.first().copied().unwrap_or(0)
 K5	-	pkcs	oxi-ssl-pkcs/src/ml.rs	before	1	if bool::from(sent.ct_eq(&received)) {	received.as_bytes()[0]
-K6	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = DesEde3::new(&self.key(passphrase));	passphrase.first().copied().unwrap_or(0)
-K7	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Camellia128::new(&self.key(passphrase));	passphrase.first().copied().unwrap_or(0)
-K8	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Aria256::new(&self.key(passphrase));	passphrase.first().copied().unwrap_or(0)
+K6	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = DesEde3::new(&keyed(passphrase, derive));	passphrase.first().copied().unwrap_or(0)
+K7	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Camellia128::new(&keyed(passphrase, derive));	passphrase.first().copied().unwrap_or(0)
+K8	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = Aria256::new(&keyed(passphrase, derive));	passphrase.first().copied().unwrap_or(0)
 K9	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	self.cbc(passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
+K10	-	hash	oxi-ssl-pkcs/src/encrypted.rs	after	1	self.cbc(passphrase, limits, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
+K11	-	hash	oxi-ssl-pkcs/src/encrypted.rs	before	1	self.cbc(passphrase, limits, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
+K12	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	let mut key = Zeroizing::new([0u8; MAX_KEY]);	passphrase.first().copied().unwrap_or(0)
+K13	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	cbc(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
+K14	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	before	1	cbc(cipher, iv, passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
+K15	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	let mut chain = Zeroizing::new(*iv);	blocks.first().map_or(0, |block| block[0])
+K16	-	symm	oxi-ssl-pkcs/src/traditional.rs	after	1	stream(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
 PK1	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let start = remaining.ct_eq(&0);	b0
 PK2	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let here = slots[at];	here as u8
 PK3	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let high = !byte.ct_lt(&0x80);	byte

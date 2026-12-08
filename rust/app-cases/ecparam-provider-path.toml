@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ecparam", "-name", "P-256", "-text", "-noout", "-provider-path", "x", "-provider", "default"]
+status.code = 0
+fs.sandbox = true

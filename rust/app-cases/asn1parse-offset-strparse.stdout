@@ -1,0 +1,7 @@
+    0:d=0  hl=2 l=   3 cons: cont [ 0 ]        
+    2:d=1  hl=2 l=   1 prim: INTEGER           :02
+    5:d=0  hl=2 l=   1 prim: INTEGER           :01
+    8:d=0  hl=2 l=   5 cons: SEQUENCE          
+   10:d=1  hl=2 l=   3 prim: OBJECT            :ED25519
+Error in encoding
+[..]

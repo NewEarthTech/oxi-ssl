@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-item", "CMS_ContentInfo", "-inform", "DER", "-in", "cms/sign/ED25519/attached.der"]
+status.code = 0
+fs.sandbox = true

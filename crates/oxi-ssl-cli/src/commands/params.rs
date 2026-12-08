@@ -364,6 +364,12 @@ impl Providers {
         self.query = Some(query.to_vec());
     }
 
+    /// Whether the default provider is loaded: no `-provider`, or
+    /// `-provider default` among them.
+    pub fn has_default(&self) -> bool {
+        self.named.is_empty() || self.named.contains(&true)
+    }
+
     /// Whether an algorithm of the default provider can be fetched: the
     /// default provider is loaded, and the query, if any, matches its
     /// properties, `provider=default` and `fips=no`.

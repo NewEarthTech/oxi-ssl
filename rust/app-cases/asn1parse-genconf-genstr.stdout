@@ -1,0 +1,5 @@
+    0:d=0  hl=2 l=  25 cons: SEQUENCE          
+    2:d=1  hl=2 l=   1 prim: BOOLEAN           :255
+    5:d=1  hl=2 l=  20 cons: cont [ 0 ]        
+    7:d=2  hl=2 l=  18 prim: UTF8STRING        :some random string
+[..]

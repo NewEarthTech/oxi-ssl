@@ -1,0 +1,40 @@
+    0:d=0  hl=4 l= 338 cons: SEQUENCE          
+    4:d=1  hl=3 l= 211 cons:  SEQUENCE          
+    7:d=2  hl=2 l=   1 prim:   INTEGER           :00
+   10:d=2  hl=2 l=  77 cons:   SEQUENCE          
+   12:d=3  hl=2 l=  11 cons:    SET               
+   14:d=4  hl=2 l=   9 cons:     SEQUENCE          
+   16:d=5  hl=2 l=   3 prim:      OBJECT            :countryName
+   21:d=5  hl=2 l=   2 prim:      PRINTABLESTRING   :US
+   25:d=3  hl=2 l=  16 cons:    SET               
+   27:d=4  hl=2 l=  14 cons:     SEQUENCE          
+   29:d=5  hl=2 l=   3 prim:      OBJECT            :organizationName
+   34:d=5  hl=2 l=   7 prim:      UTF8STRING        :oxi-ssl
+   43:d=3  hl=2 l=  13 cons:    SET               
+   45:d=4  hl=2 l=  11 cons:     SEQUENCE          
+   47:d=5  hl=2 l=   3 prim:      OBJECT            :commonName
+   52:d=5  hl=2 l=   4 prim:      UTF8STRING        :leaf
+   58:d=3  hl=2 l=  29 cons:    SET               
+   60:d=4  hl=2 l=  27 cons:     SEQUENCE          
+   62:d=5  hl=2 l=   9 prim:      OBJECT            :emailAddress
+   73:d=5  hl=2 l=  14 prim:      IA5STRING         :leaf@x.example
+   89:d=2  hl=2 l=  67 cons:   SEQUENCE          
+   91:d=3  hl=2 l=   5 cons:    SEQUENCE          
+   93:d=4  hl=2 l=   3 prim:     OBJECT            :ED448
+   98:d=3  hl=2 l=  58 prim:    BIT STRING        
+  158:d=2  hl=2 l=  58 cons:   cont [ 0 ]        
+  160:d=3  hl=2 l=  56 cons:    SEQUENCE          
+  162:d=4  hl=2 l=   9 prim:     OBJECT            :Extension Request
+  173:d=4  hl=2 l=  43 cons:     SET               
+  175:d=5  hl=2 l=  41 cons:      SEQUENCE          
+  177:d=6  hl=2 l=  23 cons:       SEQUENCE          
+  179:d=7  hl=2 l=   3 prim:        OBJECT            :X509v3 Subject Alternative Name
+  184:d=7  hl=2 l=  16 prim:        OCTET STRING      [HEX DUMP]:300E820C6C6561662E6578616D706C65
+  202:d=6  hl=2 l=  14 cons:       SEQUENCE          
+  204:d=7  hl=2 l=   3 prim:        OBJECT            :X509v3 Key Usage
+  209:d=7  hl=2 l=   1 prim:        BOOLEAN           :255
+  212:d=7  hl=2 l=   4 prim:        OCTET STRING      [HEX DUMP]:03020780
+  218:d=1  hl=2 l=   5 cons:  SEQUENCE          
+  220:d=2  hl=2 l=   3 prim:   OBJECT            :ED448
+  225:d=1  hl=2 l= 115 prim:  BIT STRING        
+[..]

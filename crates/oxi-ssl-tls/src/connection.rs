@@ -1362,6 +1362,7 @@ impl Connection {
             Phase::Client12(_) | Phase::Server12(_) => {
                 self.reader.allow_change_cipher_spec(false);
                 self.reader.deliver_change_cipher_spec(true);
+                self.reader.set_tls12();
             }
             Phase::Connected12(_) => self.reader.deliver_change_cipher_spec(false),
             _ => {}

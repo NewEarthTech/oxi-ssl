@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["ec", "-in", "nopub.pem"]
+status.code = 0
+fs.sandbox = true
+fs.base = "ec-no-public-reread.in"

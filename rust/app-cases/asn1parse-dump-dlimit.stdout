@@ -1,0 +1,7 @@
+    0:d=0  hl=2 l=  46 cons: SEQUENCE          
+    2:d=1  hl=2 l=   1 prim: INTEGER           :00
+    5:d=1  hl=2 l=   5 cons: SEQUENCE          
+    7:d=2  hl=2 l=   3 prim: OBJECT            :ED25519
+   12:d=1  hl=2 l=  34 prim: OCTET STRING      
+      0000 - 04 20 c0                                          . .
+[..]

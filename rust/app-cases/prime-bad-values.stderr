@@ -1,0 +1,8 @@
+Failed to process value (abc)
+Failed to process value (0x11)
+Failed to process value (1e)
+Failed to process value ( 11)
+Failed to process value (11 )
+Failed to process value (+11)
+Failed to process value ()
+[..]

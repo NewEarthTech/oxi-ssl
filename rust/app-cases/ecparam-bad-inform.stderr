@@ -1,0 +1,4 @@
+ecparam: Bad format "MSBLOB"; must be one of:  pem der
+ecparam: Invalid format "MSBLOB" for option -inform
+ecparam: Use -help for summary.
+[..]

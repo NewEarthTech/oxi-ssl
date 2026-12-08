@@ -1,0 +1,4 @@
+rsa: Bad format "XYZ"
+rsa: Invalid format "XYZ" for option -inform
+rsa: Use -help for summary.
+[..]

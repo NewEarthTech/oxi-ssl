@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-passout", "pass:x", "-out", "/dev/null"]
+status.code = 0
+fs.sandbox = true

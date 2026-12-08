@@ -15,7 +15,7 @@ use super::refusals::{
     server_refuses,
 };
 use super::resumption::run;
-use super::tls12::{TLS12, key_for};
+use super::tls12::{TLS12, key_for, test_psk};
 use super::tls12_refusals::{self, GCM, insert_record, rewrite_record};
 use super::{NOW, TrustExactly, connect, ed25519_key, pair_with, pump, self_signed};
 use crate::codec::Writer;
@@ -392,6 +392,44 @@ fn a_tls12_status_out_of_place_or_unannounced_is_unexpected_message() {
         insert_record(&moved, 1, &certificate_status_record(LEAF))
     });
     assert_eq!(early, unexpected);
+    // In a PSK handshake, which has no Certificate for a status to follow,
+    // though the ServerHello announced one: both oracles refuse it, and go
+    // on without it.
+    for suite in [
+        Tls12CipherSuite::PskAes128GcmSha256,
+        Tls12CipherSuite::EcdhePskAes128CbcSha256,
+        Tls12CipherSuite::DhePskAes256GcmSha384,
+    ] {
+        let pair = || {
+            pair_with(
+                key_for(suite),
+                |c| {
+                    c.protocol_versions(TLS12)
+                        .tls12_cipher_suites(&[suite])
+                        .psk(test_psk())
+                        .status_request(true)
+                },
+                |s| {
+                    s.protocol_versions(TLS12)
+                        .tls12_cipher_suites(&[suite])
+                        .psk(test_psk())
+                },
+            )
+        };
+        let announce = |flight: &[u8]| {
+            rewrite_server_hello(flight, |hello| {
+                hello.extensions.push((STATUS_REQUEST, Vec::new()));
+            })
+        };
+        let (mut client, mut server, _) = connect(pair(), 75);
+        server.receive(&client.take_output(), NOW).expect("hello");
+        let flight = announce(&server.take_output());
+        client.receive(&flight, NOW).expect("announced, none sent");
+        let refused = tls12_refusals::client_refuses(pair(), |flight| {
+            insert_record(&announce(flight), 1, &certificate_status_record(LEAF))
+        });
+        assert_eq!(refused, unexpected, "{suite:?}");
+    }
 }
 
 #[test]

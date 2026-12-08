@@ -193,6 +193,32 @@ fn ip_address(octets: &[u8]) -> String {
     }
 }
 
+/// The types [`print_item`] prints, by the names `openssl asn1parse -item`
+/// gives them.
+pub const ITEMS: [&str; 3] = ["CMS_ContentInfo", "X509", "X509_CRL"];
+
+/// What `openssl asn1parse -item NAME` writes for `der`, one value of the
+/// type [`ITEMS`] names, by the same walk as [`ContentInfo::print`]: the
+/// type's name, then its fields. `None` for another name, or for no
+/// element. The caller checks that the DER holds a value of the type.
+pub fn print_item(name: &str, der: &[u8]) -> Option<Vec<u8>> {
+    let element = Cursor::new(der).next()?;
+    let mut printer = Printer {
+        out: Vec::new(),
+        names: NameFlags::COMPAT,
+    };
+    match name {
+        "CMS_ContentInfo" => {
+            printer.push("CMS_ContentInfo: \n");
+            printer.content_info(2, element.contents);
+        }
+        "X509" => printer.field(0, name, CERTIFICATE, element),
+        "X509_CRL" => printer.field(0, name, CRL, element),
+        _ => return None,
+    }
+    Some(printer.out)
+}
+
 /// A field's tag in its structure.
 #[derive(Clone, Copy)]
 enum Tagging {

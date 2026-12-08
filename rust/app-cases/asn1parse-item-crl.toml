@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-item", "X509_CRL", "-in", "verify/crl/delta/base-and-delta/a.crl.pem"]
+status.code = 0
+fs.sandbox = true

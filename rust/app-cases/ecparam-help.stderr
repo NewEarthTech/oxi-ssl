@@ -1,0 +1,33 @@
+Usage: ecparam [options]
+
+General options:
+ -help               Display this summary
+ -list_curves        Prints a list of all curve 'short names'
+ -genkey             Generate ec key
+ -in infile          Input file  - default stdin
+ -inform PEM|DER     Input format - default PEM (DER or PEM)
+ -out outfile        Output file - default stdout
+ -outform PEM|DER    Output format - default PEM
+
+Output options:
+ -text               Print the ec parameters in text form
+ -noout              Do not print the ec parameter
+ -param_enc val      Selects between named_curve and explicit EC parameter encoding
+
+Parameter options:
+ -check              Validate the ec parameters
+ -check_named        Check that named EC curve parameters have not been modified
+ -no_seed            If 'explicit' parameters are chosen do not use the seed
+ -name val           Use the ec parameters with specified 'short name'
+ -conv_form val      Specifies the point conversion form 
+
+Random state options:
+ -rand val           Load the given file(s) into the random number generator
+ -writerand outfile  Write random data to the specified file
+
+Provider options:
+ -provider-path val  Provider load path (must be before 'provider' argument if required)
+ -provider val       Provider to load (can be specified multiple times)
+ -provparam val      Set a provider key-value parameter
+ -propquery val      Property query used when fetching algorithms
+[..]

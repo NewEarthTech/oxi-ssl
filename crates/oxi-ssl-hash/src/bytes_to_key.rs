@@ -52,7 +52,7 @@ pub fn derive<D: Digest>(
     if count == 0 {
         return Err(Error::ZeroIterations);
     }
-    wiping_stack::<STACK_WORDS, _>(|| blocks::<D>(password, salt, count, out));
+    wiping_stack::<STACK_WORDS, _>(move || blocks::<D>(password, salt, count, out));
     Ok(())
 }
 
