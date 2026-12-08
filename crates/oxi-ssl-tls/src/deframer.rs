@@ -85,10 +85,10 @@ struct Framed {
 /// ends inside a record. The legacy record version is not checked beyond
 /// its first byte: §5.1 says to ignore it. A header whose version does not
 /// start with 3 starts no TLS record: before the peer's first record the
-/// peer does not speak TLS, and after it the header is refused, in TLS 1.2
-/// with `protocol_version` ([`set_tls12`](Deframer::set_tls12)) and
-/// otherwise with `unexpected_message`, as 4.1.1 answers it. A protected
-/// record's header is its additional data,
+/// peer does not speak TLS, and after it the header is refused, once a
+/// connection has chosen TLS 1.2 with `protocol_version` and otherwise with
+/// `unexpected_message`, as 4.1.1 answers it. A protected record's header
+/// is its additional data,
 /// though, so an [`Opener`] refuses one whose version was changed with
 /// `bad_record_mac`, where both oracles answer a version of 0x0301 with
 /// `decode_error` before decrypting (docs/research/tls13-oracle.md).
