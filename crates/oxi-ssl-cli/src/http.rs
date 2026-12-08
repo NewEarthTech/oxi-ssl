@@ -613,8 +613,10 @@ pub const CRL_TIME: Duration = Duration::from_secs(30);
 /// header of the host alone; a `200` answer whose `Content-Type`, if any,
 /// is not `text/...` and whose `Content-Length`, if any, matches the one
 /// DER element that follows, of at most `max` bytes; a `301` or `302`
-/// followed to the `http://` URL its `Location` names, at most
-/// [`MAX_REDIRECTS`] times. Everything ends by `deadline`.
+/// followed to the `http://` URL its first `Location` that is not empty
+/// names, or to the path it names on the same host and port when it
+/// starts with `/`, at most [`MAX_REDIRECTS`] times. Everything ends by
+/// `deadline`.
 ///
 /// # Errors
 ///
@@ -635,15 +637,24 @@ pub fn fetch(url: &Url, max: usize, deadline: Instant) -> Result<Vec<u8>, Client
         timed.write_all(&head)?;
         match read_answer(&mut timed, max)? {
             Answer::Body(der) => return Ok(der),
-            Answer::Moved(location) => {
-                url = Url::parse(&location).ok_or(ClientError::Malformed("location"))?;
-                if !location.starts_with(b"http://") && !location.starts_with(b"https://") {
-                    return Err(ClientError::Malformed("location"));
-                }
-            }
+            Answer::Moved(location) => url = moved(url, location)?,
         }
     }
     Err(ClientError::Malformed("redirections"))
+}
+
+/// Where a redirection from `url` to `location` leads, as both oracles
+/// follow it: an `http://` or `https://` URL, or a path that starts with
+/// `/`, taken as it is, on the same host and port.
+fn moved(url: Url, location: Vec<u8>) -> Result<Url, ClientError> {
+    if location.starts_with(b"/") {
+        let path = String::from_utf8(location).map_err(|_| ClientError::Malformed("location"))?;
+        return Ok(Url { path, ..url });
+    }
+    if !location.starts_with(b"http://") && !location.starts_with(b"https://") {
+        return Err(ClientError::Malformed("location"));
+    }
+    Url::parse(&location).ok_or(ClientError::Malformed("location"))
 }
 
 /// The head of [`fetch`]'s GET for `url`: `GET PATH HTTP/1.0` and a
@@ -668,7 +679,7 @@ pub enum Answer {
 }
 
 /// Reads one answer to a GET under [`fetch`]'s rules: the DER of a `200`,
-/// or the `Location` of a `301` or `302`, after a status line and at most
+/// or the first `Location` of a `301` or `302` that is not empty, after a status line and at most
 /// [`MAX_ANSWER_HEADERS`] header lines of at most [`MAX_ANSWER_LINE`]
 /// bytes each.
 ///
@@ -720,13 +731,13 @@ pub fn read_answer(stream: &mut impl Read, max: usize) -> Result<Answer, ClientE
                 return Err(ClientError::Malformed("content length"));
             }
             length = given;
-        } else if name.eq_ignore_ascii_case(b"location") {
+        } else if name.eq_ignore_ascii_case(b"location") && location.is_none() && !value.is_empty()
+        {
             location = Some(value.to_vec());
         }
     }
     if code != b"200" {
         return location
-            .filter(|location: &Vec<u8>| !location.is_empty())
             .map(Answer::Moved)
             .ok_or(ClientError::Malformed("location"));
     }
@@ -1063,6 +1074,15 @@ mod tests {
             moved(b"Location: http://a/b\0\r\nLocation: http://a/c\r\n"),
             to(b"http://a/c")
         );
+        // The first that is not empty, as both oracles follow it.
+        assert_eq!(
+            moved(b"Location: http://a/b\r\nLocation: http://a/c\r\n"),
+            to(b"http://a/b")
+        );
+        assert_eq!(
+            moved(b"Location: \t\r\nLocation: http://a/c\r\n"),
+            to(b"http://a/c")
+        );
         let body = |headers: &[u8]| {
             let answer = [b"HTTP/1.0 200 O\0K\r\n", headers, b"\r\n", ELEMENT].concat();
             super::read_answer(&mut answer.as_slice(), 100)
@@ -1100,6 +1120,29 @@ mod tests {
         assert!(!answer(1023, 1024, 1));
         assert!(answer(20, 20, 254));
         assert!(!answer(20, 20, 255));
+    }
+
+    /// Both oracles follow a path that starts with `/` on the same host
+    /// and port, `//` included, and take it as it is; any other location
+    /// but a full `http://` or `https://` URL fails.
+    #[test]
+    fn a_redirection_to_a_path_stays_on_the_host() {
+        let from = Url::parse(b"http://a:8/x").expect("parses");
+        let to = |location: &[u8]| {
+            super::moved(from.clone(), location.to_vec())
+                .ok()
+                .map(|url| (url.tls, url.host, url.port, url.path))
+        };
+        let it = |tls, host: &str, port, path: &str| {
+            Some((tls, host.to_string(), port, path.to_string()))
+        };
+        assert_eq!(to(b"/r?q#f"), it(false, "a", 8, "/r?q#f"));
+        assert_eq!(to(b"//b:9/r"), it(false, "a", 8, "//b:9/r"));
+        assert_eq!(to(b"http://b:9/r"), it(false, "b", 9, "/r"));
+        assert_eq!(to(b"https://b/r"), it(true, "b", 443, "/r"));
+        for refused in [&b"r"[..], b"?q", b"../r", b"HTTP://b/r", b"ftp://b/r"] {
+            assert_eq!(to(refused), None, "{refused:?}");
+        }
     }
 
     fn received(bytes: &[u8]) -> Received {

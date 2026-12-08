@@ -49,7 +49,7 @@ use oxi_ssl_conformance::{CommandDeadline, oracles};
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Each case: the path its leaf names, and what the responder answers.
-const CASES: [(&str, Answer); 13] = [
+const CASES: [(&str, Answer); 18] = [
     ("good", Answer::Crl(Crl::Clean)),
     ("revoked", Answer::Crl(Crl::Revoking)),
     ("stale", Answer::Crl(Crl::Stale)),
@@ -76,14 +76,33 @@ const CASES: [(&str, Answer); 13] = [
         "loc-nul",
         Answer::Moved("302", &["http://{host}/revoked\0tail"]),
     ),
+    // Both oracles follow a path on the same host, `//` included, the
+    // first Location that is not empty, and no 307.
+    ("rel", Answer::Moved("302", &["/revoked"])),
+    ("rel-double", Answer::Moved("302", &["//{host}/revoked"])),
+    (
+        "two-locations",
+        Answer::Moved("302", &["http://{host}/good", "http://{host}/revoked"]),
+    ),
+    (
+        "empty-location-first",
+        Answer::Moved("302", &["", "http://{host}/revoked"]),
+    ),
+    (
+        "temporary",
+        Answer::Moved("307", &["http://{host}/revoked"]),
+    ),
 ];
 
 /// Cases whose answer the responder builds from the number in the path,
 /// each answer ending in the CRL that revokes: `statlen-N`, a status line
 /// of N bytes with its line end; `hdrlen-N`, one header line of N bytes;
-/// `hdr-N`, N header lines. Both oracles refuse a line of 1,024 bytes and
-/// a 255th header line.
-const BUILT: [&str; 6] = [
+/// `hdr-N`, N header lines; `chain-N`, N redirections before the CRL.
+/// Both oracles refuse a line of 1,024 bytes and a 255th header line,
+/// and follow 49 redirections but not 50.
+const BUILT: [&str; 8] = [
+    "chain-49",
+    "chain-50",
     "statlen-1023",
     "statlen-1024",
     "hdrlen-1023",
@@ -387,6 +406,11 @@ fn reply_case(chain: &Chain, asked: &Asked<'_>) -> Vec<u8> {
             "statlen" => format!("HTTP/1.0 200 {}\r\n", "O".repeat(count - 15)),
             "hdrlen" => format!("HTTP/1.0 200 OK\r\nX-a: {}\r\n", "b".repeat(count - 7)),
             "hdr" => format!("HTTP/1.0 200 OK\r\n{}", "X-a: b\r\n".repeat(count)),
+            "chain" if count > 0 => format!(
+                "HTTP/1.0 302 Found\r\nLocation: http://127.0.0.1:{port}/chain-{}\r\n",
+                count - 1
+            ),
+            "chain" => "HTTP/1.0 200 OK\r\n".to_string(),
             _ => String::new(),
         };
         if !head.is_empty() {
