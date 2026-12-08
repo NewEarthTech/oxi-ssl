@@ -47,6 +47,13 @@ impl Marks {
         }
     }
 
+    /// Whether the authorityKeyIdentifier gives an issuer or a serial
+    /// number without the other.
+    pub(crate) fn unpaired_authority_key_id(&self) -> bool {
+        self.authority_key_id
+            .is_some_and(|[_, issuer, serial]| issuer != serial)
+    }
+
     /// Whether the view of extension `oid` refuses a defect the strict
     /// checks report themselves.
     pub(crate) fn excuse(&self, oid: &ObjectIdentifier) -> bool {
@@ -55,8 +62,7 @@ impl Marks {
         } else if *oid == SubjectAltName::OID {
             self.subject_alt_name == Some(true)
         } else if *oid == AuthorityKeyIdentifier::OID {
-            self.authority_key_id
-                .is_some_and(|[_, issuer, serial]| issuer != serial)
+            self.unpaired_authority_key_id()
         } else {
             false
         }

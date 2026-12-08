@@ -794,7 +794,16 @@ impl<'a> Facts<'a> {
         let subject_alt_name = decoding.extension(extensions);
         let name_constraints = decoding.extension(extensions);
         let subject_key_id: Option<SubjectKeyIdentifier> = decoding.extension(extensions);
-        let authority_key_id = decoding.extension(extensions);
+        let authority_key_id = decoding.extension(extensions).or_else(|| {
+            // An issuer or a serial number alone, which the view refuses:
+            // both oracles match issuers against the fields given all the
+            // same, so a mismatch leaves no issuer (20).
+            if !decoding.marks.unpaired_authority_key_id() {
+                return None;
+            }
+            let value = extensions.get(&AuthorityKeyIdentifier::OID)?.value();
+            AuthorityKeyIdentifier::read_unpaired(value).ok()
+        });
         let policies = decoding.policy(extensions);
         let policy_mappings = decoding.policy(extensions);
         let policy_constraints = decoding.policy(extensions);
