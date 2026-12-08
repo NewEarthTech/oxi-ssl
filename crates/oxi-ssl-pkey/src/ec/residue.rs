@@ -101,8 +101,9 @@ pub(crate) trait Modulus<const N: usize>: Copy + 'static {
     }
 }
 
-/// A value modulo `M`, kept in Montgomery form (`a R mod M`) and always fully
-/// reduced into `[0, M)`.
+/// A value modulo `M`, kept in Montgomery form (`a R mod M`), in `[0, M)`
+/// unless the modulus keeps its residues loosely reduced
+/// ([`Modulus::canonicalize`]).
 pub(crate) struct Residue<M, const N: usize> {
     limbs: [u64; N],
     modulus: PhantomData<M>,

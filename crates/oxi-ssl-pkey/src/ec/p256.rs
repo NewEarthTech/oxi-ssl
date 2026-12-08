@@ -14,7 +14,7 @@
 //! p is `-1` modulo `2^64`, so each Montgomery round's multiplier is the
 //! lowest limb itself, and adding that multiple of p moves it up by shifts
 //! (Gueron and Krasnov, "Fast prime field elliptic-curve cryptography with
-//! 256-bit primes", Journal of Cryptographic Engineering, 2015, section 3).
+//! 256-bit primes", Journal of Cryptographic Engineering, 2015).
 
 use subtle::{Choice, ConditionallySelectable};
 use zeroize::Zeroize;

@@ -97,6 +97,7 @@ impl Modulus<4> for P256Field {
         p256::canonicalize(x)
     }
 }
+
 /// P-256's group order, inverted by divsteps (`safegcd`).
 #[derive(Clone, Copy)]
 pub(crate) struct P256Order;

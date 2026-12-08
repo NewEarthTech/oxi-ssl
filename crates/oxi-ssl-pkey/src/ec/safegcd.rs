@@ -243,6 +243,48 @@ mod tests {
         }
     }
 
+    /// The batch update keeps d and e in (-m, m): a value from m up to 2m
+    /// comes down by m, and one below m stays, negative or not. Random
+    /// inputs never take them that far, so this is the test of it.
+    #[test]
+    fn values_at_or_above_m_come_back_below_it() {
+        let m = <P256Order as Modulus<4>>::M;
+        let signed = |x: [u64; 4], negative: bool| {
+            let value: [u64; 5] = [x[0], x[1], x[2], x[3], 0];
+            if !negative {
+                return value;
+            }
+            let mut out = [0u64; 5];
+            let mut borrow = false;
+            for i in 0..5 {
+                (out[i], borrow) = 0u64.borrowing_sub(value[i], borrow);
+            }
+            out
+        };
+        let plus = |x: [u64; 4], small: u64| {
+            let (r0, c) = x[0].overflowing_add(small);
+            let (r1, c) = x[1].carrying_add(0, c);
+            let (r2, c) = x[2].carrying_add(0, c);
+            let (r3, c) = x[3].carrying_add(0, c);
+            [r0, r1, r2, r3, u64::from(c)]
+        };
+        assert_eq!(super::reduce_below(&plus(m, 0), &m), [0; 5]);
+        assert_eq!(super::reduce_below(&plus(m, 5), &m), [5, 0, 0, 0, 0]);
+        let below = [m[0] - 1, m[1], m[2], m[3]];
+        assert_eq!(
+            super::reduce_below(&signed(below, false), &m),
+            signed(below, false)
+        );
+        assert_eq!(
+            super::reduce_below(&signed(below, true), &m),
+            signed(below, true)
+        );
+        assert_eq!(
+            super::reduce_below(&signed([5, 0, 0, 0], true), &m),
+            signed([5, 0, 0, 0], true)
+        );
+    }
+
     /// The same modulo P-256's field prime, a second modulus with other
     /// limbs, through the generic arithmetic.
     #[test]
