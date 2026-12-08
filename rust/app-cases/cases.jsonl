@@ -6560,3 +6560,4 @@
 {"name": "list-cipher-camellia-128-cbc-cts", "args": ["list", "-cipher-algorithms", "-select", "CAMELLIA-128-CBC-CTS"]}
 {"name": "list-cipher-chacha20-poly1305", "args": ["list", "-cipher-algorithms", "-select", "ChaCha20-Poly1305"]}
 {"name": "list-tls1-2-alone", "args": ["list", "-tls1_2"]}
+{"name": "ocsp-md5-certid", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-md5", "-serial", "16", "-no_nonce", "-req_text"]}
