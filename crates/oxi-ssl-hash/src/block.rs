@@ -40,8 +40,10 @@ impl<const B: usize> BlockBuffer<B> {
         }
     }
 
-    /// Feeds `data`, calling `compress` on each block as it completes.
-    pub(crate) fn update(&mut self, mut data: &[u8], mut compress: impl FnMut(&[u8; B])) {
+    /// Feeds `data`, calling `compress` on the blocks as they complete: the
+    /// block this buffer completes on its own, then every whole block of
+    /// `data` in one call.
+    pub(crate) fn update(&mut self, mut data: &[u8], mut compress: impl FnMut(&[[u8; B]])) {
         let filled = public_counter(&self.filled);
         if filled > 0 {
             let take = data.len().min(B - filled);
@@ -54,8 +56,8 @@ impl<const B: usize> BlockBuffer<B> {
             self.compress_and_wipe(&mut compress);
         }
         let (blocks, rest) = data.as_chunks::<B>();
-        for block in blocks {
-            compress(block);
+        if !blocks.is_empty() {
+            compress(blocks);
         }
         self.block[..rest.len()].copy_from_slice(rest);
         self.filled = rest.len();
@@ -65,7 +67,7 @@ impl<const B: usize> BlockBuffer<B> {
     /// message length in bits that ends the last block, big-endian for SHA-1
     /// and SHA-2 and little-endian for MD5 and RIPEMD-160. The buffer is
     /// empty afterwards.
-    pub(crate) fn finish(&mut self, length: &[u8], mut compress: impl FnMut(&[u8; B])) {
+    pub(crate) fn finish(&mut self, length: &[u8], mut compress: impl FnMut(&[[u8; B]])) {
         let filled = public_counter(&self.filled);
         self.block[filled] = 0x80;
         let length_at = B - length.len();
@@ -76,8 +78,8 @@ impl<const B: usize> BlockBuffer<B> {
         self.compress_and_wipe(&mut compress);
     }
 
-    fn compress_and_wipe(&mut self, compress: &mut impl FnMut(&[u8; B])) {
-        compress(&self.block);
+    fn compress_and_wipe(&mut self, compress: &mut impl FnMut(&[[u8; B]])) {
+        compress(core::slice::from_ref(&*self.block));
         self.block.as_mut_slice().zeroize();
         self.filled = 0;
     }
@@ -107,7 +109,7 @@ mod tests {
     fn feed(buffer: &mut BlockBuffer<8>, parts: &[&[u8]]) -> Vec<[u8; 8]> {
         let mut compressed = Vec::new();
         for part in parts {
-            buffer.update(part, |block| compressed.push(*block));
+            buffer.update(part, |blocks| compressed.extend_from_slice(blocks));
         }
         compressed
     }
@@ -130,12 +132,22 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_blocks_of_an_update_arrive_in_one_call() {
+        let mut buffer = BlockBuffer::<8>::new();
+        let mut calls = Vec::new();
+        buffer.update(&[1, 2, 3], |blocks| calls.push(blocks.len()));
+        buffer.update(&[4; 5 + 3 * 8 + 2], |blocks| calls.push(blocks.len()));
+        buffer.update(&[5; 6], |blocks| calls.push(blocks.len()));
+        assert_eq!(calls, [1, 3, 1]);
+    }
+
+    #[test]
     fn finishing_leaves_the_buffer_empty() {
         for filled in 0..8 {
             let mut buffer = BlockBuffer::<8>::new();
             feed(&mut buffer, &[&[0xaa; 8][..filled]]);
             let mut compressed = Vec::new();
-            buffer.finish(&[0xee, 0xff], |block| compressed.push(*block));
+            buffer.finish(&[0xee, 0xff], |blocks| compressed.extend_from_slice(blocks));
             let mut last = [0u8; 8];
             last[6..].copy_from_slice(&[0xee, 0xff]);
             if filled < 6 {

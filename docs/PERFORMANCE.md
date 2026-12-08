@@ -9,8 +9,9 @@ A gap is noticeable (ADR 0011) when OpenSSL is more than 1.5 times as fast at so
 - **Handshakes.** oxi-ssl spends less CPU per handshake than OpenSSL's `s_server` and `s_time` in 9 of the 12 role and configuration rows, post-quantum and classical, TLS 1.3 and 1.2, and the same (1.03 times) as a client with X25519MLKEM768 and an ML-DSA-65 certificate. A server with an RSA-2048 certificate, the one noticeable gap, took 1.52 and 1.98 times OpenSSL's CPU per handshake (TLS 1.3 and 1.2); after the RSA kernel work (rank 1, landed) it takes 1.34 and 1.42 over TCP at load 41 to 48, about 1.2 and 1.4 by the in-process speedup, so no handshake row is noticeably slower now. RSA-2048 signing is still 88 to 90% of that server's instructions, and TLS 1.2's figure sits close to the line.
 - **Bulk transfer.** This is the gap users feel most. Without AES-NI, which needs `unsafe`, AES-GCM records go 18 to 49 times slower than OpenSSL's; a 64 MiB download over TLS 1.3 with AES-256-GCM costs our client 20.7 CPU seconds per GiB where `openssl s_client` spends 2.2. ChaCha20-Poly1305, whose gap safe code can close, ran 8 to 23 times slower; since work item 4 it seals a 16 KiB record 2.7 to 3.5 times slower than OpenSSL in the default build and 1.5 to 1.8 times in the x86-64-v3 build (load 15 to 50), and sending 64 MiB over TLS costs our server 1.84 CPU seconds per GiB (1.26 in the x86-64-v3 build) against `openssl s_server`'s 1.48. The default build is limited to SSE2, and OpenSSL limited to SSE2 seals slower than it does (487 MB/s against 684). The two bulk prototypes below cut the download's CPU 3.9 times.
 - **Keys and signatures.** ML-KEM, ML-DSA, Ed25519, P-384, P-521, and scrypt are faster than OpenSSL. RSA's private-key operations (1.6 to 1.9 times), RSA-3072 and 4096 verification (1.4 to 1.7), ffdhe3072 agreement (1.5 to 1.6), P-256 (2.4 to 2.7), Ed448 (2.0 to 2.3), SLH-DSA's SHA2 sets (1.6 to 2.7, from SHA-NI), and X25519 agreement (1.6) are noticeably slower. RSA's other public-key operations and ffdhe2048, 4096, and 8192 agreement no longer are, and ffdhe6144 agreement and RSA key generation over many keys sit at the line (1.4 to 1.6 across sessions). The RSA and DH rows still over are within 1.06 to 1.25 of OpenSSL with AVX2, BMI2, and ADX masked, and those instructions make OpenSSL 1.24 to 1.58 times faster than that (the bignum row).
-- **Command lines.** Short commands run faster, because our startup costs half of OpenSSL's. `dhparam 2048` now takes half of OpenSSL's time on average (10.5 s of CPU against 23.5 s), where it took 1.6 times. Three are noticeably slower: `enc -aes-256-cbc` of 64 MiB (2.9 s against 0.11 s), `dgst -sha256` of 64 MiB (0.72 s against 0.11 s), and signing with SLH-DSA-SHA2-128s (0.58 s against 0.26 s). `enc -chacha20` of 64 MiB was a fourth (0.26 s against 0.06 s) until work item 4 took it to 0.11 s.
-- **The x86-64-v3 build** is faster almost everywhere, by up to 1.5 times (SLH-DSA's SHA2 sets by 1.4 to 1.5, ML-KEM encapsulation by 1.4, SHA-256 by 1.2), and passes every test.
+- **Digests and MACs.** Since work items 7 and 10, RIPEMD-160 runs faster than OpenSSL (1.2 times), and SHA-3, SHAKE, KMAC, the Keccak digests, and HMAC-SHA3-256 within 1.2 times of it; HMAC-SHA3-256's 1.57 was the audit run's load. SHA-256 and SHA-1, 1.3 and 2.3 times faster than before, stay noticeably slower, all of it the SHA extensions: without them OpenSSL's code runs at about our default build's speed. The SHA-512 family, 1.2 times faster, takes 1.7 to 1.8 times OpenSSL's time in the default build, where OpenSSL runs AVX2 code that safe Rust cannot pick at run time, and 1.25 to 1.38 times in the x86-64-v3 build.
+- **Command lines.** Short commands run faster, because our startup costs half of OpenSSL's. `dhparam 2048` now takes half of OpenSSL's time on average (10.5 s of CPU against 23.5 s), where it took 1.6 times. Three are noticeably slower: `enc -aes-256-cbc` of 64 MiB (2.9 s against 0.11 s), `dgst -sha256` of 64 MiB (0.17 s against 0.05 s at load 12 to 20, from SHA-NI; 0.72 s against 0.11 s at load 26 to 30 before work item 7), and signing with SLH-DSA-SHA2-128s (0.58 s against 0.26 s). `enc -chacha20` of 64 MiB was a fourth (0.26 s against 0.06 s) until work item 4 took it to 0.11 s.
+- **The x86-64-v3 build** is faster almost everywhere, by up to 1.5 times (SLH-DSA's SHA2 sets by 1.4 to 1.5, ML-KEM encapsulation by 1.4, SHA-512 by 1.4, SHA-256 by 1.2), and passes every test.
 
 ## Handshakes
 
@@ -87,9 +88,9 @@ Wall time, minimum of seven alternating runs, at load 26 to 30. A command's slow
 | Command | Default | x86-64-v3 | OpenSSL 4.1.1 | Ours / OpenSSL | Noticeable |
 |---|---|---|---|---|---|
 | `rand -hex 32` | 7.2 ms | 6.7 ms | 15.0 ms | 0.48 | no |
-| `dgst -sha256`, 64 bytes | 6.8 ms | 11.0 ms | 26.0 ms | 0.26 | no |
-| `dgst -sha256`, 64 MiB | 0.72 s | 0.48 s | 0.11 s | 6.40 | yes |
-| `dgst -sha3-256`, 64 MiB | 0.29 s | 0.28 s | 0.34 s | 0.83 | no |
+| `dgst -sha256`, 64 bytes | 2.1 ms | 1.9 ms | 3.1 ms | 0.68 | no |
+| `dgst -sha256`, 64 MiB | 0.17 s | 0.16 s | 0.05 s | 3.50 | yes |
+| `dgst -sha3-256`, 64 MiB | 0.13 s | 0.13 s | 0.13 s | 0.99 | no |
 | `enc -aes-256-cbc -pbkdf2`, 64 MiB | 2.94 s | 2.61 s | 0.11 s | 27.0 | yes |
 | `enc -chacha20 -pbkdf2`, 64 MiB | 0.11 s | 0.10 s | 0.07 s | 1.65 | no, 0.04 s longer |
 | `genpkey` Ed25519, P-256, ML-DSA-65, ML-KEM-768, SLH-DSA-SHA2-128f | 3.1 to 4.0 ms | 2.8 to 3.4 ms | 7.1 to 8.2 ms | 0.41 to 0.49 | no |
@@ -98,6 +99,8 @@ Wall time, minimum of seven alternating runs, at load 26 to 30. A command's slow
 | `pkeyutl -sign` Ed25519, ML-DSA-65, P-256 | 7.6 to 10.8 ms | 9.1 to 11.0 ms | 16.1 to 20.9 ms | 0.48 to 0.52 | no |
 | `pkeyutl -sign` SLH-DSA-SHA2-128s | 0.58 s | 0.38 s | 0.26 s | 2.26 | yes |
 | `dgst -sha256 -sign` RSA-2048 | 6.1 ms | 6.1 ms | 15.9 ms | 0.38 | no |
+
+The three `dgst` rows are from a later run, after work items 7 and 10, at load 12 to 20, minimum of ten runs; OpenSSL's own times there are half of this table's, so compare each row with its own OpenSSL column. Before those items, at the table's load, `dgst -sha256` of 64 MiB took 6.40 times OpenSSL's time.
 
 `oxi-ssl dgst -sha256 -sign` with a P-256 key fails ("Error setting context") where OpenSSL signs, so that row uses `pkeyutl -sign -rawin -digest sha256`. That is a CLI bug, not a speed gap.
 
@@ -121,22 +124,22 @@ Each label in the table's Limit column names what was measured. Instruction coun
 
 | Limit | What was measured | Reachable without `unsafe` |
 |---|---|---|
-| SHA-NI | SHA-256 compression is 96% of a SHA-256 digest at 54.8 instructions per byte, and 92% of SLH-DSA-SHA2-128f signing. OpenSSL hashes 16 KiB with SHA-256 at 1,874 MB/s, at 566 MB/s with the SHA extensions masked, and at 527 MB/s with only SSE2. | The SHA extensions are not. OpenSSL's path without them still runs three times our 186 MB/s, so a message schedule that LLVM vectorizes has room to gain; the x86-64-v3 build already gains 1.2 times on a 16 KiB digest and 1.5 times on `dgst -sha256` of 64 MiB, from `rorx` and `andn`. |
-| SHA-512 | `rounds512` is 97% of a SHA-512 digest, at 36 instructions per byte. OpenSSL runs 693 MB/s, 508 with AVX2, BMI2, and ADX masked, and 474 with only SSE2. | Partly, through the same schedule vectorization. |
+| SHA-NI | Since work items 7 and 10, one 64-byte SHA-256 block takes 2,200 instructions in the default build, which computes the schedules of four blocks at once in SSE2, and 1,750 in the x86-64-v3 build, eight at once in AVX2 (3,492 and 2,908 before); OpenSSL's code without the SHA extensions takes 2,798 with only SSE2 and 1,788 with AVX2, counted by callgrind over its block function. Paired with OpenSSL at 16 KiB (load 14 to 22), our default build hashes SHA-256 at 0.93 of OpenSSL's rate with only SSE2 and 0.67 to 0.70 of its rate with the SHA extensions masked, its AVX2 code, and the x86-64-v3 build at 0.82 of that; OpenSSL with the SHA extensions runs 5 to 7 times our default build. SHA-1 takes 1,408 and 1,278 instructions a block against OpenSSL's 1,173 and 764, and runs at 0.95 of OpenSSL's SSE2 rate and 0.62 of its AVX2 rate (0.66 in the x86-64-v3 build). The 527 MB/s this row gave for OpenSSL's SHA-256 with only SSE2 was its SSSE3 code, which the mask used then left on; with only SSE2 it runs at about 300. | The SHA extensions are not. Without them OpenSSL's SSE2 code runs about as fast as our default build, and its AVX2 code 1.2 times our x86-64-v3 build for SHA-256 and 1.5 times for SHA-1, whose schedules that build could compute eight blocks at once as SHA-256's are (1.27 times faster in a prototype). |
+| SHA-512 | Since work item 10, one 128-byte block takes 3,849 instructions in the default build (4,582 before) and 2,400 in the x86-64-v3 build, which computes the schedules of four blocks at once in AVX2 (3,607 before); OpenSSL's code takes 3,553 with only SSE2 and 2,404 with AVX2 and BMI2. Paired in one session at load 11 to 21, 16 KiB of SHA-512 and its truncations run at 0.55 to 0.59 of OpenSSL's rate in the default build; OpenSSL itself with only SSE2 runs at 0.67 to 0.70 of it, and our default build at 0.83 to 0.84 of that. HMAC-SHA2-512 runs at 0.55 to 0.56. In the x86-64-v3 build, with four blocks' schedules in AVX2 and Sigma's rotations side by side through `rorx`, SHA-512 and SHA-384 run at 0.79 to 0.80 of OpenSSL's rate and HMAC-SHA2-512 at 0.73 (load 16 to 25). | The default build's gap is OpenSSL picking AVX2 and BMI2 code at run time, 1.43 to 1.49 times its own SSE2 code here, which in Rust takes `unsafe`, as for ChaCha20. SSE2's two 64-bit lanes, with no rotate, do not pay for a vectorized schedule: four blocks at once ran 1.07 to 1.12 times slower than computing it in the rounds, which the default build does. The safe way around is the x86-64-v3 build, within the line at 1.25 to 1.38 times OpenSSL's time. |
 | AES-NI | The bitsliced AES computes four blocks per pass: 70 of AES-128-GCM's 119 instructions per byte, and 298 per byte in CBC encryption, which chains one block at a time. GHASH, from integer multiplications, is the other 42. OpenSSL's AES-128-GCM runs 3,048 MB/s, 577 with AES-NI and VAES masked, 280 with PCLMULQDQ masked too, and 264 with only SSE2; its CBC encryption runs 1,400 MB/s, and 376 without AES-NI. | AES-NI and PCLMULQDQ are not. The 280 MB/s path uses byte shuffles (SSSE3 `pshufb`), which safe Rust cannot ask for either. Wider bitslicing (8 or 16 blocks a pass, which LLVM can vectorize) and an aggregated GHASH are reachable. |
 | ChaCha20 | Since work item 4, ChaCha20 is three quarters of sealing a 16 KiB record, at 8.8 instructions per byte in the default build, where four blocks share each SSE2 register and every rotation costs a copy, two shifts, and an OR, and 61% at 3.8 in the x86-64-v3 build, where eight blocks share each AVX2 register and `vpshufb` rotates by 16 and 8. Poly1305 is nearly all the rest, at 2.7 instructions per byte. OpenSSL's ChaCha20-Poly1305 runs 2,339 MB/s, 1,149 with AVX2 masked, and 487 with SSSE3, SSE4.1, and AVX masked too, the SSE2 our default build has (load 36 to 38); our default build seals at 684 MB/s. | The default build's gap is OpenSSL picking AVX2 code at run time, which in Rust takes `unsafe`; the safe way around is the x86-64-v3 build (1.5 to 1.8 times OpenSSL on a 16 KiB record and 1.3 to 1.5 on ChaCha20 alone, at load 15 to 50). |
 | bignum | The Montgomery square and product are 81% of an RSA-2048 signature (11.8 million instructions) and 88% of an RSA-4096 one (81.0 million); the half-width blinding inverse is 7.7% and 3.6%, the 32- or 64-word blinding power and fault check 6% and 3%, the window table's reads 3% and 4%. A 16-word Montgomery square takes 3,521 instructions, as many as OpenSSL's own code takes for a 1024-bit one with AVX2, BMI2, and ADX masked (3,540, callgrind over `openssl speed rsa2048`), but runs them 1.29 times more slowly: LLVM moves products ahead of the additions that take them and spills 166 of a square's 392 to the stack, copies each out of `rdx:rax`, and carries into each column's third word through `setb` and `movzx`. From 48 words up, product scanning in loops is 98% of an RSA-3072 or 4096 verification and of ffdhe3072 to 8192 agreement. With AVX2, BMI2, and ADX masked, OpenSSL is 1.24 to 1.58 times slower on these rows than with them, and ours is within 0.87 to 1.25 of it (minimum of nine runs). | Partly. On every row still over the line, ours is within 1.06 to 1.25 of OpenSSL's path without ADX and BMI2, which those instructions make 1.24 to 1.58 times faster; LLVM gives safe code `mulx` only in the x86-64-v3 build (up to 1.23 times faster on these rows) and never `adcx` or `adox`. The 1.06 to 1.25 is the kernel's schedule: seven formulations of the 16-word kernel (carry chains, accumulators, fences, columns out of line, two squares interleaved) took no time off it. |
 | P-256 | Jacobian doubling is 54% of an ECDSA-P-256 verification (1.30 million instructions), additions most of the rest; the comb's mixed additions are 47% of signing, and two Fermat inversions 32%. OpenSSL verifies 13,966 times a second, 11,720 with only SSE2. | Mostly: masking AVX2, BMI2, and ADX costs OpenSSL 16%. |
 | X25519 | The Montgomery ladder is the whole agreement, 535,256 instructions. OpenSSL agrees 25,548 times a second, 19,318 with BMI2 and ADX masked. | Mostly: `mulx` and `adcx` are worth 1.3 times to OpenSSL, and LLVM emits `mulx` itself in the x86-64-v3 build. |
 | curve448 | Field squaring and multiplication are 91% of an Ed448 signature (4.65 million instructions) and 90% of an X448 agreement. OpenSSL's Ed448 and X448 run as fast with only SSE2 as with every feature (3,554 against 3,475 signatures a second), so its code there is portable. | Yes, all of it. |
-| RIPEMD-160 | The compression is 99.9% of a digest, at 77.6 instructions per byte. | Yes: neither side has an instruction for it. |
-| Keccak | SHA-3, SHAKE, and Keccak take 1.1 to 1.5 times OpenSSL's time at 16 KiB, and 0.9 to 1.15 in the x86-64-v3 build. OpenSSL's SHA3-256 runs as fast with only SSE2 (310 MB/s against 295), so its Keccak is portable too. | Yes; the gap is small and below the line except HMAC-SHA3-256 (1.57), whose key setup costs at 16 KiB. |
+| Keccak | Since work item 10, Keccak-f takes 5,305 instructions a permutation in the default build and 4,718 in the x86-64-v3 build (6,365 and 4,526 before); OpenSSL's takes 4,736, with every feature or none masked. Paired at load 15 to 20, SHA3-256 at 16 KiB runs at 0.93 of OpenSSL's rate and HMAC-SHA3-256 at 0.95, where the base ran at 0.84 and 0.85 in the same session. HMAC sets its keyed states once per key, so at 16 KiB it costs what the digest costs; the 1.57 the release audit gave HMAC-SHA3-256 was that run's load. | Yes. What is left is register pressure: 25 lanes in 15 registers spill where OpenSSL's hand-allocated code keeps more of them. |
 | scan | Receiving a 16 KiB TLS 1.3 record scans it for the content type with one constant-time select per byte: 704,000 instructions, 43 a byte, more than ChaCha20-Poly1305's own 37. | Yes: work item 2 takes 45% off a ChaCha20-Poly1305 record. |
 
 ## Gaps that need `unsafe`, and the safe way around each
 
 - **AES without AES-NI.** AES-GCM stays 18 to 37 times slower than OpenSSL from 1 KiB to 16 KiB, CBC encryption 37 to 41 times, and CBC decryption and CTR, which OpenSSL runs through VAES, 61 to 85 times. Safe ways around: ChaCha20-Poly1305 for TLS (work item 3), and `enc -chacha20` in scripts. Preferring ChaCha20-Poly1305 changes the suite a connection negotiates, which is visible on the wire and in `s_client`'s output, so it is a parity decision, recorded in work item 3.
-- **SHA-256 and SHA-1 without SHA-NI.** `dgst -sha256` of 64 MiB takes 0.72 s where OpenSSL takes 0.11 s, and SLH-DSA's SHA2 sets sign 1.7 to 2.4 times slower. Safe ways around: the x86-64-v3 build (0.48 s), SHA-512/256 or SHA3-256 where the caller chooses the digest (`dgst -sha3-256` already beats OpenSSL), and the SHAKE sets of SLH-DSA.
+- **SHA-256 and SHA-1 without SHA-NI.** `dgst -sha256` of 64 MiB takes 0.17 s where OpenSSL takes 0.05 s at load 12 to 20 (0.72 s against 0.11 s at load 26 to 30 before work item 7), and SLH-DSA's SHA2 sets sign 1.7 to 2.4 times slower. Without the SHA extensions OpenSSL's SSE2 code runs at our default build's speed (the SHA-NI row of the limits). Safe ways around: the x86-64-v3 build (0.16 s), SHA-512/256 or SHA3-256 where the caller chooses the digest (`dgst -sha3-256` already beats OpenSSL), and the SHAKE sets of SLH-DSA.
+- **SHA-512 without AVX2 and BMI2 at run time.** The SHA-512 family takes 1.7 to 1.8 times OpenSSL's time at 16 KiB in the default build, where OpenSSL's own SSE2 code takes 1.43 to 1.49 times; picking AVX2 code at run time takes `unsafe` in Rust. Safe way around: the x86-64-v3 build (the SHA-512 row of the limits).
 - **GHASH without PCLMULQDQ, and AES rounds without `pshufb`.** Reachable only as far as wider bitslicing and an aggregated GHASH take them (work item 5).
 
 ## Ranked work
@@ -151,10 +154,10 @@ Every gap users would notice that safe code can close, ranked by what users feel
 | 4 | Done on `pqc-slice-perf-chacha` (results below): ChaCha20 vectorized across four blocks, or eight where the build has AVX2; Poly1305 in radix 2^64; ChaCha20-Poly1305 in one pass. | Measured: sealing a 16 KiB record takes 2.5 to 2.8 times less CPU in the default build and 4.0 to 5.0 times less in the x86-64-v3 build. | oxi-ssl-symm | speed only |
 | 5 | AES-GCM: bitslice eight blocks a pass in 128-bit lanes (sixteen with AVX2), which LLVM vectorizes, and aggregate GHASH's reductions over four blocks. | OpenSSL without AES-NI and PCLMULQDQ runs AES-128-GCM at 280 MB/s, about three times ours; the AES half (60% of the instructions) could halve. Estimate: 1.5 to 2 times. | oxi-ssl-symm | speed only |
 | 6 | AES-CBC encryption and other one-block chains (CFB, OFB, CMAC): a one-block path that does not pay for four lanes. `enc -aes-256-cbc` of 64 MiB takes 2.9 s where OpenSSL takes 0.11 s. | 298 instructions per byte today, 75 in the four-lane modes; a one-block bitsliced round is about a quarter of a four-block one. Estimate: up to 3 times. AES-NI's share stays. | oxi-ssl-symm | speed only |
-| 7 | SHA-256: a message schedule LLVM vectorizes. Felt in `dgst -sha256` of large files and SLH-DSA's SHA2 sets. | OpenSSL with SHA-NI masked runs 566 MB/s, three times our 186; the x86-64-v3 build already gains 1.2 times. Estimate: 1.5 to 2 times. SHA-NI's share stays. | oxi-ssl-hash | speed only |
+| 7 | Done on `pqc-slice-perf-hash` (see below): SHA-256's rounds written out, the schedule in place for one block and computed four blocks at once in SSE2 (eight in AVX2) for longer messages. What is left is SHA-NI's share. | Measured: a 16 KiB SHA-256 takes 37% fewer instructions (40% in the x86-64-v3 build) and runs 1.32 times as fast, paired against the base; our default build now runs at 0.93 of OpenSSL's SHA-256 with only SSE2, where it ran at 0.71. | oxi-ssl-hash | speed only |
 | 8 | P-256: signing, verification, and agreement are 2.4 to 2.7 times OpenSSL's. Field arithmetic first (doubling is 54% of verification), then the comb's mixed additions and the two Fermat inversions in signing (47% and 32%). | OpenSSL with only SSE2 signs 34,775 and verifies 11,720 times a second, about twice our 16,700 and 5,780, so most of the gap is code, not instructions. Estimate: 1.5 to 2 times. | oxi-ssl-pkey | speed only |
 | 9 | Curve448: Ed448 at 2.0 to 2.3 times and X448 at 1.4 to 1.8 times OpenSSL's, whose curve448 code is portable. Field multiplication and squaring in fewer, wider limb products. | Field operations are 90% of both; OpenSSL's portable field is about twice ours. Estimate: 1.5 to 2 times. | oxi-ssl-pkey | speed only |
-| 10 | SHA-512 and SHA-384 (2.1 to 2.2 times, and 1.7 to 1.9 in the x86-64-v3 build), RIPEMD-160 (2.2), and MD5-SHA1 (3.4, its SHA-1 half from SHA-NI): message schedules LLVM vectorizes, and the compression functions' instruction counts. | OpenSSL's SHA-512 with only SSE2 runs 474 MB/s against our 286. Estimate: up to 1.6 times. | oxi-ssl-hash | speed only |
+| 10 | Done on `pqc-slice-perf-hash` (see below): SHA-512 as SHA-256, scheduling four blocks at once only with AVX2; RIPEMD-160 and SHA-1 written out; Keccak-f with six lanes held complemented. What is left: SHA-512 in the default build, from OpenSSL's AVX2 code (the gaps that need `unsafe`). | Measured: SHA-512 16% fewer instructions (34% in the x86-64-v3 build), RIPEMD-160 64%, SHA-1 50%, MD5-SHA1 40%, SHA-3 17%; RIPEMD-160 now runs 1.21 times as fast as OpenSSL, and HMAC-SHA3-256 at 1.05 times its time. | oxi-ssl-hash | speed only |
 | 11 | X25519 agreement at 1.6 times (1.46 in the x86-64-v3 build). | `mulx` and `adcx` are worth 1.3 times to OpenSSL, which LLVM gives us only partly; the rest is the ladder's field code. Estimate: 1.2 times. | oxi-ssl-pkey | speed only |
 
 Two cheap wins that close no noticeable gap today: a TLS client decodes the server's public key twice, once itself and once in path validation, which for an ML-DSA-65 certificate is 18% of the client's handshake instructions (ExpandA runs twice); and HKDF-Expand-Label keys a fresh HMAC for every label, so SHA-384 key setup is 11% of a classical server's handshake.
@@ -162,7 +165,7 @@ Two cheap wins that close no noticeable gap today: a TLS client decodes the serv
 
 ## Prototypes
 
-Rank 1 has landed. Ranks 2 and 3 are prototyped on branches beside this one, not merged, with the harness commands they were measured with.
+Ranks 1, 4, 7, and 10 have landed. Ranks 2 and 3 are prototyped on branches beside this one, not merged, with the harness commands they were measured with.
 
 **Rank 1, RSA, landed (`pqc-slice-perf-rsa`).** Started from the prototype (`pqc-slice-perf-proto-rsa`, cca60c5), which took RSA-2048 signing from 15.44 to 13.45 million instructions. Every change keeps outputs byte for byte; the counts are the gate's, for RSA-2048 signing.
 
@@ -205,11 +208,21 @@ OpenSSL's `s_client` spends 2.2 s per GiB on the same download, so after both ch
 - Over TCP, 64 MiB with `TLS_CHACHA20_POLY1305_SHA256` forced on OpenSSL's side (the measured base still preferred AES-256-GCM; pqc-slice prefers ChaCha20-Poly1305 since 265fca8), CPU seconds per GiB, minimum of five alternating runs at load 50 to 54: upload, our server to `openssl s_client`, 4.51 to 1.84, and 4.64 to 1.26 in the x86-64-v3 build, against `openssl s_server`'s 1.48; download, our client from `openssl s_server -WWW`, 11.2 to 8.8 (8.3), against `s_client`'s 2.2, where the content-type scan of work item 2 is most of what is left.
 - Dropped as not reaching the gap: the one-block AES path of work item 6. In CBC encryption the bitsliced rounds are 85% of the instructions (SubBytes 44%, ShiftRows 24%), and a circuit costs the same whether its words carry one block or four, so one block a pass would save only the 11% spent packing and unpacking.
 
+**Ranks 7 and 10, the hash functions (`pqc-slice-perf-hash`), done.** Every digest is byte for byte the base's: the FIPS 180-4, FIPS 202, and RIPEMD-160 vectors, ACVP, and both oracles pass, and new tests check each fast path against the path it replaced: four- and eight-lane schedules against one block at a time, on every build, and Keccak-f and one complemented round against FIPS 202's step mappings.
+
+- What limited the base, from callgrind: the compression function was 96 to 99.9% of every digest. RIPEMD-160 and SHA-1 ran their rounds as loops over the round number, so each rotation took a register count and each round function a branch: 4,946 and 2,844 instructions a block, where OpenSSL's code takes 1,620 and 1,173 (counted over its block functions, with only SSE2). SHA-256 took 3,492 a block against OpenSSL's 2,798 with only SSE2 and 1,788 with AVX2, and SHA-512 4,582 against 3,553 and 2,404. Keccak-f took 6,365 a permutation against 4,736, 600 of them NOTs, one for each of chi's 25 lanes in each round, which x86-64 without ANDN cannot fold into the AND.
+- RIPEMD-160 and SHA-1: the 80 rounds written out, so every rotation, word index, constant, and round function is a constant, and SHA-1's schedule in place in 16 words. 1,781 and 1,408 instructions a block (−64% and −50%).
+- SHA-256 and SHA-512: one rounds function each, written out, that reads W_t + K_t from a closure. For one block the closure computes the schedule in place, in the round that reads it; for several blocks of one message the schedules of four (SSE2) or eight (AVX2) SHA-256 blocks, or four SHA-512 blocks with AVX2, are computed first, a block per vector lane, which LLVM's loop vectorizer turns into vector code, and the rounds read them. Sigma is computed with nested rotations and Maj with one AND, which saves two register copies a Sigma without BMI2's `rorx`. SHA-256 takes 2,200 instructions a block (−37%) in the default build and 1,750 in the x86-64-v3 build (−40%); SHA-512 3,849 (−16%) and 2,400 (−34%). Where the build has BMI2, the rounds that read schedules computed ahead rotate Sigma's three ways side by side through `rorx`, two steps shorter on the round's critical path at the same count, which made the x86-64-v3 build 1.15 to 1.17 times faster at 16 KiB; one block's rounds keep the nested form, which took 6% fewer instructions there. The lanes are taken on x86-64 only, where they were measured, so thumbv7em's static stack bounds in oxi-ssl-pkey keep their shape.
+- Keccak-f: six lanes held complemented through the rounds, the lane complementing transform of Bertoni, Daemen, Peeters, and Van Assche's implementation overview (the pattern checked to survive a round by a search over the transform's rules), so chi takes five NOTs a round instead of 25; rho and pi written out lane by lane, two rounds a loop turn. 5,305 instructions a permutation (−17%) in the default build and 4,718 (+4%) in the x86-64-v3 build, at the same speed there.
+- A buffer hands a compression every whole block of an update in one call, and SHA-1 and RIPEMD-160 now run under a stack wipe, as MD5 and SHA-2 do, since the written-out rounds keep message words in their frames. Each wipe is one and a half times the deepest stack a release build reaches below it, from a static walk of the compiled call graph (SHA-256's eight-lane path in the x86-64-v3 build reaches 4,476 bytes, SHA-512's four-lane path 4,568); Keccak-f's frame shrank from 488 to 264 bytes.
+- CPU time, each side paired with OpenSSL in seven rounds at load 11 to 21, the base's ratio to OpenSSL against this branch's: SHA-512 and its truncations 1.17 to 1.19 times as fast, HMAC-SHA2-512 1.23, SHA-256 1.35, SHA-224 1.46, HMAC-SHA2-256 1.62, SHA-1 2.32, RIPEMD-160 3.07, SHA3-256 1.11, HMAC-SHA3-256 1.12. PBKDF2-SHA2-256 and HKDF-SHA2-256, paired with the base in nine rounds at load 7 to 15, 1.04 to 1.05 and 1.07 times as fast in the default build, and 1.08 and 1.07 in the x86-64-v3 build. The handshakes' instructions fell 0.4% (TLS 1.3 with an RSA server certificate) to 11% (the post-quantum client, from ML-KEM's and ML-DSA's Keccak); `perf.py ab` gave them 1.00 to 1.28 times as fast by minimum, within its run-to-run spread at load 12 to 16.
+- Dropped, measured: the next group's schedule interleaved with the current rounds by hand (LLVM moved the vector code back together, and it ran no faster); a one-block schedule two words at a time (the SLP vectorizer takes it only with the rotations written as shifts, and it ran no faster); plain rotations in the default build's rounds (SHA-256 1.15 times slower); Keccak-f with four or six rounds a loop turn (1.08 to 1.10 times slower than two); SHA-1's schedule eight blocks at once in the x86-64-v3 build, 1.27 times faster in a prototype but not taken, since SHA-1's gap is the SHA extensions.
+
 ## How the numbers were taken
 
 - **Machine.** AMD Ryzen 7 6800H (Zen 3+, 8 cores and 16 threads, with AVX2, BMI2, ADX, AES-NI, VAES, PCLMULQDQ, VPCLMULQDQ, and SHA-NI, and no AVX-512), Linux 7.0, glibc 2.43. Other agents' builds ran throughout, at load averages of 20 to 40 on the 16 threads; every row carries the load seen while it ran.
 - **oxi-ssl.** Rust 1.100.1, release profile, in two builds: the default x86-64 target (SSE2) and `-C target-cpu=x86-64-v3` (AVX2, BMI2, FMA). No `unsafe` anywhere, so no intrinsics: what a build gains is what LLVM does with portable code.
-- **OpenSSL.** 4.1.1 from Homebrew (`gcc -O3`), which picks its own assembly at run time from the CPU's features.
+- **OpenSSL.** 4.1.1 from Homebrew (`gcc -O3`), which picks its own assembly at run time from the CPU's features. Masked figures set `OPENSSL_ia32cap` (`OPENSSL_ia32cap(3)`): `:~0x20000000` masks the SHA extensions, and `~0x18000A0000000000:0`, "only SSE2", masks SSSE3, XOP, AVX, and OSXSAVE and clears every leaf-7 feature. An empty value zeroes the first vector, SSE2 included. OpenSSL's instructions are counted by callgrind over `openssl dgst` of 4 MiB, per call of its block function.
 - **Primitives** (`python3 -I scripts/perf.py compare`). Each operation in `crates/oxi-ssl-bench` runs for one second in the default build, then one second in the x86-64-v3 build, then `openssl speed -mr -seconds 1` for the same work (with `-evp`, `-aead`, `-hmac`, or `-cmac` where it applies), all pinned to core 13; the three alternate per operation, three times over, and each column keeps its minimum. The table gives time on a CPU for both sides: the harness reads the thread's time from the scheduler (`/proc/thread-self/schedstat`) and `openssl speed` without `-elapsed` divides by its user CPU time. At this load a pinned process waits for its core about half the time, which wall-clock figures count: X25519 agreement measured 141.8 µs by the wall clock and 70.9 µs on the CPU in the same run. The same sweep times both sides by the wall clock too (`target/perf/compare-wall.tsv`, with `openssl speed -elapsed`). MACs and KDFs that `openssl speed` lacks are timed through `openssl mac` and `openssl kdf` on large inputs, less the same command on a tiny one.
 - **Handshakes** (`scripts/perf.py tls`). One server pinned to core 13 and one client pinned to core 11, over loopback TCP, each process's CPU time divided by the handshakes completed in 3 seconds. Server role: `openssl s_time -new` drives `oxi-ssl-bench tls-server` and `openssl s_server -quiet` in turn. Client role: `oxi-ssl-bench tls-client` and `openssl s_time -new -CAfile -verify 1` connect in turn to `openssl s_server`. Both sides send two session tickets, validate the self-signed certificate, and pay the same kernel cost for TCP. Minimum of three runs.
 - **Command lines** (`scripts/perf.py cli`). Wall time of each command line from `oxi-ssl` (both builds) and `openssl`, pinned to core 13, alternating, minimum of seven runs. Startup is part of a command line's cost, so these are wall times.
@@ -220,70 +233,70 @@ To rerun everything: `python3 -I scripts/perf.py compare && python3 -I scripts/p
 
 ## Every operation
 
-Generated by `python3 -I scripts/perf.py table` from the runs above: time on a CPU, minimum of three runs, except command lines (wall time, minimum of seven). "part" marks a row users feel only through the handshake or command it is part of. Limit is set where OpenSSL is more than 1.1 times as fast; "What limits each gap" says what each label measured. A "-" under OpenSSL means `openssl speed` has no such figure. Spreads and the wall-clock figures are in `target/perf/*.tsv` after a run.
+Generated by `python3 -I scripts/perf.py table` from the runs above: time on a CPU, minimum of three runs, except command lines (wall time, minimum of seven). The digest, MAC, and SHA-2-based KDF rows are from later runs, after work items 7 and 10, at load 8 to 21: the SHA-2 rows at 16 KiB and their HMACs a minimum of five runs, the others of three. "part" marks a row users feel only through the handshake or command it is part of. Limit is set where OpenSSL is more than 1.1 times as fast; "What limits each gap" says what each label measured. A "-" under OpenSSL means `openssl speed` has no such figure. Spreads and the wall-clock figures are in `target/perf/*.tsv` after a run.
 
 | Operation | Default | x86-64-v3 | OpenSSL 4.1.1 | Ours / OpenSSL | Noticeable | Limit | Load |
 |---|---|---|---|---|---|---|---|
-| digest/SHA1/64 | 109 MB/s | 123 MB/s | 318 MB/s | 2.92 | part | SHA-NI | 26.1–34.5 |
-| digest/SHA1/16384 | 240 MB/s | 260 MB/s | 2,008 MB/s | 8.35 | yes | SHA-NI | 25.5–34.5 |
-| digest/SHA2-224/64 | 88 MB/s | 96 MB/s | 297 MB/s | 3.40 | part | SHA-NI | 25.1–34.9 |
-| digest/SHA2-224/16384 | 200 MB/s | 223 MB/s | 1,857 MB/s | 9.26 | yes | SHA-NI | 24.9–35.5 |
-| digest/SHA2-256/64 | 97 MB/s | 105 MB/s | 307 MB/s | 3.16 | part | SHA-NI | 24.6–36.0 |
-| digest/SHA2-256/16384 | 186 MB/s | 220 MB/s | 1,858 MB/s | 9.97 | yes | SHA-NI | 24.6–36.0 |
-| digest/SHA2-384/64 | 138 MB/s | 156 MB/s | 160 MB/s | 1.16 | part | SHA-512 | 25.2–35.6 |
-| digest/SHA2-384/16384 | 294 MB/s | 356 MB/s | 609 MB/s | 2.07 | yes | SHA-512 | 25.4–35.2 |
-| digest/SHA2-512/64 | 135 MB/s | 161 MB/s | 164 MB/s | 1.22 | part | SHA-512 | 25.4–34.5 |
-| digest/SHA2-512/16384 | 286 MB/s | 357 MB/s | 636 MB/s | 2.22 | yes | SHA-512 | 25.0–34.0 |
-| digest/SHA2-512-224/64 | 134 MB/s | 146 MB/s | 166 MB/s | 1.23 | part | SHA-512 | 24.6–33.6 |
-| digest/SHA2-512-224/16384 | 293 MB/s | 362 MB/s | 640 MB/s | 2.19 | yes | SHA-512 | 24.2–33.3 |
-| digest/SHA2-512-256/64 | 127 MB/s | 138 MB/s | 168 MB/s | 1.32 | part | SHA-512 | 24.2–33.3 |
-| digest/SHA2-512-256/16384 | 292 MB/s | 340 MB/s | 646 MB/s | 2.21 | yes | SHA-512 | 23.7–34.0 |
-| digest/SHA3-224/64 | 103 MB/s | 126 MB/s | 108 MB/s | 1.05 | part |  | 23.7–34.1 |
-| digest/SHA3-224/16384 | 286 MB/s | 330 MB/s | 374 MB/s | 1.31 | no | Keccak | 23.2–33.9 |
-| digest/SHA3-256/64 | 119 MB/s | 127 MB/s | 103 MB/s | 0.86 | part |  | 23.3–33.8 |
-| digest/SHA3-256/16384 | 252 MB/s | 293 MB/s | 334 MB/s | 1.33 | no | Keccak | 23.4–33.8 |
-| digest/SHA3-384/64 | 112 MB/s | 119 MB/s | 101 MB/s | 0.90 | part |  | 23.9–34.8 |
-| digest/SHA3-384/16384 | 193 MB/s | 229 MB/s | 260 MB/s | 1.34 | no | Keccak | 23.8–34.8 |
-| digest/SHA3-512/64 | 112 MB/s | 127 MB/s | 108 MB/s | 0.96 | part |  | 23.6–34.8 |
-| digest/SHA3-512/16384 | 130 MB/s | 194 MB/s | 167 MB/s | 1.28 | no | Keccak | 23.8–33.9 |
-| digest/SHAKE-128/64 | 105 MB/s | 127 MB/s | 126 MB/s | 1.20 | part | Keccak | 24.2–33.1 |
-| digest/SHAKE-128/16384 | 336 MB/s | 366 MB/s | 388 MB/s | 1.16 | no | Keccak | 24.2–32.4 |
-| digest/SHAKE-256/64 | 114 MB/s | 128 MB/s | 130 MB/s | 1.14 | part | Keccak | 23.9–31.7 |
-| digest/SHAKE-256/16384 | 265 MB/s | 301 MB/s | 331 MB/s | 1.25 | no | Keccak | 23.5–31.6 |
+| digest/SHA1/64 | 328 MB/s | 299 MB/s | 466 MB/s | 1.42 | part | SHA-NI | 9.9–17.0 |
+| digest/SHA1/16384 | 819 MB/s | 943 MB/s | 2,116 MB/s | 2.58 | yes | SHA-NI | 10.1–17.4 |
+| digest/SHA2-224/64 | 123 MB/s | 152 MB/s | 435 MB/s | 3.53 | part | SHA-NI | 10.1–18.0 |
+| digest/SHA2-224/16384 | 413 MB/s | 514 MB/s | 2,062 MB/s | 4.99 | yes | SHA-NI | 8.8–17.2 |
+| digest/SHA2-256/64 | 124 MB/s | 158 MB/s | 435 MB/s | 3.52 | part | SHA-NI | 9.8–18.0 |
+| digest/SHA2-256/16384 | 405 MB/s | 531 MB/s | 2,141 MB/s | 5.28 | yes | SHA-NI | 8.3–16.7 |
+| digest/SHA2-384/64 | 237 MB/s | 250 MB/s | 291 MB/s | 1.23 | part | SHA-512 | 8.3–16.2 |
+| digest/SHA2-384/16384 | 591 MB/s | 768 MB/s | 1,003 MB/s | 1.70 | yes | SHA-512 | 8.2–15.8 |
+| digest/SHA2-512/64 | 227 MB/s | 243 MB/s | 283 MB/s | 1.25 | part | SHA-512 | 8.0–15.8 |
+| digest/SHA2-512/16384 | 581 MB/s | 765 MB/s | 986 MB/s | 1.70 | yes | SHA-512 | 7.9–15.1 |
+| digest/SHA2-512-224/64 | 228 MB/s | 238 MB/s | 281 MB/s | 1.23 | part | SHA-512 | 8.3–14.6 |
+| digest/SHA2-512-224/16384 | 572 MB/s | 756 MB/s | 1,001 MB/s | 1.75 | yes | SHA-512 | 8.0–14.0 |
+| digest/SHA2-512-256/64 | 232 MB/s | 247 MB/s | 291 MB/s | 1.25 | part | SHA-512 | 8.0–13.4 |
+| digest/SHA2-512-256/16384 | 590 MB/s | 768 MB/s | 970 MB/s | 1.64 | yes | SHA-512 | 7.8–13.0 |
+| digest/SHA3-224/64 | 191 MB/s | 200 MB/s | 171 MB/s | 0.89 | part |  | 8.7–19.4 |
+| digest/SHA3-224/16384 | 430 MB/s | 412 MB/s | 423 MB/s | 0.98 | no |  | 8.8–19.9 |
+| digest/SHA3-256/64 | 203 MB/s | 205 MB/s | 183 MB/s | 0.90 | part |  | 8.8–19.9 |
+| digest/SHA3-256/16384 | 514 MB/s | 522 MB/s | 538 MB/s | 1.05 | no |  | 8.6–20.3 |
+| digest/SHA3-384/64 | 211 MB/s | 205 MB/s | 183 MB/s | 0.87 | part |  | 8.4–20.0 |
+| digest/SHA3-384/16384 | 403 MB/s | 401 MB/s | 413 MB/s | 1.03 | no |  | 8.4–19.5 |
+| digest/SHA3-512/64 | 202 MB/s | 199 MB/s | 173 MB/s | 0.86 | part |  | 8.4–19.0 |
+| digest/SHA3-512/16384 | 267 MB/s | 248 MB/s | 291 MB/s | 1.09 | no |  | 8.3–18.7 |
+| digest/SHAKE-128/64 | 208 MB/s | 213 MB/s | 214 MB/s | 1.03 | part |  | 8.2–18.7 |
+| digest/SHAKE-128/16384 | 614 MB/s | 600 MB/s | 634 MB/s | 1.03 | no |  | 8.4–18.5 |
+| digest/SHAKE-256/64 | 141 MB/s | 173 MB/s | 169 MB/s | 1.20 | part | Keccak | 8.7–18.1 |
+| digest/SHAKE-256/16384 | 481 MB/s | 500 MB/s | 527 MB/s | 1.09 | no |  | 8.5–18.1 |
 | digest/MD5/64 | 210 MB/s | 212 MB/s | 216 MB/s | 1.03 | part |  | 22.9–31.6 |
 | digest/MD5/16384 | 625 MB/s | 636 MB/s | 824 MB/s | 1.32 | no |  | 22.1–31.2 |
-| digest/MD5-SHA1/64 | 78 MB/s | 106 MB/s | 165 MB/s | 2.11 | part | SHA-NI | 21.5–30.9 |
-| digest/MD5-SHA1/16384 | 176 MB/s | 193 MB/s | 601 MB/s | 3.42 | yes | SHA-NI | 21.5–30.8 |
-| digest/RIPEMD-160/64 | 69 MB/s | 69 MB/s | 113 MB/s | 1.63 | part | RIPEMD-160 | 23.1–31.1 |
-| digest/RIPEMD-160/16384 | 143 MB/s | 149 MB/s | 311 MB/s | 2.18 | yes | RIPEMD-160 | 25.3–31.6 |
-| digest/SHA2-256-192/64 | 84 MB/s | 103 MB/s | 312 MB/s | 3.71 | part | SHA-NI | 26.0–31.9 |
-| digest/SHA2-256-192/16384 | 204 MB/s | 254 MB/s | 1,866 MB/s | 9.14 | yes | SHA-NI | 26.0–31.9 |
+| digest/MD5-SHA1/64 | 149 MB/s | 146 MB/s | 210 MB/s | 1.41 | part | SHA-NI | 8.5–18.1 |
+| digest/MD5-SHA1/16384 | 392 MB/s | 390 MB/s | 624 MB/s | 1.59 | yes | SHA-NI | 8.4–17.8 |
+| digest/RIPEMD-160/64 | 198 MB/s | 230 MB/s | 134 MB/s | 0.68 | part |  | 8.4–17.9 |
+| digest/RIPEMD-160/16384 | 426 MB/s | 480 MB/s | 336 MB/s | 0.79 | no |  | 8.5–17.9 |
+| digest/SHA2-256-192/64 | 151 MB/s | 111 MB/s | 396 MB/s | 2.63 | part | SHA-NI | 8.5–17.8 |
+| digest/SHA2-256-192/16384 | 356 MB/s | 392 MB/s | 1,925 MB/s | 5.40 | yes | SHA-NI | 8.8–17.9 |
 | digest/BLAKE2B-512/64 | 151 MB/s | 155 MB/s | 155 MB/s | 1.02 | part |  | 25.6–32.0 |
 | digest/BLAKE2B-512/16384 | 590 MB/s | 590 MB/s | 692 MB/s | 1.17 | no |  | 24.9–32.5 |
 | digest/BLAKE2S-256/64 | 167 MB/s | 162 MB/s | 174 MB/s | 1.04 | part |  | 25.7–31.6 |
 | digest/BLAKE2S-256/16384 | 370 MB/s | 380 MB/s | 432 MB/s | 1.17 | no |  | 25.1–31.1 |
-| digest/KECCAK-224/64 | 102 MB/s | 118 MB/s | 97 MB/s | 0.95 | part |  | 24.6–31.2 |
-| digest/KECCAK-224/16384 | 287 MB/s | 329 MB/s | 357 MB/s | 1.24 | no | Keccak | 25.2–31.1 |
-| digest/KECCAK-256/64 | 121 MB/s | 150 MB/s | 142 MB/s | 1.17 | part | Keccak | 25.2–31.1 |
-| digest/KECCAK-256/16384 | 340 MB/s | 398 MB/s | 401 MB/s | 1.18 | no | Keccak | 24.3–30.8 |
-| digest/KECCAK-384/64 | 146 MB/s | 175 MB/s | 146 MB/s | 1.01 | part |  | 23.4–30.7 |
-| digest/KECCAK-384/16384 | 263 MB/s | 249 MB/s | 281 MB/s | 1.07 | no |  | 22.8–31.6 |
-| digest/KECCAK-512/64 | 132 MB/s | 131 MB/s | 113 MB/s | 0.85 | part |  | 21.8–31.6 |
-| digest/KECCAK-512/16384 | 168 MB/s | 216 MB/s | 249 MB/s | 1.48 | no | Keccak | 21.6–31.2 |
-| mac/HMAC-SHA1/64 | 63 MB/s | 69 MB/s | 226 MB/s | 3.58 | part | SHA-NI | 21.6–30.5 |
-| mac/HMAC-SHA1/16384 | 229 MB/s | 260 MB/s | 1,962 MB/s | 8.56 | yes | SHA-NI | 21.9–29.8 |
-| mac/HMAC-SHA2-256/64 | 55 MB/s | 58 MB/s | 211 MB/s | 3.84 | part | SHA-NI | 21.9–29.0 |
-| mac/HMAC-SHA2-256/16384 | 206 MB/s | 245 MB/s | 1,849 MB/s | 9.00 | yes | SHA-NI | 22.0–28.2 |
-| mac/HMAC-SHA2-384/64 | 66 MB/s | 71 MB/s | 95 MB/s | 1.44 | part | SHA-512 | 21.7–28.9 |
-| mac/HMAC-SHA2-384/16384 | 422 MB/s | 518 MB/s | 631 MB/s | 1.49 | no | SHA-512 | 21.4–28.8 |
-| mac/HMAC-SHA2-512/64 | 58 MB/s | 84 MB/s | 121 MB/s | 2.09 | part | SHA-512 | 20.8–28.8 |
-| mac/HMAC-SHA2-512/16384 | 294 MB/s | 367 MB/s | 618 MB/s | 2.10 | yes | SHA-512 | 20.8–28.8 |
-| mac/HMAC-SHA3-256/64 | 54 MB/s | 58 MB/s | 68 MB/s | 1.26 | part | Keccak | 20.5–28.9 |
-| mac/HMAC-SHA3-256/16384 | 256 MB/s | 358 MB/s | 402 MB/s | 1.57 | yes | Keccak | 20.1–28.3 |
-| mac/KMAC128/64 | 91 MB/s | 126 MB/s | - | - | - | Keccak | 19.5–27.9 |
-| mac/KMAC128/16384 | 337 MB/s | 388 MB/s | 334 MB/s | 0.99 | no |  | 19.5–27.9 |
-| mac/KMAC256/64 | 95 MB/s | 107 MB/s | - | - | - | Keccak | 19.5–27.3 |
-| mac/KMAC256/16384 | 320 MB/s | 308 MB/s | 194 MB/s | 0.61 | no |  | 19.6–27.3 |
+| digest/KECCAK-224/64 | 149 MB/s | 179 MB/s | 146 MB/s | 0.98 | part |  | 8.8–18.7 |
+| digest/KECCAK-224/16384 | 488 MB/s | 348 MB/s | 432 MB/s | 0.89 | no |  | 8.8–19.1 |
+| digest/KECCAK-256/64 | 147 MB/s | 182 MB/s | 166 MB/s | 1.13 | part | Keccak | 9.1–19.5 |
+| digest/KECCAK-256/16384 | 492 MB/s | 518 MB/s | 533 MB/s | 1.08 | no |  | 8.9–19.5 |
+| digest/KECCAK-384/64 | 207 MB/s | 210 MB/s | 179 MB/s | 0.87 | part |  | 8.8–19.8 |
+| digest/KECCAK-384/16384 | 362 MB/s | 401 MB/s | 430 MB/s | 1.19 | no | Keccak | 8.6–20.4 |
+| digest/KECCAK-512/64 | 169 MB/s | 164 MB/s | 138 MB/s | 0.82 | part |  | 8.8–20.7 |
+| digest/KECCAK-512/16384 | 230 MB/s | 226 MB/s | 253 MB/s | 1.10 | no |  | 8.8–20.4 |
+| mac/HMAC-SHA1/64 | 155 MB/s | 164 MB/s | 316 MB/s | 2.04 | part | SHA-NI | 9.1–20.4 |
+| mac/HMAC-SHA1/16384 | 765 MB/s | 781 MB/s | 2,048 MB/s | 2.68 | yes | SHA-NI | 9.2–20.2 |
+| mac/HMAC-SHA2-256/64 | 78 MB/s | 93 MB/s | 298 MB/s | 3.81 | part | SHA-NI | 9.6–20.2 |
+| mac/HMAC-SHA2-256/16384 | 423 MB/s | 524 MB/s | 2,101 MB/s | 4.97 | yes | SHA-NI | 7.9–13.0 |
+| mac/HMAC-SHA2-384/64 | 111 MB/s | 118 MB/s | 165 MB/s | 1.49 | part | SHA-512 | 7.7–12.6 |
+| mac/HMAC-SHA2-384/16384 | 571 MB/s | 746 MB/s | 967 MB/s | 1.69 | yes | SHA-512 | 7.7–12.3 |
+| mac/HMAC-SHA2-512/64 | 108 MB/s | 115 MB/s | 163 MB/s | 1.51 | part | SHA-512 | 7.6–11.7 |
+| mac/HMAC-SHA2-512/16384 | 573 MB/s | 742 MB/s | 998 MB/s | 1.74 | yes | SHA-512 | 7.6–11.3 |
+| mac/HMAC-SHA3-256/64 | 101 MB/s | 105 MB/s | 111 MB/s | 1.10 | part |  | 11.5–19.2 |
+| mac/HMAC-SHA3-256/16384 | 510 MB/s | 521 MB/s | 534 MB/s | 1.05 | no |  | 11.2–19.2 |
+| mac/KMAC128/64 | 181 MB/s | 188 MB/s | - | - | - | Keccak | 11.2–19.0 |
+| mac/KMAC128/16384 | 636 MB/s | 637 MB/s | 608 MB/s | 0.96 | no |  | 10.9–19.0 |
+| mac/KMAC256/64 | 171 MB/s | 170 MB/s | - | - | - | Keccak | 10.9–19.0 |
+| mac/KMAC256/16384 | 410 MB/s | 362 MB/s | 316 MB/s | 0.77 | no |  | 11.8–19.0 |
 | mac/BLAKE2BMAC/64 | 87 MB/s | 94 MB/s | - | - | - |  | 19.6–27.0 |
 | mac/BLAKE2BMAC/16384 | 630 MB/s | 671 MB/s | 384 MB/s | 0.61 | no |  | 19.6–27.0 |
 | mac/BLAKE2SMAC/64 | 106 MB/s | 113 MB/s | - | - | - |  | 19.6–27.0 |
@@ -294,17 +307,17 @@ Generated by `python3 -I scripts/perf.py table` from the runs above: time on a C
 | mac/CMAC-AES-128/16384 | 37 MB/s | 38 MB/s | 1,376 MB/s | 36.95 | yes | AES-NI | 21.2–25.1 |
 | mac/POLY1305/64 | 448 MB/s | 451 MB/s | - | - | - | ChaCha20 | 47.3–50.5 |
 | mac/POLY1305/16384 | 3,538 MB/s | 3,504 MB/s | 1,119 MB/s | 0.32 | no |  | 48.0–50.5 |
-| kdf/HKDF-SHA2-256 | 3.7 µs | 3.2 µs | - | - | - | SHA-NI | 21.9–25.0 |
-| kdf/PBKDF2-SHA2-256/10000 | 6.87 ms | 6.79 ms | 2.90 ms | 2.37 | yes | SHA-NI | 21.9–25.2 |
+| kdf/HKDF-SHA2-256 | 3.1 µs | 2.9 µs | - | - | - | SHA-NI | 13.0–14.6 |
+| kdf/PBKDF2-SHA2-256/10000 | 6.13 ms | 5.70 ms | 2.36 ms | 2.60 | yes | SHA-NI | 13.5–14.8 |
 | kdf/SCRYPT/N16384-r8-p1 | 45.08 ms | 40.99 ms | 94.91 ms | 0.47 | no |  | 21.8–25.2 |
 | kdf/ARGON2ID/m65536-t3-p4 | 268.49 ms | 247.32 ms | 223.83 ms | 1.20 | no |  | 21.5–24.8 |
 | kdf/ARGON2ID/m4096-t3-p4 | 12.84 ms | 12.26 ms | - | - | - |  | 21.5–24.8 |
-| kdf/SSKDF-SHA2-256 | 504 ns | 453 ns | - | - | - | SHA-NI | 21.5–25.2 |
-| kdf/X963KDF-SHA2-256 | 515 ns | 474 ns | - | - | - | SHA-NI | 21.3–25.2 |
-| kdf/X942KDF-ASN1-SHA2-256 | 1.1 µs | 861 ns | - | - | - | SHA-NI | 21.3–25.6 |
-| kdf/TLS1-PRF-SHA2-256 | 5.4 µs | 5.0 µs | - | - | - | SHA-NI | 20.7–25.6 |
-| kdf/KBKDF-HMAC-SHA2-256 | 1.7 µs | 1.6 µs | - | - | - | SHA-NI | 20.7–26.4 |
-| kdf/SSHKDF-SHA2-256 | 852 ns | 791 ns | - | - | - | SHA-NI | 20.3–26.4 |
+| kdf/SSKDF-SHA2-256 | 461 ns | 427 ns | - | - | - | SHA-NI | 11.8–20.8 |
+| kdf/X963KDF-SHA2-256 | 463 ns | 411 ns | - | - | - | SHA-NI | 11.8–20.8 |
+| kdf/X942KDF-ASN1-SHA2-256 | 908 ns | 948 ns | - | - | - | SHA-NI | 12.1–20.6 |
+| kdf/TLS1-PRF-SHA2-256 | 4.9 µs | 3.8 µs | - | - | - | SHA-NI | 12.1–20.6 |
+| kdf/KBKDF-HMAC-SHA2-256 | 1.5 µs | 1.5 µs | - | - | - | SHA-NI | 12.1–20.6 |
+| kdf/SSHKDF-SHA2-256 | 610 ns | 712 ns | - | - | - | SHA-NI | 12.1–20.7 |
 | aead/AES-128-GCM/seal/64 | 42 MB/s | 46 MB/s | 178 MB/s | 4.22 | part | AES-NI | 20.8–26.5 |
 | aead/AES-128-GCM/open/64 | 36 MB/s | 41 MB/s | 131 MB/s | 3.60 | part | AES-NI | 20.8–27.3 |
 | aead/AES-128-GCM/seal/1024 | 84 MB/s | 90 MB/s | 1,526 MB/s | 18.10 | yes | AES-NI | 20.7–28.3 |
@@ -468,9 +481,9 @@ Generated by `python3 -I scripts/perf.py table` from the runs above: time on a C
 | tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server | 2.01 ms | 1.80 ms | 1.42 ms | 1.42 | no |  | 43.5–47.0 |
 | tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client | 673.0 µs | 652.0 µs | 1.05 ms | 0.64 | no |  | 43.5–47.0 |
 | cli/rand -hex 32 | 7.21 ms | 6.72 ms | 14.99 ms | 0.48 | no |  | 26.0–29.2 |
-| cli/dgst -sha256, 64 bytes | 6.81 ms | 10.99 ms | 26.05 ms | 0.26 | no |  | 26.0–29.2 |
-| cli/dgst -sha256, 64 MiB | 718.62 ms | 476.47 ms | 112.29 ms | 6.40 | yes | SHA-NI | 26.0–28.7 |
-| cli/dgst -sha3-256, 64 MiB | 287.10 ms | 281.73 ms | 344.89 ms | 0.83 | no |  | 25.9–30.2 |
+| cli/dgst -sha256, 64 bytes | 2.09 ms | 1.93 ms | 3.06 ms | 0.68 | no |  | 13.1–19.8 |
+| cli/dgst -sha256, 64 MiB | 169.55 ms | 158.32 ms | 48.47 ms | 3.50 | yes | SHA-NI | 13.1–19.8 |
+| cli/dgst -sha3-256, 64 MiB | 132.50 ms | 130.87 ms | 133.76 ms | 0.99 | no |  | 13.1–19.8 |
 | cli/enc -aes-256-cbc -pbkdf2, 64 MiB | 2.94 s | 2.61 s | 108.96 ms | 27.02 | yes | AES-NI | 26.0–29.7 |
 | cli/enc -chacha20 -pbkdf2, 64 MiB | 109.20 ms | 97.10 ms | 66.00 ms | 1.65 | no | ChaCha20 | 35.2–35.5 |
 | cli/genpkey Ed25519 | 3.30 ms | 2.91 ms | 7.51 ms | 0.44 | no |  | 25.8–29.5 |
