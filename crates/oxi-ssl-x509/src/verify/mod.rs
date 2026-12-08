@@ -166,14 +166,16 @@ pub trait Revocation {
     fn check(&self, path: &[&Certificate], depth: usize, time: DateTime)
     -> Result<(), VerifyError>;
 
-    /// CRLs for `certificate` from elsewhere than the trust store, as
-    /// `openssl verify -crl_download` fetches them from its CRL
-    /// distribution points. Revocation checking asks for them when it
-    /// searches the store for the CRLs of the certificate's issuer and the
-    /// store holds none of that issuer's, and ranks them as it ranks the
-    /// store's. None by default.
-    fn crls(&self, _certificate: &Certificate) -> Vec<crate::CertificateRevocationList> {
-        Vec::new()
+    /// CRLs for `certificate` in place of the trust store's, as `openssl
+    /// verify -crl_download` fetches them from its CRL distribution points.
+    /// Revocation checking asks for them where it would search the store
+    /// for the CRLs of the certificate's issuer, and `Some` replaces that
+    /// search: the store's CRLs are then not used, whatever it holds, as
+    /// both oracles ignore the CRLs of `-CAfile` and `-CApath` under
+    /// `-crl_download`. They rank as the store's would, after the CRLs
+    /// given to check against. `None`, the default, searches the store.
+    fn crls(&self, _certificate: &Certificate) -> Option<Vec<crate::CertificateRevocationList>> {
+        None
     }
 }
 

@@ -12,6 +12,11 @@
 //! A CR, LF or NUL in a distribution point's URI or in a `Location` must
 //! never reach a request: the responder records every request head
 //! oxi-ssl sends, and each must be one `GET` line and one `Host` line.
+//!
+//! Under `-crl_download` both oracles take a certificate's CRLs from the
+//! download and from `-CRLfile` alone: the CRLs of `-CAfile` and `-CApath`
+//! are not used, so a CRL in the trust store neither stops the download
+//! nor outranks it (`STORES`).
 
 #![forbid(unsafe_code)]
 
@@ -33,9 +38,9 @@ use oxi_ssl::pkey::ed25519::SigningKey;
 use oxi_ssl::x509::name::attribute;
 use oxi_ssl::x509::{
     Algorithm, AttributeValue, BasicConstraints, Certificate, CertificateBuilder,
-    CertificateRevocationList, CrlBuilder, CrlDistributionPoints, DistributionPoint,
+    CertificateRevocationList, CrlBuilder, CrlDistributionPoints, CrlNumber, DistributionPoint,
     DistributionPointName, Extension, GeneralName, KeyUsage, Name, RevokedCertificate,
-    SubjectKeyIdentifier, Validity,
+    SubjectKeyIdentifier, Validity, subject_hash,
 };
 use oxi_ssl_conformance::{CommandDeadline, oracles};
 
@@ -87,11 +92,57 @@ const URIS: [(&str, &str); 5] = [
     ("uri-nul-missing", "http://{host}/missing\0tail"),
 ];
 
+/// Runs with CRLs beside the download: a name, the leaf, and the options
+/// that say where the trust anchor and the CRLs come from. `root+clean.pem`
+/// holds the root and the issuer's clean CRL, `root+newer.pem` a clean CRL
+/// issued after the download's with a cRLNumber, `root+revoking.pem` one
+/// that revokes the leaf; `capath/` is a hashed directory of the root and
+/// the clean CRL; `revoking.crl` and `stale.crl` are given with `-CRLfile`.
+const STORES: [(&str, &str, &[&str]); 7] = [
+    (
+        "store-clean-download-revokes",
+        "revoked",
+        &["-CAfile", "root+clean.pem"],
+    ),
+    (
+        "store-newer-download-revokes",
+        "revoked",
+        &["-CAfile", "root+newer.pem"],
+    ),
+    (
+        "capath-clean-download-revokes",
+        "revoked",
+        &["-CApath", "capath"],
+    ),
+    (
+        "store-clean-download-fails",
+        "missing",
+        &["-CAfile", "root+clean.pem"],
+    ),
+    (
+        "store-revokes-download-clean",
+        "good",
+        &["-CAfile", "root+revoking.pem"],
+    ),
+    (
+        "crlfile-revokes-download-clean",
+        "good",
+        &["-CAfile", "root.pem", "-CRLfile", "revoking.crl"],
+    ),
+    (
+        "crlfile-stale-download-revokes",
+        "revoked",
+        &["-CAfile", "root.pem", "-CRLfile", "stale.crl"],
+    ),
+];
+
 #[derive(Clone, Copy)]
 enum Crl {
     Clean,
     Revoking,
     Stale,
+    /// Clean, issued after the others, with cRLNumber 3.
+    Newer,
 }
 
 #[derive(Clone, Copy)]
@@ -240,10 +291,20 @@ impl Chain {
         let (this, next) = match kind {
             Crl::Stale => (date(2020), date(2021)),
             Crl::Clean | Crl::Revoking => (date(2026), date(2036)),
+            Crl::Newer => (
+                DateTime::new(2026, 3, 1, 0, 0, 0).expect("date"),
+                date(2036),
+            ),
         };
         let mut builder = CrlBuilder::new(name("int"), this).next_update(next);
-        if let Crl::Revoking = kind {
-            builder = builder.revoke(RevokedCertificate::new(4.into(), date(2026)));
+        match kind {
+            Crl::Revoking => {
+                builder = builder.revoke(RevokedCertificate::new(4.into(), date(2026)));
+            }
+            Crl::Newer => {
+                builder = builder.extension(Extension::from_value(false, &CrlNumber::from(3)));
+            }
+            Crl::Clean | Crl::Stale => {}
         }
         builder
             .sign_deterministic(&self.int_key, algorithm(&self.int_key))
@@ -350,18 +411,14 @@ fn well_formed(head: &[u8]) -> bool {
 }
 
 /// What a run printed: exit status, stdout, and stderr without the
-/// oracle's error-stack lines.
-fn run(binary: &Path, dir: &Path, leaf: &str) -> (Option<i32>, String, String) {
+/// oracle's error-stack lines. `store` says where the trust anchor and
+/// any CRLs come from.
+fn run(binary: &Path, dir: &Path, store: &[&str], leaf: &str) -> (Option<i32>, String, String) {
     let output = Command::new(binary)
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
-        .args([
-            "verify",
-            "-crl_download",
-            "-crl_check",
-            "-CAfile",
-            "root.pem",
-        ])
+        .args(["verify", "-crl_download", "-crl_check"])
+        .args(store)
         .args(["-untrusted", "int.pem", "-attime", "1780272000", leaf])
         .output_within(DEADLINE)
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
@@ -390,6 +447,26 @@ fn downloads_as_the_oracles_do() {
     drop(closed);
     fs::write(dir.join("root.pem"), chain.root.to_pem()).expect("root");
     fs::write(dir.join("int.pem"), chain.int.to_pem()).expect("int");
+    for (file, kind) in [
+        ("root+clean.pem", Crl::Clean),
+        ("root+newer.pem", Crl::Newer),
+        ("root+revoking.pem", Crl::Revoking),
+    ] {
+        let pem = chain.root.to_pem() + &chain.crl(kind).to_pem();
+        fs::write(dir.join(file), pem).expect("store");
+    }
+    fs::write(dir.join("revoking.crl"), chain.crl(Crl::Revoking).to_pem()).expect("crl");
+    fs::write(dir.join("stale.crl"), chain.crl(Crl::Stale).to_pem()).expect("crl");
+    let capath = dir.join("capath");
+    fs::create_dir_all(&capath).expect("capath");
+    let hashed = |name: &Name, suffix: &str| format!("{:08x}.{suffix}", subject_hash(name));
+    fs::write(
+        capath.join(hashed(chain.root.subject(), "0")),
+        chain.root.to_pem(),
+    )
+    .expect("root");
+    let clean = chain.crl(Crl::Clean);
+    fs::write(capath.join(hashed(clean.issuer(), "r0")), clean.to_pem()).expect("crl");
     let host = format!("127.0.0.1:{port}");
     let mut leaves = Vec::new();
     for (case, _) in CASES {
@@ -413,7 +490,7 @@ fn downloads_as_the_oracles_do() {
 
     let binary = oxi_ssl();
     let start = Instant::now();
-    let ours = run(binary, &dir, "unreachable.pem");
+    let ours = run(binary, &dir, &["-CAfile", "root.pem"], "unreachable.pem");
     let took = start.elapsed();
     assert_eq!(ours.0, Some(2), "unreachable: {ours:?}");
     assert!(
@@ -428,25 +505,32 @@ fn downloads_as_the_oracles_do() {
     if oracles.is_empty() {
         eprintln!("SKIP cli_crl_download: no oracle in OXI_SSL_ORACLES");
     }
+    let mut runs: Vec<(String, String, &[&str])> = leaves
+        .iter()
+        .map(|(file, _)| (file.clone(), file.clone(), &["-CAfile", "root.pem"][..]))
+        .collect();
+    for (label, leaf, store) in STORES {
+        runs.push((label.to_string(), leaf.to_string(), store));
+    }
     let mut compared = 0;
-    for (file, _) in &leaves {
+    for (label, file, store) in &runs {
         let leaf = format!("{file}.pem");
         let sent = heads.lock().expect("heads").len();
-        let ours = run(oxi_ssl(), &dir, &leaf);
+        let ours = run(oxi_ssl(), &dir, store, &leaf);
         for head in &heads.lock().expect("heads")[sent..] {
             assert!(
                 well_formed(head),
-                "{file}: oxi-ssl sent {:?}",
+                "{label}: oxi-ssl sent {:?}",
                 String::from_utf8_lossy(head)
             );
         }
         for oracle in &oracles {
-            let theirs = run(&oracle.path, &dir, &leaf);
-            assert_eq!(ours, theirs, "{file} against {}", oracle.path.display());
+            let theirs = run(&oracle.path, &dir, store, &leaf);
+            assert_eq!(ours, theirs, "{label} against {}", oracle.path.display());
             compared += 1;
         }
         eprintln!(
-            "{file}: {:?} {}",
+            "{label}: {:?} {}",
             ours.0,
             ours.2.lines().next().unwrap_or_default()
         );
