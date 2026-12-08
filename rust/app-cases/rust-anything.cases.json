@@ -21141,6 +21141,18 @@
       "digest": "d048fdd3c7c2aa80d22a0950bf8aae77ed39a393e4f95bb71f6c14a546e21d95",
       "wild": []
     },
+    "rehash-folder-named-pem": {
+      "digest": "ebc74c49103a40eaae0ce9dbdcb5cc3725ee2871f471889c176de27076d253b8",
+      "wild": []
+    },
+    "rehash-link-name-is-folder": {
+      "digest": "207c8a9b334a8afd2404c765acda3e32baefa2ea04c442a8bb8c055baff7e2cc",
+      "wild": []
+    },
+    "rehash-link-names-are-folders": {
+      "digest": "61bbc77ef7eaccbf0df5a5754dd9f134543f875588eac392e59064293f718f84",
+      "wild": []
+    },
     "rehash-many": {
       "digest": "98c2da2591c40142426f982a52700a6eda04d017d8c6f244b352be0c18d0c4a7",
       "wild": []
