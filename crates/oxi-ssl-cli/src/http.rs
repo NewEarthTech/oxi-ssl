@@ -58,8 +58,8 @@ impl Url {
     /// `https://` (lowercase), user information and a fragment dropped, a
     /// query kept in the path, an IPv6 host in brackets, and a port of at
     /// most 65,535 digits' worth of value; `None` for anything else. A CR,
-    /// LF or NUL stays in it: the request writers refuse it ([`Head`]), as
-    /// both oracles do.
+    /// LF or NUL stays in it: the request writers refuse it, as both
+    /// oracles do.
     pub fn parse(text: &[u8]) -> Option<Self> {
         let text = std::str::from_utf8(text).ok()?;
         let (tls, rest) = match text.split_once("://") {
@@ -227,7 +227,7 @@ impl Post<'_> {
     /// # Errors
     ///
     /// [`ClientError::Malformed`] when the path, the `Host` header, or a
-    /// header's name or value holds a CR, LF or NUL ([`Head`]).
+    /// header's name or value holds a CR, LF or NUL.
     pub fn message(&self, body: &[u8]) -> Result<Vec<u8>, ClientError> {
         let proxied = self.proxy.is_some();
         let mut head = Head::request("POST", self.host, self.port, self.path, proxied)?;
@@ -667,8 +667,8 @@ pub const CRL_TIME: Duration = Duration::from_secs(30);
 /// header of the host alone; a `200` answer whose `Content-Type`, if any,
 /// is not `text/...` and whose `Content-Length`, if any, matches the one
 /// DER element that follows, of at most `max` bytes; a `301` or `302`
-/// followed to the `http://` URL its first `Location` that is not empty
-/// names, or to the path it names on the same host and port when it
+/// followed to the URL its first `Location` that is not empty names, read
+/// as `-url` is, or to the path it names on the same host and port when it
 /// starts with `/`, at most [`MAX_REDIRECTS`] times. A request whose host
 /// `proxy` sends through a proxy goes there, naming the URL in full, as
 /// 4.1.1 sends it. Everything ends by `deadline`.
@@ -706,15 +706,13 @@ pub fn fetch(
 }
 
 /// Where a redirection from `url` to `location` leads, as both oracles
-/// follow it: an `http://` or `https://` URL, or a path that starts with
-/// `/`, taken as it is, on the same host and port.
+/// follow it: a path that starts with `/`, taken as it is, on the same
+/// host and port, or else a URL read as [`Url::parse`] reads `-url`, so
+/// `host:port/path` without a scheme is an `http` one.
 fn moved(url: Url, location: Vec<u8>) -> Result<Url, ClientError> {
     if location.starts_with(b"/") {
         let path = String::from_utf8(location).map_err(|_| ClientError::Malformed("location"))?;
         return Ok(Url { path, ..url });
-    }
-    if !location.starts_with(b"http://") && !location.starts_with(b"https://") {
-        return Err(ClientError::Malformed("location"));
     }
     Url::parse(&location).ok_or(ClientError::Malformed("location"))
 }
@@ -1186,8 +1184,8 @@ mod tests {
     }
 
     /// Both oracles follow a path that starts with `/` on the same host
-    /// and port, `//` included, and take it as it is; any other location
-    /// but a full `http://` or `https://` URL fails.
+    /// and port, `//` included, and take it as it is; anything else they
+    /// read as `-url`, a scheme-less `host:port/path` as `http`.
     #[test]
     fn a_redirection_to_a_path_stays_on_the_host() {
         let from = Url::parse(b"http://a:8/x").expect("parses");
@@ -1203,7 +1201,9 @@ mod tests {
         assert_eq!(to(b"//b:9/r"), it(false, "a", 8, "//b:9/r"));
         assert_eq!(to(b"http://b:9/r"), it(false, "b", 9, "/r"));
         assert_eq!(to(b"https://b/r"), it(true, "b", 443, "/r"));
-        for refused in [&b"r"[..], b"?q", b"../r", b"HTTP://b/r", b"ftp://b/r"] {
+        assert_eq!(to(b"b:9/r"), it(false, "b", 9, "/r"));
+        assert_eq!(to(b"r"), it(false, "r", 80, "/"));
+        for refused in [&b"HTTP://b/r"[..], b"ftp://b/r", b"b:x/r"] {
             assert_eq!(to(refused), None, "{refused:?}");
         }
     }

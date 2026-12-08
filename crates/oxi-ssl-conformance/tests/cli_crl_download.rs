@@ -49,7 +49,7 @@ use oxi_ssl_conformance::{CommandDeadline, oracles};
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Each case: the path its leaf names, and what the responder answers.
-const CASES: [(&str, Answer); 18] = [
+const CASES: [(&str, Answer); 20] = [
     ("good", Answer::Crl(Crl::Clean)),
     ("revoked", Answer::Crl(Crl::Revoking)),
     ("stale", Answer::Crl(Crl::Stale)),
@@ -76,10 +76,16 @@ const CASES: [(&str, Answer); 18] = [
         "loc-nul",
         Answer::Moved("302", &["http://{host}/revoked\0tail"]),
     ),
-    // Both oracles follow a path on the same host, `//` included, the
-    // first Location that is not empty, and no 307.
+    // Both oracles follow a path on the same host, `//` included, a
+    // Location without a scheme as http, the first Location that is not
+    // empty, and no 307.
     ("rel", Answer::Moved("302", &["/revoked"])),
     ("rel-double", Answer::Moved("302", &["//{host}/revoked"])),
+    ("no-scheme", Answer::Moved("302", &["{host}/revoked"])),
+    (
+        "other-scheme",
+        Answer::Moved("302", &["ftp://{host}/revoked"]),
+    ),
     (
         "two-locations",
         Answer::Moved("302", &["http://{host}/good", "http://{host}/revoked"]),
@@ -99,10 +105,11 @@ const CASES: [(&str, Answer); 18] = [
 /// of N bytes with its line end; `hdrlen-N`, one header line of N bytes;
 /// `hdr-N`, N header lines; `chain-N`, N redirections before the CRL;
 /// `trailing` and `trailing-length`, four bytes after the CRL, without and
-/// with a Content-Length that covers them.
+/// with a Content-Length that covers them; `huge`, a CRL of 33 MiB.
 /// Both oracles refuse a line of 1,024 bytes and a 255th header line,
 /// and follow 49 redirections but not 50.
-const BUILT: [&str; 10] = [
+const BUILT: [&str; 11] = [
+    "huge",
     "trailing",
     "trailing-length",
     "chain-49",
@@ -140,7 +147,7 @@ const URIS: [(&str, &str); 6] = [
 /// issued after the download's with a cRLNumber, `root+revoking.pem` one
 /// that revokes the leaf; `capath/` is a hashed directory of the root and
 /// the clean CRL; `revoking.crl` and `stale.crl` are given with `-CRLfile`.
-const STORES: [(&str, &str, &[&str]); 7] = [
+const STORES: [(&str, &str, &[&str]); 8] = [
     (
         "store-clean-download-revokes",
         "revoked",
@@ -174,6 +181,11 @@ const STORES: [(&str, &str, &[&str]); 7] = [
     (
         "crlfile-stale-download-revokes",
         "revoked",
+        &["-CAfile", "root.pem", "-CRLfile", "stale.crl"],
+    ),
+    (
+        "crlfile-stale-download-fails",
+        "missing",
         &["-CAfile", "root.pem", "-CRLfile", "stale.crl"],
     ),
 ];
@@ -399,6 +411,20 @@ impl Chain {
         .expect("leaf")
     }
 
+    /// A clean CRL of 33 MiB, its size in one extension.
+    fn huge(&self) -> Vec<u8> {
+        const BLOB: usize = 33 << 20;
+        let size = u32::try_from(BLOB).expect("size").to_be_bytes();
+        let blob = [&[0x04, 0x84][..], &size, &vec![0; BLOB]].concat();
+        let oid = "1.2.3.4".parse().expect("OID");
+        CrlBuilder::new(name("int"), date(2026))
+            .next_update(date(2036))
+            .extension(Extension::new(oid, false, blob).expect("extension"))
+            .sign_deterministic(&self.int_key, algorithm(&self.int_key))
+            .expect("crl")
+            .into_der()
+    }
+
     fn crl(&self, kind: Crl) -> CertificateRevocationList {
         let (this, next) = match kind {
             Crl::Stale => (date(2020), date(2021)),
@@ -495,6 +521,12 @@ fn reply_case(chain: &Chain, shared: &Shared, asked: &Asked<'_>) -> Vec<u8> {
     match path {
         "shared-leaf-crl" => return ok(&shared.leaf_crl),
         "shared-int-crl" => return ok(&shared.int_crl),
+        // A CRL that verifies but is larger than the 32 MiB both oracles
+        // take.
+        "huge" => {
+            static HUGE: OnceLock<Vec<u8>> = OnceLock::new();
+            return ok(HUGE.get_or_init(|| chain.huge()));
+        }
         // Four bytes after the CRL: left unread without a Content-Length,
         // and refused when one covers them, in both oracles.
         "trailing" | "trailing-length" => {
