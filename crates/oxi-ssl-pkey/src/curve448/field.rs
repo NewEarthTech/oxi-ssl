@@ -4,6 +4,13 @@
 //! returns limbs below 2^56 + 8, which keeps every sum of products in `mul`
 //! below 2^128. The value an element holds may be at or above p until
 //! `write_bytes` reduces it.
+//!
+//! Products split each factor into halves at φ = 2^224, the four low limbs
+//! and the four high, and use p = φ^2 - φ - 1, so φ^2 = φ + 1: with
+//! `a = a0 + a1 φ`, `a b = (a0 b0 + a1 b1) + ((a0 + a1)(b0 + b1) - a0 b0) φ`,
+//! three products of halves instead of four, and no reduction beyond
+//! carrying (Hamburg, "Ed448-Goldilocks, a new elliptic curve", 2015,
+//! section 4).
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -102,28 +109,17 @@ impl Fe {
     }
 
     pub(crate) fn mul(&self, rhs: &Self) -> Self {
-        let a = self.0.map(u128::from);
-        let b = rhs.0.map(u128::from);
-        let mut c = [0u128; 15];
-        for (i, ai) in a.iter().enumerate() {
-            for (j, bj) in b.iter().enumerate() {
-                c[i + j] += ai * bj;
-            }
-        }
-        Self(fold_and_carry(c))
+        let a = halves(&self.0);
+        let b = halves(&rhs.0);
+        Self(karatsuba(|half, c| column(&a[half], &b[half], c)))
     }
 
     pub(crate) fn square(&self) -> Self {
-        let a = self.0.map(u128::from);
-        let mut c = [0u128; 15];
-        for (i, ai) in a.iter().enumerate() {
-            c[2 * i] += ai * ai;
-            let twice = ai * 2;
-            for (j, aj) in a.iter().enumerate().skip(i + 1) {
-                c[i + j] += twice * aj;
-            }
-        }
-        Self(fold_and_carry(c))
+        let a = halves(&self.0);
+        let twice = a.map(|half| half.map(|limb| 2 * limb));
+        Self(karatsuba(|half, c| {
+            square_column(&a[half], &twice[half], c)
+        }))
     }
 
     /// Squares `k` times.
@@ -137,11 +133,7 @@ impl Fe {
 
     pub(crate) fn mul_small(&self, k: u32) -> Self {
         let k = u128::from(k);
-        let mut c = [0u128; 15];
-        for (out, limb) in c.iter_mut().zip(self.0) {
-            *out = u128::from(limb) * k;
-        }
-        Self(fold_and_carry(c))
+        Self(carry_wide(self.0.map(|limb| u128::from(limb) * k)))
     }
 
     /// self^(2^222 - 1). xn is self^(2^n - 1); each is zeroized on drop,
@@ -214,6 +206,7 @@ impl ConstantTimeEq for Fe {
 
 /// Brings limbs below 2^58 down to limbs below 2^56, except limbs 0 and 4,
 /// which stay below 2^56 + 8, in place, without changing the value modulo p.
+/// A limb up to 2^63 carries as well, as long as limb 7 is below 2^58.
 fn carry(l: &mut [u64; 8]) {
     for i in 0..7 {
         l[i + 1] += l[i] >> 56;
@@ -226,28 +219,118 @@ fn carry(l: &mut [u64; 8]) {
     l[4] += top;
 }
 
-/// Reduces a 15-limb product, each limb below 2^118, to limbs of at most 2^56.
-fn fold_and_carry(mut c: [u128; 15]) -> [u64; 8] {
-    // 2^(56k) for k >= 8 is 2^448 2^(56(k-8)) = (2^224 + 1) 2^(56(k-8)), so
-    // limb k adds into limbs k - 4 and k - 8. Going from the top down folds
-    // limbs 12 to 14 into 8 to 10 before those fold in turn.
-    for k in (8..15).rev() {
-        let limb = c[k];
-        c[k - 4] += limb;
-        c[k - 8] += limb;
+/// The halves of an element's limbs at φ = 2^224, low and high, and their
+/// sum.
+#[inline(always)]
+fn halves(a: &[u64; 8]) -> [[u64; 4]; 3] {
+    let low = [a[0], a[1], a[2], a[3]];
+    let high = [a[4], a[5], a[6], a[7]];
+    [low, high, core::array::from_fn(|i| low[i] + high[i])]
+}
+
+#[inline(always)]
+fn product(x: u64, y: u64) -> u128 {
+    u128::from(x) * u128::from(y)
+}
+
+/// Column `c` of the product of two halves: the sum of `x_i y_j` over
+/// `i + j = c`.
+#[inline(always)]
+fn column(x: &[u64; 4], y: &[u64; 4], c: usize) -> u128 {
+    let mut sum = 0;
+    for i in c.saturating_sub(3)..=c.min(3) {
+        sum += product(x[i], y[c - i]);
     }
-    let mask = u128::from(MASK);
-    for _ in 0..2 {
-        for i in 0..7 {
-            c[i + 1] += c[i] >> 56;
-            c[i] &= mask;
+    sum
+}
+
+/// Column `c` of the square of a half `x`, with `twice` holding `2 x`:
+/// each cross product once, doubled, and the square on the diagonal.
+#[inline(always)]
+fn square_column(x: &[u64; 4], twice: &[u64; 4], c: usize) -> u128 {
+    let mut sum = 0;
+    for i in c.saturating_sub(3)..=c.min(3) {
+        let j = c - i;
+        if i < j {
+            sum += product(twice[i], x[j]);
+        } else if i == j {
+            sum += product(x[i], x[i]);
         }
-        let top = c[7] >> 56;
-        c[7] &= mask;
-        c[0] += top;
-        c[4] += top;
     }
-    core::array::from_fn(|i| c[i] as u64)
+    sum
+}
+
+/// Limbs `k` and `k + 4` of a product before carrying, given `col(h, c)`,
+/// column `c` of the product of halves `h`: 0 for the low halves, 1 for the
+/// high, 2 for their sums. With `P0`, `P1`, and `P2` those products, limb
+/// `k` is `P0[k] + P1[k] + P2[k + 4] - P0[k + 4]` and limb `k + 4` is
+/// `P1[k + 4] + P2[k] + P2[k + 4] - P0[k]`. Each difference is a sum of
+/// products, since `P2` holds every product `P0` does, so neither goes
+/// below zero. With factors' limbs below 2^57, a limb stays below 2^120,
+/// and its carry fits in a word.
+#[inline(always)]
+fn limb_pair(col: &impl Fn(usize, usize) -> u128, k: usize) -> (u128, u128) {
+    let above = |half: usize| if k + 4 < 7 { col(half, k + 4) } else { 0 };
+    let shared = above(2);
+    let low = col(0, k);
+    let first = (low + col(1, k) + shared).wrapping_sub(above(0));
+    let second = (above(1) + col(2, k) + shared).wrapping_sub(low);
+    (first, second)
+}
+
+/// The product from its half products (`limb_pair`), carried down to limbs
+/// below 2^56 but limbs 1 and 5, which stay below 2^56 + 2. The pairs come
+/// in the order 3, 0, 1, 2, so that the carries out of limbs 3 and 7 go
+/// into limbs 4, 0, and 4 (2^448 = 2^224 + 1) before those are carried.
+#[inline(always)]
+fn karatsuba(col: impl Fn(usize, usize) -> u128) -> [u64; 8] {
+    let split = |x: u128| ((x >> 56) as u64, x as u64 & MASK);
+    let (low, high) = limb_pair(&col, 3);
+    let (carry3, mut l3) = split(low);
+    let (carry7, mut l7) = split(high);
+    let (low, high) = limb_pair(&col, 0);
+    let (carry0, mut l0) = split(low + u128::from(carry7));
+    let (carry4, mut l4) = split(high + u128::from(carry7) + u128::from(carry3));
+    let (low, high) = limb_pair(&col, 1);
+    let (carry1, mut l1) = split(low + u128::from(carry0));
+    let (carry5, mut l5) = split(high + u128::from(carry4));
+    let (low, high) = limb_pair(&col, 2);
+    let (carry2, l2) = split(low + u128::from(carry1));
+    let (carry6, l6) = split(high + u128::from(carry5));
+    l3 += carry2;
+    l7 += carry6;
+    let (carry3, carry7) = (l3 >> 56, l7 >> 56);
+    l3 &= MASK;
+    l7 &= MASK;
+    l0 += carry7;
+    l4 += carry3 + carry7;
+    l1 += l0 >> 56;
+    l0 &= MASK;
+    l5 += l4 >> 56;
+    l4 &= MASK;
+    [l0, l1, l2, l3, l4, l5, l6, l7]
+}
+
+/// Carries eight limbs below 2^118 down to limbs below 2^56, except limbs 0
+/// and 4, which stay below 2^56 + 2.
+fn carry_wide(mut r: [u128; 8]) -> [u64; 8] {
+    let mask = u128::from(MASK);
+    for i in 4..7 {
+        r[i + 1] += r[i] >> 56;
+        r[i] &= mask;
+    }
+    // 2^448 = 2^224 + 1 mod p.
+    let top = r[7] >> 56;
+    r[7] &= mask;
+    r[0] += top;
+    r[4] += top;
+    for i in 0..4 {
+        r[i + 1] += r[i] >> 56;
+        r[i] &= mask;
+    }
+    let mut limbs = r.map(|limb| limb as u64);
+    carry(&mut limbs);
+    limbs
 }
 
 #[cfg(test)]
