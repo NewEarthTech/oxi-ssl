@@ -26,8 +26,7 @@ const PBES2: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.
 /// `id-PBKDF2` (RFC 8018, appendix A.2).
 const PBKDF2: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.5.12");
 /// `id-scrypt` (RFC 7914, section 7).
-pub(crate) const SCRYPT: ObjectIdentifier =
-    ObjectIdentifier::from_dotted("1.3.6.1.4.1.11591.4.11");
+pub(crate) const SCRYPT: ObjectIdentifier = ObjectIdentifier::from_dotted("1.3.6.1.4.1.11591.4.11");
 
 /// The salt and IV lengths OpenSSL draws, and its iteration count.
 const SALT_LEN: usize = 16;
@@ -671,9 +670,14 @@ impl Pbes2Parameters {
     /// of its exact length and is copied only into the cipher's key
     /// schedule, and the CBC itself is oxi-ssl-symm's core.
     fn cbc(&self, passphrase: &[u8], buffer: &mut [u8], direction: Direction) {
-        cbc_keyed(self.cipher, &self.iv, buffer, direction, |key| {
-            self.key(passphrase, key);
-        });
+        cbc_keyed(
+            self.cipher,
+            passphrase,
+            &self.iv,
+            buffer,
+            direction,
+            |passphrase, key| self.key(passphrase, key),
+        );
     }
 
     /// PBES2's key from `passphrase`, by PBKDF2 under the parameters, into
@@ -692,39 +696,70 @@ impl Pbes2Parameters {
     }
 }
 
-/// CBC under `cipher` from `iv` over `buffer` in place, its key filled by
-/// `derive` into a wiped buffer of its exact length and copied only into
-/// the cipher's key schedule; the CBC itself is oxi-ssl-symm's core.
+/// CBC under `cipher` from `iv` over `buffer` in place, its key derived
+/// from `passphrase` by `derive` into a wiped buffer of its exact length
+/// and copied only into the cipher's key schedule; the CBC itself is
+/// oxi-ssl-symm's core.
 fn cbc_keyed(
     cipher: Pbes2Cipher,
+    passphrase: &[u8],
     iv: &[u8],
     buffer: &mut [u8],
     direction: Direction,
-    derive: impl FnOnce(&mut [u8]),
+    derive: impl FnOnce(&[u8], &mut [u8]),
 ) {
-    fn keyed<const K: usize>(derive: impl FnOnce(&mut [u8])) -> Zeroizing<[u8; K]> {
-        let mut key = Zeroizing::new([0u8; K]);
-        derive(&mut *key);
-        key
-    }
     match cipher {
-        Pbes2Cipher::Aes128Cbc => run(&Aes128::new(&keyed(derive)), iv, buffer, direction),
-        Pbes2Cipher::Aes192Cbc => run(&Aes192::new(&keyed(derive)), iv, buffer, direction),
-        Pbes2Cipher::Aes256Cbc => run(&Aes256::new(&keyed(derive)), iv, buffer, direction),
-        Pbes2Cipher::DesEde3Cbc => run(&DesEde3::new(&keyed(derive)), iv, buffer, direction),
+        Pbes2Cipher::Aes128Cbc => {
+            let cipher = Aes128::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Aes192Cbc => {
+            let cipher = Aes192::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Aes256Cbc => {
+            let cipher = Aes256::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::DesEde3Cbc => {
+            let cipher = DesEde3::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
         Pbes2Cipher::Camellia128Cbc => {
-            run(&Camellia128::new(&keyed(derive)), iv, buffer, direction);
+            let cipher = Camellia128::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
         }
         Pbes2Cipher::Camellia192Cbc => {
-            run(&Camellia192::new(&keyed(derive)), iv, buffer, direction);
+            let cipher = Camellia192::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
         }
         Pbes2Cipher::Camellia256Cbc => {
-            run(&Camellia256::new(&keyed(derive)), iv, buffer, direction);
+            let cipher = Camellia256::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
         }
-        Pbes2Cipher::Aria128Cbc => run(&Aria128::new(&keyed(derive)), iv, buffer, direction),
-        Pbes2Cipher::Aria192Cbc => run(&Aria192::new(&keyed(derive)), iv, buffer, direction),
-        Pbes2Cipher::Aria256Cbc => run(&Aria256::new(&keyed(derive)), iv, buffer, direction),
+        Pbes2Cipher::Aria128Cbc => {
+            let cipher = Aria128::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Aria192Cbc => {
+            let cipher = Aria192::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
+        Pbes2Cipher::Aria256Cbc => {
+            let cipher = Aria256::new(&keyed(passphrase, derive));
+            run(&cipher, iv, buffer, direction);
+        }
     }
+}
+
+/// An `N`-byte key `derive` fills from `passphrase`, in a wiped buffer.
+fn keyed<const N: usize>(
+    passphrase: &[u8],
+    derive: impl FnOnce(&[u8], &mut [u8]),
+) -> Zeroizing<[u8; N]> {
+    let mut key = Zeroizing::new([0u8; N]);
+    derive(passphrase, &mut *key);
+    key
 }
 
 /// The parameters of PBES2 with scrypt in place of PBKDF2 (RFC 7914,
@@ -859,10 +894,12 @@ impl ScryptParameters {
     /// The decryption of `ciphertext`, which [`ScryptParameters::check`]
     /// passed under `limits`, with `passphrase`, as
     /// [`Pbes2Parameters::decrypt`] runs it with scrypt's key: the plaintext
-    /// whole, with what its padding says. Not generic and kept out of line,
-    /// so that `scripts/ct-scans/pkcs8.scan` starts at it. scrypt itself
-    /// reads its memory at addresses the passphrase decides, as RFC 7914
-    /// defines it (`oxi_ssl_hash::scrypt`).
+    /// whole, with what its padding says. Not generic and kept out of line.
+    /// No scan starts here yet (`scripts/ct-plants.tsv`, K10): rooting
+    /// `oxi_ssl_hash::scrypt::derive`, which the call needs, makes the scan
+    /// count the lengths its stack-wiping closure carries as secret. scrypt
+    /// itself reads its memory at addresses the passphrase decides, as RFC
+    /// 7914 defines it (`oxi_ssl_hash::scrypt`).
     #[inline(never)]
     pub(crate) fn decrypt(
         &self,
@@ -912,13 +949,20 @@ impl ScryptParameters {
         buffer: &mut [u8],
         direction: Direction,
     ) {
-        cbc_keyed(self.cipher, &self.iv, buffer, direction, |key| {
-            // `check` has passed the parameters and the limits, and the key
-            // is at most 32 bytes, so the derivation fails only when the
-            // memory cannot be allocated, which leaves the key zero and the
-            // decryption failing as a wrong passphrase does.
-            let _ = scrypt::derive(passphrase, &self.salt, &self.params, limits, key);
-        });
+        cbc_keyed(
+            self.cipher,
+            passphrase,
+            &self.iv,
+            buffer,
+            direction,
+            |passphrase, key| {
+                // `check` has passed the parameters and the limits, and the
+                // key is at most 32 bytes, so the derivation fails only when
+                // the memory cannot be allocated, which leaves the key zero
+                // and the decryption failing as a wrong passphrase does.
+                let _ = scrypt::derive(passphrase, &self.salt, &self.params, limits, key);
+            },
+        );
     }
 }
 
@@ -928,7 +972,12 @@ impl ScryptParameters {
 fn valid_scrypt(params: &scrypt::Params) -> bool {
     let (n, r, p) = (params.n, params.r, params.p);
     let n_fits = u64::from(r) >= 4 || n < 1 << (16 * r);
-    n >= 2 && n.is_power_of_two() && r > 0 && p > 0 && n_fits && u64::from(p) * u64::from(r) < 1 << 30
+    n >= 2
+        && n.is_power_of_two()
+        && r > 0
+        && p > 0
+        && n_fits
+        && u64::from(p) * u64::from(r) < 1 << 30
 }
 
 /// Which way CBC runs.

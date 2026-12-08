@@ -836,7 +836,8 @@ impl PrivateKey {
         };
         let dek = DekInfo::parse(block.headers())?;
         dek.check(block.contents())?;
-        let (plaintext, padding) = traditional::open(&dek, block.contents(), passphrase);
+        let (plaintext, padding) =
+            traditional::open(dek.cipher, &dek.iv, block.contents(), passphrase);
         Self::from_traditional_plaintext(sec1, &plaintext, padding)
     }
 

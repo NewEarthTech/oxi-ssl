@@ -19,8 +19,9 @@ use core::fmt;
 
 use oxi_ssl_hash::{Md5, bytes_to_key};
 use oxi_ssl_symm::{
-    Aes, Aria, BlockCipher, Camellia, Cfb, Cfb1, Cfb8, ChaCha20, Ctr, CtsMode, DesEde, DesEde3,
-    Ofb, cbc_cts_decrypt, cbc_cts_encrypt, cbc_decrypt_in_place, cbc_encrypt_in_place,
+    Aes, Aes128, Aes192, Aes256, Aria, Aria128, Aria192, Aria256, BlockCipher, Camellia,
+    Camellia128, Camellia192, Camellia256, Cfb, Cfb1, Cfb8, ChaCha20, Ctr, CtsMode, DesEde,
+    DesEde3, Ofb, cbc_cts_decrypt, cbc_cts_encrypt, cbc_decrypt_in_place, cbc_encrypt_in_place,
 };
 use zeroize::Zeroizing;
 
@@ -221,13 +222,33 @@ const SALT_LEN: usize = 8;
 /// assert_eq!(PemCipher::from_name("des-ede3-cfb").map(PemCipher::iv_len), Some(8));
 /// assert_eq!(PemCipher::from_name("aes-128-gcm"), None);
 /// ```
+///
+/// The cipher is held by value, its family, key length, and mode, so the
+/// code that runs it decides on values passed to it, never on memory read
+/// after a secret was written.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PemCipher(&'static Spec);
+pub struct PemCipher {
+    family: Family,
+    key_len: usize,
+    mode: Mode,
+}
 
 impl PemCipher {
     /// Every cipher, in the table's order.
     pub fn all() -> impl Iterator<Item = Self> + Clone {
-        TABLE.iter().map(Self)
+        TABLE.iter().map(Self::of)
+    }
+
+    fn of(spec: &Spec) -> Self {
+        Self {
+            family: spec.family,
+            key_len: spec.key_len,
+            mode: spec.mode,
+        }
+    }
+
+    fn spec(self) -> Option<&'static Spec> {
+        TABLE.iter().find(|spec| Self::of(spec) == self)
     }
 
     /// The cipher a `DEK-Info` header or a cipher option names, by its
@@ -242,24 +263,24 @@ impl PemCipher {
                         .iter()
                         .any(|alias| alias.eq_ignore_ascii_case(name))
             })
-            .map(Self)
+            .map(Self::of)
     }
 
     /// The name the `DEK-Info` header gives it, as OpenSSL writes it:
     /// `AES-128-CBC`, `DES-EDE3-CBC`, `ChaCha20`.
     pub fn name(self) -> &'static str {
-        self.0.name
+        self.spec().map_or("", |spec| spec.name)
     }
 
     /// The key length in bytes.
     pub fn key_len(self) -> usize {
-        self.0.key_len
+        self.key_len
     }
 
     /// The IV length in bytes: the block for a block cipher, 8 for Triple
     /// DES and 16 for the rest, and 16 for ChaCha20.
     pub fn iv_len(self) -> usize {
-        match self.0.family {
+        match self.family {
             Family::DesEde3 | Family::DesEde => 8,
             _ => 16,
         }
@@ -267,26 +288,26 @@ impl PemCipher {
 
     /// Whether the ciphertext is padded to whole blocks: CBC only.
     pub fn is_padded(self) -> bool {
-        self.0.mode == Mode::Cbc
+        self.mode == Mode::Cbc
     }
 
     /// Whether a block under this cipher is read. OpenSSL writes CBC-CTS
     /// under a name its reader does not look up, so it reads none such, and
     /// neither does oxi-ssl.
     pub fn is_readable(self) -> bool {
-        self.0.mode != Mode::CbcCts
+        self.mode != Mode::CbcCts
     }
 }
 
 impl fmt::Debug for PemCipher {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0.name)
+        f.write_str(self.name())
     }
 }
 
 impl fmt::Display for PemCipher {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0.name)
+        f.write_str(self.name())
     }
 }
 
@@ -362,7 +383,7 @@ impl DekInfo {
     /// than a block. A wrong passphrase cannot give any of them.
     pub(crate) fn check(&self, ciphertext: &[u8]) -> Result<(), Error> {
         let block = self.cipher.iv_len();
-        let whole = match self.cipher.0.mode {
+        let whole = match self.cipher.mode {
             Mode::Cbc => ciphertext.len().is_multiple_of(block),
             Mode::CbcCts => ciphertext.len() >= block,
             _ => true,
@@ -388,22 +409,51 @@ fn hex_digit(digit: u8) -> Option<u8> {
 /// goes and only then asks [`Padding::ends_at`] whether the padding checks
 /// and ends it there. A mode with no padding says the plaintext ends where
 /// the ciphertext does. Nothing here fails, so nothing a secret decides
-/// comes back as an error. Not generic and kept out of line, so that
-/// `scripts/ct-scans/pkcs8.scan` starts at it.
-#[inline(never)]
+/// comes back as an error.
 pub(crate) fn open(
-    dek: &DekInfo,
+    cipher: PemCipher,
+    iv: &[u8],
+    ciphertext: &[u8],
+    passphrase: &[u8],
+) -> (Zeroizing<Vec<u8>>, Padding) {
+    if cipher.is_padded() {
+        open_cbc(cipher, iv, ciphertext, passphrase)
+    } else {
+        open_stream(cipher, iv, ciphertext, passphrase)
+    }
+}
+
+/// [`open`] in CBC, where the padding is: not generic and kept out of
+/// line, so that `scripts/ct-scans/pkcs8.scan` starts at it.
+#[inline(never)]
+fn open_cbc(
+    cipher: PemCipher,
+    iv: &[u8],
     ciphertext: &[u8],
     passphrase: &[u8],
 ) -> (Zeroizing<Vec<u8>>, Padding) {
     let mut plaintext = Zeroizing::new(ciphertext.to_vec());
-    run(dek, passphrase, &mut plaintext, Direction::Decrypt);
-    let padding = if dek.cipher.is_padded() {
-        Padding::of(&plaintext, dek.cipher.iv_len())
-    } else {
-        Padding::whole(plaintext.len())
-    };
+    cbc(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);
+    let padding = Padding::of(&plaintext, cipher.iv_len());
     (plaintext, padding)
+}
+
+/// [`open`] in the modes with no padding. Kept out of line; no scan
+/// starts here (`scripts/ct-plants.tsv`, K16): the modes' streams carry
+/// their state through `wiping_stack` closures, which the scan counts as
+/// secret, so it holds their positions and IVs secret where oxi-ssl-symm's
+/// scans hold them public.
+#[inline(never)]
+fn open_stream(
+    cipher: PemCipher,
+    iv: &[u8],
+    ciphertext: &[u8],
+    passphrase: &[u8],
+) -> (Zeroizing<Vec<u8>>, Padding) {
+    let mut plaintext = Zeroizing::new(ciphertext.to_vec());
+    stream(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);
+    let len = plaintext.len();
+    (plaintext, Padding::whole(len))
 }
 
 /// Encrypts `plaintext` with `passphrase` under `dek`: for CBC the PKCS #7
@@ -420,16 +470,27 @@ pub(crate) fn seal(dek: &DekInfo, plaintext: &[u8], passphrase: &[u8]) -> Vec<u8
     let mut ciphertext = Vec::with_capacity(plaintext.len() + pad);
     ciphertext.extend_from_slice(plaintext);
     ciphertext.resize(plaintext.len() + pad, pad as u8);
-    seal_in_place(dek, passphrase, &mut ciphertext);
+    if dek.cipher.is_padded() {
+        seal_cbc(dek.cipher, &dek.iv, passphrase, &mut ciphertext);
+    } else {
+        seal_stream(dek.cipher, &dek.iv, passphrase, &mut ciphertext);
+    }
     ciphertext
 }
 
-/// The encryption of [`seal`], on the padded plaintext in `buffer`. Not
+/// The CBC encryption of [`seal`], on the padded plaintext in `buffer`. Not
 /// generic and kept out of line, so that the constant-time scan starts at
 /// it.
 #[inline(never)]
-fn seal_in_place(dek: &DekInfo, passphrase: &[u8], buffer: &mut [u8]) {
-    run(dek, passphrase, buffer, Direction::Encrypt);
+fn seal_cbc(cipher: PemCipher, iv: &[u8], passphrase: &[u8], buffer: &mut [u8]) {
+    cbc(cipher, iv, passphrase, buffer, Direction::Encrypt);
+}
+
+/// The encryption of [`seal`] in the modes with no padding, as
+/// [`open_stream`] decrypts.
+#[inline(never)]
+fn seal_stream(cipher: PemCipher, iv: &[u8], passphrase: &[u8], buffer: &mut [u8]) {
+    stream(cipher, iv, passphrase, buffer, Direction::Encrypt);
 }
 
 /// Which way the cipher runs.
@@ -439,73 +500,200 @@ enum Direction {
     Decrypt,
 }
 
-/// The cipher of `dek` keyed from `passphrase`, over `buffer` in place:
-/// the one place the key is derived. The derived key lives in a wiped
-/// buffer and is copied only into the cipher's key schedule; an IV or a
-/// buffer that does not fit the cipher, which [`DekInfo`]'s parsing and
-/// [`DekInfo::check`] rule out, leaves the buffer as it is.
-fn run(dek: &DekInfo, passphrase: &[u8], buffer: &mut [u8], direction: Direction) {
-    let spec = dek.cipher.0;
-    let Some(salt) = dek.iv.get(..SALT_LEN) else {
+/// CBC under `cipher` keyed from `passphrase` and `iv`, over `buffer`'s
+/// whole blocks in place, as PBES2 runs it: the cipher chosen by its key
+/// length before the key is derived, keyed with an array of that length,
+/// and oxi-ssl-symm's CBC core. An IV or a buffer that does not fit,
+/// which [`DekInfo`]'s parsing and [`DekInfo::check`] rule out, leaves the
+/// buffer as it is.
+fn cbc(cipher: PemCipher, iv: &[u8], passphrase: &[u8], buffer: &mut [u8], direction: Direction) {
+    let Some(salt) = iv.get(..SALT_LEN) else {
         return;
     };
-    let mut key = Zeroizing::new([0u8; MAX_KEY]);
-    let key = &mut key[..spec.key_len];
-    // MD5 has a fixed output and one round is not zero, so the derivation
-    // cannot fail.
-    let _ = bytes_to_key::derive::<Md5>(passphrase, salt, 1, key);
-    match spec.family {
-        Family::Aes => {
-            if let Ok(cipher) = Aes::new(key) {
-                run16(cipher, spec.mode, &dek.iv, buffer, direction);
+    match (cipher.family, cipher.key_len) {
+        (Family::Aes, 16) => {
+            cbc16::<16, Aes128>(Aes128::new, iv, salt, passphrase, buffer, direction)
+        }
+        (Family::Aes, 24) => {
+            cbc16::<24, Aes192>(Aes192::new, iv, salt, passphrase, buffer, direction)
+        }
+        (Family::Aes, 32) => {
+            cbc16::<32, Aes256>(Aes256::new, iv, salt, passphrase, buffer, direction)
+        }
+        (Family::Aria, 16) => {
+            cbc16::<16, Aria128>(Aria128::new, iv, salt, passphrase, buffer, direction)
+        }
+        (Family::Aria, 24) => {
+            cbc16::<24, Aria192>(Aria192::new, iv, salt, passphrase, buffer, direction)
+        }
+        (Family::Aria, 32) => {
+            cbc16::<32, Aria256>(Aria256::new, iv, salt, passphrase, buffer, direction)
+        }
+        (Family::Camellia, 16) => {
+            cbc16::<16, Camellia128>(Camellia128::new, iv, salt, passphrase, buffer, direction);
+        }
+        (Family::Camellia, 24) => {
+            cbc16::<24, Camellia192>(Camellia192::new, iv, salt, passphrase, buffer, direction);
+        }
+        (Family::Camellia, 32) => {
+            cbc16::<32, Camellia256>(Camellia256::new, iv, salt, passphrase, buffer, direction);
+        }
+        (Family::DesEde3, _) => {
+            cbc8::<24, DesEde3>(DesEde3::new, iv, salt, passphrase, buffer, direction)
+        }
+        (Family::DesEde, _) => {
+            cbc8::<16, DesEde>(DesEde::new, iv, salt, passphrase, buffer, direction)
+        }
+        _ => {}
+    }
+}
+
+/// CBC over a 16-byte block cipher made from a `K`-byte key by `new`.
+fn cbc16<const K: usize, C: BlockCipher>(
+    new: fn(&[u8; K]) -> C,
+    iv: &[u8],
+    salt: &[u8],
+    passphrase: &[u8],
+    buffer: &mut [u8],
+    direction: Direction,
+) {
+    let (Ok(iv), (blocks, [])) = (<&[u8; 16]>::try_from(iv), buffer.as_chunks_mut::<16>()) else {
+        return;
+    };
+    let key = derive(passphrase, salt);
+    let Ok(key) = <&[u8; K]>::try_from(&key[..K]) else {
+        return;
+    };
+    cbc_blocks(&new(key), iv, blocks, direction);
+}
+
+/// CBC over an 8-byte block cipher made from a `K`-byte key by `new`.
+fn cbc8<const K: usize, C: BlockCipher<8>>(
+    new: fn(&[u8; K]) -> C,
+    iv: &[u8],
+    salt: &[u8],
+    passphrase: &[u8],
+    buffer: &mut [u8],
+    direction: Direction,
+) {
+    let (Ok(iv), (blocks, [])) = (<&[u8; 8]>::try_from(iv), buffer.as_chunks_mut::<8>()) else {
+        return;
+    };
+    let key = derive(passphrase, salt);
+    let Ok(key) = <&[u8; K]>::try_from(&key[..K]) else {
+        return;
+    };
+    cbc_blocks(&new(key), iv, blocks, direction);
+}
+
+/// oxi-ssl-symm's CBC core over `blocks` from `iv`.
+fn cbc_blocks<const N: usize, C: BlockCipher<N>>(
+    cipher: &C,
+    iv: &[u8; N],
+    blocks: &mut [[u8; N]],
+    direction: Direction,
+) {
+    let mut chain = Zeroizing::new(*iv);
+    if direction == Direction::Encrypt {
+        cbc_encrypt_in_place(cipher, &mut chain, blocks);
+    } else {
+        cbc_decrypt_in_place(cipher, &mut chain, blocks);
+    }
+}
+
+/// `cipher` in a mode with no padding keyed from `passphrase` and `iv`
+/// over `buffer` in place, once the cipher is chosen and the IV taken. The
+/// derived key lives in a wiped buffer and is copied only into the
+/// cipher's key schedule; an IV that does not fit the cipher, which
+/// [`DekInfo`]'s parsing rules out, leaves the buffer as it is.
+fn stream(
+    cipher: PemCipher,
+    iv: &[u8],
+    passphrase: &[u8],
+    buffer: &mut [u8],
+    direction: Direction,
+) {
+    let PemCipher {
+        family,
+        key_len,
+        mode,
+    } = cipher;
+    let (Some(salt), Some(key_len)) = (iv.get(..SALT_LEN), (key_len <= MAX_KEY).then_some(key_len))
+    else {
+        return;
+    };
+    match family {
+        Family::Aes | Family::Aria | Family::Camellia => {
+            let Ok(iv) = <&[u8; 16]>::try_from(iv) else {
+                return;
+            };
+            let key = derive(passphrase, salt);
+            let key = &key[..key_len];
+            match family {
+                Family::Aes => {
+                    if let Ok(block) = Aes::new(key) {
+                        run16(block, mode, iv, buffer, direction);
+                    }
+                }
+                Family::Aria => {
+                    if let Ok(block) = Aria::new(key) {
+                        run16(block, mode, iv, buffer, direction);
+                    }
+                }
+                _ => {
+                    if let Ok(block) = Camellia::new(key) {
+                        run16(block, mode, iv, buffer, direction);
+                    }
+                }
             }
         }
-        Family::Aria => {
-            if let Ok(cipher) = Aria::new(key) {
-                run16(cipher, spec.mode, &dek.iv, buffer, direction);
-            }
-        }
-        Family::Camellia => {
-            if let Ok(cipher) = Camellia::new(key) {
-                run16(cipher, spec.mode, &dek.iv, buffer, direction);
-            }
-        }
-        Family::DesEde3 => {
-            if let Ok(key) = <&[u8; 24]>::try_from(&*key) {
-                run8(DesEde3::new(key), spec.mode, &dek.iv, buffer, direction);
-            }
-        }
-        Family::DesEde => {
-            if let Ok(key) = <&[u8; 16]>::try_from(&*key) {
-                run8(DesEde::new(key), spec.mode, &dek.iv, buffer, direction);
+        Family::DesEde3 | Family::DesEde => {
+            let Ok(iv) = <&[u8; 8]>::try_from(iv) else {
+                return;
+            };
+            let key = derive(passphrase, salt);
+            if family == Family::DesEde3 {
+                if let Ok(key) = <&[u8; 24]>::try_from(&key[..24]) {
+                    run_n(DesEde3::new(key), mode, iv, buffer, direction);
+                }
+            } else if let Ok(key) = <&[u8; 16]>::try_from(&key[..16]) {
+                run_n(DesEde::new(key), mode, iv, buffer, direction);
             }
         }
         Family::ChaCha20 => {
-            if let (Ok(key), Some((counter, nonce))) = (
-                <&[u8; 32]>::try_from(&*key),
-                dek.iv.split_first_chunk::<4>(),
-            ) && let Ok(nonce) = <&[u8; 12]>::try_from(nonce)
-            {
-                // A key holds far less than ChaCha20's 256 GiB of
-                // keystream, so the stream cannot run out.
-                let _ =
-                    ChaCha20::new(key, nonce, u32::from_le_bytes(*counter)).apply_keystream(buffer);
-            }
+            let Some((counter, nonce)) = iv.split_first_chunk::<4>() else {
+                return;
+            };
+            let (Ok(nonce), counter) = (<&[u8; 12]>::try_from(nonce), u32::from_le_bytes(*counter))
+            else {
+                return;
+            };
+            let key = derive(passphrase, salt);
+            // A key holds far less than ChaCha20's 256 GiB of keystream, so
+            // the stream cannot run out.
+            let _ = ChaCha20::new(&key, nonce, counter).apply_keystream(buffer);
         }
     }
+}
+
+/// `EVP_BytesToKey` over MD5 with one round: the most key any cipher here
+/// takes, from `passphrase` and `salt`, in a wiped buffer.
+fn derive(passphrase: &[u8], salt: &[u8]) -> Zeroizing<[u8; MAX_KEY]> {
+    let mut key = Zeroizing::new([0u8; MAX_KEY]);
+    // MD5 has a fixed output and one round is not zero, so the derivation
+    // cannot fail.
+    let _ = bytes_to_key::derive::<Md5>(passphrase, salt, 1, &mut *key);
+    key
 }
 
 /// A 16-byte block cipher in `mode` over `buffer`, from `iv`.
 fn run16<C: BlockCipher>(
     cipher: C,
     mode: Mode,
-    iv: &[u8],
+    iv: &[u8; 16],
     buffer: &mut [u8],
     direction: Direction,
 ) {
-    let Ok(iv) = <&[u8; 16]>::try_from(iv) else {
-        return;
-    };
     match mode {
         Mode::Ctr => Ctr::new(cipher, iv).apply_keystream(buffer),
         // A buffer shorter than a block, which `DekInfo::check` and the
@@ -520,21 +708,8 @@ fn run16<C: BlockCipher>(
     }
 }
 
-/// An 8-byte block cipher in `mode` over `buffer`, from `iv`.
-fn run8<C: BlockCipher<8>>(
-    cipher: C,
-    mode: Mode,
-    iv: &[u8],
-    buffer: &mut [u8],
-    direction: Direction,
-) {
-    if let Ok(iv) = <&[u8; 8]>::try_from(iv) {
-        run_n(cipher, mode, iv, buffer, direction);
-    }
-}
-
-/// The modes every block width runs: CBC over whole blocks, OFB, and the
-/// three CFBs.
+/// The modes every block width runs with no padding: OFB and the three
+/// CFBs.
 fn run_n<const N: usize, C: BlockCipher<N>>(
     cipher: C,
     mode: Mode,
@@ -544,17 +719,6 @@ fn run_n<const N: usize, C: BlockCipher<N>>(
 ) {
     let encrypt = direction == Direction::Encrypt;
     match mode {
-        Mode::Cbc => {
-            let (blocks, []) = buffer.as_chunks_mut::<N>() else {
-                return;
-            };
-            let mut chain = Zeroizing::new(*iv);
-            if encrypt {
-                cbc_encrypt_in_place(&cipher, &mut chain, blocks);
-            } else {
-                cbc_decrypt_in_place(&cipher, &mut chain, blocks);
-            }
-        }
         Mode::Ofb => Ofb::new(cipher, iv).apply_keystream(buffer),
         Mode::Cfb if encrypt => Cfb::new(cipher, iv).encrypt(buffer),
         Mode::Cfb => Cfb::new(cipher, iv).decrypt(buffer),
@@ -562,7 +726,7 @@ fn run_n<const N: usize, C: BlockCipher<N>>(
         Mode::Cfb8 => Cfb8::new(cipher, iv).decrypt(buffer),
         Mode::Cfb1 if encrypt => Cfb1::new(cipher, iv).encrypt(buffer),
         Mode::Cfb1 => Cfb1::new(cipher, iv).decrypt(buffer),
-        Mode::Ctr | Mode::CbcCts | Mode::Stream => {}
+        Mode::Cbc | Mode::Ctr | Mode::CbcCts | Mode::Stream => {}
     }
 }
 
@@ -702,7 +866,7 @@ mod tests {
             let sealed = seal(&dek, &plaintext, b"secret");
             assert_ne!(&sealed[..plaintext.len()], plaintext.as_slice(), "{cipher}");
             assert_eq!(dek.check(&sealed), Ok(()), "{cipher}");
-            let (opened, padding) = open(&dek, &sealed, b"secret");
+            let (opened, padding) = open(dek.cipher, &dek.iv, &sealed, b"secret");
             assert!(bool::from(padding.ends_at(plaintext.len())), "{cipher}");
             assert_eq!(&opened[..plaintext.len()], plaintext.as_slice(), "{cipher}");
         }

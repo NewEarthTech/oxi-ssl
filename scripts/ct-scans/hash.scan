@@ -32,7 +32,9 @@
 # which this crate compiles for every digest derive_dyn takes; the 15 that
 # PKCS #12's PBES2 and PBMAC1 take are rooted with the closure as &#0: it
 # holds the addresses of the password, the salt and the key beside their
-# lengths and the iteration count, which are public. HMAC's set_key, update
+# lengths and the iteration count, which are public. EVP_BytesToKey's
+# derive runs the same way, and its MD5 closure, which the traditional PEM
+# encryption keys from (pkcs8.scan), is rooted alike. HMAC's set_key, update
 # and finalize_into reach run_below the same way, but other crates compile
 # those, and hmac-pkey.scan roots them where oxi-ssl-pkey does.
 package oxi-ssl-hash
@@ -101,6 +103,7 @@ root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha26Sha512E0EB4_:&#0
 root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha210Sha512_224E0EB4_:&#0
 root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha210Sha512_256E0EB4_:&#0
 root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_3md53Md5E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_12bytes_to_key6deriveNtNtB4_3md53Md5E0EB4_:&#0
 root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_9ripemd1609Ripemd160E0EB4_:&#0
 root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_6blake210Blake2b512E0EB4_:&#0
 root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_6blake210Blake2s256E0EB4_:&#0
