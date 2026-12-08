@@ -194,6 +194,7 @@ H25	hash-cores	hash	oxi-ssl-hash/src/sha256.rs	after	1	pub(crate) fn compress_bl
 H26	ripemd160	hash	oxi-ssl-hash/src/ripemd160.rs	after	1	fn compress_block(h: &mut [u32; 5], block: &[u8; 64]) {	block[0]
 H27	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn compress512(h: &mut [u64; 8], blocks: &[[u8; 128]]) {	blocks.first().map_or(0, |block| block[0])
 H28	hash-cores	hash	oxi-ssl-hash/src/sha1.rs	after	1	fn compress(h: &mut [u32; 5], blocks: &[[u8; 64]]) {	blocks.first().map_or(0, |block| block[0])
+H29	hash-cores	hash	oxi-ssl-hash/src/keccak.rs	after	1	fn round(a: &mut [u64; 25], round_constant: u64) {	a[0] as u8
 HM1	hmac-pkey	hash	oxi-ssl-hash/src/hmac.rs	after	1	pub(crate) fn absorb(&mut self, data: &[u8]) {	data.first().copied().unwrap_or(0)
 C5	clean	hash	oxi-ssl-hash/src/block.rs	rawafter	1	let filled = public_counter(&self.filled);	if filled == 0x5a { core::hint::black_box(()); }	in: update
 D1	draws	pkey	oxi-ssl-pkey/src/ed25519.rs	rawafter	1	const DOM2_PREFIX: &[u8; 32] = b"SigEd25519 no Ed25519 collisions";	pub fn planted_draw(rng: &mut impl Rng) -> u8 { let mut byte = [0u8; 1]; let _ = rng.fill_bytes(&mut byte); byte[0] }
