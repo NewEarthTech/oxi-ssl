@@ -19,8 +19,8 @@ use oxi_ssl_hash::{Digest, Sha1};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
     Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, BlockCipher, Camellia,
-    CbcEncryptor, ChaCha20Poly1305, ChaCha20Poly1305Sealer, DesEde3, GcmSealer, Padding, cbc_decrypt_in_place,
-    cbc_encrypt_in_place, pkcs7_unpadded_len,
+    CbcEncryptor, ChaCha20Poly1305, ChaCha20Poly1305Sealer, DesEde3, GcmSealer, Padding,
+    cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len,
 };
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -1125,7 +1125,13 @@ fn des_unwrap(kek: &[u8], wrapped: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
     }
     let mut temp2 = cbc_raw(Mode::Cbc(Block::DesEde3), kek, &DES_WRAP_IV, wrapped, true)?;
     temp2.reverse();
-    let cek_icv = cbc_raw(Mode::Cbc(Block::DesEde3), kek, &temp2[..8], &temp2[8..], true)?;
+    let cek_icv = cbc_raw(
+        Mode::Cbc(Block::DesEde3),
+        kek,
+        &temp2[..8],
+        &temp2[8..],
+        true,
+    )?;
     if bool::from(des_check(&cek_icv)) {
         Ok(Zeroizing::new(cek_icv[..24].to_vec()))
     } else {
@@ -1170,7 +1176,11 @@ fn cbc_raw(
     let (Mode::Cbc(block) | Mode::Ecb(block)) = mode else {
         return Err(Error::UnsupportedAlgorithm);
     };
-    let iv = if let Mode::Ecb(_) = mode { None } else { Some(iv) };
+    let iv = if let Mode::Ecb(_) = mode {
+        None
+    } else {
+        Some(iv)
+    };
     match block {
         Block::DesEde3 => {
             let des = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
@@ -1667,7 +1677,9 @@ mod tests {
         let plain = hex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51");
         let expected = hex("3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf");
         for cipher in [ContentCipher::Aes128Ecb, ContentCipher::Camellia128Ecb] {
-            let parameters = cipher.parameters(&cipher.identifier(&[])).expect("parameters");
+            let parameters = cipher
+                .parameters(&cipher.identifier(&[]))
+                .expect("parameters");
             let mut whole = Vec::new();
             let mut encryptor = cipher.encryptor(&key, &parameters, b"").expect("encryptor");
             encryptor.update(&plain, &mut whole).expect("update");
@@ -1685,7 +1697,9 @@ mod tests {
                 encryptor.finish(&mut pieces).expect("finish");
                 assert_eq!(pieces, whole, "{} in pieces of {cut}", cipher.name());
             }
-            let opened = cipher.decrypt(&key, &parameters, b"", &whole, b"").expect("opens");
+            let opened = cipher
+                .decrypt(&key, &parameters, b"", &whole, b"")
+                .expect("opens");
             assert_eq!(*opened, plain);
             let mut changed = whole.clone();
             changed[47] ^= 1;

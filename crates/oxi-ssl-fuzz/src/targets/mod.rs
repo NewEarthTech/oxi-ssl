@@ -328,7 +328,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "cms",
-        about: "CMS and PKCS #7 messages from BER and PEM, written back; their DER rewrite read again and printed; every signer's attributes and signatures checked; every enveloped message decrypted with a KEK, a password, and an ML-KEM, an X25519 and a P-256 key",
+        about: "CMS and PKCS #7 messages from BER and PEM, written back; their DER rewrite read again and printed in CMS's and PKCS #7's templates; every signer's attributes and signatures checked, all at once and one by one, receipt requests and receipts read and written back and receipts checked and made; every enveloped message decrypted with a KEK, a password, and an ML-KEM, an X25519 and a P-256 key",
         format: Format::Der,
         seeds: &[
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/enc/*/*.der",
@@ -337,6 +337,8 @@ pub const TARGETS: &[Target] = &[
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/pkcs7/*.der",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/other/*.der",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/crafted/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/receipt/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/options/*.der",
             "crates/oxi-ssl-fuzz/corpus/cms/*",
         ],
         generate: no_seeds,

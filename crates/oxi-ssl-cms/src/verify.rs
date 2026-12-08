@@ -249,11 +249,11 @@ impl SignedData {
         let infos = self.signer_infos();
         if options.signing_certificate {
             for (index, (signer, outcome)) in infos.iter().zip(signers.iter_mut()).enumerate() {
-                if !outcome.failed() {
-                    if let Err(error) = check_signing_certificate(signer, &outcome.certificate, index)
-                    {
-                        outcome.attributes = Step::Failed(error);
-                    }
+                if !outcome.failed()
+                    && let Err(error) =
+                        check_signing_certificate(signer, &outcome.certificate, index)
+                {
+                    outcome.attributes = Step::Failed(error);
                 }
             }
         }
@@ -263,11 +263,11 @@ impl SignedData {
                 if options.no_attribute_verify || outcome.failed() {
                     continue;
                 }
-                outcome.attributes = match check_attributes(signer, &outcome.certificate, content_type)
-                {
-                    Ok(()) => Step::Passed,
-                    Err(error) => Step::Failed(with_signer(error, index)),
-                };
+                outcome.attributes =
+                    match check_attributes(signer, &outcome.certificate, content_type) {
+                        Ok(()) => Step::Passed,
+                        Err(error) => Step::Failed(with_signer(error, index)),
+                    };
             }
             for (index, (signer, outcome)) in infos.iter().zip(signers.iter_mut()).enumerate() {
                 if options.no_content_verify || outcome.failed() {

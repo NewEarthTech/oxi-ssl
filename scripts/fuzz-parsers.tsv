@@ -45,6 +45,8 @@ pkey	RSA PKCS #1 v1.5 decryption block	crates/oxi-ssl-pkey/src/rsa/rsaes_pkcs1v1
 symm	AES key unwrap (KW, KWP)	crates/oxi-ssl-symm/src/kw.rs	unwrap	wrapped keys
 cms	ContentInfo (CMS, PKCS #7)	crates/oxi-ssl-cms/src/content_info.rs	ContentInfo>::from_ber_with	messages
 cms	attributes	crates/oxi-ssl-cms/src/attribute.rs	from_der	messages
+cms	receipt requests (RFC 2634)	crates/oxi-ssl-cms/src/receipt.rs	ReceiptRequest>::from_der	messages
+cms	receipts (RFC 2634)	crates/oxi-ssl-cms/src/receipt.rs	Receipt>::from_der	messages, receipt files
 ocsp	OCSPRequest	crates/oxi-ssl-ocsp/src/request.rs	from_der_with	requests
 ocsp	OCSPResponse, BasicOCSPResponse	crates/oxi-ssl-ocsp/src/response.rs	from_der_with	responses
 tls	record deframer	crates/oxi-ssl-tls/src/deframer.rs	Deframer>::	peers

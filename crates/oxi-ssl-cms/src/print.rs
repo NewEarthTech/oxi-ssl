@@ -156,12 +156,15 @@ impl Printer {
                 GeneralName::Uri(text) => format!("URI:{text}"),
                 GeneralName::DirectoryName(name) => format!(
                     "DirName:{}",
-                    String::from_utf8_lossy(&name.print(NameFlags::ONELINE, NameContext::Indented(0)))
+                    String::from_utf8_lossy(
+                        &name.print(NameFlags::ONELINE, NameContext::Indented(0))
+                    )
                 ),
                 GeneralName::IpAddress(octets) => format!("IP Address:{}", ip_address(octets)),
                 GeneralName::RegisteredId(oid) => format!(
                     "Registered ID:{}",
-                    object_name(oid).map_or_else(|| format!("{oid}"), |(_, long)| String::from(long))
+                    object_name(oid)
+                        .map_or_else(|| format!("{oid}"), |(_, long)| String::from(long))
                 ),
                 GeneralName::OtherName { .. } => String::from("othername:<unsupported>"),
                 GeneralName::X400Address(_) => String::from("X400Name:<unsupported>"),
@@ -559,10 +562,7 @@ const P7_DIGEST: Ty = Ty::Seq(&[
     req("contents", Ty::Pkcs7),
     req("digest", Ty::Octets),
 ]);
-const P7_ENCRYPTED: Ty = Ty::Seq(&[
-    req("version", Ty::Integer),
-    req("enc_data", P7_ENC_CONTENT),
-]);
+const P7_ENCRYPTED: Ty = Ty::Seq(&[req("version", Ty::Integer), req("enc_data", P7_ENC_CONTENT)]);
 
 /// One BER element: its identifier's class and constructed bit, its tag
 /// number, the length of its header, its contents (without the

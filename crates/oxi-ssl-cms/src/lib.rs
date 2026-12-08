@@ -48,6 +48,8 @@ mod receipt;
 mod recipient;
 mod sign;
 mod signed_data;
+#[cfg(test)]
+mod tests;
 mod verify;
 
 pub use algorithm::{AlgorithmIdentifier, PssSalt, PssSettings, RsaPadding, default_digest};

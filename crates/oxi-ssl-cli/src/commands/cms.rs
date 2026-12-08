@@ -773,7 +773,11 @@ fn finish_parse(request: &mut Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> 
         return Err(usage_line(flavor, line, io));
     };
     if operation == Operation::SignReceipt && request.signers.len() > 1 {
-        return Err(usage_line(flavor, "Multiple signers or keys not allowed", io));
+        return Err(usage_line(
+            flavor,
+            "Multiple signers or keys not allowed",
+            io,
+        ));
     }
     if matches!(operation, Operation::Sign | Operation::Resign) {
         if request.signers.is_empty() {
@@ -866,9 +870,8 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     if operation == Operation::Decrypt
         && let Some(file) = request.recip_file
     {
-        inputs.recip = Some(
-            load::certificate(file, "recipient certificate file", io).map_err(|_| Stop(2))?,
-        );
+        inputs.recip =
+            Some(load::certificate(file, "recipient certificate file", io).map_err(|_| Stop(2))?);
     }
     if let Some(file) = request.originator {
         let originator =
@@ -1154,10 +1157,7 @@ type LoadedSigner<'a> = (Certificate, PrivateKey, SignerOptions, &'a [u8]);
 /// Loads every `-signer` and its key, as the oracle does when it signs:
 /// a signer that does not load stops the command, and so does one whose
 /// key does not fit it or whose `-keyopt`s do not apply.
-fn load_signers<'a>(
-    request: &Request<'a>,
-    io: &mut Io<'_>,
-) -> Result<Vec<LoadedSigner<'a>>, Stop> {
+fn load_signers<'a>(request: &Request<'a>, io: &mut Io<'_>) -> Result<Vec<LoadedSigner<'a>>, Stop> {
     let flavor = request.flavor;
     let mut loaded: Vec<LoadedSigner<'a>> = Vec::new();
     for files in &request.signers {
@@ -1491,7 +1491,10 @@ fn resign(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     }
     // The oracle cannot write a message it resigned with -keyopt or with
     // -stream: it writes the S/MIME headers, then fails.
-    let keyopts = request.signers.iter().any(|signer| !signer.keyopts.is_empty());
+    let keyopts = request
+        .signers
+        .iter()
+        .any(|signer| !signer.keyopts.is_empty());
     if keyopts || request.stream {
         let out = write::MessageOut::open(request, smime_type(&current), io.stdout, io.stderr)?;
         out.flush_headers(request, io.stdout, io.stderr)?;
@@ -1535,14 +1538,21 @@ fn sign_receipt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Resu
     // The oracle signs a receipt with neither -md nor -keyopt.
     let options = SignerOptions::default();
     let time = signing_time()?;
-    let signer = make_signer(request, certificate, key, &options, time, SignerUse::Receipt)
-        .map_err(|_| {
-            reason(io, "CMS", CmsError::KeyMismatch.reason(), "");
-            Stop(3)
-        })?
-        .signed_attribute(oxi_ssl::cms::message_signature_digest_attribute(
-            &msg_sig_digest,
-        ));
+    let signer = make_signer(
+        request,
+        certificate,
+        key,
+        &options,
+        time,
+        SignerUse::Receipt,
+    )
+    .map_err(|_| {
+        reason(io, "CMS", CmsError::KeyMismatch.reason(), "");
+        Stop(3)
+    })?
+    .signed_attribute(oxi_ssl::cms::message_signature_digest_attribute(
+        &msg_sig_digest,
+    ));
     let receipt = receipt.to_der();
     let mut builder = SignedDataBuilder::new(&receipt)
         .content_type(oxi_ssl::cms::oid::RECEIPT)
@@ -2195,7 +2205,10 @@ fn verify(
             failed(io, &error)
         })?;
         if !partial.verified() {
-            let error = partial.first_error().copied().unwrap_or(CmsError::NoSigners);
+            let error = partial
+                .first_error()
+                .copied()
+                .unwrap_or(CmsError::NoSigners);
             print_policy_lines(request, signed, &error, inputs, &store, io);
             // Checking each signer on its own, the oracle reads the
             // content through first, and so writes it whatever fails.
@@ -2391,7 +2404,7 @@ fn print_partial(partial: &oxi_ssl::cms::PartialVerification<'_>, io: &mut Io<'_
 }
 
 /// `-receipt_request_print`: each signer's receipt request, or that it has
-/// none.
+/// none, which the oracle says of one that does not parse too.
 fn print_receipt_requests(signed: &SignedData, io: &mut Io<'_>) {
     for (index, info) in signed.signer_infos().iter().enumerate() {
         say!(io.stderr, format!("Signer {}:", index + 1));
@@ -2399,11 +2412,10 @@ fn print_receipt_requests(signed: &SignedData, io: &mut Io<'_>) {
             .signed_attributes()
             .and_then(oxi_ssl::cms::Attributes::receipt_request)
         {
-            None => say!(io.stderr, "  No Receipt Request"),
             Some(Ok(request)) => {
                 let _ = io.stderr.write_all(&request.print());
             }
-            Some(Err(_)) => say!(io.stderr, "  Receipt Request Parse Error"),
+            None | Some(Err(_)) => say!(io.stderr, "  No Receipt Request"),
         }
     }
 }
@@ -2557,9 +2569,15 @@ mod tests {
         let cofactor = |algorithm, keyopts: &[&[u8]]| {
             recipient_options(algorithm, keyopts).map(|options| options.cofactor)
         };
-        assert_eq!(cofactor(KeyAlgorithm::Ec, &[b"ecdh_cofactor_mode:1"]), Ok(true));
         assert_eq!(
-            cofactor(KeyAlgorithm::Ec, &[b"ecdh_cofactor_mode:1", b"ecdh_cofactor_mode:-1"]),
+            cofactor(KeyAlgorithm::Ec, &[b"ecdh_cofactor_mode:1"]),
+            Ok(true)
+        );
+        assert_eq!(
+            cofactor(
+                KeyAlgorithm::Ec,
+                &[b"ecdh_cofactor_mode:1", b"ecdh_cofactor_mode:-1"]
+            ),
             Ok(false)
         );
         assert!(cofactor(KeyAlgorithm::Ec, &[b"ecdh_cofactor_mode:2"]).is_err());
@@ -2569,7 +2587,10 @@ mod tests {
 
     #[test]
     fn signer_keyopts_choose_pss_and_the_nonce() {
-        let options = signer_options(KeyAlgorithm::Rsa, &[b"rsa_padding_mode:pss", b"nonce-type:1"]);
+        let options = signer_options(
+            KeyAlgorithm::Rsa,
+            &[b"rsa_padding_mode:pss", b"nonce-type:1"],
+        );
         assert_eq!(
             options
                 .ok()
@@ -2587,11 +2608,17 @@ mod tests {
             signer_options(algorithm, keyopts).map(|options| (options.salt_len, options.mgf1))
         };
         assert_eq!(
-            salt(KeyAlgorithm::Rsa, &[b"rsa_padding_mode:pss", b"rsa_pss_saltlen:0"]),
+            salt(
+                KeyAlgorithm::Rsa,
+                &[b"rsa_padding_mode:pss", b"rsa_pss_saltlen:0"]
+            ),
             Ok((Some(PssSalt::Length(0)), None))
         );
         assert_eq!(
-            salt(KeyAlgorithm::RsaPss, &[b"rsa_pss_saltlen:max", b"rsa_mgf1_md:sha384"]),
+            salt(
+                KeyAlgorithm::RsaPss,
+                &[b"rsa_pss_saltlen:max", b"rsa_mgf1_md:sha384"]
+            ),
             Ok((Some(PssSalt::Max), Some(Digest::Sha384)))
         );
         assert!(salt(KeyAlgorithm::Rsa, &[b"rsa_pss_saltlen:0"]).is_err());

@@ -275,9 +275,7 @@ impl SignedData {
             return Err(Error::ContentIdentifierMismatch);
         }
         let signer = receipt.signer_infos().first().ok_or(Error::NoSigners)?;
-        let attributes = signer
-            .signed_attributes()
-            .ok_or(Error::NoMsgSigDigest)?;
+        let attributes = signer.signed_attributes().ok_or(Error::NoMsgSigDigest)?;
         let sent = attributes
             .message_signature_digest()
             .ok_or(Error::NoMsgSigDigest)?;
@@ -288,8 +286,7 @@ impl SignedData {
             .signed_attributes()
             .and_then(Attributes::content_type)
             .unwrap_or_else(|| self.encapsulated_content().content_type().clone());
-        if attributes.content_type() != Some(oid::RECEIPT) || parsed.content_type != original_type
-        {
+        if attributes.content_type() != Some(oid::RECEIPT) || parsed.content_type != original_type {
             return Err(Error::ReceiptContentTypeMismatch);
         }
         Ok(())
@@ -408,7 +405,10 @@ mod tests {
     fn malformed_requests_are_refused() {
         let good = request(ReceiptsFrom::AllOrFirstTier(0)).to_der();
         for cut in 0..good.len() {
-            assert!(ReceiptRequest::from_der(&good[..cut]).is_err(), "cut at {cut}");
+            assert!(
+                ReceiptRequest::from_der(&good[..cut]).is_err(),
+                "cut at {cut}"
+            );
         }
         let mut wrong_choice = good.clone();
         wrong_choice[36] = 0x82;

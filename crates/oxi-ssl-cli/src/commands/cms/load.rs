@@ -70,7 +70,12 @@ pub fn stdin_certificate(what: &str, io: &mut Io<'_>) -> Result<Certificate, Loa
     let _ = io.stdin.read_to_end(&mut bytes);
     let mut found = certificates_in(&bytes);
     if found.is_empty() {
-        say!(io.stderr, "Could not find or decode ", what, " from <stdin>");
+        say!(
+            io.stderr,
+            "Could not find or decode ",
+            what,
+            " from <stdin>"
+        );
         return Err(Loaded);
     }
     Ok(found.swap_remove(0))

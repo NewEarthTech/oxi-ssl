@@ -229,13 +229,13 @@ impl Error {
             Self::NoMatchingDigest => "no matching digest",
             Self::OperationUnsupported => "operation unsupported",
             Self::NoReceiptRequest => "no receipt request",
-            Self::NotReceipt => "content type not receipt",
+            Self::NotReceipt => "not a signed receipt",
             Self::ReceiptDecode => "receipt decode error",
             Self::NoMatchingSignature => "no matching signature",
             Self::ContentIdentifierMismatch => "contentidentifier mismatch",
             Self::NoMsgSigDigest => "no msgsigdigest",
             Self::MsgSigDigestMismatch => "msgsigdigest verification failure",
-            Self::ReceiptContentTypeMismatch => "contenttype mismatch",
+            Self::ReceiptContentTypeMismatch => "content type mismatch",
         }
     }
 }
