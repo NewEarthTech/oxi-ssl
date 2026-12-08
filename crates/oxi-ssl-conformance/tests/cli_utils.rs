@@ -49,7 +49,8 @@ fn oxi_ssl() -> &'static Path {
     })
 }
 
-/// The corpus fixtures.
+/// The corpus fixtures, which the Unix-only `rehash` tests copy.
+#[cfg(unix)]
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rust/app-cases/files")
 }
