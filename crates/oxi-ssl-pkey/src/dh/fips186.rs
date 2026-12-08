@@ -572,6 +572,28 @@ mod tests {
         assert_eq!(found.params.g().len(), 128);
     }
 
+    /// With a hash longer than `q`, FIPS 186-4 takes `q` from the hash's
+    /// low bits: OpenSSL 4.1.1's 1024/160 parameters under SHA-256, from
+    /// the seed it drew, counter 148.
+    #[test]
+    fn a_fips186_4_seed_with_a_longer_hash_gives_the_oracles_q() {
+        let seed = hex("ad8b4d47daec5b2ed9e0bc8887c6926f3015fda7f456d694f3e7d39efa3f75d7");
+        let request = Fips186Request {
+            method: Fips186Method::Fips186_4,
+            pbits: 1024,
+            qbits: 160,
+            digest: Some(Algorithm::Sha256),
+            seed: Some(&seed),
+            ..Fips186Request::default()
+        };
+        let found = Params::generate_fips186(&request, &mut TestRng(3)).expect("found");
+        assert_eq!(found.counter, 148);
+        assert_eq!(
+            found.params.q(),
+            Some(hex("a315aadb98c3234bcaa27e122dd10e62ee6e2aed"))
+        );
+    }
+
     #[test]
     fn sizes_and_hashes_outside_the_methods_are_refused() {
         let refused =

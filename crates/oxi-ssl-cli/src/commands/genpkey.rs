@@ -1204,6 +1204,15 @@ mod tests {
         assert_eq!((code, err.as_str()), (0, ""));
         assert!(out.ends_with("pcounter: 340\n"), "{out}");
         assert!(!out.contains("SEED"));
+        // The key file holds no validationParms: the fixture's seed, 00 01
+        // ... 13 in a BIT STRING, is nowhere in it.
+        let blocks = oxi_ssl::pem::decode_all(out.as_bytes()).expect("PEM");
+        let key = blocks.first().expect("a key").contents();
+        let seed: Vec<u8> = [0x03, 0x15, 0x00].into_iter().chain(0..0x14).collect();
+        assert!(
+            !key.windows(seed.len())
+                .any(|window| window == seed.as_slice())
+        );
     }
 
     #[test]
