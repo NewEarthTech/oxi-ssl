@@ -129,6 +129,60 @@ pub fn split_host(authority: &str, default: u16) -> Option<(String, u16)> {
     Some((host.to_string(), port))
 }
 
+/// Where requests go through a proxy, as both oracles take it: the proxy
+/// given (`ocsp -proxy`), else `http_proxy`, else `HTTP_PROXY`; and the
+/// hosts that go direct, given (`ocsp -no_proxy`), else `no_proxy`, else
+/// `NO_PROXY`. An empty variable counts as unset.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Proxy {
+    proxy: Option<String>,
+    no_proxy: Option<String>,
+}
+
+impl Proxy {
+    /// The settings `proxy` and `no_proxy` give, the environment's where
+    /// they give none.
+    pub fn new(proxy: Option<&[u8]>, no_proxy: Option<&[u8]>) -> Self {
+        let given = |value: &[u8]| String::from_utf8_lossy(value).into_owned();
+        let from_env = |names: [&str; 2]| {
+            names
+                .iter()
+                .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        };
+        Self {
+            proxy: proxy
+                .map(given)
+                .or_else(|| from_env(["http_proxy", "HTTP_PROXY"])),
+            no_proxy: no_proxy
+                .map(given)
+                .or_else(|| from_env(["no_proxy", "NO_PROXY"])),
+        }
+    }
+
+    /// The proxy's host and port for a request to `host` (an IPv6
+    /// address without brackets): none without a proxy, or when the
+    /// direct list names `host` exactly, case and all, among names parted
+    /// by commas, spaces or tabs. The proxy's scheme, user information
+    /// and path are dropped, and its port is 80 unless given, 443 for
+    /// `https://`; both oracles speak plain HTTP to it either way.
+    pub fn for_host(&self, host: &str) -> Option<(String, u16)> {
+        let proxy = self.proxy.as_deref()?;
+        if self.no_proxy.as_deref().is_some_and(|list| {
+            list.split([',', ' ', '\t'])
+                .any(|entry| !entry.is_empty() && entry == host)
+        }) {
+            return None;
+        }
+        let (tls, rest) = match proxy.split_once("://") {
+            Some((scheme, rest)) => (scheme == "https", rest),
+            None => (false, proxy),
+        };
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let authority = authority.rsplit('@').next().unwrap_or_default();
+        split_host(authority, if tls { 443 } else { 80 })
+    }
+}
+
 /// Why a request got no response.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ClientError {
@@ -615,21 +669,29 @@ pub const CRL_TIME: Duration = Duration::from_secs(30);
 /// DER element that follows, of at most `max` bytes; a `301` or `302`
 /// followed to the `http://` URL its first `Location` that is not empty
 /// names, or to the path it names on the same host and port when it
-/// starts with `/`, at most [`MAX_REDIRECTS`] times. Everything ends by
-/// `deadline`.
+/// starts with `/`, at most [`MAX_REDIRECTS`] times. A request whose host
+/// `proxy` sends through a proxy goes there, naming the URL in full, as
+/// 4.1.1 sends it. Everything ends by `deadline`.
 ///
 /// # Errors
 ///
 /// [`ClientError`] when no connection opens, an exchange fails or runs
 /// past `deadline`, or an answer breaks those rules.
-pub fn fetch(url: &Url, max: usize, deadline: Instant) -> Result<Vec<u8>, ClientError> {
+pub fn fetch(
+    url: &Url,
+    max: usize,
+    deadline: Instant,
+    proxy: &Proxy,
+) -> Result<Vec<u8>, ClientError> {
     let mut url = url.clone();
     for _ in 0..=MAX_REDIRECTS {
         if url.tls {
             return Err(ClientError::Malformed("scheme"));
         }
-        let head = get_head(&url)?;
-        let mut stream = connect(&url.host, url.port, Some(deadline))?;
+        let route = proxy.for_host(&url.host);
+        let head = get_head(&url, route.is_some())?;
+        let (host, port) = route.unwrap_or_else(|| (url.host.clone(), url.port));
+        let mut stream = connect(&host, port, Some(deadline))?;
         let mut timed = Timed {
             stream: &mut stream,
             deadline: Some(deadline),
@@ -657,14 +719,15 @@ fn moved(url: Url, location: Vec<u8>) -> Result<Url, ClientError> {
     Url::parse(&location).ok_or(ClientError::Malformed("location"))
 }
 
-/// The head of [`fetch`]'s GET for `url`: `GET PATH HTTP/1.0` and a
-/// `Host` header of the host alone.
+/// The head of [`fetch`]'s GET for `url`: `GET PATH HTTP/1.0`, or
+/// through a proxy `GET http://HOST:PORT/PATH HTTP/1.0`, and a `Host`
+/// header of the host alone.
 ///
 /// # Errors
 ///
 /// [`ClientError::Malformed`] when the path or host holds a CR, LF or NUL.
-pub fn get_head(url: &Url) -> Result<Vec<u8>, ClientError> {
-    let mut head = Head::request("GET", &url.host, url.port, &url.path, false)?;
+pub fn get_head(url: &Url, proxied: bool) -> Result<Vec<u8>, ClientError> {
+    let mut head = Head::request("GET", &url.host, url.port, &url.path, proxied)?;
     head.header(b"Host", url.host_header().as_bytes())?;
     Ok(head.end())
 }
@@ -1004,7 +1067,7 @@ mod tests {
     fn no_request_carries_a_cr_lf_or_nul() {
         let url = Url::parse(b"http://a:8/p").expect("parses");
         assert_eq!(
-            super::get_head(&url).as_deref(),
+            super::get_head(&url, false).as_deref(),
             Ok(&b"GET /p HTTP/1.0\r\nHost: a\r\n\r\n"[..])
         );
         for text in [
@@ -1016,7 +1079,7 @@ mod tests {
         ] {
             let url = Url::parse(text).expect("parses");
             assert_eq!(
-                super::get_head(&url),
+                super::get_head(&url, true),
                 Err(ClientError::Malformed("request")),
                 "{text:?}"
             );
@@ -1143,6 +1206,30 @@ mod tests {
         for refused in [&b"r"[..], b"?q", b"../r", b"HTTP://b/r", b"ftp://b/r"] {
             assert_eq!(to(refused), None, "{refused:?}");
         }
+    }
+
+    /// Both oracles take `http_proxy` before `HTTP_PROXY` and go direct
+    /// to a host `no_proxy` names exactly, case and all.
+    #[test]
+    fn a_proxy_serves_every_host_the_direct_list_leaves_out() {
+        let proxy = |proxy: &str, no_proxy: Option<&str>, host: &str| {
+            super::Proxy::new(Some(proxy.as_bytes()), no_proxy.map(str::as_bytes)).for_host(host)
+        };
+        let at = |host: &str, port| Some((host.to_string(), port));
+        assert_eq!(proxy("http://u:p@p:8/x", None, "a"), at("p", 8));
+        assert_eq!(proxy("p", None, "a"), at("p", 80));
+        assert_eq!(proxy("https://p", None, "a"), at("p", 443));
+        assert_eq!(proxy("p", Some("b, a"), "a"), None);
+        assert_eq!(proxy("p", Some("b\ta"), "a"), None);
+        assert_eq!(proxy("p", Some("::1"), "::1"), None);
+        for missed in ["A", ".a", "a:80", "*", "b"] {
+            assert_eq!(proxy("p", Some(missed), "a"), at("p", 80), "{missed}");
+        }
+        let url = Url::parse(b"http://a/p").expect("parses");
+        assert_eq!(
+            super::get_head(&url, true).as_deref(),
+            Ok(&b"GET http://a:80/p HTTP/1.0\r\nHost: a\r\n\r\n"[..])
+        );
     }
 
     fn received(bytes: &[u8]) -> Received {

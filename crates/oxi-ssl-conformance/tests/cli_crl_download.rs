@@ -349,9 +349,11 @@ impl Chain {
 type Heads = Arc<Mutex<Vec<Vec<u8>>>>;
 
 /// What the responder was asked for: the path without its leading `/`,
-/// and the responder's port.
+/// whether the request named the server in full, as one sent through a
+/// proxy does, and the responder's port.
 struct Asked<'a> {
     path: &'a str,
+    proxied: bool,
     port: u16,
 }
 
@@ -389,8 +391,13 @@ fn answer(mut stream: TcpStream, heads: &Heads, port: u16, reply: &impl Fn(&Aske
         .nth(1)
         .and_then(|target| std::str::from_utf8(target).ok())
         .unwrap_or_default();
+    let (path, proxied) = match target.strip_prefix("http://") {
+        Some(rest) => (rest.find('/').map_or("", |at| &rest[at..]), true),
+        None => (target, false),
+    };
     let asked = Asked {
-        path: target.trim_start_matches('/'),
+        path: path.trim_start_matches('/'),
+        proxied,
         port,
     };
     let _ = stream.write_all(&reply(&asked));
@@ -399,6 +406,18 @@ fn answer(mut stream: TcpStream, heads: &Heads, port: u16, reply: &impl Fn(&Aske
 /// What the responder answers for `CASES`.
 fn reply_case(chain: &Chain, asked: &Asked<'_>) -> Vec<u8> {
     let (path, port) = (asked.path, asked.port);
+    if path == "proxy-only" {
+        let crl = chain.crl(if asked.proxied {
+            Crl::Revoking
+        } else {
+            Crl::Clean
+        });
+        let der = crl.to_der();
+        let mut out =
+            format!("HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n", der.len()).into_bytes();
+        out.extend_from_slice(der);
+        return out;
+    }
     if let Some((kind, count)) = path.split_once('-')
         && let Ok(count) = count.parse::<usize>()
     {
@@ -486,13 +505,42 @@ fn well_formed(head: &[u8]) -> bool {
 /// What a run printed: exit status, stdout, and stderr without the
 /// oracle's error-stack lines. `store` says where the trust anchor and
 /// any CRLs come from.
-fn run(binary: &Path, dir: &Path, store: &[&str], leaf: &str) -> (Option<i32>, String, String) {
-    let output = Command::new(binary)
+/// One run: what it is called, the leaf, the options that say where the
+/// trust anchor and CRLs come from, and the proxy variables set.
+struct Run {
+    label: String,
+    leaf: String,
+    store: Vec<String>,
+    env: Vec<(&'static str, String)>,
+}
+
+impl Run {
+    fn new(label: &str, leaf: &str, store: &[&str]) -> Self {
+        Self {
+            label: label.to_string(),
+            leaf: leaf.to_string(),
+            store: store.iter().map(ToString::to_string).collect(),
+            env: Vec::new(),
+        }
+    }
+}
+
+/// The proxy variables a run sets, or clears.
+const PROXY_VARIABLES: [&str; 4] = ["http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY"];
+
+fn run(binary: &Path, dir: &Path, case: &Run) -> (Option<i32>, String, String) {
+    let mut command = Command::new(binary);
+    for name in PROXY_VARIABLES {
+        command.env_remove(name);
+    }
+    let output = command
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
+        .envs(case.env.iter().map(|(name, value)| (name, value)))
         .args(["verify", "-crl_download", "-crl_check"])
-        .args(store)
-        .args(["-untrusted", "int.pem", "-attime", "1780272000", leaf])
+        .args(&case.store)
+        .args(["-untrusted", "int.pem", "-attime", "1780272000"])
+        .arg(format!("{}.pem", case.leaf))
         .output_within(DEADLINE)
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
     let stderr = String::from_utf8_lossy(&output.stderr)
@@ -552,6 +600,15 @@ fn downloads_as_the_oracles_do() {
         let leaf = chain.leaf(uri);
         fs::write(dir.join(format!("{file}.pem")), leaf.to_pem()).expect("leaf");
     }
+    for (file, uri) in [
+        (
+            "via-proxy",
+            "http://crl.example.invalid/revoked".to_string(),
+        ),
+        ("proxy-only", format!("http://{host}/proxy-only")),
+    ] {
+        fs::write(dir.join(format!("{file}.pem")), chain.leaf(&uri).to_pem()).expect("leaf");
+    }
     let unreachable = chain.leaf(&format!("http://127.0.0.1:{closed_port}/x.crl"));
     fs::write(dir.join("unreachable.pem"), unreachable.to_pem()).expect("leaf");
     let heads: Heads = Arc::default();
@@ -563,7 +620,11 @@ fn downloads_as_the_oracles_do() {
 
     let binary = oxi_ssl();
     let start = Instant::now();
-    let ours = run(binary, &dir, &["-CAfile", "root.pem"], "unreachable.pem");
+    let ours = run(
+        binary,
+        &dir,
+        &Run::new("unreachable", "unreachable", &["-CAfile", "root.pem"]),
+    );
     let took = start.elapsed();
     assert_eq!(ours.0, Some(2), "unreachable: {ours:?}");
     assert!(
@@ -578,18 +639,51 @@ fn downloads_as_the_oracles_do() {
     if oracles.is_empty() {
         eprintln!("SKIP cli_crl_download: no oracle in OXI_SSL_ORACLES");
     }
-    let mut runs: Vec<(String, String, &[&str])> = leaves
+    let mut runs: Vec<Run> = leaves
         .iter()
-        .map(|(file, _)| (file.clone(), file.clone(), &["-CAfile", "root.pem"][..]))
+        .map(|(file, _)| Run::new(file, file, &["-CAfile", "root.pem"]))
         .collect();
     for (label, leaf, store) in STORES {
-        runs.push((label.to_string(), leaf.to_string(), store));
+        runs.push(Run::new(label, leaf, store));
+    }
+    // A proxy, as both oracles take it from the environment: the leaf
+    // `via-proxy` names a host that does not resolve, and `proxy-only`
+    // is answered with the CRL that revokes only through the proxy.
+    let proxy = format!("http://127.0.0.1:{port}");
+    for (label, leaf, env) in [
+        ("proxy", "via-proxy", vec![("http_proxy", proxy.clone())]),
+        (
+            "proxy-upper",
+            "via-proxy",
+            vec![("HTTP_PROXY", proxy.clone())],
+        ),
+        (
+            "no-proxy",
+            "proxy-only",
+            vec![
+                ("http_proxy", proxy.clone()),
+                ("no_proxy", "x,127.0.0.1".into()),
+            ],
+        ),
+        (
+            "no-proxy-other",
+            "proxy-only",
+            vec![
+                ("http_proxy", proxy.clone()),
+                ("NO_PROXY", "127.0.0.2".into()),
+            ],
+        ),
+    ] {
+        runs.push(Run {
+            env,
+            ..Run::new(label, leaf, &["-CAfile", "root.pem"])
+        });
     }
     let mut compared = 0;
-    for (label, file, store) in &runs {
-        let leaf = format!("{file}.pem");
+    for case in &runs {
+        let label = &case.label;
         let sent = heads.lock().expect("heads").len();
-        let ours = run(oxi_ssl(), &dir, store, &leaf);
+        let ours = run(oxi_ssl(), &dir, case);
         for head in &heads.lock().expect("heads")[sent..] {
             assert!(
                 well_formed(head),
@@ -598,7 +692,7 @@ fn downloads_as_the_oracles_do() {
             );
         }
         for oracle in &oracles {
-            let theirs = run(&oracle.path, &dir, store, &leaf);
+            let theirs = run(&oracle.path, &dir, case);
             assert_eq!(ours, theirs, "{label} against {}", oracle.path.display());
             compared += 1;
         }

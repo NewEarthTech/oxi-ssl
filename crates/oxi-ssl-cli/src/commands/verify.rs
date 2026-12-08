@@ -275,7 +275,10 @@ fn check(
         .flat_map(|certificate| [certificate.subject(), certificate.issuer()])
         .collect();
     store.include(&names);
-    let download = Download::default();
+    let download = Download {
+        proxy: http::Proxy::new(None, None),
+        ..Download::default()
+    };
     let hook: &dyn Revocation = if request.crl_download {
         &download
     } else {
@@ -349,6 +352,8 @@ struct Download {
     outcomes: RefCell<Vec<(Vec<u8>, Outcome)>>,
     /// The bytes of DER the kept CRLs hold.
     kept: Cell<usize>,
+    /// The proxy the environment names, as 4.1.1 takes it.
+    proxy: http::Proxy,
 }
 
 /// The most bytes of DER the CRLs [`Download`] keeps for a target may
@@ -423,7 +428,10 @@ impl Download {
     fn fetch(&self, certificate: &Certificate) -> Option<CertificateRevocationList> {
         let uri = first_http_uri(certificate)?;
         let crl = Url::parse(uri.as_bytes())
-            .and_then(|url| http::fetch(&url, http::MAX_CRL, Instant::now() + http::CRL_TIME).ok())
+            .and_then(|url| {
+                let deadline = Instant::now() + http::CRL_TIME;
+                http::fetch(&url, http::MAX_CRL, deadline, &self.proxy).ok()
+            })
             .and_then(|der| CertificateRevocationList::from_der(&der).ok());
         if crl.is_none() {
             self.failed.borrow_mut().push(uri);
