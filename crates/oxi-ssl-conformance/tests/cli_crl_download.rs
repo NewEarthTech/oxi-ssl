@@ -315,20 +315,32 @@ impl Chain {
 /// Every request head the responder has read, in order.
 type Heads = Arc<Mutex<Vec<Vec<u8>>>>;
 
-/// Serves `CASES` on `listener` until `stop`, recording each request head
-/// in `heads`.
-fn serve(listener: TcpListener, chain: Arc<Chain>, heads: Heads, stop: Arc<AtomicBool>) {
+/// What the responder was asked for: the path without its leading `/`,
+/// and the responder's port.
+struct Asked<'a> {
+    path: &'a str,
+    port: u16,
+}
+
+/// Serves on `listener` until `stop`, answering each request with what
+/// `reply` gives and recording each request head in `heads`.
+fn serve(
+    listener: TcpListener,
+    heads: Heads,
+    stop: Arc<AtomicBool>,
+    reply: impl Fn(&Asked<'_>) -> Vec<u8>,
+) {
     listener.set_nonblocking(true).expect("nonblocking");
     let port = listener.local_addr().expect("address").port();
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
-            Ok((stream, _)) => answer(stream, &chain, &heads, port),
+            Ok((stream, _)) => answer(stream, &heads, port, &reply),
             Err(_) => thread::sleep(Duration::from_millis(10)),
         }
     }
 }
 
-fn answer(mut stream: TcpStream, chain: &Chain, heads: &Heads, port: u16) {
+fn answer(mut stream: TcpStream, heads: &Heads, port: u16, reply: &impl Fn(&Asked<'_>) -> Vec<u8>) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let mut head = Vec::new();
@@ -339,13 +351,21 @@ fn answer(mut stream: TcpStream, chain: &Chain, heads: &Heads, port: u16) {
     if !head.is_empty() {
         heads.lock().expect("heads").push(head.clone());
     }
-    let path = head
+    let target = head
         .split(|&b| b == b' ')
         .nth(1)
-        .and_then(|path| std::str::from_utf8(path).ok())
-        .unwrap_or_default()
-        .trim_start_matches('/')
-        .to_string();
+        .and_then(|target| std::str::from_utf8(target).ok())
+        .unwrap_or_default();
+    let asked = Asked {
+        path: target.trim_start_matches('/'),
+        port,
+    };
+    let _ = stream.write_all(&reply(&asked));
+}
+
+/// What the responder answers for `CASES`.
+fn reply_case(chain: &Chain, asked: &Asked<'_>) -> Vec<u8> {
+    let (path, port) = (asked.path, asked.port);
     let found = CASES
         .iter()
         .find(|(name, _)| *name == path)
@@ -358,7 +378,7 @@ fn answer(mut stream: TcpStream, chain: &Chain, heads: &Heads, port: u16) {
     };
     let pkix = "Content-Type: application/pkix-crl\r\n";
     let host = format!("127.0.0.1:{port}");
-    let bytes = match found {
+    match found {
         Some(Answer::Crl(kind)) => reply("200 OK", pkix, chain.crl(kind).to_der()),
         Some(Answer::Pem) => reply("200 OK", pkix, chain.crl(Crl::Clean).to_pem().as_bytes()),
         Some(Answer::Large) => {
@@ -385,8 +405,7 @@ fn answer(mut stream: TcpStream, chain: &Chain, heads: &Heads, port: u16) {
             chain.crl(Crl::Clean).to_der(),
         ),
         Some(Answer::Missing) | None => reply("404 Not Found", "", b""),
-    };
-    let _ = stream.write_all(&bytes);
+    }
 }
 
 /// Whether `head` is one `GET` request line and one `Host` header, with
@@ -485,7 +504,7 @@ fn downloads_as_the_oracles_do() {
     let stop = Arc::new(AtomicBool::new(false));
     let server = {
         let (chain, heads, stop) = (Arc::clone(&chain), Arc::clone(&heads), Arc::clone(&stop));
-        thread::spawn(move || serve(listener, chain, heads, stop))
+        thread::spawn(move || serve(listener, heads, stop, |asked| reply_case(&chain, asked)))
     };
 
     let binary = oxi_ssl();
@@ -538,4 +557,180 @@ fn downloads_as_the_oracles_do() {
     stop.store(true, Ordering::Relaxed);
     server.join().expect("responder");
     eprintln!("cli_crl_download: {compared} runs agree");
+}
+
+/// The peak resident memory of process `pid` so far, in KiB, from
+/// `/proc`: `VmHWM`.
+#[cfg(target_os = "linux")]
+fn peak_kib(pid: u32) -> Option<u64> {
+    let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let line = status.lines().find(|line| line.starts_with("VmHWM:"))?;
+    line.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Memory stays flat however many big CRLs a path downloads, as in both
+/// oracles: `-crl_check_all` on a path of six intermediates, each CRL
+/// holding one extension of nearly 32 MiB. Kept until the target ended,
+/// the seven CRLs took about 64 MiB each; 4.1.1 peaks near 205 MiB.
+#[cfg(target_os = "linux")]
+#[test]
+fn memory_stays_flat_across_big_downloads() {
+    use std::process::Stdio;
+
+    const DEPTH: u8 = 6;
+    const BLOB: usize = (32 << 20) - 1024;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_crl_download_memory");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scratch folder");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+    let port = listener.local_addr().expect("address").port();
+    let names: Vec<String> = (0..=DEPTH).map(|depth| format!("ca{depth}")).collect();
+    let keys: Vec<PrivateKey> = (0..=DEPTH).map(|depth| key(20 + depth)).collect();
+    let point = |issuer: u8| {
+        Extension::from_value(
+            false,
+            &CrlDistributionPoints(vec![DistributionPoint {
+                distribution_point: Some(DistributionPointName::FullName(vec![GeneralName::Uri(
+                    format!("http://127.0.0.1:{port}/big/{issuer}"),
+                )])),
+                reasons: None,
+                crl_issuer: None,
+            }]),
+        )
+    };
+    let validity = Validity::new(date(2026), date(2036));
+    let mut pem = String::new();
+    for depth in 0..=DEPTH {
+        let index = usize::from(depth);
+        let issuer = index.saturating_sub(1);
+        let mut builder = CertificateBuilder::new(
+            u64::from(depth + 1).into(),
+            name(&names[issuer]),
+            validity,
+            name(&names[index]),
+            &keys[index].public_key(),
+        );
+        for extension in ca_extensions(&keys[index]) {
+            builder = builder.extension(extension);
+        }
+        if depth > 0 {
+            builder = builder.extension(point(depth - 1));
+        }
+        let certificate = builder
+            .sign_deterministic(&keys[issuer], algorithm(&keys[issuer]))
+            .expect("CA");
+        let file = if depth == 0 {
+            "root.pem"
+        } else {
+            "untrusted.pem"
+        };
+        if depth == 0 {
+            fs::write(dir.join(file), certificate.to_pem()).expect("root");
+        } else {
+            pem.push_str(&certificate.to_pem());
+        }
+    }
+    fs::write(dir.join("untrusted.pem"), pem).expect("intermediates");
+    let leaf_key = key(19);
+    let last = usize::from(DEPTH);
+    let leaf = CertificateBuilder::new(
+        99.into(),
+        name(&names[last]),
+        validity,
+        name("leaf"),
+        &leaf_key.public_key(),
+    )
+    .extension(point(DEPTH))
+    .sign_deterministic(&keys[last], algorithm(&keys[last]))
+    .expect("leaf");
+    fs::write(dir.join("leaf.pem"), leaf.to_pem()).expect("leaf");
+    let blob = [
+        &[0x04, 0x84][..],
+        &u32::try_from(BLOB).expect("size").to_be_bytes(),
+        &vec![0; BLOB],
+    ]
+    .concat();
+    let crls: Vec<Vec<u8>> = (0..=DEPTH)
+        .map(|depth| {
+            let index = usize::from(depth);
+            let extension = Extension::new("1.2.3.4".parse().expect("OID"), false, blob.clone())
+                .expect("extension");
+            let crl = CrlBuilder::new(name(&names[index]), date(2026))
+                .next_update(date(2036))
+                .extension(extension)
+                .sign_deterministic(&keys[index], algorithm(&keys[index]))
+                .expect("CRL");
+            let der = crl.to_der();
+            let mut out =
+                format!("HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n", der.len()).into_bytes();
+            out.extend_from_slice(der);
+            out
+        })
+        .collect();
+    drop(blob);
+    let heads: Heads = Arc::default();
+    let stop = Arc::new(AtomicBool::new(false));
+    let server = {
+        let (heads, stop) = (Arc::clone(&heads), Arc::clone(&stop));
+        thread::spawn(move || {
+            serve(listener, heads, stop, |asked| {
+                asked
+                    .path
+                    .strip_prefix("big/")
+                    .and_then(|depth| depth.parse::<usize>().ok())
+                    .and_then(|depth| crls.get(depth).cloned())
+                    .unwrap_or_else(|| b"HTTP/1.0 404 Not Found\r\n\r\n".to_vec())
+            });
+        })
+    };
+    let mut child = Command::new(oxi_ssl())
+        .current_dir(&dir)
+        .env("OPENSSL_CONF", "/dev/null")
+        .args([
+            "verify",
+            "-crl_download",
+            "-crl_check_all",
+            "-CAfile",
+            "root.pem",
+        ])
+        .args([
+            "-untrusted",
+            "untrusted.pem",
+            "-attime",
+            "1780272000",
+            "leaf.pem",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("oxi-ssl");
+    let deadline = Instant::now() + DEADLINE;
+    let mut peak = 0;
+    let start = Instant::now();
+    let status = loop {
+        if let Some(kib) = peak_kib(child.id()) {
+            peak = peak.max(kib);
+        }
+        if let Some(status) = child.try_wait().expect("wait") {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "oxi-ssl ran past {DEADLINE:?}");
+        thread::sleep(Duration::from_millis(2));
+    };
+    let mut stdout = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        out.read_to_string(&mut stdout).expect("stdout");
+    }
+    stop.store(true, Ordering::Relaxed);
+    server.join().expect("responder");
+    assert!(status.success(), "{stdout}");
+    assert_eq!(heads.lock().expect("heads").len(), usize::from(DEPTH) + 1);
+    eprintln!(
+        "cli_crl_download: {} CRLs, peak {} MiB, {:?}",
+        DEPTH + 1,
+        peak >> 10,
+        start.elapsed()
+    );
+    assert!(peak < 320 << 10, "peak {} MiB", peak >> 10);
 }
