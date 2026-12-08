@@ -37,6 +37,7 @@ mod purpose;
 mod report;
 mod revocation;
 mod store;
+mod strict;
 mod time;
 mod validate;
 mod work;
@@ -114,6 +115,11 @@ pub struct VerifyOptions {
     /// Whether validity periods, of certificates and of CRLs, go unchecked
     /// (`-no_check_time`).
     pub no_check_time: bool,
+    /// Whether each certificate of the path is held to the RFC 5280 rules
+    /// OpenSSL 4.1.1 checks under `-x509_strict`: its CA marks, key
+    /// identifiers, names and signature fields
+    /// (docs/research/cli-verify.md, "`-x509_strict`").
+    pub x509_strict: bool,
 }
 
 impl VerifyOptions {
@@ -138,6 +144,7 @@ impl VerifyOptions {
             use_deltas: false,
             extended_crl: false,
             no_check_time: false,
+            x509_strict: false,
         }
     }
 }
@@ -158,6 +165,16 @@ pub trait Revocation {
     /// The verification error to report for the certificate.
     fn check(&self, path: &[&Certificate], depth: usize, time: DateTime)
     -> Result<(), VerifyError>;
+
+    /// CRLs for `certificate` from elsewhere than the trust store, as
+    /// `openssl verify -crl_download` fetches them from its CRL
+    /// distribution points. Revocation checking asks for them when it
+    /// searches the store for the CRLs of the certificate's issuer and the
+    /// store holds none of that issuer's, and ranks them as it ranks the
+    /// store's. None by default.
+    fn crls(&self, _certificate: &Certificate) -> Vec<crate::CertificateRevocationList> {
+        Vec::new()
+    }
 }
 
 /// No revocation checking.
@@ -701,6 +718,11 @@ pub(crate) struct Facts<'a> {
     /// [`VerifyErrorKind::InvalidExtension`] or
     /// [`VerifyErrorKind::SubtreeMinMax`].
     pub(crate) invalid: Option<VerifyErrorKind>,
+    /// [`Facts::invalid`] under `x509_strict`, which reports three of the
+    /// views' refusals itself ([`strict::Marks::excuse`]).
+    pub(crate) invalid_strict: Option<VerifyErrorKind>,
+    /// What the `x509_strict` checks read where the views refuse.
+    pub(crate) marks: strict::Marks,
     /// A policy extension that does not decode or breaks the profile.
     pub(crate) invalid_policy: bool,
     pub(crate) unhandled_critical: bool,
@@ -718,7 +740,9 @@ pub(crate) struct Facts<'a> {
 struct Decoding {
     malformed: bool,
     invalid: Option<VerifyErrorKind>,
+    invalid_strict: Option<VerifyErrorKind>,
     invalid_policy: bool,
+    marks: strict::Marks,
 }
 
 impl Decoding {
@@ -730,10 +754,16 @@ impl Decoding {
                 Error::Der(_) => self.malformed = true,
                 Error::SubtreeDistance => {
                     self.invalid.get_or_insert(VerifyErrorKind::SubtreeMinMax);
+                    self.invalid_strict
+                        .get_or_insert(VerifyErrorKind::SubtreeMinMax);
                 }
                 _ => {
                     self.invalid
                         .get_or_insert(VerifyErrorKind::InvalidExtension);
+                    if !self.marks.excuse(&T::OID) {
+                        self.invalid_strict
+                            .get_or_insert(VerifyErrorKind::InvalidExtension);
+                    }
                 }
             }
             None
@@ -752,7 +782,10 @@ impl Decoding {
 impl<'a> Facts<'a> {
     pub(crate) fn new(certificate: &'a Certificate, trusted: bool, subject: Vec<u8>) -> Self {
         let extensions = certificate.extensions();
-        let mut decoding = Decoding::default();
+        let mut decoding = Decoding {
+            marks: strict::Marks::read(extensions),
+            ..Decoding::default()
+        };
         let basic_constraints = decoding.extension(extensions);
         let key_usage: Option<KeyUsage> = decoding.extension(extensions);
         let extended_key_usage = decoding.extension(extensions);
@@ -775,6 +808,9 @@ impl<'a> Facts<'a> {
         {
             decoding
                 .invalid
+                .get_or_insert(VerifyErrorKind::InvalidExtension);
+            decoding
+                .invalid_strict
                 .get_or_insert(VerifyErrorKind::InvalidExtension);
         }
         Self {
@@ -799,6 +835,8 @@ impl<'a> Facts<'a> {
             authority_key_id,
             malformed: decoding.malformed,
             invalid: decoding.invalid,
+            invalid_strict: decoding.invalid_strict,
+            marks: decoding.marks,
             invalid_policy: decoding.invalid_policy,
             unhandled_critical,
             netscape_cert_type,
