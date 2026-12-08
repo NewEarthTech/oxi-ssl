@@ -6453,6 +6453,9 @@
 {"name": "rsa-pvk-in-pubin", "args": ["rsa", "-pubin", "-in", "keys/RSA.pvk", "-inform", "PVK"]}
 {"name": "rsa-pvk-none-text", "args": ["rsa", "-in", "keys/RSA.pvk", "-inform", "PVK", "-modulus", "-noout"]}
 {"name": "rsa-pvk-flags-pem", "args": ["rsa", "-in", "keys/RSA.pem", "-pvk-weak", "-pvk-none", "-out", "key.pem"]}
+{"name": "rsa-msblob-trailing", "args": ["rsa", "-in", "keys/RSA.trail.msblob", "-inform", "MSBLOB", "-modulus", "-noout"]}
+{"name": "rsa-pvk-trailing", "args": ["rsa", "-in", "keys/RSA.trail.pvk", "-inform", "PVK", "-modulus", "-noout"]}
+{"name": "rsa-pvk-salt", "args": ["rsa", "-in", "keys/RSA.salt16.pvk", "-inform", "PVK", "-noout"]}
 {"name": "rsa-p12-in", "args": ["rsa", "-in", "pkcs12/files/RSA-2048.p12", "-inform", "P12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-modulus"]}
 {"name": "rsa-bad-inform", "args": ["rsa", "-in", "keys/RSA.pem", "-inform", "XYZ"]}
 {"name": "rsa-bad-outform", "args": ["rsa", "-in", "keys/RSA.pem", "-outform", "P12"]}
@@ -6664,6 +6667,7 @@
 {"name": "ec-trad-der", "args": ["ec", "-in", "keys/P-256.trad.aes-256-cbc.pem", "-passin", "pass:secret", "-outform", "DER", "-out", "key.der"]}
 {"name": "ec-trad-text", "args": ["ec", "-in", "keys/P-256.trad.camellia-128-cbc.pem", "-passin", "pass:secret", "-text", "-noout"]}
 {"name": "ec-trad-passin-fd0", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "stdin", "-noout"], "stdin": "secret\n"}
+{"name": "ec-trad-dek-name-spaces", "args": ["ec", "-in", "k.pem", "-passin", "pass:secret", "-noout"], "files": {"k.pem": "-----BEGIN EC PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC \t ,101112131415161718191A1B1C1D1E1F\n\npkl8n4tfqoBoIO5oYFHzKgV6smEG6buTHrvBxncwszIRAPbZhsHAgN4kItCnc+sy\nOMWiDmNEZuqIn6YXogBuaR4Q94DJkBseI14HRfCKwrJIDMDMFpaVy85mYxPYU0R/\nCJyuCi7ChMftAkyEkMsQpicoXbpz3yxDmLfee4+GCJQ=\n-----END EC PRIVATE KEY-----\n"}}
 {"name": "ec-enc-pkcs8", "args": ["ec", "-in", "keys/P-256.enc.der", "-passin", "pass:secret"]}
 {"name": "ec-p8-3des", "args": ["ec", "-in", "keys/P-256.p8-3des.pem", "-passin", "pass:secret"]}
 {"name": "ec-p8-scrypt", "args": ["ec", "-in", "keys/P-256.p8-scrypt.pem", "-passin", "pass:secret"]}

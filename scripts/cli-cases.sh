@@ -700,7 +700,10 @@ PEM
 #   P-256.explicit.pem, P-256.explicit-noseed.pem and secp256k1.ecparams.pem:
 #   parameters oxi-ssl does not take (ADR 0012).
 # - RSA.msblob, RSA.pub.msblob, RSA.pvk: the RSA key in Microsoft's
-#   PRIVATEKEYBLOB and PUBLICKEYBLOB, and as an unencrypted PVK file.
+#   PRIVATEKEYBLOB and PUBLICKEYBLOB, and as an unencrypted PVK file;
+#   RSA.trail.msblob and RSA.trail.pvk, the first and the last with three
+#   bytes after them, which both read; RSA.salt16.pvk, the PVK file with a
+#   salt length of 16 and no salt, which neither reads.
 # - P-256.p8-3des.pem, RSA.p8-2des.pem, P-256.p8-scrypt.pem,
 #   ED25519.p8-sha512.pem, P-256.p8-md5des.pem: encrypted PKCS#8 under
 #   PBE-SHA1-3DES, PBE-SHA1-2DES (1,000 iterations), scrypt (N 1024),
@@ -751,6 +754,9 @@ key_command_fixtures() {
   "$oracle" rsa -in RSA.pem -outform MSBLOB -out RSA.msblob 2>/dev/null
   "$oracle" rsa -in RSA.pem -pubout -outform MSBLOB -out RSA.pub.msblob 2>/dev/null
   "$oracle" rsa -in RSA.pem -outform PVK -pvk-none -out RSA.pvk 2>/dev/null
+  { cat RSA.msblob; printf '\000\001\002'; } >RSA.trail.msblob
+  { cat RSA.pvk; printf '\000\001\002'; } >RSA.trail.pvk
+  { head -c 16 RSA.pvk; printf '\020\000\000\000'; tail -c +21 RSA.pvk; } >RSA.salt16.pvk
   cat >P-256.p8-3des.pem <<'PEM'
 -----BEGIN ENCRYPTED PRIVATE KEY-----
 MIGxMBwGCiqGSIb3DQEMAQMwDgQIlgGlKNSnzCUCAggABIGQvkH15B0UeFg0Db5w

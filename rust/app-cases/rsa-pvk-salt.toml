@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["rsa", "-in", "keys/RSA.salt16.pvk", "-inform", "PVK", "-noout"]
+status.code = 1
+fs.sandbox = true

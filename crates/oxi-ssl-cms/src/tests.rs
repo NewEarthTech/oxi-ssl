@@ -671,6 +671,43 @@ fn an_originator_certificate_takes_the_place_of_the_message_key() {
         Ok(b"secret\n".to_vec()),
         "the same key, from a certificate"
     );
+    // The user keying material goes into the key derivation with the
+    // originator's certificate too.
+    let with_ukm = EnvelopedDataBuilder::new(b"secret\n")
+        .recipient(Recipient::certificate(&certificate).ukm(b"user keying material"))
+        .build(&mut Counter(1))
+        .expect("encrypts");
+    let crate::Content::EnvelopedData(enveloped) = with_ukm.content() else {
+        panic!("EnvelopedData");
+    };
+    let RecipientInfo::KeyAgreement(kari) = &enveloped.recipient_infos()[0] else {
+        panic!("key agreement");
+    };
+    assert_eq!(kari.ukm.as_deref(), Some(&b"user keying material"[..]));
+    let point = kari.originator.public_key().expect("originator key");
+    let ephemeral = PublicKey::Ec {
+        key: ec::PublicKey::from_sec1(ec::Curve::P256, point).expect("point"),
+        point_format: PointFormat::Uncompressed,
+    };
+    let ukm_originator = self::certificate(&ephemeral, "originator", 12);
+    let options = DecryptOptions {
+        originator: Some(&ukm_originator),
+        ..DecryptOptions::default()
+    };
+    assert_eq!(
+        with_ukm
+            .decrypt(
+                &DecryptionKey::PrivateKey {
+                    key: &key,
+                    certificate: None,
+                },
+                &options,
+                &mut Counter(0),
+            )
+            .map(|content| content.to_vec()),
+        Ok(b"secret\n".to_vec()),
+        "with user keying material"
+    );
     assert_eq!(
         decrypt(Some(&certificate)),
         Err(Error::KeyUnwrap),

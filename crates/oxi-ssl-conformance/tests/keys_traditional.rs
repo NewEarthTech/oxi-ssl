@@ -323,3 +323,55 @@ fn ec_parameters_match_byte_for_byte() {
         eprintln!("{}: 3 curves byte for byte", oracle.version);
     }
 }
+
+/// The `DEK-Info` header as the oracle reads it: spaces and tabs after the
+/// cipher name are dropped, but not a space after the comma, and an IV
+/// with a digit that is not hex is refused as a bad header, before any
+/// decryption (docs/research/key-formats.md).
+#[test]
+fn dek_info_reads_as_the_oracle_reads_it() {
+    let ec = PrivateKey::from(ec::PrivateKey::from_bytes(Curve::P256, &[7; 32]).expect("scalar"));
+    let cipher = PemCipher::from_name("aes-128-cbc").expect("known");
+    let pem = ec
+        .to_encrypted_traditional_pem_with_iv(cipher, b"secret", &[0x10; 16])
+        .expect("writes");
+    let header = "DEK-Info: AES-128-CBC,10101010101010101010101010101010";
+    assert!(pem.contains(header), "{}", pem.as_str());
+    let read = |dek: &str| {
+        let edited = pem.replace(header, dek);
+        PrivateKey::from_encrypted_traditional_pem(edited.as_bytes(), b"secret")
+            .map(|key| key.public_key())
+    };
+    let mut checked = 0;
+    for dek in [
+        header,
+        "DEK-Info: AES-128-CBC ,10101010101010101010101010101010",
+        "DEK-Info: AES-128-CBC \t ,10101010101010101010101010101010",
+        "DEK-Info:\taes-128-cbc\t,10101010101010101010101010101010",
+    ] {
+        assert_eq!(read(dek), Ok(ec.public_key()), "{dek}");
+        checked += 1;
+    }
+    for (dek, error) in [
+        (
+            "DEK-Info: AES-128-CBC, 10101010101010101010101010101010",
+            Error::InvalidParameters,
+        ),
+        (
+            "DEK-Info: AES-128-CBC,1010101010101010101010101010101g",
+            Error::InvalidParameters,
+        ),
+        (
+            "DEK-Info: AES-128-CBC,x0101010101010101010101010101010",
+            Error::InvalidParameters,
+        ),
+        (
+            "DEK-Info: AES-128 CBC,10101010101010101010101010101010",
+            Error::UnsupportedEncryption,
+        ),
+    ] {
+        assert_eq!(read(dek).err(), Some(error), "{dek}");
+        checked += 1;
+    }
+    assert_eq!(checked, 8);
+}

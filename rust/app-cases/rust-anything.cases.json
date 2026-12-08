@@ -6577,6 +6577,10 @@
       "digest": "42366d7448c5bb3e4354685184aac7b1c0e6951a8de6e68d05e1b02118f1a32f",
       "wild": []
     },
+    "ec-trad-dek-name-spaces": {
+      "digest": "fe77dc2b9ed2d1f36247eef00a53a3664ec8141010a087e270d7651e7398ae66",
+      "wild": []
+    },
     "ec-trad-der": {
       "digest": "e2d62e63ccc498c15b05d4040487ad8747e24ffaf954ddd8a7c8d9db0f291877",
       "wild": []
@@ -23249,6 +23253,10 @@
       "digest": "e86d5983829b710a952cbe7ff0185505dbf5cddd2c7649d2644d714f90def6d8",
       "wild": []
     },
+    "rsa-msblob-trailing": {
+      "digest": "3f5b2527765cfdb7a8c259baf2f78f7aad25c9e89163d4e79eac184232061351",
+      "wild": []
+    },
     "rsa-noout": {
       "digest": "1aef18afbef912b265f4e2be56e587ee3d328b1761d96c143c3a75219c7a17b0",
       "wild": []
@@ -23405,8 +23413,16 @@
       "digest": "7b4c7ab847df3f96412358e341156e4ea3140d6fc8c4ed77e28cd4ef6eb0269b",
       "wild": []
     },
+    "rsa-pvk-salt": {
+      "digest": "8105e1102e02ad130e08909c4859c5f2a5e2c842667c3559764a0d0d8894f080",
+      "wild": []
+    },
     "rsa-pvk-strong": {
       "digest": "ed628bd2dd654fbe194c0f32ed55c90a28a009669aa5bf472642292b88060b98",
+      "wild": []
+    },
+    "rsa-pvk-trailing": {
+      "digest": "b86a1149466317665efe2b3dcdbe51bf6111a827532422a817731fbae4cd87b8",
       "wild": []
     },
     "rsa-pvk-weak": {
