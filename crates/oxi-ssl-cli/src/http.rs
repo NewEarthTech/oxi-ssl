@@ -8,8 +8,11 @@
 //! BER element of at most [`MAX_REQUEST`] bytes, headers are read one line
 //! at a time and dropped, and the whole request must arrive before a
 //! deadline. The client reads lines of at most [`MAX_RESPONSE_LINE`] bytes
-//! and a response of at most [`MAX_RESPONSE`]. Nothing a peer sends makes
-//! memory grow past those bounds.
+//! and a response of at most [`MAX_RESPONSE`]. `verify -crl_download`'s
+//! GET ([`fetch`]) reads a status line and at most [`MAX_ANSWER_HEADERS`]
+//! header lines of at most [`MAX_ANSWER_LINE`] bytes each, and a CRL of
+//! at most the size it is given. Nothing a peer sends makes memory grow
+//! past those bounds.
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -590,6 +593,13 @@ pub fn read_response(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
 /// The most DER `verify -crl_download` takes in a CRL, as
 /// X509_CRL_load_http(3) gives it for both oracles: 32 MiB.
 pub const MAX_CRL: usize = 32 << 20;
+/// The longest status or header line of an answer to [`fetch`]'s GET,
+/// its line end included, as both oracles: they refuse one of 1,024
+/// bytes. The OCSP client reads lines of up to [`MAX_RESPONSE_LINE`].
+pub const MAX_ANSWER_LINE: usize = 1023;
+/// The most header lines an answer to [`fetch`]'s GET may have, as both
+/// oracles: they refuse the 255th. The OCSP client counts none.
+pub const MAX_ANSWER_HEADERS: usize = 254;
 /// How many redirections a CRL download follows, as both oracles: the
 /// fiftieth fails it.
 pub const MAX_REDIRECTS: usize = 49;
@@ -658,7 +668,9 @@ pub enum Answer {
 }
 
 /// Reads one answer to a GET under [`fetch`]'s rules: the DER of a `200`,
-/// or the `Location` of a `301` or `302`.
+/// or the `Location` of a `301` or `302`, after a status line and at most
+/// [`MAX_ANSWER_HEADERS`] header lines of at most [`MAX_ANSWER_LINE`]
+/// bytes each.
 ///
 /// # Errors
 ///
@@ -666,7 +678,7 @@ pub enum Answer {
 /// [`ClientError::Io`] for a failed or timed-out read.
 pub fn read_answer(stream: &mut impl Read, max: usize) -> Result<Answer, ClientError> {
     let mut lines = Lines::new(stream);
-    let Line::Text(status) = lines.line(MAX_RESPONSE_LINE)? else {
+    let Line::Text(status) = lines.line(MAX_ANSWER_LINE)? else {
         return Err(ClientError::Malformed("status line"));
     };
     // Both oracles read the status line up to a CR or NUL in it.
@@ -682,9 +694,12 @@ pub fn read_answer(stream: &mut impl Read, max: usize) -> Result<Answer, ClientE
     }
     let mut length: Option<usize> = None;
     let mut location = None;
-    loop {
-        let line = match lines.line(MAX_RESPONSE_LINE)? {
+    for count in 0.. {
+        let line = match lines.line(MAX_ANSWER_LINE)? {
             Line::Text(line) if line.is_empty() => break,
+            Line::Text(_) if count == MAX_ANSWER_HEADERS => {
+                return Err(ClientError::Malformed("header lines"));
+            }
             Line::Text(line) => line,
             Line::TooLong(_) | Line::End(_) => return Err(ClientError::Malformed("header line")),
         };
@@ -1056,6 +1071,35 @@ mod tests {
         assert_eq!(body(b"Content-Length: 5\r6\r\n"), der);
         assert_eq!(body(b"Content-Length: 6\0junk\r\n"), der);
         assert!(body(b"Content-Length: 5junk\r\n").is_err());
+    }
+
+    /// Both oracles take an answer's status and header lines of 1,023
+    /// bytes, their line ends included, and 254 header lines; they refuse
+    /// a line of 1,024 and the 255th header line.
+    #[test]
+    fn answer_lines_stop_at_the_oracles_limits() {
+        let answer = |status: usize, header: usize, count: usize| {
+            let status = [
+                b"HTTP/1.0 200 ".as_slice(),
+                &vec![b'O'; status - 15],
+                b"\r\n",
+            ]
+            .concat();
+            let header = [b"X: ".as_slice(), &vec![b'a'; header - 5], b"\r\n"].concat();
+            let bytes = [
+                status,
+                header.repeat(count),
+                b"\r\n".to_vec(),
+                ELEMENT.to_vec(),
+            ]
+            .concat();
+            super::read_answer(&mut bytes.as_slice(), 100).is_ok()
+        };
+        assert!(answer(1023, 1023, 1));
+        assert!(!answer(1024, 1023, 1));
+        assert!(!answer(1023, 1024, 1));
+        assert!(answer(20, 20, 254));
+        assert!(!answer(20, 20, 255));
     }
 
     fn received(bytes: &[u8]) -> Received {

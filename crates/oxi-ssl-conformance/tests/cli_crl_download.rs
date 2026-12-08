@@ -78,6 +78,20 @@ const CASES: [(&str, Answer); 13] = [
     ),
 ];
 
+/// Cases whose answer the responder builds from the number in the path,
+/// each answer ending in the CRL that revokes: `statlen-N`, a status line
+/// of N bytes with its line end; `hdrlen-N`, one header line of N bytes;
+/// `hdr-N`, N header lines. Both oracles refuse a line of 1,024 bytes and
+/// a 255th header line.
+const BUILT: [&str; 6] = [
+    "statlen-1023",
+    "statlen-1024",
+    "hdrlen-1023",
+    "hdrlen-1024",
+    "hdr-254",
+    "hdr-255",
+];
+
 /// Leaves whose distribution point names no case of its own: the file
 /// each is written to, and its URI. Both oracles read a URI up to its
 /// first NUL, and send nothing for one that holds a CR or LF.
@@ -366,6 +380,22 @@ fn answer(mut stream: TcpStream, heads: &Heads, port: u16, reply: &impl Fn(&Aske
 /// What the responder answers for `CASES`.
 fn reply_case(chain: &Chain, asked: &Asked<'_>) -> Vec<u8> {
     let (path, port) = (asked.path, asked.port);
+    if let Some((kind, count)) = path.split_once('-')
+        && let Ok(count) = count.parse::<usize>()
+    {
+        let head = match kind {
+            "statlen" => format!("HTTP/1.0 200 {}\r\n", "O".repeat(count - 15)),
+            "hdrlen" => format!("HTTP/1.0 200 OK\r\nX-a: {}\r\n", "b".repeat(count - 7)),
+            "hdr" => format!("HTTP/1.0 200 OK\r\n{}", "X-a: b\r\n".repeat(count)),
+            _ => String::new(),
+        };
+        if !head.is_empty() {
+            let mut out = head.into_bytes();
+            out.extend_from_slice(b"\r\n");
+            out.extend_from_slice(chain.crl(Crl::Revoking).to_der());
+            return out;
+        }
+    }
     let found = CASES
         .iter()
         .find(|(name, _)| *name == path)
@@ -488,7 +518,7 @@ fn downloads_as_the_oracles_do() {
     fs::write(capath.join(hashed(clean.issuer(), "r0")), clean.to_pem()).expect("crl");
     let host = format!("127.0.0.1:{port}");
     let mut leaves = Vec::new();
-    for (case, _) in CASES {
+    for case in CASES.iter().map(|(case, _)| *case).chain(BUILT) {
         leaves.push((case.to_string(), format!("http://{host}/{case}")));
     }
     for (file, uri) in URIS {
