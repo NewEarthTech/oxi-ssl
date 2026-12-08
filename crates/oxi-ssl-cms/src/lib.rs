@@ -62,6 +62,7 @@ pub use enveloped::{
 pub use error::{ContentFailure, Error};
 pub use kek::{AgreementKdf, KeyTransportPadding};
 pub use limits::Limits;
+pub use print::{ITEMS, print_item};
 pub use recipient::{
     KekRecipientInfo, KemRecipientInfo, KeyAgreeRecipientInfo, KeyTransRecipientInfo, Originator,
     PasswordRecipientInfo, RecipientEncryptedKey, RecipientInfo,

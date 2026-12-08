@@ -1,0 +1,4 @@
+pkcs8: Bad format "PVK"; must be one of:  pem der
+pkcs8: Invalid format "PVK" for option -outform
+pkcs8: Use -help for summary.
+[..]

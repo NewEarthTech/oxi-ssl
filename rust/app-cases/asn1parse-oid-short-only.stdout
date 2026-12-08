@@ -1,0 +1,5 @@
+    0:d=0  hl=2 l=  14 cons: SEQUENCE          
+    2:d=1  hl=2 l=   3 prim: OBJECT            :sn
+    7:d=1  hl=2 l=   2 prim: OBJECT            :1.2.3
+   11:d=1  hl=2 l=   3 prim: OBJECT            :commonName
+[..]

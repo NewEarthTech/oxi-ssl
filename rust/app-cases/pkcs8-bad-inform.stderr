@@ -1,0 +1,4 @@
+pkcs8: Bad format "MSBLOB"; must be one of:  pem der
+pkcs8: Invalid format "MSBLOB" for option -inform
+pkcs8: Use -help for summary.
+[..]

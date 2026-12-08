@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ec", "-in", "keys/P-256.pem", "-aes-256-cfb1", "-passout", "pass:x", "-noout"]
+status.code = 0
+fs.sandbox = true

@@ -835,7 +835,7 @@ mod tests {
         let (_, out, _) = run(&["list", "-1", "-digest-commands", "-commands"], b"");
         assert!(
             out.starts_with(
-                "ciphers\ncms\ncrl\ncrl2pkcs7\ndgst\ndhparam\nenc\ngenpkey\nhelp\nkdf\nlist\nmac\nocsp\npkcs12\npkcs7\npkey\npkeyparam\npkeyutl\nrand\nreq\ns_client\ns_server\nsess_id\nsmime\nverify\nversion\nx509\n\nsha1\n"
+                "asn1parse\nciphers\ncms\ncrl\ncrl2pkcs7\ndgst\ndhparam\nec\necparam\nenc\ngenpkey\ngenrsa\nhelp\nkdf\nlist\nmac\nocsp\npasswd\npkcs12\npkcs7\npkcs8\npkey\npkeyparam\npkeyutl\nprime\nrand\nrehash\nreq\nrsa\ns_client\ns_server\nsess_id\nsmime\nverify\nversion\nx509\n\nsha1\n"
             ),
             "{out}"
         );

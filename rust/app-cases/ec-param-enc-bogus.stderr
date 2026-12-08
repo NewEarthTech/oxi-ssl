@@ -1,0 +1,5 @@
+ec: Value must be one of:
+	named_curve
+	explicit
+ec: Use -help for summary.
+[..]

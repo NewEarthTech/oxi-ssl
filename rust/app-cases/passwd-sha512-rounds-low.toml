@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["passwd", "-6", "-salt", "rounds=10$roundstoolow", "the minimum number is still observed"]
+status.code = 0
+fs.sandbox = true
