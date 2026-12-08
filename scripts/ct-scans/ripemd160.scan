@@ -1,7 +1,8 @@
 # The RIPEMD-160 compression function, which HMAC-RIPEMD-160 feeds keys:
-# it must not branch on or index by its chaining value or its block. The
-# word order tables are indexed by the step number only.
+# it must not branch on or index by its chaining value (#0) or its blocks
+# (#1, whose count #2 is public). The word order tables are indexed by the
+# step number only, a constant in each written-out step.
 package oxi-ssl-hash
 scope oxi-ssl-hash/src/ripemd160.rs
 strict-calls
-root 9ripemd1608compress:h,block
+root 12oxi_ssl_hash9ripemd1608compress:#0,#1

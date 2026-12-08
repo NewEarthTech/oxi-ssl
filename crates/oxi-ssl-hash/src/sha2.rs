@@ -185,15 +185,18 @@ impl State256 {
     fn update(&mut self, data: &[u8]) {
         self.bits = self.bits.wrapping_add((data.len() as u64).wrapping_mul(8));
         let h = &mut self.h;
-        self.buffer.update(data, |block| compress256(h, block));
+        self.buffer.update(data, |blocks| {
+            blocks.iter().for_each(|block| compress256(h, block))
+        });
     }
 
     /// Pads the message, writes the first `out.len()` bytes of the chaining
     /// value (at most 32), and starts over from `iv`.
     fn finish(&mut self, out: &mut [u8], iv: [u32; 8]) {
         let h = &mut self.h;
-        self.buffer
-            .finish(&self.bits.to_be_bytes(), |block| compress256(h, block));
+        self.buffer.finish(&self.bits.to_be_bytes(), |blocks| {
+            blocks.iter().for_each(|block| compress256(h, block));
+        });
         write_words(&self.h[..], out, |[word]: [u32; 1]| word.to_be_bytes());
         *self.h = iv.map(|word| [word]);
         self.bits = 0;
@@ -237,15 +240,18 @@ impl State512 {
     fn update(&mut self, data: &[u8]) {
         self.bits = self.bits.wrapping_add((data.len() as u128) * 8);
         let h = &mut self.h;
-        self.buffer.update(data, |block| compress512(h, block));
+        self.buffer.update(data, |blocks| {
+            blocks.iter().for_each(|block| compress512(h, block))
+        });
     }
 
     /// Pads the message, writes the first `out.len()` bytes of the chaining
     /// value (at most 64), and starts over from `iv`.
     fn finish(&mut self, out: &mut [u8], iv: [u64; 8]) {
         let h = &mut self.h;
-        self.buffer
-            .finish(&self.bits.to_be_bytes(), |block| compress512(h, block));
+        self.buffer.finish(&self.bits.to_be_bytes(), |blocks| {
+            blocks.iter().for_each(|block| compress512(h, block));
+        });
         write_words(&self.h[..], out, u64::to_be_bytes);
         *self.h = iv;
         self.bits = 0;

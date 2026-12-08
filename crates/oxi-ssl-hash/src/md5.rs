@@ -83,7 +83,11 @@ impl Digest for Md5 {
         self.bits = self.bits.wrapping_add((data.len() as u64).wrapping_mul(8));
         let h = &mut self.h;
         let buffer = &mut self.buffer;
-        wiping_stack::<STACK_WORDS, _>(|| buffer.update(data, |block| compress(h, block)));
+        wiping_stack::<STACK_WORDS, _>(|| {
+            buffer.update(data, |blocks| {
+                blocks.iter().for_each(|block| compress(h, block))
+            });
+        });
     }
 
     /// RFC 1321 sections 3.1, 3.2, and 3.5: the padding of SHA-1 with the
@@ -92,7 +96,9 @@ impl Digest for Md5 {
         let h = &mut self.h;
         let (buffer, bits) = (&mut self.buffer, self.bits);
         wiping_stack::<STACK_WORDS, _>(|| {
-            buffer.finish(&bits.to_le_bytes(), |block| compress(h, block));
+            buffer.finish(&bits.to_le_bytes(), |blocks| {
+                blocks.iter().for_each(|block| compress(h, block));
+            });
         });
         write_words(&self.h[..], out, u32::to_le_bytes);
         *self.h = IV;

@@ -2,7 +2,9 @@
 # crate runs its secrets through: SHA-256 (compress256, the one lane of the
 # multi-lane compression in sha256.rs), SHA-512, SHA-1, and Keccak-f[1600],
 # which SHA-3, SHAKE, KMAC and the Keccak digests run. Each takes its
-# chaining value and its block, or the Keccak state, as named parameters.
+# chaining value and its block, or the Keccak state, as named parameters,
+# except SHA-1's, which takes its chaining value (#0) and the address of
+# its blocks (#1), whose count (#2) is public.
 # Other crates call keccak_f1600 out of their own modules (ML-KEM, ML-DSA
 # and SLH-DSA), so this scan is what covers those calls. The multi-lane
 # instances of sha256::compress are SLH-DSA's, in oxi-ssl-pkey's IR.
@@ -14,5 +16,5 @@ scope oxi-ssl-hash/src/keccak.rs
 strict-calls
 root 12oxi_ssl_hash4sha211compress256:h,block
 root 12oxi_ssl_hash4sha211compress512:h,block
-root 4sha18compress:h,block
+root 12oxi_ssl_hash4sha18compress:#0,#1
 root 6keccak12keccak_f1600:state
