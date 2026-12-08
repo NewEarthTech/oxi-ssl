@@ -236,30 +236,55 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
     }
 
     /// `k * self` with signed 5-bit windows: five doublings and one addition
-    /// per digit, whatever its value, over a table of `1..=16` times `self`.
-    /// Each lookup reads all 16 entries, and a negative digit negates the
-    /// entry by a select. The digits, the accumulator, and the selected
-    /// entry are wiped before it returns; the caller wipes the product. The
-    /// table holds multiples of `self`, which is public wherever this is used.
+    /// per digit, whatever its value, over a table of `1..=16` times `self`,
+    /// in Jacobian coordinates. Each lookup reads all 16 entries, and a
+    /// negative digit negates the entry by a select. The Jacobian addition
+    /// is not complete, and each case it gets wrong is kept out:
+    /// - a zero digit adds the identity, and a select keeps the accumulator;
+    /// - while every digit read is zero, the accumulator is the identity,
+    ///   and a select takes the entry;
+    /// - the accumulator is plus or minus the entry: before the last digit,
+    ///   the accumulator is `32 a self` for the value `a` of the digits read
+    ///   so far, with `0 < 32 a < n - 16`, and the entry is `d self` with
+    ///   `0 < |d| <= 16`, so `32 a = ±d mod n` cannot hold. The last digit
+    ///   is added by the complete projective formulas, which take that case
+    ///   (it comes up for `k` below 33 and above `n - 33`).
+    ///
+    /// The digits, the accumulator, and the selected entry are wiped before
+    /// it returns; the caller wipes the product. The table holds multiples
+    /// of `self`, which is public wherever this is used and not the identity.
     pub(crate) fn mul(&self, k: &SecretScalar<C, N>) -> Self {
-        let table = self.window_table();
+        let table = Jacobian::window_table(self);
         let mut digits = [0i8; MAX_DIGITS];
         let digits = &mut digits[..digit_count::<C, N>()];
         signed_digits(k, digits);
-        let mut acc = Self::IDENTITY;
-        let mut entry = Self::IDENTITY;
-        for (i, &digit) in digits.iter().enumerate().rev() {
-            Self::select(&table, digit, &mut entry);
-            if i + 1 == digits.len() {
-                acc = entry;
-                continue;
+        let top = digits.len() - 1;
+        let mut acc = Jacobian::IDENTITY;
+        let mut entry = Jacobian::IDENTITY;
+        Jacobian::select(&table, digits[top], &mut acc);
+        let mut at_identity = digits[top].ct_eq(&0);
+        for &digit in digits[1..top].iter().rev() {
+            for _ in 0..WINDOW {
+                acc.double();
             }
-            acc = acc.double_times(WINDOW).add(&entry);
+            Jacobian::select(&table, digit, &mut entry);
+            let zero = digit.ct_eq(&0);
+            let mut sum = acc.add(&entry);
+            sum.conditional_assign(&entry, at_identity);
+            acc.conditional_assign(&sum, !zero);
+            at_identity &= zero;
+            sum.zeroize();
         }
-        let product = acc;
+        for _ in 0..WINDOW {
+            acc.double();
+        }
+        Jacobian::select(&table, digits[0], &mut entry);
+        let mut last = [acc.to_projective(), entry.to_projective()];
+        let product = last[0].add(&last[1]);
         digits.zeroize();
         acc.zeroize();
         entry.zeroize();
+        last.zeroize();
         product
     }
 
@@ -305,28 +330,30 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
     /// of doublings with an addition at each nonzero digit of the width-5
     /// NAFs of `a` and `b`, which are odd and below 16 in size (the
     /// interleaved method of Hankerson, Menezes, and Vanstone, "Guide to
-    /// Elliptic Curve Cryptography", 2004, section 3.3). The odd multiples of
-    /// `G` come from the first row of [`Params::BASE`]. Only ECDSA
-    /// verification calls this; nothing it sees is secret.
+    /// Elliptic Curve Cryptography", 2004, section 3.3), in Jacobian
+    /// coordinates. The odd multiples of `G` come from the first row of
+    /// [`Params::BASE`], affine. Only ECDSA verification calls this; nothing
+    /// it sees is secret, so the cases the Jacobian formulas get wrong are
+    /// branched around.
     pub(crate) fn mul_base_add_public(a: &Scalar<C, N>, q: &Self, b: &Scalar<C, N>) -> Self {
         let mut naf_a = [0i8; MAX_NAF];
         let mut naf_b = [0i8; MAX_NAF];
         let len = width5_naf(a.canonical(), &mut naf_a).max(width5_naf(b.canonical(), &mut naf_b));
-        let mut odd = [*q; 8];
-        let twice = q.double();
+        let first = Jacobian::from_projective(q);
+        let mut twice = first.clone();
+        twice.double();
+        let mut odd = [Jacobian::IDENTITY; 8];
+        odd[0] = first;
         for i in 1..odd.len() {
-            odd[i] = odd[i - 1].add(&twice);
+            odd[i] = odd[i - 1].add_public(&twice);
         }
         let base = &C::BASE[0];
-        let mut acc = Self::IDENTITY;
-        let mut pending = 0;
+        let mut acc = Jacobian::IDENTITY;
+        let mut started = false;
         for (&digit_a, &digit_b) in naf_a[..len].iter().zip(&naf_b[..len]).rev() {
-            pending += 1;
-            if digit_a == 0 && digit_b == 0 {
-                continue;
+            if started {
+                acc.double();
             }
-            acc = acc.double_times(pending);
-            pending = 0;
             if digit_a != 0 {
                 let [x, y] = base[usize::from(digit_a.unsigned_abs()) - 1];
                 let mut entry = Affine {
@@ -336,42 +363,19 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
                 if digit_a < 0 {
                     entry.y = entry.y.neg();
                 }
-                acc = acc.add_affine(&entry);
+                acc = acc.add_affine_public(&entry);
+                started = true;
             }
             if digit_b != 0 {
-                let mut entry = odd[usize::from(digit_b.unsigned_abs()) / 2];
+                let mut entry = odd[usize::from(digit_b.unsigned_abs()) / 2].clone();
                 if digit_b < 0 {
                     entry.y = entry.y.neg();
                 }
-                acc = acc.add(&entry);
+                acc = acc.add_public(&entry);
+                started = true;
             }
         }
-        acc.double_times(pending)
-    }
-
-    /// `[1, 2, ..., 16] * self`, each even multiple by a doubling.
-    fn window_table(&self) -> [Self; 16] {
-        let mut table = [*self; 16];
-        for i in 1..table.len() {
-            table[i] = if i % 2 == 1 {
-                table[i / 2].double()
-            } else {
-                table[i - 1].add(self)
-            };
-        }
-        table
-    }
-
-    /// Sets `out` to `digit * self` from `table`, reading every entry: the
-    /// identity for a zero digit, and the entry negated for a negative one.
-    fn select(table: &[Self; 16], digit: i8, out: &mut Self) {
-        let (negative, magnitude) = sign_and_magnitude(digit);
-        *out = Self::IDENTITY;
-        for (entry, position) in table.iter().zip(1u8..) {
-            out.conditional_assign(entry, position.ct_eq(&magnitude));
-        }
-        let negated = out.y.neg();
-        out.y.conditional_assign(&negated, negative);
+        acc.to_projective()
     }
 
     /// Whether the affine x-coordinate is `x`: `X = x Z` with `Z` nonzero.
@@ -421,9 +425,12 @@ impl<C: Params<N>, const N: usize> ConditionallySelectable for Projective<C, N> 
 }
 
 /// A point `(X : Y : Z)` in Jacobian coordinates, standing for the affine
-/// point `(X/Z^2, Y/Z^3)`, or the identity when `Z = 0`. Only runs of
-/// doublings use it (Hankerson, Menezes, and Vanstone, "Guide to Elliptic
-/// Curve Cryptography", 2004, section 3.2.2).
+/// point `(X/Z^2, Y/Z^3)`, or the identity when `Z = 0` (Hankerson, Menezes,
+/// and Vanstone, "Guide to Elliptic Curve Cryptography", 2004, section
+/// 3.2.2). Runs of doublings, the windowed multiplication, and verification
+/// use it. Its addition is not complete: each caller shows why the cases it
+/// gets wrong cannot reach it, or branches around them on public data.
+#[derive(Clone)]
 struct Jacobian<C: Params<N>, const N: usize> {
     x: Fe<C, N>,
     y: Fe<C, N>,
@@ -431,6 +438,153 @@ struct Jacobian<C: Params<N>, const N: usize> {
 }
 
 impl<C: Params<N>, const N: usize> Jacobian<C, N> {
+    /// `(1 : 1 : 0)`, the identity as [`Jacobian::from_projective`] makes
+    /// it, which doubling keeps.
+    const IDENTITY: Self = Self {
+        x: Fe::<C, N>::ONE,
+        y: Fe::<C, N>::ONE,
+        z: Fe::<C, N>::ZERO,
+    };
+
+    /// `[1, 2, ..., 16] * p`, each even multiple by a doubling and each odd
+    /// one by adding `p` to `i p` with `2 <= i <= 15`, which for `p` other
+    /// than the identity is neither `p`, `-p`, nor the identity. `p` is
+    /// public wherever this is used.
+    fn window_table(p: &Projective<C, N>) -> [Self; 16] {
+        let first = Self::from_projective(p);
+        let mut table = [Self::IDENTITY; 16];
+        table[0] = first.clone();
+        for i in 1..table.len() {
+            table[i] = if i % 2 == 1 {
+                let mut doubled = table[i / 2].clone();
+                doubled.double();
+                doubled
+            } else {
+                table[i - 1].add(&first)
+            };
+        }
+        table
+    }
+
+    /// Sets `out` to `digit` times the point of `table`, reading every
+    /// entry: the identity for a zero digit, and the entry negated for a
+    /// negative one.
+    fn select(table: &[Self; 16], digit: i8, out: &mut Self) {
+        let (negative, magnitude) = sign_and_magnitude(digit);
+        *out = Self::IDENTITY;
+        for (entry, position) in table.iter().zip(1u8..) {
+            out.conditional_assign(entry, position.ct_eq(&magnitude));
+        }
+        let negated = out.y.neg();
+        out.y.conditional_assign(&negated, negative);
+    }
+
+    fn conditional_assign(&mut self, other: &Self, choice: Choice) {
+        self.x.conditional_assign(&other.x, choice);
+        self.y.conditional_assign(&other.y, choice);
+        self.z.conditional_assign(&other.z, choice);
+    }
+
+    /// `self + rhs` by the addition of Cohen, Miyaji, and Ono ("Efficient
+    /// elliptic curve exponentiation using mixed coordinates", ASIACRYPT
+    /// 1998), twelve multiplications and four squarings. Wrong when either
+    /// point is the identity or the two are equal or opposite. Wipes its
+    /// temporaries.
+    fn add(&self, rhs: &Self) -> Self {
+        let mut z1z1 = self.z.square();
+        let mut z2z2 = rhs.z.square();
+        let mut u1 = self.x.mul(&z2z2);
+        let mut u2 = rhs.x.mul(&z1z1);
+        let mut s1 = self.y.mul(&rhs.z).mul(&z2z2);
+        let mut s2 = rhs.y.mul(&self.z).mul(&z1z1);
+        let mut z = self.z.mul(&rhs.z);
+        let sum = Self::combine(&u1, &u2, &s1, &s2, &z);
+        for t in [
+            &mut z1z1, &mut z2z2, &mut u1, &mut u2, &mut s1, &mut s2, &mut z,
+        ] {
+            t.zeroize();
+        }
+        sum
+    }
+
+    /// The sum of the two points that `U1 = X1 Z2^2`, `U2 = X2 Z1^2`,
+    /// `S1 = Y1 Z2^3`, `S2 = Y2 Z1^3`, and `Z1 Z2` come from: with
+    /// `H = U2 - U1` and `r = S2 - S1`, `X3 = r^2 - H^3 - 2 U1 H^2`,
+    /// `Y3 = r (U1 H^2 - X3) - S1 H^3`, and `Z3 = Z1 Z2 H`. Wipes its
+    /// temporaries.
+    fn combine(u1: &Fe<C, N>, u2: &Fe<C, N>, s1: &Fe<C, N>, s2: &Fe<C, N>, z: &Fe<C, N>) -> Self {
+        let mut h = u2.sub(u1);
+        let mut r = s2.sub(s1);
+        let mut hh = h.square();
+        let mut hhh = hh.mul(&h);
+        let mut v = u1.mul(&hh);
+        let x = r.square().sub(&hhh).sub(&v.double());
+        let y = r.mul(&v.sub(&x)).sub(&s1.mul(&hhh));
+        let sum = Self { x, y, z: z.mul(&h) };
+        for t in [&mut h, &mut r, &mut hh, &mut hhh, &mut v] {
+            t.zeroize();
+        }
+        sum
+    }
+
+    /// `self + rhs` for public points, in variable time: the identity on
+    /// either side returns the other, and equal or opposite points, which
+    /// make `H` zero, double or give the identity.
+    fn add_public(&self, rhs: &Self) -> Self {
+        if bool::from(self.z.is_zero()) {
+            return rhs.clone();
+        }
+        if bool::from(rhs.z.is_zero()) {
+            return self.clone();
+        }
+        let z1z1 = self.z.square();
+        let z2z2 = rhs.z.square();
+        let u1 = self.x.mul(&z2z2);
+        let u2 = rhs.x.mul(&z1z1);
+        let s1 = self.y.mul(&rhs.z).mul(&z2z2);
+        let s2 = rhs.y.mul(&self.z).mul(&z1z1);
+        self.sum_public(&u1, &u2, &s1, &s2, &self.z.mul(&rhs.z))
+    }
+
+    /// `self + rhs` for public points, `rhs` affine, in variable time, as
+    /// [`Jacobian::add_public`]: with `Z2 = 1`, `U1 = X1` and `S1 = Y1`,
+    /// eight multiplications and three squarings.
+    fn add_affine_public(&self, rhs: &Affine<C, N>) -> Self {
+        if bool::from(self.z.is_zero()) {
+            return Self {
+                x: rhs.x,
+                y: rhs.y,
+                z: Fe::<C, N>::ONE,
+            };
+        }
+        let z1z1 = self.z.square();
+        let u2 = rhs.x.mul(&z1z1);
+        let s2 = rhs.y.mul(&self.z).mul(&z1z1);
+        self.sum_public(&self.x, &u2, &self.y, &s2, &self.z)
+    }
+
+    /// [`Jacobian::combine`] for public points, with the case `H = 0`
+    /// branched out: `self` doubled when `r` is zero too, the identity
+    /// otherwise.
+    fn sum_public(
+        &self,
+        u1: &Fe<C, N>,
+        u2: &Fe<C, N>,
+        s1: &Fe<C, N>,
+        s2: &Fe<C, N>,
+        z: &Fe<C, N>,
+    ) -> Self {
+        if bool::from(u2.sub(u1).is_zero()) {
+            if bool::from(s2.sub(s1).is_zero()) {
+                let mut doubled = self.clone();
+                doubled.double();
+                return doubled;
+            }
+            return Self::IDENTITY;
+        }
+        Self::combine(u1, u2, s1, s2, z)
+    }
+
     /// `(X Z : Y Z^2 : Z)`, which stands for the same point. The identity,
     /// `(0 : Y : 0)` in projective coordinates, would map to `(0 : 0 : 0)`,
     /// which is no point; it becomes `(1 : 1 : 0)` by select instead, a
@@ -475,10 +629,10 @@ impl<C: Params<N>, const N: usize> Jacobian<C, N> {
         let mut m = t0.mul(&t1);
         m = m.double().add(&m);
         let mut yy = self.y.square();
-        let mut s = self.x.mul(&yy).double().double();
+        let mut s = self.x.mul(&yy).mul_pow2(2);
         t0 = s.double();
         let mut x3 = m.square().sub(&t0);
-        let mut eight_y4 = yy.square().double().double().double();
+        let mut eight_y4 = yy.square().mul_pow2(3);
         self.z = self.y.mul(&self.z).double();
         t1 = s.sub(&x3);
         self.y = m.mul(&t1).sub(&eight_y4);

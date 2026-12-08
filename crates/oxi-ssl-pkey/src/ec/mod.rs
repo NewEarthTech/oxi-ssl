@@ -96,6 +96,7 @@ mod curves;
 mod der;
 mod ecdsa;
 mod keys;
+mod p256;
 mod point;
 mod residue;
 mod rfc6979;
