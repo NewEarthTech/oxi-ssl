@@ -559,6 +559,26 @@ fn has_extension(name: &[u8]) -> bool {
         })
 }
 
+/// A link's name as read: its hash, whether it names a CRL, and its number.
+type LinkRead = (u32, bool, u16);
+
+/// The new and old hashes of the subject or issuer of a file's one
+/// certificate or CRL.
+type ObjectHashes = (u32, u32);
+
+/// What `rehash` reads of one entry of a folder, for the fuzz target: the
+/// hash, whether it is a CRL's, and the number a link named `name` gives,
+/// and the new and old hashes of the subject or issuer of the one
+/// certificate or CRL a file holding `text` holds.
+pub fn read_entry(name: &[u8], text: &[u8]) -> (Option<LinkRead>, Option<ObjectHashes>) {
+    let link = link_name(name).map(|(hash, kind, number)| (hash, kind == Kind::Crl, number));
+    let object = match read_object(text) {
+        Read::One((_, subject, _)) => Some((subject_hash(&subject), old_name_hash(&subject))),
+        Read::NotOne | Read::Broken => None,
+    };
+    (link, object)
+}
+
 /// The hash, kind, and number a link's name gives: eight hex digits in any
 /// case, a dot, `r` or `R` for a CRL, then what C's `strtoul` reads whole
 /// in base 10, empty included, kept as 16 bits.

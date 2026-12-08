@@ -286,6 +286,17 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     Ok(if ok { 0 } else { 1 })
 }
 
+/// The lines `asn1parse -inform DER -i -oid FILE` prints for `data`, where
+/// `oids` is the file's text: the `-oid` reader and the names it adds, for
+/// the fuzz target.
+pub fn print_with_oids(oids: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut names = OidTable::default();
+    names.load(oids);
+    let mut lines = Vec::new();
+    ber::print(data, true, Dump::Off, &names, &mut lines);
+    lines
+}
+
 /// The data `-genstr` and `-genconf` describe.
 fn generate(request: &Request<'_>, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, u8> {
     let config = match request.genconf {
