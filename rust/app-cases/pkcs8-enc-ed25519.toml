@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs8", "-in", "keys/ED25519.enc.pem", "-passin", "pass:secret", "-outform", "DER", "-out", "key.der"]
+status.code = 0
+fs.sandbox = true

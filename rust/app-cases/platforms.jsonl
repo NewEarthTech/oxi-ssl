@@ -83,3 +83,59 @@
 {"name": "req-dev-zero-config", "only": "unix", "why": "it reads /dev/zero"}
 {"name": "req-prompt-crlf", "only": "unix", "why": "Windows reads stdin as text, where CRLF ends a line as LF does"}
 {"name": "pkey-passin-file-dev-zero", "only": "unix", "why": "the passphrase file is /dev/zero, which Windows does not have"}
+{"name": "rsa-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "rsa-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "ec-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "ecparam-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "ecparam-genkey-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "ecparam-genkey-noout-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "ecparam-genkey-der-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "ecparam-writerand", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkcs8-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkcs8-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkcs8-v2prf-with-v1", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-iter-0", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-iter-minus1", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-iter-x", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-iter-2147483648", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-iter-1", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-saltlen-0", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-saltlen-minus1", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-saltlen-x", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-saltlen-1", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-n-bad", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-n-3", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-r-0", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-p-0", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-n-huge", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-n-without", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-r-bad", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-params-alone", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-topk8-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-topk8-v1-3des-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-noiter-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-default-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-quiet-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-3-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-f4-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-upper-f4-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-traditional-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-cipher-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-2", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-3", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-1", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-0", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-bits-small", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-passout-no-cipher", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "genrsa-rand-missing", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-writerand", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-provider-default", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-provider-base", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-provider-path", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-propquery-empty", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-propquery-fips", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-provparam", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-provparam-bad", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkey-traditional-cipher-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}

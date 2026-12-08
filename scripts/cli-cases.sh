@@ -680,7 +680,164 @@ PEM
   unhex 3046022100fa235e8a5670ec410c0c6535102bce92c5d90e3cb3dc32bef5654cf93c70d239022100d8bacf9640c6948db2457124af6e4a1fe7dc3d611376579c13e469109a951b44 P-256.sig
   head -n 3 ML-DSA-44.pem >truncated.pem
   printf 'not a key\n' >garbage.pem
+  key_command_fixtures
   cd - >/dev/null
+}
+
+# key_command_fixtures: the files the pkcs8, rsa, ec, ecparam, and pkeyparam
+# cases read, made in the current folder (keys/) from its keys.
+# - <key>.trad.<cipher>.pem: P-256's SEC 1 key and RSA's PKCS#1 key under
+#   the traditional PEM encryption (Proc-Type and DEK-Info) with the
+#   passphrase `secret` and the IV 10 11 12 ..., built with the oracle's enc:
+#   the key is EVP_BytesToKey over MD5 with the IV's first 8 bytes as salt.
+# - P-256.trad.badpad.pem, .pad1.pem, .short.pem, .badiv.pem, .bogus.pem,
+#   .noproc.pem, .lower.pem, .plain.pem: AES-128-CBC files with one defect
+#   each: padding that does not check, a valid 1-byte padding after bytes
+#   the key does not hold, a ciphertext that is not whole blocks, an IV of
+#   the wrong length, a cipher the oracle does not know, a DEK-Info with no
+#   Proc-Type, the IV in lowercase hex, and a Proc-Type that is not ENCRYPTED.
+# - <curve>.params.pem and P-256.params.der: named-curve EC parameters, and
+#   P-256.explicit.pem, P-256.explicit-noseed.pem and secp256k1.params.pem:
+#   parameters oxi-ssl does not take (ADR 0012).
+# - RSA.msblob, RSA.pub.msblob, RSA.pvk: the RSA key in Microsoft's
+#   PRIVATEKEYBLOB and PUBLICKEYBLOB, and as an unencrypted PVK file.
+# - P-256.p8-3des.pem, RSA.p8-2des.pem, P-256.p8-scrypt.pem,
+#   ED25519.p8-sha512.pem, P-256.p8-md5des.pem: encrypted PKCS#8 under
+#   PBE-SHA1-3DES, PBE-SHA1-2DES (1,000 iterations), scrypt (N 1024),
+#   PBES2 with ARIA-192-CBC, HMAC-SHA-512 and an 8-byte salt, and the legacy
+#   provider's PBE-MD5-DES, each under `secret`, kept as made once.
+key_command_fixtures() {
+  local cipher iv key set
+  for cipher in aes-128-cbc aes-192-cbc aes-256-cbc aes-128-ctr aes-192-ofb aes-256-cfb \
+    aes-128-cfb8 aes-256-cfb1 aria-128-cbc aria-192-ctr aria-256-ofb aria-128-cfb \
+    aria-192-cfb8 aria-256-cfb1 camellia-128-cbc camellia-192-ctr camellia-256-ofb \
+    camellia-128-cfb camellia-192-cfb8 camellia-256-cfb1 des-ede3-cbc des-ede3-cfb \
+    des-ede3-ofb des-ede3-cfb8 des-ede3-cfb1 des-ede-cbc des-ede-cfb des-ede-ofb chacha20; do
+    trad_encrypt P-256.sec1.der EC "$cipher" "P-256.trad.$cipher.pem"
+  done
+  for cipher in aes-256-cbc des-ede3-cbc; do
+    trad_encrypt RSA.trad.der RSA "$cipher" "RSA.trad.$cipher.pem"
+  done
+  # The defects: each file is AES-128-CBC under `secret` with the IV 10 11 ...
+  iv=$(hexseq 16 16 | tr a-f A-F)
+  key=$("$oracle" enc -aes-128-cbc -P -md md5 -S "${iv:0:16}" -pass pass:secret 2>/dev/null |
+    sed -n 's/^key=//p')
+  { cat P-256.sec1.der; printf '\021\021\021\021\021\021\021'; } |
+    "$oracle" enc -aes-128-cbc -nopad -K "$key" -iv "$iv" -out trad.bin
+  trad_pem EC "AES-128-CBC,$iv" trad.bin P-256.trad.badpad.pem
+  { cat P-256.sec1.der; printf '\000\000\000\000\000\000\001'; } |
+    "$oracle" enc -aes-128-cbc -nopad -K "$key" -iv "$iv" -out trad.bin
+  trad_pem EC "AES-128-CBC,$iv" trad.bin P-256.trad.pad1.pem
+  "$oracle" enc -aes-128-cbc -K "$key" -iv "$iv" -in P-256.sec1.der -out trad.bin
+  head -c 120 trad.bin >trad.short
+  trad_pem EC "AES-128-CBC,$iv" trad.short P-256.trad.short.pem
+  trad_pem EC "AES-128-CBC,${iv:0:30}" trad.bin P-256.trad.badiv.pem
+  trad_pem EC "BOGUS-128-CBC,$iv" trad.bin P-256.trad.bogus.pem
+  trad_pem EC "AES-128-CBC,$(printf %s "$iv" | tr A-F a-f)" trad.bin P-256.trad.lower.pem
+  { printf -- '-----BEGIN EC PRIVATE KEY-----\nDEK-Info: AES-128-CBC,%s\n\n' "$iv"
+    "$oracle" base64 -in trad.bin
+    printf -- '-----END EC PRIVATE KEY-----\n'; } >P-256.trad.noproc.pem
+  { printf -- '-----BEGIN EC PRIVATE KEY-----\nProc-Type: 4,MIC-ONLY\nDEK-Info: AES-128-CBC,%s\n\n' "$iv"
+    "$oracle" base64 -in trad.bin
+    printf -- '-----END EC PRIVATE KEY-----\n'; } >P-256.trad.plain.pem
+  rm -f trad.bin trad.short
+  for set in P-256 P-384 P-521; do
+    "$oracle" ecparam -name "$set" -out "$set.params.pem"
+  done
+  "$oracle" ecparam -name P-256 -outform DER -out P-256.params.der
+  "$oracle" ecparam -name P-256 -param_enc explicit -out P-256.explicit.pem
+  "$oracle" ecparam -name P-256 -param_enc explicit -no_seed -out P-256.explicit-noseed.pem
+  "$oracle" ecparam -name secp256k1 -out secp256k1.params.pem
+  "$oracle" rsa -in RSA.pem -outform MSBLOB -out RSA.msblob 2>/dev/null
+  "$oracle" rsa -in RSA.pem -pubout -outform MSBLOB -out RSA.pub.msblob 2>/dev/null
+  "$oracle" rsa -in RSA.pem -outform PVK -pvk-none -out RSA.pvk 2>/dev/null
+  cat >P-256.p8-3des.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIGxMBwGCiqGSIb3DQEMAQMwDgQIlgGlKNSnzCUCAggABIGQvkH15B0UeFg0Db5w
+QaXZYDgUok1dsg7Dn2pmp0mQFYae+oca/I/UmcJiDXTYxfAkgBmn5LbVibumGB5C
+uuS0adrc97EOy87i3autGdJqmIcI3azXs8fhQMpYHj7VAVLz8TaMPmu6K4uUicWZ
+9oBMpO7aJGWpGN6+wVlB9t4xUfb9huCiWWcO6tHpncRZHIT4
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+  cat >RSA.p8-2des.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIIE6jAcBgoqhkiG9w0BDAEEMA4ECD6R6jbQVg9OAgID6ASCBMi8dPEcJOtaBoOt
+vOZqv3bhAFx/0FhKOicH65H8AhBZW3ALRVN3cq0aeyZtC+pIrRrpine4+crhB2u/
+vb43HV9bMTGj+Kcr+RI6IWqs0P/IyQyD6Jzro1X47kkXq2w0FxIFN6fq9I2dZzo/
+uPwezIxZMOZZ0dHlkevxXHQ6tsWGKmDKvIPgyM/jpxn9FJbmH1OkjEG/McLD7pcb
+xw+UiGI1aEWimQLg6SqFeeAyKsGZlG3jOlXtbCLo3dcvgiEZgJ/QSjet20nKmAIc
+U4QUt6R563bbUHYTk7lBpWPoGpKLPT8tL/mTG/0A7U9Hx0dLL2c5rua5dABmxFfG
+FYahwJH1ihfCmT6jF7NFZGp5GU1r9wAIY4etrcRxTGaJuFbOvEiENdKv55y8E53r
+FsYbgH4b1YDxnYpRfpgOgAezo00prrZ5jNPwaPrBi5xruu/KJMfcVerpct9m9bX6
+Nd8vN27c6ckVWOeqQPle8vVd5Sd5x89gIdsDxunzWp1+o0rcXrJ9VlLNQsO+FZO7
+RSCdwkI/ewHSabnC+8Ndjh+Ddtv/z4NJw5w2O2pSUINVlqMHO9g3pE6VHZCu4Qpj
+sQ7vh65/Ysa4YfcsoPsBiZZetHTolqYxelJ+qZvExGqeAe+4dww1Xuo7BYRBdaL3
+UGImgC+YMPsS1MDhY4I73XnZ8z/54iByV6WgpH1yRo9eErp2r/r3LliHyhD5/cwj
+eD2LfFNo4naWMHkvpV9DsfXueDlhr4DcZgahx4NgxBh+x+Ru7ByWtwQkon2pFJgm
+qsL5QPMPbVrvBr9dWQ2xWG9g5Z3kD3UECvWRKPNWptHPQZ3CrvyeRp0Qo9HIj4EF
+f6V+Go70zTUnmeXcHUMXqaN2gGNt0fuGrwh3nQtje1iw6X6RoBp2XtR+dgOyqnTa
+FkTZwP3DfsPaYv9mlKax2BUD7vplSEHp9HY/1iOYph2lXvnnL75DVmsSv5sqW/wx
+yQ2PM2gSYa4tQ7yRIMs9QBz3O7ltNW1Vnkd90kUAznJ9Mdj5HH30VC+DXEGPifzD
+wEmun085NYCVvu8QtXQK4HcqCff+N6w5FqYyUYDLNjAKqFOSFQeeXyY7Lv9UvXh0
+BF6Dn0NG4sjcq2bQ3ddfT6fYoRR6NMxdI9VQ0jFJCH+r8Lsy66JnzVovTQpZ0Q7b
+XdBSHPDlTufbQ2PIQLMo4+L0VAyv1lDrDHV6uhz4uIsomZGOXmK0OoGpm6aKUgmy
+yRkMtBHAO8DBY/FjktQlKgcBVWkUQbJNuu8kRYmCrq5Cs38uMA4F4wna6MsiABGg
+vShHf0GgJa7z9HKYCspK0ZAf5OKdAfDg7glh1uIBW9P7RVfbtjQvDlcS/ghw+D+w
+XWHvW0+uR2Bq1s+jzjUKOmd8VGThniUroyunhW58FWKgS4o+HhPv4r5bnZkIih+5
+cBt4Kn+cuRUJTywoKACtdxOTanBPmPe+bj2vF75p9GgF6e7sHlscN9erHGo0WrZu
+TZOIqJAVxcsCIkohZupA+cdhAdpbE5dKFTwMXrMaMRfx4A+UiQ5BbYdEiSlN18dv
+FxpUYD9uVwctOUgW3YxIkqywP+y1GkvsCgvO4pTsuNo5oo+rW2aYrJa8YKDzjqls
+8+qlLZ8iDfH3k8zC5es=
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+  cat >P-256.p8-scrypt.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIHsMFcGCSqGSIb3DQEFDTBKMCkGCSsGAQQB2kcECzAcBBDo3KwpAkosTJARxpRp
+tUwRAgIEAAIBCAIBATAdBglghkgBZQMEASoEEEGPVtjy79QN4sR3SJgYP4UEgZA+
+/nRWlOrOqyE0SPxLvBY3K4UBJyOl1qq1srnhZle7flbA76gfeqNm5Ce9N6QaTCVH
+9MvYf4/M+qQAfD5F5QjZO9REdtZ7XdHfBIXTdgHfA5EkBpAdP9NzjGWrUCmRF3F6
+UidHGJmOBr9qQ8NLy8FQJVQ+FSuo0XK75L7WWvkJ7YE5VkPL30aAu4RibhDv/dY=
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+  cat >ED25519.p8-sha512.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIGbMFcGCSqGSIb3DQEFDTBKMCkGCSqGSIb3DQEFDDAcBAiHoP2G3+5/GQICA+gw
+DAYIKoZIhvcNAgsFADAdBgkqgxqMmm4BAQcEELbI50zmaUlcde8xVvQ5HbsEQO+w
+tnnAcAfWJDttSERt/MrxdkeUAwFGQhWI7i3TSAsDmA6nDSS0DlH092C2SAA0+x+S
+GXTUOl6/HaMV3GdeTXk=
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+  cat >P-256.p8-md5des.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIGwMBsGCSqGSIb3DQEFAzAOBAh9OXNtud5/mwICCAAEgZAoaDd/QuTktpoBtn7O
+tNoWvBDTGaU4rOmXu39hZFF+B8AoGjYwqjpk5c7g9QSD6EwnTopT0qzvbHLq3bcX
+5EWIBLAU3OY972AQeqLZMyqdJukunOdCB/MHsxmq/vmvTNb1mV06R+igM+TbbSE2
+Stg4jQoVtiN35bulChIA0TKubthvf9TIlyS/j5hNxeGuzoA=
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+}
+
+# trad_encrypt DER TYPE CIPHER FILE: DER, the key of TYPE (EC or RSA), under
+# the traditional PEM encryption with CIPHER, the passphrase `secret` and the
+# IV 10 11 12 ... of the cipher's IV length.
+trad_encrypt() {
+  local der=$1 type=$2 cipher=$3 out=$4 len iv key name
+  case $cipher in des-*) len=8 ;; *) len=16 ;; esac
+  iv=$(hexseq "$len" 16 | tr a-f A-F)
+  key=$("$oracle" enc "-$cipher" -P -md md5 -S "${iv:0:16}" -pass pass:secret 2>/dev/null |
+    sed -n 's/^key=//p')
+  "$oracle" enc "-$cipher" -K "$key" -iv "$iv" -in "$der" -out trad.bin
+  case $cipher in chacha20) name=ChaCha20 ;; *) name=$(printf %s "$cipher" | tr a-z A-Z) ;; esac
+  trad_pem "$type" "$name,$iv" trad.bin "$out"
+  rm -f trad.bin
+}
+
+# trad_pem TYPE DEK-INFO CIPHERTEXT FILE: the PEM block of an encrypted
+# TYPE PRIVATE KEY with those headers.
+trad_pem() {
+  { printf -- '-----BEGIN %s PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: %s\n\n' "$1" "$2"
+    "$oracle" base64 -in "$3"
+    printf -- '-----END %s PRIVATE KEY-----\n' "$1"; } >"$4"
 }
 
 # ber_fixtures: the BER key files in the current folder. Each is built from

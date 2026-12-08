@@ -1,0 +1,20 @@
+Usage: pkeyparam [options]
+
+General options:
+ -help               Display this summary
+ -check              Check key param consistency
+
+Input options:
+ -in infile          Input file
+
+Output options:
+ -out outfile        Output file
+ -text               Print parameters as text
+ -noout              Don't output encoded parameters
+
+Provider options:
+ -provider-path val  Provider load path (must be before 'provider' argument if required)
+ -provider val       Provider to load (can be specified multiple times)
+ -provparam val      Set a provider key-value parameter
+ -propquery val      Property query used when fetching algorithms
+[..]

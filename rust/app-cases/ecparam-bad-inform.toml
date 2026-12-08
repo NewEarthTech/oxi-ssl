@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ecparam", "-inform", "MSBLOB"]
+status.code = 1
+fs.sandbox = true
