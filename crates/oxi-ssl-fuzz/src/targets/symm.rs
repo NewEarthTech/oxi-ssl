@@ -49,7 +49,11 @@ fn triple_des(kek: &[u8; 24], wrapped: &[u8]) -> Outcome {
     temp2.reverse();
     let mut iv = [0u8; 8];
     iv.copy_from_slice(temp2.get(..8).unwrap_or(&[0; 8]));
-    round_trip("DES3-WRAP", wrapped, &wrap.wrap(&key, &iv).unwrap_or_default())
+    round_trip(
+        "DES3-WRAP",
+        wrapped,
+        &wrap.wrap(&key, &iv).unwrap_or_default(),
+    )
 }
 
 fn both<C: BlockCipher, const N: usize>(

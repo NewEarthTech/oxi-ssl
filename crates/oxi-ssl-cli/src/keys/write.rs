@@ -156,7 +156,10 @@ mod tests {
             Some(Pbes2Cipher::Camellia128Cbc)
         );
         assert_eq!(named("aes-256-ecb"), Some(Pbes2Cipher::Aes256Ecb));
-        assert_eq!(named("2.16.840.1.101.3.4.1.1"), Some(Pbes2Cipher::Aes128Ecb));
+        assert_eq!(
+            named("2.16.840.1.101.3.4.1.1"),
+            Some(Pbes2Cipher::Aes128Ecb)
+        );
         assert_eq!(named("Camellia-128-ECB"), Some(Pbes2Cipher::Camellia128Ecb));
         for refused in [
             "id-aes256-CBC",

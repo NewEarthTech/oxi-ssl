@@ -313,7 +313,11 @@ impl Pbes2Cipher {
 
     /// The IV length in bytes: a block in CBC mode, and none in ECB mode.
     pub fn iv_len(self) -> usize {
-        if self.row().ecb { 0 } else { self.row().block_len }
+        if self.row().ecb {
+            0
+        } else {
+            self.row().block_len
+        }
     }
 
     /// The cipher a name `openssl pkcs8 -v2` accepts for it names, in any

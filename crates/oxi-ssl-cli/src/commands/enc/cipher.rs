@@ -297,12 +297,48 @@ pub const CIPHERS: &[Cipher] = &[
         32,
         Mode::Cfb,
     ),
-    block("AES-128-CFB1", &["AES-128-CFB1"], Family::Aes, 16, Mode::Cfb1),
-    block("AES-192-CFB1", &["AES-192-CFB1"], Family::Aes, 24, Mode::Cfb1),
-    block("AES-256-CFB1", &["AES-256-CFB1"], Family::Aes, 32, Mode::Cfb1),
-    block("AES-128-CFB8", &["AES-128-CFB8"], Family::Aes, 16, Mode::Cfb8),
-    block("AES-192-CFB8", &["AES-192-CFB8"], Family::Aes, 24, Mode::Cfb8),
-    block("AES-256-CFB8", &["AES-256-CFB8"], Family::Aes, 32, Mode::Cfb8),
+    block(
+        "AES-128-CFB1",
+        &["AES-128-CFB1"],
+        Family::Aes,
+        16,
+        Mode::Cfb1,
+    ),
+    block(
+        "AES-192-CFB1",
+        &["AES-192-CFB1"],
+        Family::Aes,
+        24,
+        Mode::Cfb1,
+    ),
+    block(
+        "AES-256-CFB1",
+        &["AES-256-CFB1"],
+        Family::Aes,
+        32,
+        Mode::Cfb1,
+    ),
+    block(
+        "AES-128-CFB8",
+        &["AES-128-CFB8"],
+        Family::Aes,
+        16,
+        Mode::Cfb8,
+    ),
+    block(
+        "AES-192-CFB8",
+        &["AES-192-CFB8"],
+        Family::Aes,
+        24,
+        Mode::Cfb8,
+    ),
+    block(
+        "AES-256-CFB8",
+        &["AES-256-CFB8"],
+        Family::Aes,
+        32,
+        Mode::Cfb8,
+    ),
     block(
         "AES-128-OFB",
         &["AES-128-OFB", "2.16.840.1.101.3.4.1.3"],
@@ -324,9 +360,27 @@ pub const CIPHERS: &[Cipher] = &[
         32,
         Mode::Ofb,
     ),
-    block("AES-128-CBC-CTS", &["AES-128-CBC-CTS"], Family::Aes, 16, Mode::Cts),
-    block("AES-192-CBC-CTS", &["AES-192-CBC-CTS"], Family::Aes, 24, Mode::Cts),
-    block("AES-256-CBC-CTS", &["AES-256-CBC-CTS"], Family::Aes, 32, Mode::Cts),
+    block(
+        "AES-128-CBC-CTS",
+        &["AES-128-CBC-CTS"],
+        Family::Aes,
+        16,
+        Mode::Cts,
+    ),
+    block(
+        "AES-192-CBC-CTS",
+        &["AES-192-CBC-CTS"],
+        Family::Aes,
+        24,
+        Mode::Cts,
+    ),
+    block(
+        "AES-256-CBC-CTS",
+        &["AES-256-CBC-CTS"],
+        Family::Aes,
+        32,
+        Mode::Cts,
+    ),
     block(
         "AES-128-WRAP",
         &[
@@ -1185,7 +1239,9 @@ fn whole(cipher: &Cipher, key: &[u8], iv: &[u8]) -> Option<Box<dyn Whole>> {
     Some(match (cipher.family, cipher.mode) {
         (Family::Aes, Mode::Cts) => Box::new(Cts(Aes::new(key).ok()?, iv_block(iv))),
         (Family::Camellia, Mode::Cts) => Box::new(Cts(Camellia::new(key).ok()?, iv_block(iv))),
-        (Family::Aes, Mode::Wrap) => Box::new(AesKw::new(Aes::new(key).ok()?).with_iv(&iv_block(iv))),
+        (Family::Aes, Mode::Wrap) => {
+            Box::new(AesKw::new(Aes::new(key).ok()?).with_iv(&iv_block(iv)))
+        }
         (Family::Aes, Mode::WrapInv) => {
             Box::new(AesKw::new_inverse(Aes::new(key).ok()?).with_iv(&iv_block(iv)))
         }
@@ -1237,13 +1293,27 @@ fn append(
 
 impl<C: BlockCipher> Whole for AesKw<C> {
     fn run(&self, data: &[u8], encrypt: bool, out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
-        append(if encrypt { self.wrap(data) } else { self.unwrap(data) }, out)
+        append(
+            if encrypt {
+                self.wrap(data)
+            } else {
+                self.unwrap(data)
+            },
+            out,
+        )
     }
 }
 
 impl<C: BlockCipher> Whole for AesKwp<C> {
     fn run(&self, data: &[u8], encrypt: bool, out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
-        append(if encrypt { self.wrap(data) } else { self.unwrap(data) }, out)
+        append(
+            if encrypt {
+                self.wrap(data)
+            } else {
+                self.unwrap(data)
+            },
+            out,
+        )
     }
 }
 
@@ -1708,7 +1778,12 @@ mod tests {
         let plain: Vec<u8> = (0..1000u32).map(|i| (i * 7 + 3) as u8).collect();
         for cipher in CIPHERS.iter().filter(|cipher| cipher.mode.pieces()) {
             let sealed = run(cipher, true, &plain, 0).unwrap_or_default();
-            assert_ne!(sealed.get(..plain.len()), Some(&plain[..]), "{}", cipher.name);
+            assert_ne!(
+                sealed.get(..plain.len()),
+                Some(&plain[..]),
+                "{}",
+                cipher.name
+            );
             assert_eq!(
                 run(cipher, false, &sealed, 0).as_deref(),
                 Some(&plain[..]),
@@ -1719,12 +1794,24 @@ mod tests {
             let halves = run(cipher, true, &plain, 504);
             assert_eq!(halves.is_some(), triple, "{}", cipher.name);
             let big: Vec<u8> = (0..8200u32).map(|i| i as u8).collect();
-            let mut engine = Engine::new(cipher, &[1; 32][..cipher.key_len], &[2; 16][..cipher.iv_len], true, false);
+            let mut engine = Engine::new(
+                cipher,
+                &[1; 32][..cipher.key_len],
+                &[2; 16][..cipher.iv_len],
+                true,
+                false,
+            );
             let mut out = Zeroizing::new(Vec::new());
-            let result = engine.as_mut().map(|engine| engine.update(&big, &mut out).is_ok());
+            let result = engine
+                .as_mut()
+                .map(|engine| engine.update(&big, &mut out).is_ok());
             assert_eq!(result, Some(triple), "{}", cipher.name);
             // The first 8,192 bytes went through as one message either way.
-            let expected = if cipher.name.contains("WRAP") { 8192 + 8 } else { 8192 };
+            let expected = if cipher.name.contains("WRAP") {
+                8192 + 8
+            } else {
+                8192
+            };
             assert!(out.len() >= expected, "{}", cipher.name);
         }
     }

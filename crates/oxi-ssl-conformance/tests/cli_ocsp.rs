@@ -788,9 +788,18 @@ fn https_requests_match_the_oracles() {
     }
     let response = std::fs::read(fixtures().join("responses/ca-no-nonce.der")).expect("fixture");
     let clients: [(&str, &str); 4] = [
-        ("127.0.0.1", "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem"),
-        ("localhost", "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem -resp_text"),
-        ("127.0.0.1", "-issuer certs/ca.pem -serial 17 -no_nonce -noverify -header X-A=b"),
+        (
+            "127.0.0.1",
+            "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem",
+        ),
+        (
+            "localhost",
+            "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem -resp_text",
+        ),
+        (
+            "127.0.0.1",
+            "-issuer certs/ca.pem -serial 17 -no_nonce -noverify -header X-A=b",
+        ),
         ("127.0.0.1", "-issuer certs/ca.pem -serial 16 -no_nonce"),
     ];
     let mut failures = Vec::new();
@@ -829,17 +838,28 @@ fn https_requests_match_the_oracles() {
             sides.push((outputs, seen));
         }
         if sides[0] != sides[1] {
-            failures.push(format!("{}:\n{:#?}\n{:#?}", oracle.version, sides[0], sides[1]));
+            failures.push(format!(
+                "{}:\n{:#?}\n{:#?}",
+                oracle.version, sides[0], sides[1]
+            ));
         }
         let absent = words("-issuer certs/ca.pem -serial 16 -url https://127.0.0.1:1/");
         let (theirs, ours) = (run(&oracle.path, &absent), run(oxi_ssl(), &absent));
         let shown = |output: &Output| {
-            (output.status.code(), clean(&output.stdout, true, true), clean(&output.stderr, true, true))
+            (
+                output.status.code(),
+                clean(&output.stdout, true, true),
+                clean(&output.stderr, true, true),
+            )
         };
         if shown(&theirs) != shown(&ours) {
             failures.push(format!("{}: no responder", oracle.version));
         }
-        eprintln!("{}: https: {} clients compared", oracle.version, clients.len());
+        eprintln!(
+            "{}: https: {} clients compared",
+            oracle.version,
+            clients.len()
+        );
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

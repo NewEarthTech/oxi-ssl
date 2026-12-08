@@ -192,7 +192,9 @@ mod tests {
         let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
         digits
             .chunks(2)
-            .map(|pair| u8::from_str_radix(core::str::from_utf8(pair).unwrap_or("00"), 16).unwrap_or(0))
+            .map(|pair| {
+                u8::from_str_radix(core::str::from_utf8(pair).unwrap_or("00"), 16).unwrap_or(0)
+            })
             .collect()
     }
 
@@ -205,10 +207,8 @@ mod tests {
             .unwrap_or([0; 24]);
         let cek = hex("2923 bf85 e06d d6ae 5291 49f1 f1ba e9ea b3a7 da3d 860d 3e98");
         let iv: [u8; 8] = hex("5dd4 cbfc 96f5 453b").try_into().unwrap_or([0; 8]);
-        let result = hex(
-            "6901 0761 8ef0 92b3 b48c a179 6b23 4ae9 fa33 ebb4 1596 0403
-             7db5 d6a8 4eb3 aac2 768c 6327 75a4 67d4",
-        );
+        let result = hex("6901 0761 8ef0 92b3 b48c a179 6b23 4ae9 fa33 ebb4 1596 0403
+             7db5 d6a8 4eb3 aac2 768c 6327 75a4 67d4");
         let wrap = DesEde3Wrap::new(&kek, rfc_icv);
         assert_eq!(wrap.wrap(&cek, &iv).as_ref(), Ok(&result));
         assert_eq!(wrap.unwrap(&result).as_ref(), Ok(&cek));

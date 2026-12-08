@@ -25,8 +25,8 @@ use std::process::{Output, Stdio};
 use oxi_ssl::asn1::{ObjectIdentifier, OctetString, Writer};
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::pkcs12::{
-    self, Attributes, BagValue, CaCertificate, CertBag, Encryption, EncryptionScheme, Error, Export,
-    ExportOptions, KeyBag, KeyUsage, Limits, MacAlgorithm, MacOptions, OtherBag, Pfx,
+    self, Attributes, BagValue, CaCertificate, CertBag, Encryption, EncryptionScheme, Error,
+    Export, ExportOptions, KeyBag, KeyUsage, Limits, MacAlgorithm, MacOptions, OtherBag, Pfx,
     Pkcs12PbeCipher, SafeBag, SafeContent, SafeContents, SecretBag,
 };
 use oxi_ssl::pkcs::{EncryptOptions, Pbes2Cipher, Pbkdf2Prf, PrivateKey};

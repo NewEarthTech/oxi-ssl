@@ -95,7 +95,9 @@ fn open(pfx: &Pfx, password: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<SafeB
             "-passcerts",
             io,
         )
-        .map_or(Err(Error::MacMismatch), |password| pfx.decrypt_all(&password)),
+        .map_or(Err(Error::MacMismatch), |password| {
+            pfx.decrypt_all(&password)
+        }),
     });
     opened.map(|(_, bags)| bags)
 }

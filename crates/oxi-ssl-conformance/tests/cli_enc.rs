@@ -727,7 +727,10 @@ fn triple_des_key_wrap_passes_both_ways() {
         let mut compared = 0;
         for &len in lengths {
             bench.write("plain.bin", &data(len));
-            for keying in [&["-K", key][..], &["-k", PASSPHRASE, "-S", "0102030405060708"]] {
+            for keying in [
+                &["-K", key][..],
+                &["-k", PASSPHRASE, "-S", "0102030405060708"],
+            ] {
                 for (wrapper, unwrapper) in both_ways(oracle) {
                     let mut args = vec![
                         "enc",
@@ -777,7 +780,22 @@ fn triple_des_key_wrap_passes_both_ways() {
         let mut sealed = bench.read("sealed.bin");
         sealed.truncate(16);
         bench.write("short.bin", &sealed);
-        same(&bench, oracle, &["enc", "-d", "-des3-wrap", "-K", key, "-in", "short.bin", "-out", "out.bin"], "");
+        same(
+            &bench,
+            oracle,
+            &[
+                "enc",
+                "-d",
+                "-des3-wrap",
+                "-K",
+                key,
+                "-in",
+                "short.bin",
+                "-out",
+                "out.bin",
+            ],
+            "",
+        );
         compared + 1
     });
 }
