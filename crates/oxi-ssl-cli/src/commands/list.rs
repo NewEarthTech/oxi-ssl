@@ -164,8 +164,7 @@ const PROVIDED: &[(MessageDigest, &str)] = &[
 /// cipher's name, and each alias as `alias => NAME`. Left out are the
 /// ciphers no oxi-ssl library implements: SM4 (tier 4), the legacy
 /// provider's (Blowfish, CAST5, IDEA, RC2, RC4, SEED, single DES and
-/// DESX), the CMS Triple DES key wrap, and the stitched AES-CBC-HMAC
-/// ciphers.
+/// DESX), and the stitched AES-CBC-HMAC ciphers.
 const LEGACY_CIPHERS: &[&str] = &[
     "AES-128-CBC",
     "id-aes128-CCM",
@@ -277,6 +276,7 @@ const LEGACY_CIPHERS: &[&str] = &[
     "des-ede3-ecb => DES-EDE3",
     "DES-EDE3-OFB",
     "des3 => DES-EDE3-CBC",
+    "des3-wrap => id-smime-alg-CMS3DESwrap",
     "id-aes128-CCM",
     "id-aes128-GCM",
     "id-aes128-wrap",
@@ -289,6 +289,7 @@ const LEGACY_CIPHERS: &[&str] = &[
     "id-aes256-GCM",
     "id-aes256-wrap",
     "id-aes256-wrap-pad",
+    "id-smime-alg-CMS3DESwrap",
 ];
 
 /// The `-cipher-algorithms` provided entries, in the oracle's order: each
@@ -312,6 +313,7 @@ const PROVIDED_CIPHERS: &[&str] = &[
     "1.2.410.200046.1.1.36, ARIA-256-GCM",
     "1.3.111.2.1619.0.1.2, AES-256-XTS",
     "2.16.840.1.101.3.4.1.8, AES-128-WRAP-PAD, AES128-WRAP-PAD, id-aes128-wrap-pad",
+    "1.2.840.113549.1.9.16.3.6, DES3-WRAP, id-smime-alg-CMS3DESwrap",
     "2.16.840.1.101.3.4.1.48, AES-256-WRAP-PAD, AES256-WRAP-PAD, id-aes256-wrap-pad",
     "2.16.840.1.101.3.4.1.25, AES-192-WRAP, AES192-WRAP, id-aes192-wrap",
     "2.16.840.1.101.3.4.1.41, AES-256-ECB",
@@ -725,46 +727,23 @@ mod tests {
     use crate::keys::table::{KeyType, Operation};
 
     /// The provided ciphers `enc` does not run, which oxi-ssl-symm implements,
-    /// by the first name of each entry, in the table's order: AES in CFB and
-    /// OFB modes, the AEADs (GCM, CCM, OCB, SIV, GCM-SIV, ChaCha20-Poly1305),
-    /// XTS, CBC with ciphertext stealing, and AES key wrap, its inverse cipher
-    /// forms included.
+    /// by the first name of each entry, in the table's order: the AEADs (GCM,
+    /// CCM, OCB, SIV, GCM-SIV, ChaCha20-Poly1305) and XTS.
     const LIBRARY_CIPHERS: &[&str] = &[
-        "AES-128-CFB",
         "ARIA-192-CCM",
-        "AES-192-CFB",
         "ARIA-192-GCM",
-        "AES-192-WRAP-PAD",
         "ARIA-256-GCM",
         "AES-256-XTS",
-        "AES-128-WRAP-PAD",
-        "AES-256-WRAP-PAD",
-        "AES-192-WRAP",
         "aes-128-gcm",
-        "AES-256-CFB",
         "ARIA-256-CCM",
         "aes-256-gcm",
-        "AES-192-OFB",
         "aes-128-ccm",
         "aes-256-ccm",
-        "AES-256-WRAP",
         "ARIA-128-GCM",
         "aes-192-gcm",
         "ARIA-128-CCM",
         "aes-192-ccm",
         "AES-128-XTS",
-        "AES-128-WRAP",
-        "AES-128-OFB",
-        "AES-256-OFB",
-        "AES-128-CBC-CTS",
-        "AES-192-CBC-CTS",
-        "AES-256-CBC-CTS",
-        "AES-256-CFB1",
-        "AES-192-CFB1",
-        "AES-128-CFB1",
-        "AES-256-CFB8",
-        "AES-192-CFB8",
-        "AES-128-CFB8",
         "AES-256-OCB",
         "AES-192-OCB",
         "AES-128-OCB",
@@ -774,15 +753,6 @@ mod tests {
         "AES-128-GCM-SIV",
         "AES-192-GCM-SIV",
         "AES-256-GCM-SIV",
-        "AES-256-WRAP-INV",
-        "AES-192-WRAP-INV",
-        "AES-128-WRAP-INV",
-        "AES-256-WRAP-PAD-INV",
-        "AES-192-WRAP-PAD-INV",
-        "AES-128-WRAP-PAD-INV",
-        "CAMELLIA-128-CBC-CTS",
-        "CAMELLIA-192-CBC-CTS",
-        "CAMELLIA-256-CBC-CTS",
         "ChaCha20-Poly1305",
     ];
 

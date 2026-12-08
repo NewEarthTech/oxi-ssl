@@ -27,7 +27,7 @@
 //! - An error drops everything decoded from its block and ends the data,
 //!   without failing the command.
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 /// The symbols of one encoded line.
 const LINE: usize = 64;
@@ -68,74 +68,71 @@ fn class(byte: u8) -> Class {
 }
 
 /// Base64 encoding, fed in pieces of any length.
+///
+/// As the oracle's encoder does, it writes a line only once it holds the
+/// line's 48 bytes, and the last bytes when it finishes: a run that fails
+/// before then leaves the partial line unwritten.
 pub struct Encoder {
     /// Whether lines end after 64 symbols and at the end.
     lines: bool,
-    /// Bytes waiting for a group of three.
-    group: Zeroizing<[u8; 3]>,
-    group_len: usize,
-    /// Symbols written on the current line.
-    column: usize,
+    /// The bytes of the line being gathered.
+    line: Zeroizing<[u8; LINE_BYTES]>,
+    line_len: usize,
 }
+
+/// The bytes a line of 64 symbols encodes.
+const LINE_BYTES: usize = LINE / 4 * 3;
 
 impl Encoder {
     /// An encoder that breaks lines unless `one_line` (`-A`).
     pub fn new(one_line: bool) -> Self {
         Self {
             lines: !one_line,
-            group: Zeroizing::new([0; 3]),
-            group_len: 0,
-            column: 0,
+            line: Zeroizing::new([0; LINE_BYTES]),
+            line_len: 0,
         }
     }
 
-    /// Encodes `input`, appending every whole group's symbols to `out`.
+    /// Encodes `input`, appending every whole line's symbols to `out`.
     pub fn update(&mut self, input: &[u8], out: &mut Vec<u8>) {
         for &byte in input {
-            if let Some(slot) = self.group.get_mut(self.group_len) {
+            if let Some(slot) = self.line.get_mut(self.line_len) {
                 *slot = byte;
             }
-            self.group_len += 1;
-            if self.group_len == 3 {
-                let group = *self.group;
-                self.emit(&group, 3, out);
-                self.group_len = 0;
+            self.line_len += 1;
+            if self.line_len == LINE_BYTES {
+                self.emit(out);
             }
         }
     }
 
-    /// Pads and writes the last group, and ends the last line.
+    /// Writes the last bytes, padded, as a line of their own.
     pub fn finish(mut self, out: &mut Vec<u8>) {
-        if self.group_len > 0 {
-            let mut group = [0u8; 3];
-            group
-                .get_mut(..self.group_len)
-                .unwrap_or_default()
-                .copy_from_slice(self.group.get(..self.group_len).unwrap_or_default());
-            let len = self.group_len;
-            self.emit(&group, len, out);
-        }
-        if self.lines && self.column > 0 {
-            out.push(b'\n');
+        if self.line_len > 0 {
+            self.emit(out);
         }
     }
 
-    /// Writes the symbols of `group`, of which `len` bytes are data.
-    fn emit(&mut self, group: &[u8; 3], len: usize, out: &mut Vec<u8>) {
-        let bits = u32::from(group[0]) << 16 | u32::from(group[1]) << 8 | u32::from(group[2]);
-        for i in 0..4 {
-            let symbol = if i <= len {
-                ALPHABET[((bits >> (18 - 6 * i)) & 63) as usize]
-            } else {
-                b'='
-            };
-            out.push(symbol);
+    /// Writes the gathered bytes as one line, the last group padded, and
+    /// starts the next.
+    fn emit(&mut self, out: &mut Vec<u8>) {
+        for group in self.line.get(..self.line_len).unwrap_or_default().chunks(3) {
+            let byte = |i: usize| u32::from(group.get(i).copied().unwrap_or(0));
+            let bits = byte(0) << 16 | byte(1) << 8 | byte(2);
+            for i in 0..4 {
+                let symbol = if i <= group.len() {
+                    ALPHABET[((bits >> (18 - 6 * i)) & 63) as usize]
+                } else {
+                    b'='
+                };
+                out.push(symbol);
+            }
         }
-        self.column += 4;
-        if self.lines && self.column == LINE {
+        if self.lines {
             out.push(b'\n');
-            self.column = 0;
         }
+        self.line.zeroize();
+        self.line_len = 0;
     }
 }
 

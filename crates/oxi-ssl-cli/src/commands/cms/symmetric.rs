@@ -64,7 +64,9 @@ pub fn encrypt(
         .map_err(|_| CmsError::Random)?;
     let mut engine = Engine::new(cipher, key, &iv, true, false).ok_or(CmsError::UnknownCipher)?;
     let mut ciphertext = Zeroizing::new(Vec::with_capacity(content.len() + 32));
-    engine.update(content, &mut ciphertext);
+    engine
+        .update(content, &mut ciphertext)
+        .map_err(|_| CmsError::InvalidParameters)?;
     engine
         .finish(&mut ciphertext)
         .map_err(|_| CmsError::InvalidParameters)?;
@@ -123,7 +125,9 @@ pub fn decrypt(
     };
     let mut engine = Engine::new(cipher, key, &iv, false, false).ok_or("unknown cipher")?;
     let mut plaintext = Zeroizing::new(Vec::with_capacity(ciphertext.len()));
-    engine.update(ciphertext, &mut plaintext);
+    engine
+        .update(ciphertext, &mut plaintext)
+        .map_err(|_| "bad decrypt")?;
     engine.finish(&mut plaintext).map_err(|_| "bad decrypt")?;
     Ok(plaintext)
 }
