@@ -7266,6 +7266,10 @@
 {"name": "verify-policy-by-long-name", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-policy", "X509v3 Any Policy", "verify/leaf.pem"]}
 {"name": "verify-policy-by-name-print", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int-anypol.pem", "-attime", "1780272000", "-explicit_policy", "-policy", "ms-app-policies", "-policy_print", "verify/leaf-named-policy.pem"]}
 {"name": "verify-policy-by-attribute-name", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int-anypol.pem", "-attime", "1780272000", "-explicit_policy", "-policy", "commonName", "-policy_print", "verify/leaf-named-policy.pem"]}
+{"name": "verify-policy-by-alias", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-policy", "identified-organization", "verify/leaf.pem"]}
+{"name": "verify-policy-dstu4145be", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-policy", "dstu4145be", "verify/leaf.pem"]}
+{"name": "verify-policy-dstu4145be-long", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-policy", "DSTU 4145-2002 big endian", "verify/leaf.pem"]}
+{"name": "verify-policy-by-alias-print", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int-anypol.pem", "-attime", "1780272000", "-explicit_policy", "-policy", "identified-organization", "-policy", "dstu4145be", "-policy_print", "verify/leaf-named-policy.pem"]}
 {"name": "verify-policy-name-case-matters", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-policy", "cn", "verify/leaf.pem"]}
 {"name": "cms-verify-x509-strict", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-x509_strict"]}
 {"name": "cms-verify-x509-strict-no-akid", "args": ["cms", "-verify", "-x509_strict", "-in", "verify/strict-no-akid.cms", "-inform", "PEM", "-CAfile", "verify/root.pem", "-certfile", "verify/int.pem"]}
@@ -7290,9 +7294,14 @@
 {"name": "verify-x509-strict-ca-no-skid", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ca-no-skid.pem"]}
 {"name": "verify-x509-strict-ca-no-skid-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ca-no-skid.pem"]}
 {"name": "verify-x509-strict-empty-san", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-empty-san.pem"]}
+{"name": "verify-x509-strict-empty-san-trailing", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-empty-san-trailing.pem"]}
 {"name": "verify-x509-strict-ca-no-ku", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ca-no-ku.pem"]}
 {"name": "verify-x509-strict-ca-no-ku-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ca-no-ku.pem"]}
 {"name": "verify-x509-strict-akid-serial", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-akid-serial.pem"]}
+{"name": "verify-akid-serial-other", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-akid-serial-other.pem"]}
+{"name": "verify-x509-strict-akid-serial-other", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-akid-serial-other.pem"]}
+{"name": "verify-akid-issuer-other", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-akid-issuer-other.pem"]}
+{"name": "verify-x509-strict-akid-issuer-other", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-akid-issuer-other.pem"]}
 {"name": "verify-x509-strict-many", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-many.pem"]}
 {"name": "verify-x509-strict-ca-pathlen", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/strict-ca-pathlen.pem", "-attime", "1780272000", "verify/leaf.pem"]}
 {"name": "verify-x509-strict-ca-pathlen-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/strict-ca-pathlen.pem", "-attime", "1780272000", "verify/leaf.pem"]}
