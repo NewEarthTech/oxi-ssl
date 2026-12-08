@@ -2,7 +2,8 @@
 # HKDF-Extract with the shared secret named, every HKDF-Expand-Label of a
 # secret into a new one, the HMAC of Finished and binder values, the key
 # exchange's shared secret (a hybrid's two parts written into one
-# allocation, on either side), a ticket's plaintext as the PSK enters it,
+# allocation, an FFDHE group's Z padded to the length of p, on either
+# side), a ticket's plaintext as the PSK enters it,
 # and a new ticket key. Every secret lives in a heap allocation, which the
 # scan counts as secret wherever it is read, so only the shared secret
 # handed to next_stage needs naming. Nothing here may branch on, index
@@ -10,15 +11,23 @@
 # its ticket the same way, in Session12::write_body.
 #
 # What the key exchange returns from oxi-ssl-pkey is opaque here: the scan
-# sees an ECDHE public key, or the ML-KEM ciphertext beside its shared
-# secret, as secret, though both go on the wire. server_share and
+# sees an ECDHE or FFDHE public key, or the ML-KEM ciphertext beside its
+# shared secret, as secret, though all go on the wire. The FFDHE private
+# value and Z are computed in oxi-ssl-pkey, whose dh.scan roots them. server_share and
 # write_public are the functions that write those public outputs, and are
 # named public for that alone; server_share also moves the ML-KEM shared
 # secret into its slot, and branches on nothing of it.
+# An FFDHE agreement's outcome is released in ffdhe_agree, named
+# declassify: whether Z is refused, which a share checked in full cannot
+# make happen, and Z's length, which p decides. It only moves Z into the
+# shared secret's heap allocation, where the scan counts it secret again;
+# oxi-ssl-pkey's dh.scan roots the agreement itself. What the group is
+# comes from the group's layout, never from the private key.
 package oxi-ssl-tls
 scope oxi-ssl-tls/src/
 public server_share
 public write_public
+declassify ffdhe_agree
 root 6Secret10next_stage:0
 root 6Secret13expand_secret
 root 11FinishedKey11verify_data

@@ -235,6 +235,26 @@ fn a_client_listing_an_ffdhe_group_it_did_not_share_is_asked_for_it() {
 }
 
 #[test]
+fn a_client_that_refuses_the_servers_share_still_names_its_group() {
+    // `s_client` prints the group of a ServerHello whose share it refused
+    // (`Negotiated TLS1.3 group: ffdhe2048`), so the connection keeps it.
+    let pair = pair_with(
+        ml_dsa_key(65),
+        |c| c.groups(&[Ffdhe2048]).key_shares(&[Ffdhe2048]),
+        |s| s.groups(&[Ffdhe2048]),
+    );
+    let (mut client, mut server, _) = connect(pair, 650);
+    server.receive(&client.take_output(), NOW).expect("a ServerHello");
+    let mut flight = server.take_output();
+    // The ServerHello's share ends its first record: make its Y = 1.
+    let end = 5 + usize::from(u16::from_be_bytes([flight[3], flight[4]]));
+    flight[end - 256..end - 1].fill(0);
+    flight[end - 1] = 1;
+    assert_eq!(client.receive(&flight, NOW), Err(Error::InvalidKeyShare));
+    assert_eq!(client.group(), Some(Ffdhe2048));
+}
+
+#[test]
 fn tuples_must_each_hold_a_group_and_name_each_group_once() {
     for tuples in [
         &[&[X25519][..], &[]][..],

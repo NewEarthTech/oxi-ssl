@@ -442,3 +442,54 @@ fn a_ticket_costs_a_client_the_same_whatever_the_server_s_chain() {
         "{long:?} against {short:?}, the fastest of {rounds} runs each"
     );
 }
+
+#[test]
+fn an_ffdhe_client_hello_costs_a_server_one_key_and_one_agreement() {
+    // A ClientHello sharing all five FFDHE groups costs a server of any
+    // one of them a key drawn and an agreement in that group, as OpenSSL's
+    // server does, and nothing for the other shares; one the server
+    // answers with a HelloRetryRequest costs none, and the second
+    // ClientHello the two. Counted, not timed.
+    use crate::group::exponentiations;
+    let ffdhe = [
+        NamedGroup::Ffdhe2048,
+        NamedGroup::Ffdhe3072,
+        NamedGroup::Ffdhe4096,
+        NamedGroup::Ffdhe6144,
+        NamedGroup::Ffdhe8192,
+    ];
+    let p_len = |group: NamedGroup| group.client_share_len();
+    for group in ffdhe {
+        let pair = pair_with(
+            p256_key(33),
+            |c| c.groups(&ffdhe).key_shares(&ffdhe),
+            |s| s.groups(&[group]),
+        );
+        let (mut client, mut server, _) = connect(pair, 3);
+        let hello = client.take_output();
+        exponentiations::take();
+        server.receive(&hello, NOW).expect("a ServerHello");
+        assert_eq!(server.group(), Some(group));
+        assert_eq!(exponentiations::take(), (2, 2 * p_len(group)), "{group}");
+    }
+    let pair = pair_with(
+        p256_key(33),
+        |c| {
+            c.groups(&[NamedGroup::X25519, NamedGroup::Ffdhe8192])
+                .key_shares(&[NamedGroup::X25519])
+        },
+        |s| s.groups(&[NamedGroup::Ffdhe8192]),
+    );
+    let (mut client, mut server, _) = connect(pair, 4);
+    let hello = client.take_output();
+    exponentiations::take();
+    server.receive(&hello, NOW).expect("a HelloRetryRequest");
+    assert_eq!(exponentiations::take(), (0, 0), "the HelloRetryRequest");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("a second ClientHello");
+    let second = client.take_output();
+    exponentiations::take();
+    server.receive(&second, NOW).expect("a ServerHello");
+    assert_eq!(exponentiations::take(), (2, 2 * 1024), "the second ClientHello");
+}

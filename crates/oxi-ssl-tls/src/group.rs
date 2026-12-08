@@ -295,7 +295,9 @@ impl Drop for SharedSecret {
 #[derive(Clone, Copy)]
 enum Dh {
     Ecdhe(Ecdhe),
-    Ffdhe(dh::Group),
+    /// An FFDHE group and the length of its `p`, the registry row's share
+    /// length, so no length here comes from a call into `oxi_ssl_pkey`.
+    Ffdhe(dh::Group, usize),
 }
 
 impl Dh {
@@ -304,7 +306,7 @@ impl Dh {
     fn share_len(self) -> usize {
         match self {
             Self::Ecdhe(ecdhe) => ecdhe.share_len(),
-            Self::Ffdhe(group) => group.p().len(),
+            Self::Ffdhe(_, p_len) => p_len,
         }
     }
 
@@ -313,7 +315,7 @@ impl Dh {
     fn secret_len(self) -> usize {
         match self {
             Self::Ecdhe(ecdhe) => ecdhe.secret_len(),
-            Self::Ffdhe(group) => group.p().len(),
+            Self::Ffdhe(_, p_len) => p_len,
         }
     }
 }
@@ -324,8 +326,10 @@ enum DhPrivate {
     X448(x448::PrivateKey),
     Nist(ec::PrivateKey),
     /// A private value of the length TLS 1.2's DHE draws too, RFC 7919's
-    /// recommended exponent length for the group (appendix A).
-    Ffdhe(dh::PrivateKey),
+    /// recommended exponent length for the group (appendix A). Boxed, as
+    /// the other keys hold their secrets, so that the share's own memory
+    /// holds nothing the key's generation wrote.
+    Ffdhe(Box<dh::PrivateKey>),
 }
 
 impl DhPrivate {
@@ -341,9 +345,13 @@ impl DhPrivate {
             Dh::Ecdhe(Ecdhe::Nist(curve)) => ec::PrivateKey::generate(curve, &mut rng)
                 .map(Self::Nist)
                 .map_err(|_| Error::Random),
-            Dh::Ffdhe(group) => dh::PrivateKey::generate(&group.params(), &mut rng)
-                .map(Self::Ffdhe)
-                .map_err(|_| Error::Random),
+            Dh::Ffdhe(group, _) => {
+                #[cfg(test)]
+                exponentiations::count(group.p().len());
+                dh::PrivateKey::generate(&group.params(), &mut rng)
+                    .map(|key| Self::Ffdhe(Box::new(key)))
+                    .map_err(|_| Error::Random)
+            }
         }
     }
 
@@ -356,8 +364,10 @@ impl DhPrivate {
         }
     }
 
-    /// The shared secret with `peer`, a share of the same group, into
-    /// `out`, which is the secret's length (§7.4.1, §7.4.2).
+    /// The shared secret with `peer`, a share of `dh`, the group the key
+    /// was drawn in, into `out`, which is the secret's length (§7.4.1,
+    /// §7.4.2). What the group is comes from `dh`, never from the key,
+    /// whose memory the constant-time scan counts as secret.
     ///
     /// An EC share must be the uncompressed form (§4.3.8.2) and on the
     /// curve; an X25519 or X448 result of all zeros is refused (§7.4.2).
@@ -366,24 +376,23 @@ impl DhPrivate {
     /// which `oxi_ssl_pkey::dh` checks in full (SP 800-56A Rev. 3, section
     /// 5.6.2.3.1); `Z` is written at the length of `p`, leading zeros kept
     /// (§7.4.1).
-    fn agree(&self, peer: &[u8], out: &mut [u8]) -> Result<(), Error> {
-        match self {
-            Self::X25519(key) => {
+    fn agree(&self, dh: Dh, peer: &[u8], out: &mut [u8]) -> Result<(), Error> {
+        match (self, dh) {
+            (Self::X25519(key), _) => {
                 let peer: &[u8; 32] = peer.try_into().map_err(|_| Error::InvalidKeyShare)?;
                 let secret = key
                     .diffie_hellman(&x25519::PublicKey::from_bytes(peer))
                     .map_err(|_| Error::InvalidKeyShare)?;
                 out.copy_from_slice(secret.as_bytes());
             }
-            Self::X448(key) => {
+            (Self::X448(key), _) => {
                 let peer: &[u8; 56] = peer.try_into().map_err(|_| Error::InvalidKeyShare)?;
                 let secret = key
                     .diffie_hellman(&x448::PublicKey::from_bytes(peer))
                     .map_err(|_| Error::InvalidKeyShare)?;
                 out.copy_from_slice(secret.as_bytes());
             }
-            Self::Nist(key) => {
-                let curve = key.curve();
+            (Self::Nist(key), Dh::Ecdhe(Ecdhe::Nist(curve))) => {
                 if peer.len() != Ecdhe::Nist(curve).share_len() || peer.first() != Some(&4) {
                     return Err(Error::InvalidKeyShare);
                 }
@@ -394,16 +403,63 @@ impl DhPrivate {
                     .map_err(|_| Error::InvalidKeyShare)?;
                 out.copy_from_slice(secret.as_bytes());
             }
-            Self::Ffdhe(key) => {
-                let peer =
-                    dh::PublicKey::new(key.params(), peer).map_err(|_| Error::InvalidKeyShare)?;
-                let secret = key
-                    .diffie_hellman(&peer)
+            (Self::Ffdhe(key), Dh::Ffdhe(group, _)) => {
+                let peer = dh::PublicKey::new(&group.params(), peer)
                     .map_err(|_| Error::InvalidKeyShare)?;
-                out.copy_from_slice(secret.as_bytes());
+                #[cfg(test)]
+                exponentiations::count(group.p().len());
+                if !ffdhe_agree(key, &peer, out) {
+                    return Err(Error::InvalidKeyShare);
+                }
             }
+            // A key of another kind than its group's: never, as the key
+            // was drawn for the group.
+            (Self::Nist(_) | Self::Ffdhe(_), _) => return Err(Error::InvalidKeyShare),
         }
         Ok(())
+    }
+}
+
+/// Writes `Z` with `peer` into `out`, at the length of `p` (§7.4.1), and
+/// says whether it was taken: `Z` of 0, 1, or `p - 1`, which a share
+/// checked in full cannot give, and a length other than `out`'s, which `p`
+/// decides, are refused. `oxi_ssl_pkey::dh` computes `Z` in constant time
+/// (`scripts/ct-scans/dh.scan`); this function releases the outcome, and
+/// only moves `Z`, so the TLS scan names it declassify
+/// (`scripts/ct-scans/tls-key-schedule.scan`). `out` lies in the shared
+/// secret's heap allocation, where the scan counts `Z` secret again.
+#[inline(never)]
+fn ffdhe_agree(key: &dh::PrivateKey, peer: &dh::PublicKey, out: &mut [u8]) -> bool {
+    match key.diffie_hellman(peer) {
+        Ok(secret) if secret.as_bytes().len() == out.len() => {
+            out.copy_from_slice(secret.as_bytes());
+            true
+        }
+        _ => false,
+    }
+}
+
+/// How many FFDHE exponentiations this thread has run, a key drawn or an
+/// agreement, and over how many bytes of `p` in all: the work an FFDHE
+/// share costs a server, counted rather than timed (`tests/cost.rs`).
+#[cfg(test)]
+pub(crate) mod exponentiations {
+    use core::cell::Cell;
+
+    std::thread_local! {
+        static WORK: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    }
+
+    pub(crate) fn count(p_len: usize) {
+        WORK.with(|work| {
+            let (runs, bytes) = work.get();
+            work.set((runs + 1, bytes + p_len));
+        });
+    }
+
+    /// The exponentiations and the bytes of `p` since the last call.
+    pub(crate) fn take() -> (usize, usize) {
+        WORK.with(|work| work.replace((0, 0)))
     }
 }
 
@@ -440,8 +496,8 @@ impl Layout {
                 kem: None,
                 kem_first: false,
             }),
-            GroupKind::Ffdhe(group) => Ok(Self {
-                dh: Some(Dh::Ffdhe(group)),
+            GroupKind::Ffdhe(ffdhe) => Ok(Self {
+                dh: Some(Dh::Ffdhe(ffdhe, group.client_share_len())),
                 kem: None,
                 kem_first: false,
             }),
@@ -551,7 +607,7 @@ impl KeyShare {
         let (dh_at, kem_at) = layout.secret_offsets();
         let mut secret = SharedSecret::zeroed(self.group.shared_secret_len());
         if let (Some(private), Some(dh)) = (&self.dh, layout.dh) {
-            private.agree(dh_share, secret.slot(dh_at, dh.secret_len()))?;
+            private.agree(dh, dh_share, secret.slot(dh_at, dh.secret_len()))?;
         }
         if let Some(kem) = &self.kem {
             let kem_secret = kem.decapsulate(kem_share).map_err(|error| match error {
@@ -635,7 +691,7 @@ fn respond_with(
     let (dh_at, kem_at) = layout.secret_offsets();
     let mut secret = SharedSecret::zeroed(group.shared_secret_len());
     if let (Some(private), Some(kind)) = (dh, layout.dh) {
-        private.agree(dh_share, secret.slot(dh_at, kind.secret_len()))?;
+        private.agree(kind, dh_share, secret.slot(dh_at, kind.secret_len()))?;
     }
     let kem = encapsulation_key.map(|key| (key, m, secret.slot(kem_at, ml_kem::SHARED_SECRET_LEN)));
     let public = server_share(layout.kem_first, dh, kem, group.server_share_len());
@@ -865,7 +921,11 @@ mod tests {
                 .dh
                 .as_ref()
                 .expect("hybrid")
-                .agree(&reply[..point_len], &mut ecdh)
+                .agree(
+                    super::Layout::of(group).expect("hybrid").dh.expect("ECDHE"),
+                    &reply[..point_len],
+                    &mut ecdh,
+                )
                 .expect("agrees");
             let kem = share
                 .kem
@@ -958,7 +1018,9 @@ mod tests {
             let params = ffdhe.params();
             let n = ffdhe.p().len();
             let key = |x: u8| {
-                DhPrivate::Ffdhe(dh::PrivateKey::from_bytes(&params, &[x]).expect("in range"))
+                DhPrivate::Ffdhe(alloc::boxed::Box::new(
+                    dh::PrivateKey::from_bytes(&params, &[x]).expect("in range"),
+                ))
             };
             let (ours, theirs) = (key(2), key(1));
             let (mut our_share, mut their_share) = (Vec::new(), Vec::new());
@@ -968,7 +1030,9 @@ mod tests {
             assert_eq!(their_share, padded(2, n), "{group}");
             for (private, peer) in [(&ours, &their_share), (&theirs, &our_share)] {
                 let mut secret = vec![0xaa; n];
-                private.agree(peer, &mut secret).expect("agrees");
+                private
+                    .agree(super::Dh::Ffdhe(ffdhe, n), peer, &mut secret)
+                    .expect("agrees");
                 assert_eq!(secret, padded(4, n), "{group}");
             }
         }

@@ -86,6 +86,7 @@ B11	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let is_some = x.value.
 B12	rsa-bignum	bignum	oxi-ssl-bignum/src/prime.rs	after	1	let left = barrett(sum, prime, multiplier);	left as u8
 DH1	dh	pkey/dh	oxi-ssl-pkey/src/dh/key.rs	before	1	p.to_uint(&p.pow_bounded(&p.to_residue(g), x, bits))	x.as_limbs()[0] as u8
 DH2	dh	pkey/dh	oxi-ssl-pkey/src/dh/key.rs	after	1	let z = p.to_uint(&p.pow_bounded(y, x, bits));	z.as_limbs()[0] as u8
+DH3	dh	pkey/dh	oxi-ssl-pkey/src/dh/key.rs	after	1	write_be(&z, out);	out[0]
 H1	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	after	1	mac.rekey(salt);	ikm.first().copied().unwrap_or(0)
 H2	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	after	1	mac.rekey(prk);	prk.first().copied().unwrap_or(0)
 H3	kdfs	hash	oxi-ssl-hash/src/pbkdf2.rs	after	1	mac.rekey(password);	password.first().copied().unwrap_or(0)
@@ -163,6 +164,7 @@ T13	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	last_block_at.conditional_a
 T5	tls-ticket	tls	oxi-ssl-tls/src/resumption.rs	after	1	let suite = CipherSuite::from_code(code)?;	body.first().copied().unwrap_or(0)
 T6	tls-key-schedule	tls	oxi-ssl-tls/src/resumption.rs	after	1	secret.copy_from_slice(psk);	psk[0]
 T7	tls-key-schedule	tls	oxi-ssl-tls/src/group.rs	after	1	.copy_from_slice(kem_secret.as_bytes());	secret.as_bytes()[0]	in: complete
+T14	tls-key-schedule	tls	oxi-ssl-tls/src/group.rs	after	1	if !ffdhe_agree(key, &peer, out) {	out[0]	in: agree
 T8	tls-key-schedule	tls	oxi-ssl-tls/src/resumption.rs	after	1	let (name, key) = drawn.split_at(NAME_LEN);	key[0]
 T9	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	mac.finalize_into(&mut tag);	tag.as_ref()[0]
 V1	tls-tls12	tls	oxi-ssl-tls/src/tls12/prf.rs	after	1	joined.extend_from_slice(label);	secret.first().copied().unwrap_or(0)

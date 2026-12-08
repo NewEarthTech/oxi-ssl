@@ -14,9 +14,10 @@
 //! key generations and two X25519 agreements, one ML-DSA-65 signature and
 //! one verification, and the hashing and record protection of about 9 KB.
 //! With x25519 and a P-256 certificate it runs the X25519 part and one
-//! ECDSA P-256 signature and verification. The verifier's trust store holds
-//! the self-signed certificate itself, so path validation checks no
-//! signature but runs every other check.
+//! ECDSA P-256 signature and verification; with an FFDHE group, two FFDHE
+//! key generations and two agreements in its place. The verifier's trust
+//! store holds the self-signed certificate itself, so path validation
+//! checks no signature but runs every other check.
 
 #![forbid(unsafe_code)]
 
@@ -112,6 +113,11 @@ fn handshake_speed() {
     for (scheme, group) in [
         (SignatureScheme::MlDsa65, NamedGroup::X25519MlKem768),
         (SignatureScheme::EcdsaSecp256r1Sha256, NamedGroup::X25519),
+        (SignatureScheme::EcdsaSecp256r1Sha256, NamedGroup::Ffdhe2048),
+        (SignatureScheme::EcdsaSecp256r1Sha256, NamedGroup::Ffdhe3072),
+        (SignatureScheme::EcdsaSecp256r1Sha256, NamedGroup::Ffdhe4096),
+        (SignatureScheme::EcdsaSecp256r1Sha256, NamedGroup::Ffdhe6144),
+        (SignatureScheme::EcdsaSecp256r1Sha256, NamedGroup::Ffdhe8192),
     ] {
         let (client, server) = configs(scheme, group);
         let bytes = handshake(&client, &server);
