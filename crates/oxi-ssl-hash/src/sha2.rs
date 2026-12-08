@@ -499,9 +499,10 @@ fn rounds512<const SIDE_BY_SIDE: bool>(h: &mut [u64; 8], mut kw: impl FnMut(usiz
 }
 
 /// Defines a public SHA-2 hash over a shared state, with its initial value,
-/// output length, and block length.
+/// output length, and block length, and any attribute its `Default` takes.
 macro_rules! sha2 {
-    ($(#[$doc:meta])* $name:ident, $state:ident, $iv:expr, $out:literal, $block:literal) => {
+    ($(#[$doc:meta])* $name:ident, $state:ident, $iv:expr, $out:literal, $block:literal
+        $(, #[$default:meta])?) => {
         $(#[$doc])*
         pub struct $name($state);
 
@@ -516,10 +517,7 @@ macro_rules! sha2 {
         }
 
         impl Default for $name {
-            /// Out of line, so the constant-time scan
-            /// (scripts/ct-scans/hash.scan) roots it: SLH-DSA writes a fresh
-            /// state into secret memory with it.
-            #[inline(never)]
+            $(#[$default])?
             fn default() -> Self {
                 Self($state::new($iv))
             }
@@ -550,13 +548,17 @@ sha2!(
     28,
     64
 );
+// SHA-256's Default stays out of line, so the constant-time scan
+// (scripts/ct-scans/hash.scan) roots it: SLH-DSA writes a fresh state into
+// secret memory with it. The others inline into their callers.
 sha2!(
     /// SHA-256.
     Sha256,
     State256,
     SHA256_IV,
     32,
-    64
+    64,
+    #[inline(never)]
 );
 sha2!(
     /// SHA-256/192, SHA-256 cut to 24 bytes, which OpenSSL names
