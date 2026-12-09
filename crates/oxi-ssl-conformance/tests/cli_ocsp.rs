@@ -46,7 +46,7 @@ use std::sync::OnceLock;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use oxi_ssl_conformance::{kat::vectors_dir, oracles};
+use oxi_ssl_conformance::{BUILD_DEADLINE, CommandDeadline, kat::vectors_dir, oracles};
 
 /// How long any process may run.
 const DEADLINE: Duration = Duration::from_secs(90);
@@ -195,7 +195,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -255,7 +255,17 @@ fn wait(child: &mut Child) -> std::process::ExitStatus {
 
 /// Runs `program ocsp args` to its end under the deadline.
 fn run(program: &Path, args: &[String]) -> Output {
-    let mut child = command(program, args).spawn().expect("spawns");
+    run_with(program, args, &[])
+}
+
+/// Environment variables, each a name and a value.
+type Env<'a> = &'a [(&'a str, &'a str)];
+
+/// [`run`] with the environment variables `env` set too.
+fn run_with(program: &Path, args: &[String], env: Env) -> Output {
+    let mut command = command(program, args);
+    command.envs(env.iter().copied());
+    let mut child = command.spawn().expect("spawns");
     let stdout = drain(child.stdout.take().expect("stdout"));
     let stderr = drain(child.stderr.take().expect("stderr"));
     let status = wait(&mut child);
@@ -472,7 +482,7 @@ impl Server {
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .status_in_time();
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -699,13 +709,16 @@ fn the_responder_stands_up_to_hostile_clients() {
     server.stop();
 }
 
-/// A TLS responder on loopback that answers `connections` requests, one
-/// per connection, each with `response` in a `200` answer, under the
+/// A TLS responder on loopback that answers up to `connections` requests,
+/// one per connection, each with `response` in a `200` answer, under the
 /// delegated Ed25519 responder's certificate, which no client is given to
-/// trust; it keeps each request's SNI and bytes. Every read and write runs
-/// under the deadline.
+/// trust; it keeps each request's SNI and bytes. Waiting for a connection,
+/// and every read and write, runs under the deadline, and the wait ends
+/// once [`TlsResponder::finish`] says the clients are done, so a client
+/// that never connects fails the test rather than hanging it.
 struct TlsResponder {
     port: u16,
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
     seen: std::thread::JoinHandle<Vec<(Option<String>, Vec<u8>)>>,
 }
 
@@ -726,7 +739,10 @@ impl TlsResponder {
             .expect("server config"),
         );
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("binds");
+        listener.set_nonblocking(true).expect("non-blocking");
         let port = listener.local_addr().expect("address").port();
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let clients_done = Arc::clone(&done);
         let mut answer = format!(
             "HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\nContent-Length: {}\r\n\r\n",
             response.len()
@@ -736,9 +752,10 @@ impl TlsResponder {
         let seen = std::thread::spawn(move || {
             let mut seen = Vec::new();
             for _ in 0..connections {
-                let Ok((tcp, _)) = listener.accept() else {
+                let Some(tcp) = accept(&listener, &clients_done) else {
                     break;
                 };
+                let _ = tcp.set_nonblocking(false);
                 let _ = tcp.set_read_timeout(Some(DEADLINE));
                 let _ = tcp.set_write_timeout(Some(DEADLINE));
                 let Ok(mut stream) = Stream::accept(Arc::clone(&config), tcp) else {
@@ -771,14 +788,107 @@ impl TlsResponder {
             }
             seen
         });
-        Self { port, seen }
+        Self { port, done, seen }
+    }
+
+    /// The SNI and bytes of every request, once the clients have run.
+    fn finish(self) -> Vec<(Option<String>, Vec<u8>)> {
+        self.done.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.seen.join().expect("responder")
+    }
+}
+
+/// The next connection to `listener`, which does not block, polled until
+/// the deadline, or until `done` and none is waiting.
+fn accept(
+    listener: &std::net::TcpListener,
+    done: &std::sync::atomic::AtomicBool,
+) -> Option<TcpStream> {
+    if listener.set_nonblocking(true).is_err() {
+        return None;
+    }
+    let started = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((tcp, _)) => return Some(tcp),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if done.load(std::sync::atomic::Ordering::SeqCst) || started.elapsed() > DEADLINE {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+/// A server on loopback that speaks plain HTTP: to each connection, until
+/// `done`, it answers whatever arrives with an empty `200`.
+fn plain_http_server() -> (
+    u16,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+    std::thread::JoinHandle<()>,
+) {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("binds");
+    listener.set_nonblocking(true).expect("non-blocking");
+    let port = listener.local_addr().expect("address").port();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = std::sync::Arc::clone(&done);
+    let server = std::thread::spawn(move || {
+        while let Some(mut tcp) = accept(&listener, &stop) {
+            let _ = tcp.set_nonblocking(false);
+            let _ = tcp.set_read_timeout(Some(DEADLINE));
+            let _ = tcp.set_write_timeout(Some(DEADLINE));
+            let mut buffer = [0u8; 4096];
+            let _ = tcp.read(&mut buffer);
+            let _ = tcp.write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    (port, done, server)
+}
+
+/// An `https` responder that answers in plain HTTP: oxi-ssl and each
+/// oracle say "The server does not support (a suitable version of) TLS"
+/// before "Error querying OCSP responder", exit 1.
+#[test]
+fn a_responder_that_does_not_speak_tls_is_named() {
+    let (port, done, server) = plain_http_server();
+    let args = words(&format!(
+        "-issuer certs/ca.pem -serial 16 -no_nonce -url https://127.0.0.1:{port}/"
+    ));
+    let shown = |output: &Output| {
+        (
+            output.status.code(),
+            clean(&output.stdout, true, true),
+            clean(&output.stderr, true, true),
+        )
+    };
+    let ours = shown(&run(oxi_ssl(), &args));
+    let theirs: Vec<_> = oracles()
+        .iter()
+        .map(|oracle| (oracle.version.clone(), shown(&run(&oracle.path, &args))))
+        .collect();
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    server.join().expect("server");
+    assert_eq!(
+        ours,
+        (
+            Some(1),
+            String::new(),
+            "The server does not support (a suitable version of) TLS\nError querying OCSP responder\n"
+                .to_string()
+        )
+    );
+    for (version, theirs) in theirs {
+        assert_eq!(theirs, ours, "{version}");
     }
 }
 
 /// oxi-ssl and each oracle posting to a TLS responder: the same request,
 /// the same SNI as 4.1.1 (the host when it is a name, none for an
 /// address; 3.5.10 sends none), and the same output, the responder's certificate trusted by neither, as neither
-/// checks it; and a responder that is not there fails alike.
+/// checks it; `http_proxy` alone sends an `https` request through no
+/// proxy; and a responder that is not there fails alike.
 #[test]
 fn https_requests_match_the_oracles() {
     let oracles = oracles();
@@ -787,20 +897,35 @@ fn https_requests_match_the_oracles() {
         return;
     }
     let response = std::fs::read(fixtures().join("responses/ca-no-nonce.der")).expect("fixture");
-    let clients: [(&str, &str); 4] = [
+    // The proxy is a port nothing listens on, for a host `no_proxy` does
+    // not name.
+    let http_proxy: Env = &[("http_proxy", "http://127.0.0.1:1")];
+    let clients: [(&str, &str, Env); 5] = [
         (
             "127.0.0.1",
             "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem",
+            &[],
         ),
         (
             "localhost",
             "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem -resp_text",
+            &[],
         ),
         (
             "127.0.0.1",
             "-issuer certs/ca.pem -serial 17 -no_nonce -noverify -header X-A=b",
+            &[],
         ),
-        ("127.0.0.1", "-issuer certs/ca.pem -serial 16 -no_nonce"),
+        (
+            "127.0.0.1",
+            "-issuer certs/ca.pem -serial 16 -no_nonce",
+            &[],
+        ),
+        (
+            "localhost",
+            "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem",
+            http_proxy,
+        ),
     ];
     let mut failures = Vec::new();
     for oracle in &oracles {
@@ -808,13 +933,13 @@ fn https_requests_match_the_oracles() {
         for program in [&oracle.path, &oxi_ssl().to_path_buf()] {
             let responder = TlsResponder::start(clients.len(), response.clone());
             let mut outputs = Vec::new();
-            for (host, options) in clients {
+            for (host, options, env) in clients {
                 let mut args = words(options);
                 args.extend([
                     "-url".to_string(),
                     format!("https://{host}:{}/path", responder.port),
                 ]);
-                let output = run(program, &args);
+                let output = run_with(program, &args, env);
                 outputs.push(format!(
                     "exit {:?}\n{}{}",
                     output.status.code(),
@@ -822,8 +947,8 @@ fn https_requests_match_the_oracles() {
                     clean(&output.stderr, true, true)
                 ));
             }
-            let seen = responder.seen.join().expect("responder");
             let port = format!(":{}", responder.port);
+            let seen = responder.finish();
             // 3.5.10 sends no SNI; 4.1.1, the parity target, names the host.
             let named = oracle.at_least(4, 1);
             let seen: Vec<(Option<String>, String)> = seen

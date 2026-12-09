@@ -33,7 +33,7 @@ use zeroize::{Zeroize, Zeroizing};
 const LINE: usize = 64;
 
 /// The bytes the oracle reads from its input at a time.
-const BLOCK: usize = 1024;
+pub const BLOCK: usize = 1024;
 
 /// The symbols decoded at a time.
 const CHUNK: usize = 64;

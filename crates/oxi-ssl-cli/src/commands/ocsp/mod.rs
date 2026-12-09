@@ -400,12 +400,16 @@ fn run_inner(
             return Ok(0);
         };
         // Both oracles read the response as part of the exchange, so one
-        // that is no OCSPResponse is an error querying the responder.
-        match post
-            .send(request.to_der())
-            .ok()
-            .and_then(|der| OcspResponse::from_der(&der).ok())
-        {
+        // that is no OCSPResponse is an error querying the responder; a
+        // server that does not speak TLS is named first.
+        let sent = post.send(request.to_der());
+        if matches!(sent, Err(crate::http::ClientError::NotTls)) {
+            say!(
+                io.stderr,
+                "The server does not support (a suitable version of) TLS"
+            );
+        }
+        match sent.ok().and_then(|der| OcspResponse::from_der(&der).ok()) {
             Some(response) => response,
             None => {
                 say!(io.stderr, "Error querying OCSP responder");
