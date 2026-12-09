@@ -17,15 +17,17 @@ So: same behavior, same formats, same wire protocol, same CLI flags. None of the
 
 Target: **OpenSSL 4.1**, the newest release line. Parity means behavior — interoperates on the wire, reads and writes the same files, `oxi-ssl` takes the same flags as `openssl(1)`. It does NOT mean a mirrored C API. You will not find `EVP_PKEY_CTX_new_from_pkey` here and you should thank us for that.
 
-Crate versions are our own semver (starting 0.x); the OpenSSL line each release replaces is declared in [docs/PARITY.md](docs/PARITY.md). Measured two ways: known-answer vectors (CAVP, Wycheproof, RFCs) and differential tests against a real `openssl` binary.
+Crate versions are our own semver (starting 0.x); the OpenSSL line each release replaces is declared in [docs/PARITY.md](docs/PARITY.md), and in code as `oxi_ssl::PARITY_TARGET`. Measured three ways: known-answer vectors (ACVP, CAVP, Wycheproof, C2SP, RFCs), differential tests against real `openssl` 4.1 and 3.5 binaries, and 8,124 command lines recorded from `openssl` 4.1.1 that `oxi-ssl` replays byte for byte.
 
 ## Layout
 
 - `crates/oxi-ssl` — the facade. Start here.
-- `crates/oxi-ssl-*` — bignum, asn1, pem, hash, symm, pkey, rand, x509, pkcs, cms, tls, cli. Core crates are `no_std` + `alloc`.
+- `crates/oxi-ssl-*` — the libraries: bignum, asn1, pem, hash, symm, pkey, rand, x509, pkcs, cms, ocsp, tls. All twelve and the facade build as `no_std` + `alloc`, and CI checks each one on a bare-metal target.
+- `crates/oxi-ssl-cli` — the `oxi-ssl` command: 35 commands, every `openssl` 4.1.1 command that 1.0 covers. [docs/PARITY.md](docs/PARITY.md#commands) lists them and where the other 19 go.
 - `crates/oxi-ssl-conformance` — the test-vector and oracle suite.
+- `crates/oxi-ssl-fuzz`, `crates/oxi-ssl-bench`, `crates/oxi-ssl-ct-*` — the fuzzer, the benchmarks, and the constant-time scanner's self-test. Not published.
 - `docs/adr/` — why things are the way they are.
 
 ## Status
 
-Pre-release, 0.1.0-alpha.2. The guarantees are enforced and the crypto is written, checked against known-answer vectors and real `openssl` binaries: ML-KEM, ML-DSA, and SLH-DSA; RSA, the NIST curves, Ed25519, and Ed448; AES and ChaCha20-Poly1305; X.509, PKCS #8, and CMS; TLS 1.3 and 1.2; and the `oxi-ssl` command line. The API will change before 0.1.0. It is not ready for production use yet.
+Pre-release, 0.1.0-alpha.2, with the facade, the twelve libraries, and the command line on crates.io. The guarantees are enforced and the crypto is written, checked against known-answer vectors and real `openssl` binaries: ML-KEM, ML-DSA, and SLH-DSA; RSA, finite-field Diffie-Hellman, the NIST curves, X25519, X448, Ed25519, and Ed448; AES and its modes, ChaCha20-Poly1305, Triple DES, Camellia, and ARIA; the digests, MACs, and KDFs; X.509, PKCS #8, PKCS #12, CMS, and OCSP; TLS 1.3 with the hybrid ML-KEM groups, and TLS 1.2; and the `oxi-ssl` command line. 1.0 still needs the last options of `s_client`, `s_server`, `pkeyutl`, `genpkey`, `enc`, `pkcs12`, and `ocsp`, a few library pieces such as multi-prime RSA, and a fuzzing hour and a performance run at the release commit. [docs/ROADMAP.md](docs/ROADMAP.md) tracks each item. The API will change before 0.1.0. It is not ready for production use yet.
