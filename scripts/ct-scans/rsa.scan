@@ -8,11 +8,20 @@
 # the bytes secret, private_op takes that pair, and from_generated_primes
 # the primes the generic generate_multi_prime draws. A key of any number of
 # primes runs the same bodies: private_op exponentiates modulo every prime
-# and blinding_pair inverts modulo every prime, each recombining the parts
-# by Garner's formula (Crt::combine, RSADP's step 2.b), and a key read
-# leniently whose primes give no CRT exponentiates by d modulo n instead;
-# the branch between the two is on the key's shape, which import decided
-# in public; PKCS#1 v1.5 and PSS signing reach private_op
+# and blinding_pair inverts modulo every prime, each lifting the result
+# prime by prime by Garner's formula (CrtStep::lift, RSADP's step 2.b), and
+# a key read with problems whose primes give no CRT exponentiates by d
+# modulo n instead; the branch between the two is on the key's shape, which
+# import decided in public. A key's primes after the second sit in vectors,
+# where the scan counts their number and widths as secret: the functions
+# that walk them to build a key branch on those alone and call
+# oxi-ssl-bignum's constant-time arithmetic for every value, so they are
+# public (times_primes, from_d, from_values), and further_moduli
+# declassifies the outcome a refused key shows, an even prime; whether a
+# repeated prime leaves a coefficient without an inverse is reveal's.
+# from_generated_primes hands back what derive makes without looking at it,
+# derive having checked d against 2^(nlen / 2) before the key is built. The
+# quintuple's primes take the scanned path of a two-prime key; PKCS#1 v1.5 and PSS signing reach private_op
 # through sign_raw, and check hands its primes to oxi-ssl-bignum's
 # primality test. Decryption roots everything after the blinding
 # draw: rsadp, the private operation and the encoded message's bytes, which
@@ -34,9 +43,14 @@
 # number lives on the heap, which the scan counts as secret wherever it is
 # read; the bytes of d and of the primes are named where they come in. The
 # arithmetic itself is oxi-ssl-bignum's, which rsa-bignum.scan covers; this
-# scan sees the calls into it only. import (from_components) branches only
-# on whether the key it reads is valid, each outcome a refusal it returns,
-# and on how many bytes each part has, which the encoding's length shows;
+# scan sees the calls into it only. import (from_components and
+# read_components) branches only on whether the key it reads is valid, each
+# outcome a refusal it returns or the problem a key read with problems
+# keeps, and on how many bytes each part has, which the encoding's length
+# shows, and so do the helpers that check and hold its values, public
+# with it: crt_values, derived_crt, split, coefficient_primes, from_lists,
+# longest, product, note, refuse, max_primes, prime_problem, and
+# coefficient_problem, and minus_one, which every path calls;
 # significant strips a part's leading zero bytes, at most one in DER, and
 # is named declassify, so that the length it returns, which every number
 # read from those bytes takes, is public. That length shows one bit of p,
@@ -73,10 +87,27 @@
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/rsa/
 public import
+public crt_values
+public derived_crt
+public split
+public coefficient_primes
+public from_lists
+public longest
+public product
+public note
+public refuse
+public max_primes
+public prime_problem
+public coefficient_problem
+public minus_one
+public times_primes
+public from_values
+public from_d
 public either
 public cut
 public minimal
 declassify significant
+declassify further_moduli
 declassify reveal
 declassify revealed
 declassify public_flag
@@ -88,7 +119,6 @@ declassify public_ciphertext
 root 13RsaPrivateKey10private_op
 root 13RsaPrivateKey13blinding_pair:bytes.0
 root 13RsaPrivateKey15from_components:d.0
-root 13RsaPrivateKey15read_components:d.0
 root 13RsaPrivateKey11from_primes:p.0,q.0
 root 13RsaPrivateKey21from_generated_primes
 root 4oaep6decode:em.0

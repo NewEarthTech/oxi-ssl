@@ -126,26 +126,39 @@ impl core::fmt::Debug for RsaPublicKey {
 /// `r_2 = q`, ..., `r_u` with their CRT values, the quintuple `(p, q, dP,
 /// dQ, qInv)` and a triplet `(r_i, d_i, t_i)` for each further prime.
 ///
-/// It keeps those values as it was given them, which its accessors return
-/// and a key file writes back, and beside them the CRT its private
-/// operation runs: a Montgomery context for each prime, each exponent at
-/// its prime's width, and each coefficient in its prime's Montgomery form,
-/// so a signature does no set-up work. A key read with
-/// [`RsaPrivateKey::read_components`] may hold values that do not fit
-/// together, as OpenSSL reads them; [`RsaPrivateKey::problem`] names the
-/// first. Every secret value is wiped on drop.
+/// A key whose values fit together holds them as its private operation
+/// runs them: a Montgomery context for each prime, each exponent at its
+/// prime's width, and each coefficient in its prime's Montgomery form, so a
+/// signature does no set-up work. A key read with
+/// [`RsaPrivateKey::read_components`] whose values do not fit together, as
+/// OpenSSL reads such keys, keeps them as it was given them, which its
+/// accessors return and a key file writes back, beside a CRT derived from
+/// its primes and `e` where they give one; [`RsaPrivateKey::problem`]
+/// names the first problem. Every secret value is wiped on drop.
 #[derive(Clone)]
 pub struct RsaPrivateKey {
     public: RsaPublicKey,
     d: Uint,
-    held: Factors,
-    /// The CRT the private operation runs; none for a key read leniently
-    /// whose primes give none, which then exponentiates by `d` modulo `n`.
-    crt: Option<Crt>,
-    problem: Option<KeyProblem>,
+    parts: Parts,
     /// The length of every prime, CRT exponent, and coefficient the
-    /// accessors return: the longest held value's.
+    /// accessors return: the longest prime's, or a longer value's that a
+    /// key read with problems holds.
     prime_len: usize,
+}
+
+/// A private key's second representation.
+#[derive(Clone)]
+enum Parts {
+    /// Values that fit together, held as the private operation runs them.
+    Checked(Crt),
+    /// Values as a key file gave them, with the first problem among them,
+    /// and the CRT derived from the primes and `e` when they give one;
+    /// without it the private operation exponentiates by `d` modulo `n`.
+    Given {
+        held: Factors,
+        crt: Option<Crt>,
+        problem: KeyProblem,
+    },
 }
 
 /// RFC 8017's second representation as a key holds it.
@@ -163,7 +176,11 @@ struct Factors {
 impl Factors {
     /// The values in the key's order: the primes, the exponents, and the
     /// coefficients each in the order of their primes, `qInv` first.
-    fn new(primes: Vec<Uint>, exponents: Vec<Uint>, coefficients: Vec<Uint>) -> Option<Self> {
+    fn from_lists(
+        primes: Vec<Uint>,
+        exponents: Vec<Uint>,
+        coefficients: Vec<Uint>,
+    ) -> Option<Self> {
         let mut primes = primes.into_iter();
         let mut exponents = exponents.into_iter();
         let mut coefficients = coefficients.into_iter();
@@ -200,122 +217,124 @@ impl Factors {
     }
 }
 
-/// The CRT the private operation runs, in the order RSADP combines the
-/// primes (RFC 8017, section 5.1.2, step 2.b): `q` first, since `qInv`
-/// inverts it modulo `p`, then `p`, then `r_3` to `r_u`, each with the
-/// coefficient that inverts the product of the primes before it. Every
-/// value fits the rest of the key.
+/// The CRT the private operation runs, shaped as RFC 8017's second
+/// representation: the quintuple's primes, `q` first, since `qInv` inverts
+/// it modulo `p` (RSADP, step 2.b.iii), then a step for each further prime
+/// (step 2.b.v). Every value fits the rest of the key.
 #[derive(Clone)]
 struct Crt {
-    /// `q` and `dQ`.
-    first: CrtPrime,
-    /// `p` with `dP` and `qInv`, then each `r_i` with `d_i` and `t_i`.
-    steps: Vec<CrtStep>,
+    /// `q`, which the recombination starts from.
+    q: Modulus,
+    /// `dQ`, at `q`'s width.
+    dq: Uint,
+    /// `p` with `dP` and `qInv`.
+    p: CrtStep,
+    /// Each `r_i` with `d_i` and `t_i`.
+    others: Vec<FurtherStep>,
 }
 
-/// A prime and its CRT exponent, at the prime's width.
-#[derive(Clone)]
-struct CrtPrime {
-    modulus: Modulus,
-    exponent: Uint,
-}
-
-/// One step of Garner's recombination.
+/// A prime after the first that RSADP's CRT lifts the result to.
 #[derive(Clone)]
 struct CrtStep {
-    prime: CrtPrime,
+    prime: Modulus,
+    /// The CRT exponent, at the prime's width.
+    exponent: Uint,
     /// The coefficient, in the prime's Montgomery form.
     coefficient: Residue,
-    /// `R`, the product of the primes before this one.
+}
+
+/// A prime after the second with `R`, the product of the primes before it.
+#[derive(Clone)]
+struct FurtherStep {
+    step: CrtStep,
     before: Uint,
 }
 
+impl CrtStep {
+    /// The step of `prime`, whose exponent is at its width and whose
+    /// coefficient inverts the primes before it.
+    fn new(prime: Modulus, exponent: Uint, coefficient: &Uint) -> Self {
+        Self {
+            coefficient: prime.to_residue(coefficient),
+            prime,
+            exponent,
+        }
+    }
+
+    /// The coefficient, below the prime.
+    fn coefficient(&self) -> Uint {
+        self.prime.to_uint(&self.coefficient)
+    }
+
+    /// `c^(d_i) mod r_i`, in `r_i`'s Montgomery form.
+    fn power(&self, c: &Uint) -> Residue {
+        self.prime.pow(&self.prime.to_residue(c), &self.exponent)
+    }
+
+    /// Garner's step (RFC 8017, section 5.1.2, steps 2.b.iii to 2.b.v): the
+    /// integer below `R r_i` that is `m` modulo `R`, the product `before` of
+    /// the primes before, and `m_i` modulo `r_i`: `m + R h` for `h = (m_i -
+    /// m) t mod r_i`. `m_i` is in `r_i`'s Montgomery form; the result has
+    /// the width of `R` and `r_i` together.
+    fn lift(&self, m_i: &Residue, m: &Uint, before: &Uint) -> Uint {
+        let r = &self.prime;
+        let h = r.to_uint(&r.mul(&r.sub(m_i, &r.to_residue(m)), &self.coefficient));
+        let mut next = before.mul(&h);
+        next.add_assign(m);
+        next
+    }
+}
+
 impl Crt {
-    /// The CRT of `moduli` in the key's order, with each prime's exponent at
-    /// its width and the coefficients `qInv`, `t_3`, ..., `t_u`; `None` when
-    /// the counts do not match.
-    fn new(moduli: &[Modulus], exponents: &[Uint], coefficients: &[Uint]) -> Option<Self> {
-        let ([p, q, rest @ ..], [dp, dq, rest_exponents @ ..], [qinv, rest_coefficients @ ..]) =
-            (moduli, exponents, coefficients)
-        else {
-            return None;
-        };
-        if rest.len() != rest_exponents.len() || rest.len() != rest_coefficients.len() {
-            return None;
+    /// The CRT of `p` and `q` with `dP`, `dQ`, and `qInv`, each exponent at
+    /// its prime's width, and the further primes' steps.
+    fn new(
+        p: Modulus,
+        q: Modulus,
+        dp: Uint,
+        dq: Uint,
+        qinv: &Uint,
+        others: Vec<FurtherStep>,
+    ) -> Self {
+        Self {
+            p: CrtStep::new(p, dp, qinv),
+            q,
+            dq,
+            others,
         }
-        let prime = |modulus: &Modulus, exponent: &Uint| CrtPrime {
-            modulus: modulus.clone(),
-            exponent: exponent.clone(),
-        };
-        let mut before = q.modulus().clone();
-        let mut steps = Vec::with_capacity(1 + rest.len());
-        let primes = core::iter::once((p, dp)).chain(rest.iter().zip(rest_exponents));
-        let coefficients = core::iter::once(qinv).chain(rest_coefficients);
-        for ((modulus, exponent), coefficient) in primes.zip(coefficients) {
-            let next = before.mul(modulus.modulus());
-            steps.push(CrtStep {
-                prime: prime(modulus, exponent),
-                coefficient: modulus.to_residue(coefficient),
-                before,
-            });
-            before = next;
-        }
-        Some(Self {
-            first: prime(q, dq),
-            steps,
-        })
     }
 
     /// `c^d` modulo the product of the primes by RSADP's CRT: `c^(d_i) mod
-    /// r_i` for each prime, recombined, at the width of the product.
+    /// r_i` for each prime, lifted prime by prime, at the width of the
+    /// product.
     fn exponentiate(&self, c: &Uint) -> Uint {
-        let q = &self.first.modulus;
-        let first = q.to_uint(&q.pow(&q.to_residue(c), &self.first.exponent));
-        let rest: Vec<Residue> = self
-            .steps
-            .iter()
-            .map(|step| {
-                let r = &step.prime.modulus;
-                r.pow(&r.to_residue(c), &step.prime.exponent)
-            })
-            .collect();
-        self.combine(first, &rest)
+        let m = self.q.to_uint(&self.q.pow(&self.q.to_residue(c), &self.dq));
+        let mut m = self.p.lift(&self.p.power(c), &m, self.q.modulus());
+        for further in &self.others {
+            let step = &further.step;
+            m = step.lift(&step.power(c), &m, &further.before);
+        }
+        m
     }
 
     /// `x^-1` modulo the product of the primes, found modulo each prime and
-    /// recombined, and whether it exists: an inversion's work grows with the
-    /// square of the width, so the parts take a fraction of one inversion
-    /// modulo `n`. The value is meaningless when there is none.
+    /// lifted as the private operation lifts its parts, and whether it
+    /// exists: an inversion's work grows with the square of the width, so
+    /// the parts take a fraction of one inversion modulo `n`. The value is
+    /// meaningless when there is none.
     fn invert(&self, x: &Uint) -> (Uint, Choice) {
-        let q = &self.first.modulus;
-        let (first, mut exists) = q.invert_parts(&q.to_residue(x));
-        let mut rest = Vec::with_capacity(self.steps.len());
-        for step in &self.steps {
-            let r = &step.prime.modulus;
-            let (inverse, has) = r.invert_parts(&r.to_residue(x));
+        let (x_q, mut exists) = self.q.invert_parts(&self.q.to_residue(x));
+        let p = &self.p.prime;
+        let (x_p, has) = p.invert_parts(&p.to_residue(x));
+        exists &= has;
+        let mut m = self.p.lift(&x_p, &self.q.to_uint(&x_q), self.q.modulus());
+        for further in &self.others {
+            let step = &further.step;
+            let (x_i, has) = step.prime.invert_parts(&step.prime.to_residue(x));
             exists &= has;
-            rest.push(inverse);
+            m = step.lift(&x_i, &m, &further.before);
         }
-        (self.combine(q.to_uint(&first), &rest), exists)
-    }
-
-    /// Garner's recombination (RFC 8017, section 5.1.2, steps 2.b.iii to
-    /// 2.b.v): the integer below the product of the primes that is `first`
-    /// modulo `q` and `rest[i]` modulo step `i`'s prime, each of those in its
-    /// prime's Montgomery form. With `m = first`, each step takes `h = (m_i -
-    /// m) t mod r` for its prime `r` and coefficient `t` and adds `R h`, for
-    /// the product `R` of the primes before `r`: for two primes `m_2 + q ((m_1
-    /// - m_2) qInv mod p)`.
-    fn combine(&self, first: Uint, rest: &[Residue]) -> Uint {
-        let mut m = first;
-        for (step, m_i) in self.steps.iter().zip(rest) {
-            let r = &step.prime.modulus;
-            let h = r.to_uint(&r.mul(&r.sub(m_i, &r.to_residue(&m)), &step.coefficient));
-            let mut next = step.before.mul(&h);
-            next.add_assign(&m);
-            m = next;
-        }
-        m
+        (m, exists)
     }
 }
 
@@ -516,39 +535,49 @@ impl RsaPrivateKey {
         if found.first.is_none() {
             match crt_values(&public.e, &d, &moduli, exponents, coefficients) {
                 Ok((exponents, coefficients)) => {
-                    return Self::with_crt(public, d, &moduli, exponents, coefficients);
+                    let key = split(moduli, exponents, coefficients).ok_or(Error::MissingPrimes)?;
+                    let values = [key.dp, key.dq, key.qinv];
+                    return Ok(Self::with_crt(
+                        public,
+                        d,
+                        [key.p, key.q],
+                        values,
+                        key.others,
+                    ));
                 }
                 Err(why) => found.note(why)?,
             }
         }
         // A lenient import of a key with a problem keeps its values as
         // given, every one of them, since a key file gives them all.
-        let given = |values: &[&[u8]], count: usize, why: KeyProblem| {
-            if values.len() != count {
-                return Err(found.refuse(why));
+        let problem = found.first.ok_or(Error::MissingPrimes)?;
+        if exponents.len() != values.len() || coefficients.len() + 1 != values.len() {
+            return Err(Error::InvalidPrivateKey(problem));
+        }
+        let mut held_exponents = Vec::with_capacity(exponents.len());
+        for value in exponents {
+            let value = significant(value);
+            if value.len() > public.size() {
+                return Err(Error::InvalidPrivateKey(problem));
             }
-            values
-                .iter()
-                .map(|value| {
-                    let value = significant(value);
-                    if value.len() > public.size() {
-                        return Err(found.refuse(why));
-                    }
-                    Ok(Uint::from_be_bytes(value))
-                })
-                .collect::<Result<Vec<_>, _>>()
-        };
-        let exponents = given(exponents, values.len(), KeyProblem::DpNotD)?;
-        let coefficients = given(coefficients, values.len() - 1, KeyProblem::QinvNotInverse)?;
+            held_exponents.push(Uint::from_be_bytes(value));
+        }
+        let mut held_coefficients = Vec::with_capacity(coefficients.len());
+        for value in coefficients {
+            let value = significant(value);
+            if value.len() > public.size() {
+                return Err(Error::InvalidPrivateKey(problem));
+            }
+            held_coefficients.push(Uint::from_be_bytes(value));
+        }
         let crt = derived_crt(&public, &values);
-        let held = Factors::new(values, exponents, coefficients).ok_or(Error::MissingPrimes)?;
+        let held = Factors::from_lists(values, held_exponents, held_coefficients)
+            .ok_or(Error::MissingPrimes)?;
         let prime_len = longest(held.values());
         Ok(Self {
             public,
             d,
-            held,
-            crt,
-            problem: found.first,
+            parts: Parts::Given { held, crt, problem },
             prime_len,
         })
     }
@@ -568,7 +597,13 @@ impl RsaPrivateKey {
     /// the errors of [`RsaPublicKey::new`] for `n = p q`.
     pub fn from_primes(p: &[u8], q: &[u8], e: &[u8]) -> Result<Self, Error> {
         super::wiping_stack(|| {
-            Self::derive(&[secret_uint(p), secret_uint(q)], &Uint::from_be_bytes(e))
+            Self::derive(
+                &secret_uint(p),
+                &secret_uint(q),
+                &[],
+                &Uint::from_be_bytes(e),
+                0,
+            )
         })
     }
 
@@ -652,8 +687,9 @@ impl RsaPrivateKey {
                                 .map_err(generate_error)?,
                         );
                     }
-                    if let Some(key) = Self::from_generated_primes(&drawn, &e, bits)? {
-                        return Ok(key);
+                    match Self::from_generated_primes(&drawn, &e, bits) {
+                        Err(Error::KeyGenerationFailed) => {}
+                        made => return made,
                     }
                 }
                 Err(Error::KeyGenerationFailed)
@@ -671,8 +707,9 @@ impl RsaPrivateKey {
                     prime::generate_rsa_prime(p_bits, &e, None, rng).map_err(generate_error)?;
                 let second = prime::generate_rsa_prime(q_bits, &e, Some(&first), rng)
                     .map_err(generate_error)?;
-                if let Some(key) = Self::from_generated_primes(&[first, second], &e, nlen)? {
-                    return Ok(key);
+                match Self::from_generated_primes(&[first, second], &e, nlen) {
+                    Err(Error::KeyGenerationFailed) => {}
+                    made => return made,
                 }
             }
             Err(Error::KeyGenerationFailed)
@@ -681,14 +718,16 @@ impl RsaPrivateKey {
 
     /// The key from primes [`prime::generate_rsa_prime`] made, each at
     /// least as long as the next, with the first two ordered `p > q` as
-    /// OpenSSL orders them; `None` when the set calls for fresh primes: a
-    /// repeated prime, a product short of `nlen` bits, or `d <= 2^(nlen /
-    /// 2)` (FIPS 186-5 Appendix A.1.1, step 3.c).
-    fn from_generated_primes(
-        primes: &[Uint],
-        e: &Uint,
-        nlen: usize,
-    ) -> Result<Option<Self>, Error> {
+    /// OpenSSL orders them.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::KeyGenerationFailed`] when the set calls for fresh primes:
+    /// a repeated prime, a product short of `nlen` bits, or `d <= 2^(nlen /
+    /// 2)` (FIPS 186-5 Appendix A.1.1, step 3.c); the errors of
+    /// [`RsaPrivateKey::from_primes`], which no primes the generator made
+    /// give. The key is never looked at here, so nothing branches on it.
+    fn from_generated_primes(primes: &[Uint], e: &Uint, nlen: usize) -> Result<Self, Error> {
         let [first, second, rest @ ..] = primes else {
             return Err(Error::KeyGenerationFailed);
         };
@@ -703,23 +742,21 @@ impl RsaPrivateKey {
         let q = q
             .resize(second.nlimbs())
             .map_err(|_| Error::KeyGenerationFailed)?;
-        let mut ordered = alloc::vec![p, q];
-        ordered.extend(rest.iter().cloned());
-        let mut repeated = Choice::from(0);
-        for (index, prime) in ordered.iter().enumerate() {
-            for other in ordered.iter().skip(index + 1) {
+        let mut repeated = p.ct_eq(&q);
+        for (index, prime) in rest.iter().enumerate() {
+            repeated |= prime.ct_eq(&p) | prime.ct_eq(&q);
+            for other in rest.iter().skip(index + 1) {
                 repeated |= prime.ct_eq(other);
             }
         }
         if crate::reveal::reveal(repeated) {
-            return Ok(None);
+            return Err(Error::KeyGenerationFailed);
         }
-        let key = Self::derive(&ordered, e)?;
-        if key.public.bits != nlen {
-            return Ok(None);
+        let n = rest.iter().fold(p.mul(&q), |n, prime| n.mul(prime));
+        if !crate::reveal::reveal((n.bits() as u64).ct_eq(&(nlen as u64))) {
+            return Err(Error::KeyGenerationFailed);
         }
-        let half = power_of_two(nlen / 2);
-        Ok(crate::reveal::reveal(key.d.ct_gt(&half)).then_some(key))
+        Self::derive(&p, &q, rest, e, nlen / 2)
     }
 
     /// Tests every prime for primality with 64 rounds of Miller-Rabin, the
@@ -733,11 +770,11 @@ impl RsaPrivateKey {
     /// [`KeyProblem::RNotPrime`]; and [`Error::Rng`] when the generator
     /// fails.
     pub fn check(&self, rng: &mut impl Rng) -> Result<(), Error> {
-        if let Some(problem) = self.problem {
+        if let Some(problem) = self.problem() {
             return Err(Error::InvalidPrivateKey(problem));
         }
         super::wiping_stack(|| {
-            for (index, prime) in self.held.primes().enumerate() {
+            for (index, prime) in self.primes().into_iter().enumerate() {
                 let is_prime = prime::is_probable_prime(prime, rng).map_err(generate_error)?;
                 if !bool::from(is_prime) {
                     return Err(Error::InvalidPrivateKey(prime_problem(index)));
@@ -752,7 +789,10 @@ impl RsaPrivateKey {
     /// with; `None` for a key whose parts fit together, as every key made or
     /// imported otherwise does.
     pub fn problem(&self) -> Option<KeyProblem> {
-        self.problem
+        match &self.parts {
+            Parts::Checked(_) => None,
+            Parts::Given { problem, .. } => Some(*problem),
+        }
     }
 
     /// The public half.
@@ -762,7 +802,10 @@ impl RsaPrivateKey {
 
     /// The number of primes, `u` in RFC 8017.
     pub fn prime_count(&self) -> usize {
-        2 + self.held.others.len()
+        2 + match &self.parts {
+            Parts::Checked(crt) => crt.others.len(),
+            Parts::Given { held, .. } => held.others.len(),
+        }
     }
 
     /// The private exponent, big-endian at the modulus length.
@@ -772,27 +815,42 @@ impl RsaPrivateKey {
 
     /// The first prime, big-endian at the longest prime's length.
     pub fn p(&self) -> Zeroizing<Vec<u8>> {
-        secret_bytes(&self.held.p, self.prime_len)
+        match &self.parts {
+            Parts::Checked(crt) => secret_bytes(crt.p.prime.modulus(), self.prime_len),
+            Parts::Given { held, .. } => secret_bytes(&held.p, self.prime_len),
+        }
     }
 
     /// The second prime, big-endian at the longest prime's length.
     pub fn q(&self) -> Zeroizing<Vec<u8>> {
-        secret_bytes(&self.held.q, self.prime_len)
+        match &self.parts {
+            Parts::Checked(crt) => secret_bytes(crt.q.modulus(), self.prime_len),
+            Parts::Given { held, .. } => secret_bytes(&held.q, self.prime_len),
+        }
     }
 
     /// `dP = d mod (p - 1)`, big-endian at the longest prime's length.
     pub fn dp(&self) -> Zeroizing<Vec<u8>> {
-        secret_bytes(&self.held.dp, self.prime_len)
+        match &self.parts {
+            Parts::Checked(crt) => secret_bytes(&crt.p.exponent, self.prime_len),
+            Parts::Given { held, .. } => secret_bytes(&held.dp, self.prime_len),
+        }
     }
 
     /// `dQ = d mod (q - 1)`, big-endian at the longest prime's length.
     pub fn dq(&self) -> Zeroizing<Vec<u8>> {
-        secret_bytes(&self.held.dq, self.prime_len)
+        match &self.parts {
+            Parts::Checked(crt) => secret_bytes(&crt.dq, self.prime_len),
+            Parts::Given { held, .. } => secret_bytes(&held.dq, self.prime_len),
+        }
     }
 
     /// `qInv = q^-1 mod p`, big-endian at the longest prime's length.
     pub fn qinv(&self) -> Zeroizing<Vec<u8>> {
-        secret_bytes(&self.held.qinv, self.prime_len)
+        match &self.parts {
+            Parts::Checked(crt) => secret_bytes(&crt.p.coefficient(), self.prime_len),
+            Parts::Given { held, .. } => secret_bytes(&held.qinv, self.prime_len),
+        }
     }
 
     /// The triplet `[r_i, d_i, t_i]` of each prime after the second (RFC
@@ -801,15 +859,49 @@ impl RsaPrivateKey {
     /// before it, each big-endian at the longest prime's length. Empty for
     /// a two-prime key.
     pub fn other_primes(&self) -> Vec<[Zeroizing<Vec<u8>>; 3]> {
-        self.held
-            .others
-            .iter()
-            .map(|triplet| {
-                triplet
-                    .each_ref()
-                    .map(|value| secret_bytes(value, self.prime_len))
-            })
-            .collect()
+        let len = self.prime_len;
+        match &self.parts {
+            Parts::Checked(crt) => crt
+                .others
+                .iter()
+                .map(|further| {
+                    let step = &further.step;
+                    [
+                        secret_bytes(step.prime.modulus(), len),
+                        secret_bytes(&step.exponent, len),
+                        secret_bytes(&step.coefficient(), len),
+                    ]
+                })
+                .collect(),
+            Parts::Given { held, .. } => held
+                .others
+                .iter()
+                .map(|triplet| triplet.each_ref().map(|value| secret_bytes(value, len)))
+                .collect(),
+        }
+    }
+
+    /// The primes in the key's order: `p`, `q`, then `r_3` to `r_u`.
+    fn primes(&self) -> Vec<&Uint> {
+        match &self.parts {
+            Parts::Checked(crt) => [crt.p.prime.modulus(), crt.q.modulus()]
+                .into_iter()
+                .chain(
+                    crt.others
+                        .iter()
+                        .map(|further| further.step.prime.modulus()),
+                )
+                .collect(),
+            Parts::Given { held, .. } => held.primes().collect(),
+        }
+    }
+
+    /// The CRT the private operation runs, if the key has one.
+    fn crt(&self) -> Option<&Crt> {
+        match &self.parts {
+            Parts::Checked(crt) => Some(crt),
+            Parts::Given { crt, .. } => crt.as_ref(),
+        }
     }
 
     /// The private exponent as the key holds it, never recomputed from the
@@ -824,7 +916,7 @@ impl RsaPrivateKey {
     /// a key whose primes give no CRT. The CRT's result has the width of the
     /// product of the primes, which may exceed `n`'s.
     pub(super) fn exponentiate(&self, c: &Uint) -> Uint {
-        match &self.crt {
+        match self.crt() {
             Some(crt) => crt.exponentiate(c),
             None => {
                 let n = self.public.modulus();
@@ -835,7 +927,7 @@ impl RsaPrivateKey {
 
     /// `x^-1 mod n` and whether it exists, by the CRT where the key has one.
     pub(super) fn invert(&self, x: &Uint) -> (Uint, Choice) {
-        match &self.crt {
+        match self.crt() {
             Some(crt) => crt.invert(x),
             None => {
                 let n = self.public.modulus();
@@ -845,76 +937,121 @@ impl RsaPrivateKey {
         }
     }
 
-    /// The key from its primes, with `d` derived by OpenSSL's rule: modulo
-    /// `λ(n)` on its FIPS 186-5 path for two primes, otherwise modulo the
-    /// product of every `r_i - 1`.
-    fn derive(primes: &[Uint], e: &Uint) -> Result<Self, Error> {
+    /// The key from its primes `p`, `q`, and `others`, with `d` derived by
+    /// OpenSSL's rule: modulo `λ(n)` on its FIPS 186-5 path, for two primes,
+    /// otherwise modulo the product of every `r_i - 1`; for a generated key
+    /// [`Error::KeyGenerationFailed`] unless `d > 2^least` (`least` 0 checks
+    /// nothing).
+    fn derive(p: &Uint, q: &Uint, others: &[Uint], e: &Uint, least: usize) -> Result<Self, Error> {
         let problem = Error::InvalidPrivateKey;
         check_e(e)?;
-        let mut moduli = Vec::with_capacity(primes.len());
-        for (index, prime) in primes.iter().enumerate() {
-            moduli.push(Modulus::new(prime).map_err(|_| problem(prime_problem(index)))?);
-        }
-        let n = product(
-            &moduli
-                .iter()
-                .map(|r| r.modulus().clone())
-                .collect::<Vec<_>>(),
-        );
+        let p = Modulus::new(p).map_err(|_| problem(KeyProblem::PNotPrime))?;
+        let q = Modulus::new(q).map_err(|_| problem(KeyProblem::QNotPrime))?;
+        let others = further_moduli(others)?;
+        let n = times_primes(p.modulus().mul(q.modulus()), &others, false);
         let public = RsaPublicKey::from_uints(&n, e)?;
-        let minus_ones: Vec<Uint> = moduli.iter().map(|r| minus_one(r.modulus())).collect();
-        let totient = match minus_ones.as_slice() {
-            [p1, q1] if uses_lambda(public.bits, &public.e) => p1.lcm(q1),
-            _ => product(&minus_ones),
+        let (p1, q1) = (minus_one(p.modulus()), minus_one(q.modulus()));
+        let totient = if others.is_empty() && uses_lambda(public.bits, &public.e) {
+            p1.lcm(&q1)
+        } else {
+            times_primes(p1.mul(&q1), &others, true)
         };
         let d = revealed(public.e.inv_mod(&totient))
             .ok_or(Error::ExponentNotInvertible)?
             .resize(public.n.nlimbs())
             .map_err(|_| Error::ExponentNotInvertible)?;
-        Self::assemble(public, d, &moduli)
+        if least > 0 && !crate::reveal::reveal(d.ct_gt(&power_of_two(least))) {
+            return Err(Error::KeyGenerationFailed);
+        }
+        Self::assemble(public, d, p, q, others)
     }
 
     /// Derives the CRT values of `d` and the primes and caches what signing
     /// needs.
-    fn assemble(public: RsaPublicKey, d: Uint, moduli: &[Modulus]) -> Result<Self, Error> {
-        let exponents: Vec<Uint> = moduli
-            .iter()
-            .map(|r| d.rem(&minus_one(r.modulus())))
-            .collect();
-        let mut coefficients = Vec::with_capacity(moduli.len().saturating_sub(1));
-        for (index, (r, before)) in coefficient_primes(moduli).enumerate() {
-            let (inverse, exists) = r.invert_parts(&r.to_residue(&before));
-            if !crate::reveal::reveal(exists) {
-                return Err(Error::InvalidPrivateKey(coefficient_problem(index)));
-            }
-            coefficients.push(r.to_uint(&inverse));
+    fn assemble(
+        public: RsaPublicKey,
+        d: Uint,
+        p: Modulus,
+        q: Modulus,
+        others: Vec<Modulus>,
+    ) -> Result<Self, Error> {
+        let dp = d.rem(&minus_one(p.modulus()));
+        let dq = d.rem(&minus_one(q.modulus()));
+        let qinv = revealed(q.modulus().inv_mod(p.modulus()))
+            .ok_or(Error::InvalidPrivateKey(KeyProblem::QinvNotInverse))?;
+        let (others, exist) = Further::from_d(&d, &p, &q, others);
+        if !crate::reveal::reveal(exist) {
+            return Err(Error::InvalidPrivateKey(KeyProblem::CoefficientNotInverse));
         }
-        Self::with_crt(public, d, moduli, exponents, coefficients)
+        Ok(Self::with_crt(public, d, [p, q], [dp, dq, qinv], others))
     }
 
-    /// The key from parts that fit together: the primes' contexts in the
-    /// key's order, each prime's exponent at its width, and the
-    /// coefficients, `qInv` first, each below its prime.
+    /// The key from parts that fit together: `p` and `q`, `dP` and `dQ`
+    /// each at its prime's width, `qInv` below `p`, and the further primes,
+    /// with each coefficient in its prime's Montgomery form for signing.
     fn with_crt(
         public: RsaPublicKey,
         d: Uint,
-        moduli: &[Modulus],
-        exponents: Vec<Uint>,
-        coefficients: Vec<Uint>,
-    ) -> Result<Self, Error> {
-        let crt = Crt::new(moduli, &exponents, &coefficients).ok_or(Error::MissingPrimes)?;
-        let primes = moduli.iter().map(|r| r.modulus().clone()).collect();
-        let held = Factors::new(primes, exponents, coefficients).ok_or(Error::MissingPrimes)?;
+        [p, q]: [Modulus; 2],
+        [dp, dq, qinv]: [Uint; 3],
+        others: Further,
+    ) -> Self {
         // The longest prime's length, chosen without a branch on which.
-        let prime_len = longest(held.primes());
-        Ok(Self {
+        let (p_bits, q_bits) = (p.modulus().bits() as u64, q.modulus().bits() as u64);
+        let longer = u64::conditional_select(&q_bits, &p_bits, p_bits.ct_gt(&q_bits));
+        let longest = u64::conditional_select(&longer, &others.bits, others.bits.ct_gt(&longer));
+        Self {
             public,
             d,
-            held,
-            crt: Some(crt),
-            problem: None,
-            prime_len,
-        })
+            parts: Parts::Checked(Crt::new(p, q, dp, dq, &qinv, others.steps)),
+            prime_len: (longest as usize).div_ceil(8),
+        }
+    }
+}
+
+/// The primes after the second, each with its step of the CRT and the
+/// product of the primes before it, and the length in bits of the longest.
+struct Further {
+    steps: Vec<FurtherStep>,
+    bits: u64,
+}
+
+impl Further {
+    /// The primes `others` after `p` and `q`, with `d_i = d mod (r_i - 1)`
+    /// and `t_i` derived, and whether every `t_i` exists, which a repeated
+    /// prime prevents. It walks the primes after the second, branching on
+    /// their number and widths only, so the scan
+    /// (`scripts/ct-scans/rsa.scan`) names it public.
+    fn from_d(d: &Uint, p: &Modulus, q: &Modulus, others: Vec<Modulus>) -> (Self, Choice) {
+        let mut values = Vec::with_capacity(others.len());
+        let mut before = p.modulus().mul(q.modulus());
+        let mut exist = Choice::from(1);
+        for r in others {
+            let exponent = d.rem(&minus_one(r.modulus()));
+            let (inverse, exists) = r.invert_parts(&r.to_residue(&before));
+            exist &= exists;
+            let coefficient = r.to_uint(&inverse);
+            let next = before.mul(r.modulus());
+            values.push((r, exponent, coefficient, before));
+            before = next;
+        }
+        (Self::from_values(values), exist)
+    }
+
+    /// The primes after the second with each one's exponent, at its width,
+    /// its coefficient, below it, and the product of the primes before it.
+    fn from_values(values: Vec<(Modulus, Uint, Uint, Uint)>) -> Self {
+        let mut steps = Vec::with_capacity(values.len());
+        let mut bits = 0u64;
+        for (r, exponent, coefficient, before) in values {
+            let r_bits = r.modulus().bits() as u64;
+            bits = u64::conditional_select(&bits, &r_bits, r_bits.ct_gt(&bits));
+            steps.push(FurtherStep {
+                step: CrtStep::new(r, exponent, &coefficient),
+                before,
+            });
+        }
+        Self { steps, bits }
     }
 }
 
@@ -955,7 +1092,7 @@ fn crt_values(
     }
     let mut values = Vec::with_capacity(moduli.len().saturating_sub(1));
     let mut wrong = None;
-    for (index, (r, before)) in coefficient_primes(moduli).enumerate() {
+    for (index, (r, before)) in coefficient_primes(moduli).into_iter().enumerate() {
         let why = coefficient_problem(index);
         let (inverse, exists) = r.invert_parts(&r.to_residue(&before));
         let Some(given) = coefficients.get(index) else {
@@ -997,42 +1134,115 @@ fn crt_values(
 /// Each prime that has a coefficient, with the product of the primes before
 /// it, in the order of the coefficients: `p` with `q`, for `qInv`, then
 /// each `r_i` with `r_1 ... r_(i-1)`, for `t_i`.
-fn coefficient_primes(moduli: &[Modulus]) -> impl Iterator<Item = (&Modulus, Uint)> {
-    let (first, rest) = match moduli {
-        [p, q, rest @ ..] => (Some((p, q.modulus().clone())), rest),
-        _ => (None, &[][..]),
+fn coefficient_primes(moduli: &[Modulus]) -> Vec<(&Modulus, Uint)> {
+    let [p, q, rest @ ..] = moduli else {
+        return Vec::new();
     };
-    let mut before = first.as_ref().map(|(p, q)| q.mul(p.modulus()));
-    first.into_iter().chain(rest.iter().map(move |r| {
-        let product = before.take().unwrap_or_else(|| Uint::one(1));
-        before = Some(product.mul(r.modulus()));
-        (r, product)
-    }))
+    let mut out = Vec::with_capacity(moduli.len() - 1);
+    out.push((p, q.modulus().clone()));
+    let mut before = q.modulus().mul(p.modulus());
+    for r in rest {
+        let next = before.mul(r.modulus());
+        out.push((r, before));
+        before = next;
+    }
+    out
 }
 
 /// The CRT of a key whose given values do not all fit: from its primes and
 /// `e` alone, `d_i = e^-1 mod (r_i - 1)` and every coefficient derived,
-/// when the primes are odd, at least 3, multiply to `n`, and give each
-/// value; `None` otherwise.
+/// when the primes are odd, at least 3, no more than [`super::MAX_PRIMES`],
+/// multiply to `n`, and give each value; `None` otherwise.
 fn derived_crt(public: &RsaPublicKey, primes: &[Uint]) -> Option<Crt> {
-    let moduli = primes
-        .iter()
-        .map(|prime| Modulus::new(prime).ok())
-        .collect::<Option<Vec<_>>>()?;
-    if !bool::from(product(primes).ct_eq(public.n.modulus())) {
+    if primes.len() > super::MAX_PRIMES || !bool::from(product(primes).ct_eq(public.n.modulus())) {
         return None;
     }
-    let exponents = moduli
+    let mut moduli = Vec::with_capacity(primes.len());
+    let mut exponents = Vec::with_capacity(primes.len());
+    for prime in primes {
+        let r = Modulus::new(prime).ok()?;
+        exponents.push(revealed(public.e.inv_mod(&minus_one(r.modulus())))?);
+        moduli.push(r);
+    }
+    let mut coefficients = Vec::with_capacity(primes.len());
+    for (r, before) in coefficient_primes(&moduli) {
+        let (inverse, exists) = r.invert_parts(&r.to_residue(&before));
+        if !bool::from(exists) {
+            return None;
+        }
+        coefficients.push(r.to_uint(&inverse));
+    }
+    let key = split(moduli, exponents, coefficients)?;
+    Some(Crt::new(
+        key.p,
+        key.q,
+        key.dp,
+        key.dq,
+        &key.qinv,
+        key.others.steps,
+    ))
+}
+
+/// A key's primes, exponents, and coefficients in the key's order, apart:
+/// the quintuple and the further primes.
+struct Split {
+    p: Modulus,
+    q: Modulus,
+    dp: Uint,
+    dq: Uint,
+    qinv: Uint,
+    others: Further,
+}
+
+/// `moduli`, `exponents`, and `coefficients` in the key's order apart, the
+/// further primes with the products of the primes before each; `None` when
+/// the counts do not match.
+fn split(moduli: Vec<Modulus>, exponents: Vec<Uint>, coefficients: Vec<Uint>) -> Option<Split> {
+    let mut moduli = moduli.into_iter();
+    let mut exponents = exponents.into_iter();
+    let mut coefficients = coefficients.into_iter();
+    let (p, q) = (moduli.next()?, moduli.next()?);
+    let (dp, dq) = (exponents.next()?, exponents.next()?);
+    let qinv = coefficients.next()?;
+    let mut before = p.modulus().mul(q.modulus());
+    let mut values = Vec::new();
+    for ((r, exponent), coefficient) in moduli.zip(exponents).zip(coefficients) {
+        let next = before.mul(r.modulus());
+        values.push((r, exponent, coefficient, before));
+        before = next;
+    }
+    Some(Split {
+        p,
+        q,
+        dp,
+        dq,
+        qinv,
+        others: Further::from_values(values),
+    })
+}
+
+/// The primes after the second as Montgomery contexts.
+///
+/// # Errors
+///
+/// [`KeyProblem::RNotPrime`] for one that is even or below 3.
+fn further_moduli(others: &[Uint]) -> Result<Vec<Modulus>, Error> {
+    others
         .iter()
-        .map(|r| revealed(public.e.inv_mod(&minus_one(r.modulus()))))
-        .collect::<Option<Vec<_>>>()?;
-    let coefficients = coefficient_primes(&moduli)
-        .map(|(r, before)| {
-            let (inverse, exists) = r.invert_parts(&r.to_residue(&before));
-            bool::from(exists).then(|| r.to_uint(&inverse))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Crt::new(&moduli, &exponents, &coefficients)
+        .map(|r| Modulus::new(r).map_err(|_| Error::InvalidPrivateKey(KeyProblem::RNotPrime)))
+        .collect()
+}
+
+/// `base` times every prime of `others`, or every `r_i - 1` when
+/// `less_one`.
+fn times_primes(base: Uint, others: &[Modulus], less_one: bool) -> Uint {
+    others.iter().fold(base, |acc, r| {
+        if less_one {
+            acc.mul(&minus_one(r.modulus()))
+        } else {
+            acc.mul(r.modulus())
+        }
+    })
 }
 
 /// The problem of a prime that is not one, by its place in the key.
@@ -1087,7 +1297,10 @@ fn uses_lambda(bits: usize, e: &Uint) -> bool {
 /// A public value at the fewest limbs that hold it.
 fn minimal(x: &Uint) -> Uint {
     let limbs = x.bits_vartime().div_ceil(64).max(1);
-    x.resize(limbs).unwrap_or_else(|_| x.clone())
+    match x.resize(limbs) {
+        Ok(fewest) => fewest,
+        Err(_) => x.clone(),
+    }
 }
 
 /// A secret prime from its big-endian bytes, at the fewest limbs its
@@ -1211,19 +1424,21 @@ mod tests {
 
     /// Sets the CRT exponent of `q`, which the recombination starts from.
     fn set_dq(key: &mut RsaPrivateKey, dq: u64) {
-        if let Some(crt) = key.crt.as_mut() {
-            crt.first.exponent = Uint::from_u64(dq, crt.first.exponent.nlimbs());
+        if let super::Parts::Checked(crt) = &mut key.parts {
+            crt.dq = Uint::from_u64(dq, crt.dq.nlimbs());
         }
     }
 
     /// The limbs of each prime's Montgomery context, in the key's order.
     fn prime_limbs(key: &RsaPrivateKey) -> Vec<usize> {
-        let Some(crt) = &key.crt else {
+        let Some(crt) = key.crt() else {
             return Vec::new();
         };
-        let mut limbs: Vec<usize> = crt.steps.iter().map(|s| s.prime.modulus.nlimbs()).collect();
-        limbs.insert(1, crt.first.modulus.nlimbs());
-        limbs
+        let others = crt.others.iter().map(|further| further.step.prime.nlimbs());
+        [crt.p.prime.nlimbs(), crt.q.nlimbs()]
+            .into_iter()
+            .chain(others)
+            .collect()
     }
 
     #[test]
@@ -1286,8 +1501,7 @@ mod tests {
     fn generated_primes_are_ordered_p_above_q() -> Result<(), Error> {
         let (small, large) = (Uint::from_u64(53, 1), Uint::from_u64(61, 1));
         let key =
-            RsaPrivateKey::from_generated_primes(&[small, large], &Uint::from_u64(17, 1), 12)?
-                .ok_or(Error::KeyGenerationFailed)?;
+            RsaPrivateKey::from_generated_primes(&[small, large], &Uint::from_u64(17, 1), 12)?;
         assert_eq!(key.p().as_slice(), [61]);
         assert_eq!(key.q().as_slice(), [53]);
         Ok(())
@@ -1299,10 +1513,10 @@ mod tests {
         // 2^6; e = 17 gives d = 2753.
         let (p, q) = (Uint::from_u64(61, 1), Uint::from_u64(53, 1));
         let primes = [p, q];
-        let small_d = RsaPrivateKey::from_generated_primes(&primes, &Uint::from_u64(1783, 1), 12)?;
-        assert!(small_d.is_none());
+        let small_d = RsaPrivateKey::from_generated_primes(&primes, &Uint::from_u64(1783, 1), 12);
+        assert_eq!(small_d.err(), Some(Error::KeyGenerationFailed));
         let large_d = RsaPrivateKey::from_generated_primes(&primes, &Uint::from_u64(17, 1), 12)?;
-        assert_eq!(large_d.map(|key| key.d().to_vec()), Some(D.to_vec()));
+        assert_eq!(large_d.d().to_vec(), D.to_vec());
         Ok(())
     }
 
@@ -1656,7 +1870,7 @@ mod tests {
     }
 
     /// The parts of `key` as a key file holds them, for read_components.
-    struct Parts {
+    struct FileParts {
         n: Vec<u8>,
         e: Vec<u8>,
         d: Vec<u8>,
@@ -1664,7 +1878,7 @@ mod tests {
         others: Vec<[Vec<u8>; 3]>,
     }
 
-    impl Parts {
+    impl FileParts {
         fn of(key: &RsaPrivateKey) -> Self {
             Self {
                 n: key.public_key().n(),
@@ -1761,11 +1975,57 @@ mod tests {
         let primes = |values: [u64; 3]| values.map(|value| Uint::from_u64(value, 1));
         let e = Uint::from_u64(17, 1);
         // 61 * 53 * 59 = 190,747 has 18 bits.
-        assert!(RsaPrivateKey::from_generated_primes(&primes([61, 53, 59]), &e, 19)?.is_none());
+        let again = Some(Error::KeyGenerationFailed);
+        assert_eq!(
+            RsaPrivateKey::from_generated_primes(&primes([61, 53, 59]), &e, 19).err(),
+            again
+        );
         let key = RsaPrivateKey::from_generated_primes(&primes([61, 53, 59]), &e, 18)?;
-        assert_eq!(key.map(|key| key.prime_count()), Some(3));
-        assert!(RsaPrivateKey::from_generated_primes(&primes([61, 53, 53]), &e, 18)?.is_none());
+        assert_eq!(key.prime_count(), 3);
+        assert_eq!(
+            RsaPrivateKey::from_generated_primes(&primes([61, 53, 53]), &e, 18).err(),
+            again
+        );
         Ok(())
+    }
+
+    /// A key read with more primes than any valid key has gets no CRT, so
+    /// a key file of many small primes costs no more than its length: its
+    /// private operation exponentiates by d modulo n.
+    #[test]
+    fn a_key_of_more_than_five_primes_runs_on_d() {
+        // 3 * 5 * 7 * 11 * 13 * 17 * 19 = 4,849,845, with e = 17 and d its
+        // inverse modulo 2 * 4 * 6 * 10 * 12 * 16 * 18 = 3,317,760.
+        let primes: [u64; 7] = [3, 5, 7, 11, 13, 17, 19];
+        let n = primes.iter().product::<u64>();
+        let phi = primes.iter().map(|r| r - 1).product::<u64>();
+        let d = (1..phi)
+            .find(|d| d * 17 % phi == 1)
+            .unwrap_or_else(|| panic!("no d"));
+        let be = |value: u64| {
+            let bytes = value.to_be_bytes();
+            let start = bytes.iter().position(|&b| b != 0).unwrap_or(7);
+            bytes[start..].to_vec()
+        };
+        let others: Vec<[Vec<u8>; 3]> = primes[2..]
+            .iter()
+            .map(|&r| [be(r), be(d % (r - 1)), be(1)])
+            .collect();
+        let others: Vec<[&[u8]; 3]> = others
+            .iter()
+            .map(|t| t.each_ref().map(Vec::as_slice))
+            .collect();
+        let (n_bytes, d_bytes) = (be(n), be(d));
+        let quintuple: [&[u8]; 5] = [&be(3), &be(5), &be(d % 2), &be(d % 4), &be(2)];
+        let key = RsaPrivateKey::read_components(&n_bytes, &[17], &d_bytes, quintuple, &others)
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(key.problem(), Some(KeyProblem::InvalidMultiPrime));
+        assert!(key.crt().is_none());
+        let m = [0x01, 0x02, 0x03];
+        assert_eq!(
+            key.sign_raw(&m, &mut rng()).map(|s| s == by_d(&key, &m)),
+            Ok(true)
+        );
     }
 
     #[test]
@@ -1811,10 +2071,10 @@ mod tests {
     #[test]
     fn a_multi_prime_key_reads_back_from_its_parts() {
         let key = three_prime();
-        let parts = Parts::of(&key);
+        let parts = FileParts::of(&key);
         let read = parts.read().unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(read.problem(), None);
-        assert_eq!(Parts::of(&read).others, parts.others);
+        assert_eq!(FileParts::of(&read).others, parts.others);
         let m = [0x42; 64];
         assert_eq!(read.sign_raw(&m, &mut rng()), key.sign_raw(&m, &mut rng()));
         // from_components derives t_3 and d_3 from the quintuple and r_3.
@@ -1828,13 +2088,13 @@ mod tests {
             Some([dp, dq, qinv]),
         );
         let derived = derived.unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(Parts::of(&derived).others, parts.others);
+        assert_eq!(FileParts::of(&derived).others, parts.others);
         let bare = RsaPrivateKey::from_components(&parts.n, &parts.e, &parts.d, &[p, q, r], None);
         assert_eq!(bare.map(|key| key.qinv().to_vec()), Ok(qinv.to_vec()));
     }
 
     /// A change to one value of a key's parts.
-    type Change = fn(&mut Parts);
+    type Change = fn(&mut FileParts);
 
     /// Each value of a three-prime key changed one way, with the problem
     /// `openssl rsa -check` names. The private operation is still right: by
@@ -1847,42 +2107,42 @@ mod tests {
         let cases: [(&str, Change, KeyProblem); 7] = [
             (
                 "t_3 + 1",
-                |parts: &mut Parts| parts.others[0][2] = add(&parts.others[0][2], 1),
+                |parts: &mut FileParts| parts.others[0][2] = add(&parts.others[0][2], 1),
                 KeyProblem::CoefficientNotInverse,
             ),
             (
                 "d_3 + 2",
-                |parts: &mut Parts| parts.others[0][1] = add(&parts.others[0][1], 2),
+                |parts: &mut FileParts| parts.others[0][1] = add(&parts.others[0][1], 2),
                 KeyProblem::ExponentNotD,
             ),
             (
                 "qInv + 1",
-                |parts: &mut Parts| parts.quintuple[4] = add(&parts.quintuple[4], 1),
+                |parts: &mut FileParts| parts.quintuple[4] = add(&parts.quintuple[4], 1),
                 KeyProblem::QinvNotInverse,
             ),
             (
                 "dP + 2",
-                |parts: &mut Parts| parts.quintuple[2] = add(&parts.quintuple[2], 2),
+                |parts: &mut FileParts| parts.quintuple[2] = add(&parts.quintuple[2], 2),
                 KeyProblem::DpNotD,
             ),
             (
                 "d + 2",
-                |parts: &mut Parts| parts.d = add(&parts.d, 2),
+                |parts: &mut FileParts| parts.d = add(&parts.d, 2),
                 KeyProblem::DeNotOne,
             ),
             (
                 "r_3 + 2",
-                |parts: &mut Parts| parts.others[0][0] = add(&parts.others[0][0], 2),
+                |parts: &mut FileParts| parts.others[0][0] = add(&parts.others[0][0], 2),
                 KeyProblem::NNotProduct,
             ),
             (
                 "r_3 even",
-                |parts: &mut Parts| parts.others[0][0] = add(&parts.others[0][0], 1),
+                |parts: &mut FileParts| parts.others[0][0] = add(&parts.others[0][0], 1),
                 KeyProblem::RNotPrime,
             ),
         ];
         for (what, change, why) in cases {
-            let mut parts = Parts::of(&key);
+            let mut parts = FileParts::of(&key);
             change(&mut parts);
             let read = parts.read().unwrap_or_else(|err| panic!("{what}: {err}"));
             assert_eq!(read.problem(), Some(why), "{what}");
@@ -1891,7 +2151,7 @@ mod tests {
                 Err(Error::InvalidPrivateKey(why)),
                 "{what}"
             );
-            let written = Parts::of(&read);
+            let written = FileParts::of(&read);
             assert_eq!(written.quintuple, parts.quintuple, "{what}");
             assert_eq!(written.others, parts.others, "{what}");
             let signature = read.sign_raw(&m, &mut rng());
@@ -1918,7 +2178,7 @@ mod tests {
     #[test]
     fn a_key_with_no_right_representation_withholds_its_result() {
         let key = three_prime();
-        let mut parts = Parts::of(&key);
+        let mut parts = FileParts::of(&key);
         parts.others[0][0] = add(&parts.others[0][0], 2);
         parts.d = add(&parts.d, 2);
         let read = parts.read().unwrap_or_else(|err| panic!("{err}"));
@@ -1934,7 +2194,7 @@ mod tests {
     #[test]
     fn a_repeated_prime_has_no_coefficient() {
         let key = three_prime();
-        let parts = Parts::of(&key);
+        let parts = FileParts::of(&key);
         // p p q has 1,025 bits, which three primes may make; d inverts e
         // modulo (p - 1)^2 (q - 1), so only qInv = p^-1 mod p is missing.
         let (p, q) = (&parts.quintuple[0], &parts.quintuple[1]);
