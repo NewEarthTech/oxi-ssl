@@ -20,9 +20,10 @@
 //!
 //! With `-crl_download`, a certificate whose issuer's CRLs the store does
 //! not hold gets them over HTTP from its CRL distribution points
-//! ([`Download`]). Not here: `-allow_proxy_certs` and the Suite B modes,
-//! which ADR 0012 places out, and the provider options
-//! (docs/research/cli-verify.md).
+//! ([`Download`]). The provider options are read as ADR 0012 places them
+//! ([`Providers::take`]): `-provider base` and `-propquery` change
+//! nothing here. Not here: `-allow_proxy_certs` and the Suite B modes,
+//! which ADR 0012 places out (docs/research/cli-verify.md).
 
 use std::cell::{Cell, RefCell};
 use std::io::Read;
@@ -37,6 +38,7 @@ use oxi_ssl::x509::{
     VerifyReport, verify_report_with_lookups,
 };
 
+use super::params::{self, Providers};
 use super::usage_error;
 use crate::Io;
 use crate::http::{self, Url};
@@ -118,12 +120,21 @@ const VFYOPT: [Entry; 1] = [Entry::opt(
     "Verification parameter in n:v form",
 )];
 
+/// The provider options, which ADR 0012 places ([`Providers::take`]).
+const PROVIDERS: [Entry; 5] = [
+    Entry::Section("Provider options"),
+    params::PROVIDER_PATH,
+    params::PROVIDER,
+    params::PROVPARAM,
+    params::PROPQUERY,
+];
+
 const PARAMS: [Entry; 1] = [Entry::Param(
     "cert",
     "Certificate(s) to verify (optional; stdin used otherwise)",
 )];
 
-const ENTRIES: [Entry; 45] = join(&[&HEAD, &VALIDATION, &VFYOPT, &PARAMS]);
+const ENTRIES: [Entry; 50] = join(&[&HEAD, &VALIDATION, &VFYOPT, &PROVIDERS, &PARAMS]);
 
 /// A `verify` command line, read before any certificate is checked.
 struct Request<'a> {
@@ -188,6 +199,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         targets: Vec::new(),
     };
     let usage = |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("verify", &SPEC, error, io));
+    let mut providers = Providers::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (name, value) = match token {
@@ -197,7 +209,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
             }
             Err(error) => return Err(usage(&error, io)),
         };
-        option(&mut request, name, value, io)?;
+        if !providers.take("verify", name, value, io).map_err(Stop)? {
+            option(&mut request, name, value, io)?;
+        }
     }
     request.targets = parser.params();
     let trust = &request.trust;

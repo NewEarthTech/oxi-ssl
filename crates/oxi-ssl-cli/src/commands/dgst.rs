@@ -15,8 +15,13 @@
 //! `-passin` decrypts an encrypted signing key; without a key it is read
 //! and not used, as the oracle reads it.
 //!
-//! Not here yet: `-d` and `-debug`, and the provider options. Each is
-//! refused as an unknown digest.
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take`]): a digest option the oracle would fetch under a
+//! `-propquery` that names no property of the default provider is refused
+//! as an unknown digest, as the oracle refuses it, and `-provider base`
+//! changes nothing, in either.
+//!
+//! Not here yet: `-d` and `-debug`, which are refused as unknown digests.
 
 use std::borrow::Cow;
 use std::io::{BufWriter, Read, Write};
@@ -31,6 +36,7 @@ use zeroize::Zeroizing;
 
 mod sign;
 
+use super::params::{self, Providers};
 use super::random::{self, RandomState};
 use super::{hex_pair, strerror, usage_error};
 use crate::keys::file::{Access, Output, create_output};
@@ -93,6 +99,11 @@ const SPEC: Spec = Spec {
         Entry::Section("Random state options"),
         random::RAND,
         random::WRITERAND,
+        Entry::Section("Provider options"),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
         Entry::Param("file", "Files to digest (optional; default is stdin)"),
     ],
 };
@@ -171,6 +182,7 @@ struct Options<'a> {
     signature: Option<&'a [u8]>,
     sigopts: Vec<&'a [u8]>,
     files: Vec<&'a [u8]>,
+    providers: Providers,
 }
 
 /// Runs `dgst`.
@@ -215,6 +227,7 @@ fn digest(
         Some(name) => match std::str::from_utf8(name)
             .ok()
             .and_then(MessageDigest::from_name)
+            .filter(|_| options.providers.query_matches())
         {
             Some(algorithm) => Some(algorithm),
             None => {
@@ -299,7 +312,11 @@ fn parse<'a>(
             }
             Err(error) => return Err(usage_error(command, &SPEC, &error, io)),
         };
-        if random.take(name, value) {
+        if random.take(name, value)
+            || options
+                .providers
+                .take(command, name, value.unwrap_or_default(), io)?
+        {
             continue;
         }
         match (name, value) {

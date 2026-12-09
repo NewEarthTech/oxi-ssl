@@ -1,0 +1,24 @@
+Usage: rand [options] num[K|M|G|T]
+
+General options:
+ -help               Display this summary
+
+Output options:
+ -out outfile        Output file
+ -base64             Base64 encode output
+ -hex                Hex encode output
+ -n                  Do not output the trailing newline
+
+Random state options:
+ -rand val           Load the given file(s) into the random number generator
+ -writerand outfile  Write random data to the specified file
+
+Provider options:
+ -provider-path val  Provider load path (must be before 'provider' argument if required)
+ -provider val       Provider to load (can be specified multiple times)
+ -provparam val      Set a provider key-value parameter
+ -propquery val      Property query used when fetching algorithms
+
+Parameters:
+ num                 Number of bytes to generate
+[..]

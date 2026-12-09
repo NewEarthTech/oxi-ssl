@@ -1,13 +1,16 @@
 //! `rand`: random bytes from the operating system's generator, raw, as hex,
 //! or as base64 (openssl-rand(1)).
 //!
-//! Not here yet: the provider options.
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take`]): with `-provider base` alone there is no
+//! generator, and `rand` fails, saying nothing, as the oracle does.
 
 use std::io::{BufWriter, Write};
 
 use oxi_ssl::pem::base64;
 use oxi_ssl::rand::{Rng, SystemRng};
 
+use super::params::{self, Providers};
 use super::random::{self, RandomState};
 use super::{hex_pair, usage_error};
 use crate::Io;
@@ -28,6 +31,11 @@ const SPEC: Spec = Spec {
         Entry::Section("Random state options"),
         random::RAND,
         random::WRITERAND,
+        Entry::Section("Provider options"),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
         Entry::Param("num", "Number of bytes to generate"),
     ],
 };
@@ -80,6 +88,7 @@ fn generate(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Resu
     let mut encoding = Encoding::Raw;
     let mut newline = true;
     let mut out = None;
+    let mut providers = Providers::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (name, value) = match token {
@@ -89,7 +98,9 @@ fn generate(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Resu
             }
             Err(parse_error) => return Err(error(&parse_error, io)),
         };
-        if random.take(name, value) {
+        if random.take(name, value)
+            || providers.take(SPEC.command, name, value.unwrap_or_default(), io)?
+        {
             continue;
         }
         match name {
@@ -115,6 +126,11 @@ fn generate(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Resu
     };
     random.load(io)?;
     let mut output = create_output(out, Access::Public, None, io).map_err(|_| 1u8)?;
+    // Without the default provider the oracle has no generator to draw
+    // from, and says so only in its error stack.
+    if !providers.has_default() {
+        return Err(1);
+    }
     let written = match &mut output {
         Output::File(file, _) => {
             let mut file = BufWriter::new(file);

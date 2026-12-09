@@ -12,7 +12,9 @@
 //! Without `-salt`, each password gets eight or sixteen random characters
 //! of the crypt alphabet.
 //!
-//! Not here yet: the provider options.
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take_all`]): with `-provider base` alone, no scheme can
+//! fetch its digest, and each password fails as the oracle's does.
 
 mod crypt;
 
@@ -22,6 +24,7 @@ use oxi_ssl::rand::{Rng, SystemRng};
 use zeroize::Zeroizing;
 
 use self::crypt::{ALPHABET, Scheme};
+use super::params::{self, Providers};
 use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
@@ -56,6 +59,11 @@ const SPEC: Spec = Spec {
         Entry::Section("Random state options"),
         random::RAND,
         random::WRITERAND,
+        Entry::Section("Provider options"),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
         Entry::Param("password", "Password text to digest (optional)"),
     ],
 };
@@ -91,6 +99,9 @@ struct Request<'a> {
     quiet: bool,
     table: bool,
     reverse: bool,
+    /// Whether the default provider is loaded, whose digests every
+    /// scheme hashes with.
+    digests: bool,
 }
 
 /// Runs `passwd`.
@@ -105,8 +116,11 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
 /// Everything but `-writerand`. `Err` carries the exit code of a command
 /// that stopped early, after saying why.
 fn hash_all(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Result<u8, u8> {
-    let request =
+    let mut providers = Providers::default();
+    providers.take_all(&SPEC, args, io)?;
+    let mut request =
         parse(args, random).map_err(|error| usage_error(SPEC.command, &SPEC, &error, io))?;
+    request.digests = providers.has_default();
     random.load(io)?;
     let mut file;
     let reader: &mut dyn Read = match request.source {
@@ -155,6 +169,7 @@ fn parse<'a>(args: &'a [Vec<u8>], random: &mut RandomState) -> Result<Request<'a
         quiet: false,
         table: false,
         reverse: false,
+        digests: true,
     };
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
@@ -238,6 +253,10 @@ fn emit(
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> Result<(), u8> {
+    if !request.digests {
+        say!(stderr, "Error computing password hash");
+        return Err(1);
+    }
     let drawn;
     let salt = match request.salt {
         Some(salt) => salt,

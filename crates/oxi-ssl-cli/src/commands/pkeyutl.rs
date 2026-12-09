@@ -26,8 +26,11 @@
 //! decrypts an encrypted private key, and `-certin` reads the public key
 //! of a certificate.
 //!
-//! Not here: DHKEM and ECDH's KDFs, and the provider and random-state
-//! options other than `-provparam`.
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take`]); `-provider base` and `-propquery` change
+//! nothing.
+//!
+//! Not here: DHKEM and ECDH's KDFs, and the random-state options.
 
 mod kdf;
 mod rsa;
@@ -39,6 +42,7 @@ use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
+use super::params::{self, Providers};
 use super::{hexdump, strerror, usage_error};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
@@ -127,11 +131,10 @@ const SPEC: Spec = Spec {
             "KEM operation specific to the key algorithm",
         ),
         Entry::Section("Provider options"),
-        Entry::opt(
-            "provparam",
-            Value::Str,
-            "Set a provider key-value parameter",
-        ),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
     ],
 };
 
@@ -278,6 +281,7 @@ fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
 
 fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, u8> {
     let mut request = PkeyutlRequest::default();
+    let mut providers = Providers::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (opt, value) = match token {
@@ -325,6 +329,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>,
                 request.kdflen = usize::try_from(len).ok();
             }
             "kemop" => request.kemop = Some(value),
+            "provider" | "propquery" | "provider-path" => {
+                providers.take(SPEC.command, opt, value, io)?;
+            }
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
                     say!(io.stderr, "pkeyutl: ", line);

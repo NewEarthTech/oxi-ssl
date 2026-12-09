@@ -235,6 +235,18 @@
     "ciphers-provider-unknown": [
       "stderr"
     ],
+    "ciphers-providers-base": [
+      "stderr"
+    ],
+    "ciphers-providers-bogus": [
+      "stderr"
+    ],
+    "ciphers-providers-propquery-fips-yes": [
+      "stderr"
+    ],
+    "ciphers-providers-propquery-x": [
+      "stderr"
+    ],
     "ciphers-tls13-unknown": [
       "stderr"
     ],
@@ -383,6 +395,9 @@
       "stderr"
     ],
     "cms-out-unwritable": [
+      "stderr"
+    ],
+    "cms-providers-bogus": [
       "stderr"
     ],
     "cms-rand-missing": [
@@ -724,6 +739,9 @@
     "crl2pkcs7-not-crl": [
       "stderr"
     ],
+    "crl2pkcs7-providers-bogus": [
+      "stderr"
+    ],
     "dgst-abbreviated-option": [
       "stderr"
     ],
@@ -917,6 +935,24 @@
       "stderr"
     ],
     "dgst-prompt-nul-then-data": [
+      "stderr"
+    ],
+    "dgst-propquery": [
+      "stderr"
+    ],
+    "dgst-providers-bogus": [
+      "stderr"
+    ],
+    "dgst-providers-propquery-fips-yes": [
+      "stderr"
+    ],
+    "dgst-providers-propquery-x": [
+      "stderr"
+    ],
+    "dgst-providers-provparam-malformed": [
+      "stderr"
+    ],
+    "dgst-providers-provparam-unloaded": [
       "stderr"
     ],
     "dgst-rand-dash": [
@@ -2254,6 +2290,18 @@
     "genpkey-pass-before-algorithm-error": [
       "stderr"
     ],
+    "genpkey-providers-base": [
+      "stderr"
+    ],
+    "genpkey-providers-bogus": [
+      "stderr"
+    ],
+    "genpkey-providers-propquery-fips-yes": [
+      "stderr"
+    ],
+    "genpkey-providers-propquery-x": [
+      "stderr"
+    ],
     "genpkey-rsa-bits-0": [
       "stderr"
     ],
@@ -2674,6 +2722,9 @@
     "kdf-pkcs12kdf-xof": [
       "stderr"
     ],
+    "kdf-properties-other-digest": [
+      "stderr"
+    ],
     "kdf-propquery-fips": [
       "stderr"
     ],
@@ -2858,6 +2909,9 @@
       "stderr"
     ],
     "kdf-x963kdf-no-key": [
+      "stderr"
+    ],
+    "list-providers-bogus": [
       "stderr"
     ],
     "mac-blake2-1-3-6-1-4-1-1722-12-2-2": [
@@ -3151,6 +3205,12 @@
     "mac-poly1305-short-key": [
       "stderr"
     ],
+    "mac-properties-other-cmac": [
+      "stderr"
+    ],
+    "mac-properties-other-digest": [
+      "stderr"
+    ],
     "mac-propquery": [
       "stderr"
     ],
@@ -3194,6 +3254,9 @@
       "stderr"
     ],
     "ocsp-issuer-pkcs12-password": [
+      "stderr"
+    ],
+    "ocsp-providers-bogus": [
       "stderr"
     ],
     "ocsp-refuse-cafile-missing": [
@@ -3275,6 +3338,9 @@
       "stderr"
     ],
     "passwd-in-missing": [
+      "stderr"
+    ],
+    "passwd-providers-bogus": [
       "stderr"
     ],
     "passwd-rand-missing": [
@@ -3452,6 +3518,9 @@
       "stderr"
     ],
     "pkcs7-not-pem": [
+      "stderr"
+    ],
+    "pkcs7-providers-bogus": [
       "stderr"
     ],
     "pkcs8-enc-der-as-any": [
@@ -3695,6 +3764,9 @@
       "stderr"
     ],
     "pkey-prompt-wrong": [
+      "stderr"
+    ],
+    "pkey-providers-bogus": [
       "stderr"
     ],
     "pkey-public-key-as-private": [
@@ -4232,6 +4304,9 @@
       "stderr"
     ],
     "pkeyutl-pkeyopt-passin-unknown-name": [
+      "stderr"
+    ],
+    "pkeyutl-providers-bogus": [
       "stderr"
     ],
     "pkeyutl-rev-ecdsa-verify": [
@@ -4795,6 +4870,9 @@
     "pkeyutl-x25519-sign": [
       "stderr"
     ],
+    "prime-providers-bogus": [
+      "stderr"
+    ],
     "rand-base64-1": [
       "stdout"
     ],
@@ -4849,6 +4927,36 @@
     "rand-out-missing-dir": [
       "stderr"
     ],
+    "rand-providers-base": [
+      "stderr"
+    ],
+    "rand-providers-bogus": [
+      "stderr"
+    ],
+    "rand-providers-default": [
+      "stdout"
+    ],
+    "rand-providers-default-base": [
+      "stdout"
+    ],
+    "rand-providers-path": [
+      "stdout"
+    ],
+    "rand-providers-propquery-empty": [
+      "stdout"
+    ],
+    "rand-providers-propquery-fips-yes": [
+      "stdout"
+    ],
+    "rand-providers-propquery-provider": [
+      "stdout"
+    ],
+    "rand-providers-propquery-x": [
+      "stdout"
+    ],
+    "rand-providers-provparam": [
+      "stdout"
+    ],
     "rand-rand-file": [
       "stdout"
     ],
@@ -4860,6 +4968,9 @@
     ],
     "rand-writerand-missing-dir": [
       "stdout",
+      "stderr"
+    ],
+    "rehash-providers-bogus": [
       "stderr"
     ],
     "req-addext-asn1-bool-vt": [
@@ -5049,6 +5160,12 @@
       "stderr"
     ],
     "req-prompt-1022": [
+      "stderr"
+    ],
+    "req-provider-bogus": [
+      "stderr"
+    ],
+    "req-providers-bogus": [
       "stderr"
     ],
     "req-serial-bad": [
@@ -5477,6 +5594,9 @@
     "smime-pk7out-pem-cms-label": [
       "stderr"
     ],
+    "smime-providers-bogus": [
+      "stderr"
+    ],
     "smime-sign-ed25519-refused": [
       "stderr"
     ],
@@ -5559,6 +5679,9 @@
       "stderr"
     ],
     "verify-policy-print-after-stop": [
+      "stderr"
+    ],
+    "verify-providers-bogus": [
       "stderr"
     ],
     "verify-target-without-certificate": [
@@ -6253,6 +6376,12 @@
     ],
     "x509-print-subject-hash-old": [
       "stdout"
+    ],
+    "x509-providers-base": [
+      "stderr"
+    ],
+    "x509-providers-bogus": [
+      "stderr"
     ],
     "x509-req-bad-signature": [
       "stderr"
@@ -14664,6 +14793,224 @@
     "asn1parse-oid-name-added-short-before-builtin-long",
     "asn1parse-oid-name-builtin-short-before-added-long",
     "asn1parse-oid-name-before-number",
-    "asn1parse-oid-long-name-before-number"
+    "asn1parse-oid-long-name-before-number",
+    "dgst-provider-default",
+    "dgst-propquery",
+    "verify-provider",
+    "verify-provider-path",
+    "verify-provparam",
+    "req-provider-bogus",
+    "kdf-propquery",
+    "ocsp-provider",
+    "ocsp-provider-path",
+    "ocsp-provparam",
+    "ocsp-propquery",
+    "passwd-provider-default",
+    "prime-provider-default",
+    "rehash-provider-default",
+    "dgst-providers-default",
+    "dgst-providers-base",
+    "dgst-providers-default-base",
+    "dgst-providers-path",
+    "dgst-providers-bogus",
+    "dgst-providers-propquery-x",
+    "dgst-providers-propquery-provider",
+    "dgst-providers-propquery-fips-yes",
+    "dgst-providers-propquery-empty",
+    "dgst-providers-provparam",
+    "dgst-providers-provparam-malformed",
+    "dgst-providers-provparam-unloaded",
+    "rand-providers-default",
+    "rand-providers-base",
+    "rand-providers-default-base",
+    "rand-providers-path",
+    "rand-providers-bogus",
+    "rand-providers-propquery-x",
+    "rand-providers-propquery-provider",
+    "rand-providers-propquery-fips-yes",
+    "rand-providers-propquery-empty",
+    "rand-providers-provparam",
+    "rand-providers-provparam-malformed",
+    "rand-providers-provparam-unloaded",
+    "prime-providers-base",
+    "prime-providers-default-base",
+    "prime-providers-path",
+    "prime-providers-bogus",
+    "prime-providers-propquery-x",
+    "prime-providers-propquery-provider",
+    "prime-providers-propquery-fips-yes",
+    "prime-providers-propquery-empty",
+    "prime-providers-provparam",
+    "prime-providers-provparam-malformed",
+    "prime-providers-provparam-unloaded",
+    "passwd-providers-base",
+    "passwd-providers-default-base",
+    "passwd-providers-path",
+    "passwd-providers-bogus",
+    "passwd-providers-propquery-x",
+    "passwd-providers-propquery-provider",
+    "passwd-providers-propquery-fips-yes",
+    "passwd-providers-propquery-empty",
+    "passwd-providers-provparam",
+    "passwd-providers-provparam-malformed",
+    "passwd-providers-provparam-unloaded",
+    "rehash-providers-base",
+    "rehash-providers-default-base",
+    "rehash-providers-path",
+    "rehash-providers-bogus",
+    "rehash-providers-propquery-x",
+    "rehash-providers-propquery-provider",
+    "rehash-providers-propquery-fips-yes",
+    "rehash-providers-propquery-empty",
+    "rehash-providers-provparam",
+    "rehash-providers-provparam-malformed",
+    "rehash-providers-provparam-unloaded",
+    "verify-providers-default-base",
+    "verify-providers-bogus",
+    "verify-providers-propquery-provider",
+    "verify-providers-propquery-empty",
+    "verify-providers-provparam",
+    "verify-providers-provparam-malformed",
+    "verify-providers-provparam-unloaded",
+    "ocsp-providers-default",
+    "ocsp-providers-default-base",
+    "ocsp-providers-path",
+    "ocsp-providers-bogus",
+    "ocsp-providers-propquery-x",
+    "ocsp-providers-propquery-provider",
+    "ocsp-providers-propquery-fips-yes",
+    "ocsp-providers-propquery-empty",
+    "ocsp-providers-provparam",
+    "ocsp-providers-provparam-malformed",
+    "ocsp-providers-provparam-unloaded",
+    "list-providers-default",
+    "list-providers-default-base",
+    "list-providers-path",
+    "list-providers-bogus",
+    "list-providers-provparam",
+    "list-providers-provparam-malformed",
+    "list-providers-provparam-unloaded",
+    "genpkey-providers-default",
+    "genpkey-providers-base",
+    "genpkey-providers-default-base",
+    "genpkey-providers-path",
+    "genpkey-providers-bogus",
+    "genpkey-providers-propquery-x",
+    "genpkey-providers-propquery-provider",
+    "genpkey-providers-propquery-fips-yes",
+    "genpkey-providers-propquery-empty",
+    "genpkey-providers-provparam",
+    "genpkey-providers-provparam-malformed",
+    "genpkey-providers-provparam-unloaded",
+    "pkey-providers-default",
+    "pkey-providers-default-base",
+    "pkey-providers-path",
+    "pkey-providers-bogus",
+    "pkey-providers-propquery-provider",
+    "pkey-providers-propquery-fips-yes",
+    "pkey-providers-propquery-empty",
+    "pkey-providers-provparam",
+    "pkey-providers-provparam-malformed",
+    "pkey-providers-provparam-unloaded",
+    "pkeyutl-providers-default",
+    "pkeyutl-providers-default-base",
+    "pkeyutl-providers-path",
+    "pkeyutl-providers-bogus",
+    "pkeyutl-providers-propquery-provider",
+    "pkeyutl-providers-propquery-empty",
+    "pkeyutl-providers-provparam",
+    "pkeyutl-providers-provparam-malformed",
+    "pkeyutl-providers-provparam-unloaded",
+    "cms-providers-default",
+    "cms-providers-default-base",
+    "cms-providers-path",
+    "cms-providers-bogus",
+    "cms-providers-propquery-provider",
+    "cms-providers-propquery-empty",
+    "cms-providers-provparam",
+    "cms-providers-provparam-malformed",
+    "cms-providers-provparam-unloaded",
+    "smime-providers-default",
+    "smime-providers-default-base",
+    "smime-providers-path",
+    "smime-providers-bogus",
+    "smime-providers-propquery-provider",
+    "smime-providers-propquery-empty",
+    "smime-providers-provparam",
+    "smime-providers-provparam-malformed",
+    "smime-providers-provparam-unloaded",
+    "req-providers-default",
+    "req-providers-default-base",
+    "req-providers-path",
+    "req-providers-bogus",
+    "req-providers-propquery-provider",
+    "req-providers-propquery-empty",
+    "req-providers-provparam",
+    "req-providers-provparam-malformed",
+    "req-providers-provparam-unloaded",
+    "x509-providers-default",
+    "x509-providers-base",
+    "x509-providers-default-base",
+    "x509-providers-path",
+    "x509-providers-bogus",
+    "x509-providers-propquery-provider",
+    "x509-providers-propquery-fips-yes",
+    "x509-providers-propquery-empty",
+    "x509-providers-provparam",
+    "x509-providers-provparam-malformed",
+    "x509-providers-provparam-unloaded",
+    "crl2pkcs7-providers-default",
+    "crl2pkcs7-providers-base",
+    "crl2pkcs7-providers-default-base",
+    "crl2pkcs7-providers-path",
+    "crl2pkcs7-providers-bogus",
+    "crl2pkcs7-providers-propquery-x",
+    "crl2pkcs7-providers-propquery-provider",
+    "crl2pkcs7-providers-propquery-fips-yes",
+    "crl2pkcs7-providers-propquery-empty",
+    "crl2pkcs7-providers-provparam",
+    "crl2pkcs7-providers-provparam-malformed",
+    "crl2pkcs7-providers-provparam-unloaded",
+    "pkcs7-providers-default",
+    "pkcs7-providers-base",
+    "pkcs7-providers-default-base",
+    "pkcs7-providers-path",
+    "pkcs7-providers-bogus",
+    "pkcs7-providers-propquery-x",
+    "pkcs7-providers-propquery-provider",
+    "pkcs7-providers-propquery-fips-yes",
+    "pkcs7-providers-propquery-empty",
+    "pkcs7-providers-provparam",
+    "pkcs7-providers-provparam-malformed",
+    "pkcs7-providers-provparam-unloaded",
+    "ciphers-providers-default",
+    "ciphers-providers-base",
+    "ciphers-providers-default-base",
+    "ciphers-providers-path",
+    "ciphers-providers-bogus",
+    "ciphers-providers-propquery-x",
+    "ciphers-providers-propquery-provider",
+    "ciphers-providers-propquery-fips-yes",
+    "ciphers-providers-propquery-empty",
+    "ciphers-providers-provparam",
+    "ciphers-providers-provparam-malformed",
+    "ciphers-providers-provparam-unloaded",
+    "kdf-properties-default-digest",
+    "kdf-properties-fips-no-digest",
+    "kdf-properties-empty-digest",
+    "kdf-properties-other-digest",
+    "kdf-properties-default-kbkdf-cmac",
+    "mac-properties-default-digest",
+    "mac-properties-other-digest",
+    "mac-properties-fips-no-cmac",
+    "mac-properties-other-cmac",
+    "help-rand",
+    "rand-help",
+    "pkey-help",
+    "help-pkey",
+    "passwd-help",
+    "prime-help",
+    "rehash-help",
+    "rehash-h"
   ]
 }

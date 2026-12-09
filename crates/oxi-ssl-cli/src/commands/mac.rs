@@ -461,6 +461,15 @@ impl<C: BlockCipher + 'static> Block for C {
     }
 }
 
+/// Whether `given` holds properties that no algorithm of the default
+/// provider has, under which the oracle fetches the MAC's digest or
+/// cipher and finds none.
+fn unmatched(given: &Given) -> bool {
+    given
+        .text("properties")
+        .is_some_and(|query| !params::matches_default(query))
+}
+
 impl Setup {
     /// Checks `given` as the MAC sets it; `None` for any parameter the
     /// oracle's MAC refuses.
@@ -469,7 +478,7 @@ impl Setup {
         let size;
         let start = match kind {
             MacKind::Hash(Mac::Hmac) => {
-                if given.has("properties") && given.has("digest") {
+                if unmatched(given) && given.has("digest") {
                     return None;
                 }
                 let digest = match given.text("digest") {
@@ -490,7 +499,7 @@ impl Setup {
                 }
             }
             MacKind::Cmac | MacKind::Gmac => {
-                if given.has("properties") && given.has("cipher") {
+                if unmatched(given) && given.has("cipher") {
                     return None;
                 }
                 let cipher = match given.text("cipher") {

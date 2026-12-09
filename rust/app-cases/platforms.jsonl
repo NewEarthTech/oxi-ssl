@@ -255,3 +255,12 @@
 {"name": "cms-verify-der-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
 {"name": "cms-cmsout-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
 {"name": "smime-verify-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "rehash-provider-default", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-providers-base", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-providers-default-base", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-providers-path", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-providers-propquery-x", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-providers-propquery-provider", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-providers-propquery-fips-yes", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-providers-propquery-empty", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-providers-provparam", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}

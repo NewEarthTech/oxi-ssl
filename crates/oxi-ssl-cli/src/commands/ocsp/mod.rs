@@ -15,10 +15,11 @@
 //! a server instead (`serve.rs`).
 //!
 //! Every behavior below that no document names comes from running both
-//! oracles (docs/research/cli-ocsp.md). Not here: `-url https://`, which
-//! needs TLS in this command; the PKCS #12 forms of the certificate
-//! options; `-x509_strict`, the Suite B modes and `-allow_proxy_certs`,
-//! which `verify` lacks too; and the provider options.
+//! oracles (docs/research/cli-ocsp.md). The provider options are read as
+//! ADR 0012 places them ([`Providers::take`]). Not here: `-url https://`,
+//! which needs TLS in this command; the PKCS #12 forms of the certificate
+//! options; and `-x509_strict`, the Suite B modes and `-allow_proxy_certs`,
+//! which `verify` lacks too.
 
 pub mod index;
 mod serve;
@@ -41,6 +42,7 @@ use oxi_ssl::x509::name::NameFlags;
 use oxi_ssl::x509::{Certificate, Purpose, SerialNumber, SignatureAlgorithm, TrustStore};
 
 use self::index::{Index, Lookup};
+use super::params::{self, Providers};
 use super::usage_error;
 use crate::Io;
 use crate::certtext::{self, DateFormat, TextOptions};
@@ -259,7 +261,16 @@ const CLIENT: [Entry; 35] = [
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 93] = join(&[&GENERAL, &RESPONDER, &CLIENT, &VALIDATION]);
+/// The provider options, which ADR 0012 places ([`Providers::take`]).
+const PROVIDERS: [Entry; 5] = [
+    Entry::Section("Provider options"),
+    params::PROVIDER_PATH,
+    params::PROVIDER,
+    params::PROVPARAM,
+    params::PROPQUERY,
+];
+
+const ENTRIES: [Entry; 98] = join(&[&GENERAL, &RESPONDER, &CLIENT, &VALIDATION, &PROVIDERS]);
 
 /// The nonce options: none given, `-nonce`, or `-no_nonce`, the last given
 /// winning.
@@ -1190,11 +1201,15 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Settings<'a>, Stop>
         multi: None,
     };
     let usage = |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("ocsp", &SPEC, error, io));
+    let mut providers = Providers::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         match token {
             Ok(Token::Opt(opt, value)) => {
-                option(&mut settings, opt.name, value.unwrap_or_default(), io)?;
+                let value = value.unwrap_or_default();
+                if !providers.take("ocsp", opt.name, value, io).map_err(Stop)? {
+                    option(&mut settings, opt.name, value, io)?;
+                }
             }
             Ok(Token::Unlisted(name)) => {
                 match std::str::from_utf8(name).ok().and_then(Digest::from_name) {

@@ -15,8 +15,9 @@
 //!   nothing, and `-s` keeps every suite the TLS library runs for the
 //!   protocol asked, the PSK suites with `-psk`.
 //!
-//! Not here: the provider options other than `-provider default`,
-//! `-provider-path` and `-provparam`.
+//! The provider options are read as ADR 0012 places them: with the
+//! default provider unloaded (`-provider base` alone) or a `-propquery`
+//! that names no property of it, the list fails as the oracle's does.
 
 mod table;
 
@@ -163,6 +164,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<CiphersRequest<'a>,
             "psk" => request.psk = true,
             "ciphersuites" => request.ciphersuites = Some(value),
             "provider" => request.providers.load("ciphers", value, io)?,
+            "propquery" => request.providers.query(value),
             "provparam" => {
                 if let Err(line) = codecs.provparam(value) {
                     say!(io.stderr, "ciphers: ", line);
@@ -190,6 +192,11 @@ fn ciphers(request: &CiphersRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             found.unwrap_or("(NONE)")
         );
         return Ok(0);
+    }
+    // The oracle's TLS context fetches HMAC under the providers given, and
+    // fails, saying nothing but its error stack, when it cannot.
+    if !request.providers.fetch() {
+        return Err(1);
     }
     let tls13 = match request.ciphersuites {
         None => TLS13_DEFAULT.to_vec(),

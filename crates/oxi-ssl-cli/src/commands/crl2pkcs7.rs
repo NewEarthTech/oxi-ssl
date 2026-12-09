@@ -16,6 +16,7 @@ use oxi_ssl::asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl::cms::PKCS7_PEM_LABEL;
 use oxi_ssl::x509::{Certificate, CertificateRevocationList};
 
+use super::params::Providers;
 use super::usage_error;
 use crate::Io;
 use crate::commands::strerror;
@@ -64,8 +65,12 @@ const SPEC: Spec = Spec {
     ],
 };
 
-/// Runs `crl2pkcs7`.
+/// Runs `crl2pkcs7`. The provider options are read as ADR 0012 places them
+/// ([`Providers::take_all`]), and change nothing here.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
+    if let Err(code) = Providers::default().take_all(&SPEC, args, io) {
+        return code;
+    }
     let parsed = match SPEC.parse(args) {
         Ok(parsed) => parsed,
         Err(error) => return usage_error(SPEC.command, &SPEC, &error, io),

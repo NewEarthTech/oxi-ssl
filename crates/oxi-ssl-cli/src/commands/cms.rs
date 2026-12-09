@@ -27,6 +27,10 @@
 //! in one line shaped as a stack line (`00000000:error:...:REASON:...`),
 //! with the reason the oracle gives, so scripts that look for it find it.
 //!
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take`]); `-provider base` and `-propquery` change
+//! nothing.
+//!
 //! Not here (`docs/research/cli-cms.md`): compression (4.1.1 has none
 //! either), the ciphers the CMS library does not encrypt with, and the
 //! validation options the X.509 library has no setting for.
@@ -53,6 +57,7 @@ use oxi_ssl::x509::{Certificate, GeneralName, TrustStore};
 use zeroize::Zeroizing;
 
 use self::load::Inputs;
+use super::params::Providers;
 use super::random::RandomState;
 use super::usage_error;
 use crate::Io;
@@ -556,6 +561,14 @@ fn option<'a>(
     match name {
         "in" => request.input = Some(value),
         "out" => request.output = Some(value),
+    // smime exits 0 when a provider option fails, as it does on a usage
+    // error.
+    if Providers::default()
+        .take(flavor.name(), name, value, io)
+        .map_err(|_| Stop(flavor.usage_code()))?
+    {
+        return Ok(());
+    }
         "config" => request.config = Some(value),
         "inform" => request.inform = MailFormat::parse(value).unwrap_or(MailFormat::Smime),
         "outform" => request.outform = MailFormat::parse(value).unwrap_or(MailFormat::Smime),

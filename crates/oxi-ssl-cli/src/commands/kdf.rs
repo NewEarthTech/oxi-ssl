@@ -497,7 +497,11 @@ impl Setup {
             Some(name) => Some(digest_named(name)?),
             None => None,
         };
-        if given.has("properties")
+        // The oracle fetches the digest, MAC or cipher under the
+        // properties, which find it only in the default provider.
+        if given
+            .text("properties")
+            .is_some_and(|query| !params::matches_default(query))
             && (given.has("digest") || given.has("mac") || given.has("cipher"))
         {
             return None;

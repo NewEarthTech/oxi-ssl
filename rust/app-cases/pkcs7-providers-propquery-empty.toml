@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs7", "-propquery", "", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]
+status.code = 0
+fs.sandbox = true

@@ -10,13 +10,17 @@
 //! `-passout`, PKCS#8 with PBES2 and the traditional forms with the
 //! traditional PEM encryption (`Proc-Type` and `DEK-Info`).
 //!
-//! Not here: explicit EC parameters (`-ec_param_enc explicit`); and the
-//! provider options other than `-provparam`.
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take`]); `-provider base` and `-propquery` change
+//! nothing.
+//!
+//! Not here: explicit EC parameters (`-ec_param_enc explicit`).
 
 use oxi_ssl::pkcs::{PemCipher, PointFormat, PrivateKey, PublicKey};
 use zeroize::Zeroizing;
 
 use super::key_cipher::{self, Refusal};
+use super::params::{self, Providers};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::{EncoptError, KeyCodecs};
@@ -33,11 +37,10 @@ const SPEC: Spec = Spec {
         Entry::Section("General options"),
         Entry::flag("help", "Display this summary"),
         Entry::Section("Provider options"),
-        Entry::opt(
-            "provparam",
-            Value::Str,
-            "Set a provider key-value parameter",
-        ),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
         Entry::flag("check", "Check key consistency"),
         Entry::flag("pubcheck", "Check public key consistency"),
         Entry::Section("Input options"),
@@ -174,6 +177,7 @@ fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
 
 fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8> {
     let mut request = PkeyRequest::default();
+    let mut providers = Providers::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (opt, value) = match token {
@@ -233,6 +237,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8
                     return Err(fail(&ParseError::Incomplete, io));
                 }
             },
+            "provider" | "propquery" | "provider-path" => {
+                providers.take(SPEC.command, opt, value, io)?;
+            }
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
                     say!(io.stderr, "pkey: ", line);

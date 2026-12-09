@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["rehash", "-provider-path", ".", "-v", "d"]
+status.code = 0
+fs.sandbox = true
+fs.base = "rehash-providers-path.in"
