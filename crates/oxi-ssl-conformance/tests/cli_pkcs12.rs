@@ -432,6 +432,16 @@ fn round_trip(
     );
     if got == want && got.ok() {
         read.agree += 1;
+    } else if got == want {
+        read.limits.push(format!(
+            "{label}: the oracle and oxi-ssl read it alike, neither whole"
+        ));
+    } else if variant.export.contains(&"md5") && !oracle.at_least(4, 1) && !got.ok() && !want.ok() {
+        // 3.5.10 adds `Mac verify error` after the PBMAC1 key length it
+        // refuses; oxi-ssl prints 4.1.1's lines.
+        read.limits.push(format!(
+            "{label}: neither verifies it, in 3.5.10's words and 4.1.1's"
+        ));
     } else if variant.name == "legacy" && !got.ok() {
         read.limits
             .push(format!("{label}: RC2, which oxi-ssl does not read"));
