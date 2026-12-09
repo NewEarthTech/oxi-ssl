@@ -40,7 +40,7 @@ use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::KeySource;
-use crate::keys::file::read_secret;
+use crate::keys::file::{read_secret_capped, too_large};
 use crate::keys::pass;
 use crate::net::address::{self, Family, HostPort};
 use crate::net::hello;
@@ -58,6 +58,7 @@ use crate::net::status::{self, Required};
 use crate::net::summary;
 use crate::net::verifier::{Checker, Detail, Verdict};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
+use crate::stream::MAX_INPUT;
 use crate::verification::{
     Stop, Trust, VALIDATION, Validation, certificates, join, load_certificates, load_crls,
     read_file, store_path,
@@ -1321,15 +1322,33 @@ fn connection(
         return Ended::Done(1);
     };
     if let (Some(name), 0) = (request.early_data, id) {
-        let Ok(data) = std::fs::File::open(crate::opts::path(name))
-            .and_then(|mut file| read_secret(&mut file, 0))
-        else {
+        let Ok(file) = std::fs::File::open(crate::opts::path(name)) else {
             say!(io.stderr, "Cannot open early data file");
             return Ended::Done(1);
         };
-        // A session that allows none sends none, and the server's refusal
-        // drops it: the oracle sends it no second time.
-        let _ = connection.send_early_data(&data);
+        // A session that allows none sends none, and reads nothing; the
+        // server's refusal drops what was sent: the oracle sends it no
+        // second time.
+        if connection.send_early_data(&[]).is_ok() && !early_data_fits(&mut connection, file) {
+            // More than the session allows: the oracle fails as it writes
+            // the data past that, after the ClientHello and what it allows.
+            say!(io.stderr, "Error writing early data");
+            let _ = link.flush(&mut connection);
+            drain(setup, io);
+            if request.output() == Output::Full {
+                let verdict = Verdict::default();
+                let summary = Summary {
+                    verdict: &verdict,
+                    psk_peer: None,
+                    first: true,
+                    session: None,
+                    unstarted: false,
+                };
+                let counts = (link.handshake_read, link.handshake_written);
+                full_summary(request, &connection, counts, &summary, io);
+            }
+            return Ended::Done(1);
+        }
     }
     let result = link.handshake(&mut connection);
     drain(setup, io);
@@ -1500,6 +1519,23 @@ fn suite_name(connection: &Connection) -> &'static str {
                 .map(|suite| suite.openssl_name())
         })
         .unwrap_or("(NONE)")
+}
+
+/// Sends `file` whole as 0-RTT data, read to at most [`MAX_INPUT`] bytes,
+/// and says whether the session allowed all of it. A folder reads as
+/// nothing, as the oracle's sends nothing of one; a file past
+/// [`MAX_INPUT`], such as `/dev/zero` or an endless FIFO, is more than any
+/// session allows, as the oracle finds once it has written what the
+/// session allows.
+fn early_data_fits(connection: &mut Connection, file: std::fs::File) -> bool {
+    let size = file.metadata().map_or(0, |metadata| metadata.len());
+    match read_secret_capped(file, size, MAX_INPUT) {
+        Ok(data) => connection
+            .send_early_data(&data)
+            .is_ok_and(|sent| sent == data.len()),
+        Err(error) if error.kind() == too_large().kind() => false,
+        Err(_) => true,
+    }
 }
 
 /// The certificate of `-psk_session`'s session when `connection` resumed
