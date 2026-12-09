@@ -339,9 +339,7 @@ const fn add_to_arc(out: &mut [u8], mut end: usize, value: u8) -> Result<usize, 
 const fn finish_arc(out: &mut [u8], start: usize, end: usize) {
     let (mut low, mut high) = (start, end - 1);
     while low < high {
-        let septet = out[low];
-        out[low] = out[high];
-        out[high] = septet;
+        out.swap(low, high);
         low += 1;
         high -= 1;
     }
