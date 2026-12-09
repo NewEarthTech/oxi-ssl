@@ -14,12 +14,12 @@
 //! error-stack lines, and every file the run wrote in its folder. Each run
 //! gets a fresh folder holding the corpus fixtures its line names
 //! (`keys/`, `x509/`, and the rest) and the line's `files`, with no OpenSSL
-//! configuration. `s_server` and `s_client` lines run one at a time, since a
-//! server listens on the default port: a run that prints a line starting
-//! `ACCEPT` is a server that started, stopped there, and only its stdout is
-//! compared. A
-//! line where either side could not take the port is skipped, with a
-//! `SKIP` line.
+//! configuration. Each `s_server` run listens on a port of its own, which
+//! the runner picks and gives it with `-accept`, so no other program on the
+//! default port 4433 and no other run can take it: a run that prints a line
+//! starting `ACCEPT` is a server that started, stopped there, and only its
+//! stdout is compared. A line where either side still could not take its
+//! port is skipped, with a `SKIP` line.
 
 #![forbid(unsafe_code)]
 
@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Read;
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -245,14 +246,41 @@ struct Line {
 }
 
 impl Line {
-    /// Whether the line starts a TLS client or server, which run one at a
-    /// time.
+    /// Whether the line starts a TLS client or server, which may print
+    /// `ACCEPT` and go on running.
     fn networked(&self) -> bool {
         matches!(
             self.args.first().map(String::as_str),
             Some("s_server" | "s_client")
         )
     }
+
+    /// The arguments a run takes: an `s_server` line that names no address
+    /// of its own gets `-accept` and a free port after the command name.
+    fn arguments(&self) -> Vec<String> {
+        let mut args = self.args.clone();
+        let addressed = args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "-accept" | "-port" | "-unix" | "-help"));
+        if self
+            .args
+            .first()
+            .is_some_and(|command| command == "s_server")
+            && !addressed
+        {
+            args.splice(1..1, ["-accept".to_string(), free_port().to_string()]);
+        }
+        args
+    }
+}
+
+/// A loopback port no program listens on now, from the system's ephemeral
+/// range: bound, read, and let go.
+fn free_port() -> u16 {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .unwrap_or_else(|err| panic!("no free port: {err}"))
 }
 
 /// Every line of `pending.jsonl`.
@@ -490,7 +518,7 @@ fn run(binary: &Path, line: &Line) -> Printed {
         .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
         .unwrap_or_default();
     let child = Command::new(binary)
-        .args(&line.args)
+        .args(line.arguments())
         .current_dir(&dir)
         .env("OPENSSL_CONF", NO_CONFIG)
         .stdin(Stdio::piped())
@@ -515,18 +543,12 @@ fn run(binary: &Path, line: &Line) -> Printed {
     }
 }
 
-/// Runs every line through `binary`: the networked ones one at a time,
-/// the others on [`THREADS`] threads. Results come in the lines' order.
+/// Runs every line through `binary` on [`THREADS`] threads, a line whose
+/// port was taken once more on another. Results come in the lines' order.
 fn run_all(binary: &Path, lines: &[Line]) -> Vec<Printed> {
     let next = AtomicUsize::new(0);
     let results = Mutex::new(Vec::with_capacity(lines.len()));
     thread::scope(|scope| {
-        scope.spawn(|| {
-            for (index, line) in lines.iter().enumerate().filter(|(_, l)| l.networked()) {
-                let printed = run(binary, line);
-                results.lock().expect("lock").push((index, printed));
-            }
-        });
         for _ in 0..THREADS {
             scope.spawn(|| {
                 loop {
@@ -534,10 +556,10 @@ fn run_all(binary: &Path, lines: &[Line]) -> Vec<Printed> {
                     let Some(line) = lines.get(index) else {
                         break;
                     };
-                    if line.networked() {
-                        continue;
+                    let mut printed = run(binary, line);
+                    if printed.port_taken() {
+                        printed = run(binary, line);
                     }
-                    let printed = run(binary, line);
                     results.lock().expect("lock").push((index, printed));
                 }
             });
