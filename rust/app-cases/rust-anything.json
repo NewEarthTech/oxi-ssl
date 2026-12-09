@@ -1660,6 +1660,15 @@
     "enc-in-missing-before-pass": [
       "stderr"
     ],
+    "enc-kw-base64-8184-bufsize-7537": [
+      "stderr"
+    ],
+    "enc-kw-base64-8184-bufsize-8100": [
+      "stderr"
+    ],
+    "enc-kw-base64-8184-bufsize-8191": [
+      "stderr"
+    ],
     "enc-md-shake-pbkdf2": [
       "stderr"
     ],
@@ -3169,6 +3178,24 @@
     "pkcs12-export-certfile-pkcs12-wrong": [
       "stderr"
     ],
+    "pkcs12-export-certfile-store-name-odd": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-store-nomac-3des-empty": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-store-nomac-key": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-store-twopass-key": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-store-twopass-key-passcerts": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-store-twopass-mac": [
+      "stderr"
+    ],
     "pkcs12-export-chain-before-certfile": [
       "stderr"
     ],
@@ -3302,6 +3329,15 @@
       "stderr"
     ],
     "pkcs12-read-truncated": [
+      "stderr"
+    ],
+    "pkcs12-store-name-odd-info": [
+      "stderr"
+    ],
+    "pkcs12-store-pbmac1-key-length-2-63": [
+      "stderr"
+    ],
+    "pkcs12-store-pbmac1-key-length-minus1": [
       "stderr"
     ],
     "pkcs12-twopass-mac-password": [
@@ -12979,6 +13015,7 @@
     "pkey-p12",
     "pkey-p8-3des",
     "pkey-p8-scrypt",
+    "pkey-p8-ecb-noparams",
     "pkeyparam-help",
     "pkeyparam-ec",
     "pkey-legacy-encrypted-in",
@@ -14132,6 +14169,11 @@
     "enc-aes128-wrap-stdin",
     "enc-aes128-wrap-stdin-v",
     "enc-aes128-wrap-stdin-in-dash",
+    "enc-kw-base64-8184",
+    "enc-kw-base64-8184-bufsize-8191",
+    "enc-kw-base64-8184-bufsize-8100",
+    "enc-kw-base64-8184-bufsize-7537",
+    "enc-kw-base64-8184-bufsize-7536",
     "enc-aes128-wrap-stdin-p",
     "enc-aes128-wrap-stdin-bad-key",
     "enc-aes128-wrap-bufsize-full",
@@ -14176,6 +14218,18 @@
     "pkcs12-export-certfile-pkcs12-prompt",
     "pkcs12-export-certfile-pkcs12-nomac",
     "pkcs12-export-certfile-pkcs12-nocerts",
+    "pkcs12-export-certfile-store-sm4-key",
+    "pkcs12-export-certfile-store-twopass-key",
+    "pkcs12-export-certfile-store-twopass-key-passcerts",
+    "pkcs12-export-certfile-store-twopass-mac",
+    "pkcs12-export-certfile-store-nomac-key",
+    "pkcs12-export-certfile-store-iter-260000",
+    "pkcs12-export-certfile-store-nomac-3des-empty",
+    "pkcs12-export-certfile-store-name-odd",
+    "pkcs12-export-certfile-store-name-surrogate",
+    "pkcs12-store-name-odd-info",
+    "pkcs12-store-pbmac1-key-length-minus1",
+    "pkcs12-store-pbmac1-key-length-2-63",
     "pkey-cipher-aes-ecb",
     "pkey-cipher-aead",
     "pkey-cipher-xts",

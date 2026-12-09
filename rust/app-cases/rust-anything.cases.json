@@ -10121,6 +10121,26 @@
       "digest": "4f024496d3f4f30558257009a4b42bc784de20a38657319bbf635e57ca69cae6",
       "wild": []
     },
+    "enc-kw-base64-8184": {
+      "digest": "4df1dde0e83d993d029cf5d4a994269482c800907ab04cf505371b8c51c27708",
+      "wild": []
+    },
+    "enc-kw-base64-8184-bufsize-7536": {
+      "digest": "6653bdcf36407fff08801a0938887b29d6897e88659bfb24ffe36d1f50a4dbd0",
+      "wild": []
+    },
+    "enc-kw-base64-8184-bufsize-7537": {
+      "digest": "9dcb4947580473abf42058e99e93eb4f48d1f4e53203d4271f965316531c606f",
+      "wild": []
+    },
+    "enc-kw-base64-8184-bufsize-8100": {
+      "digest": "808ac865cbf78653993b4c4a59760c1d9c7513cc8319d2162fb057f9f0b19ae2",
+      "wild": []
+    },
+    "enc-kw-base64-8184-bufsize-8191": {
+      "digest": "7ffd563d27e21807e81fee852099c0021cccf99b5601d964e915b63833f0d477",
+      "wild": []
+    },
     "enc-md-blake2b512": {
       "digest": "6ccacc39112451762b70d6b4545a31118a901e5ee27dbea3b689e3edfa1ff748",
       "wild": []
@@ -16773,6 +16793,42 @@
       "digest": "a8b83d69569ab99eacea4db083359eb6a6e95fd079d5301f6fb95a5978e8cdcc",
       "wild": []
     },
+    "pkcs12-export-certfile-store-iter-260000": {
+      "digest": "26828cb2dd74994f9d3d95d0fb1957d7d1da421ef4adc65a704ec7cb3d7d3d6e",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-name-odd": {
+      "digest": "b2253d25f9a219aae851c03ab0a2ffabad7f5046f893801bfa1cfee7a6fa98d4",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-name-surrogate": {
+      "digest": "eede9e4702a6cbcb3cef3af581be29a19f179908f63dfc66e120b6ddc4c9399a",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-nomac-3des-empty": {
+      "digest": "8b710fb06837e0f24b8baef0b03113623fa13542ba5d8d7178b2df32c1933762",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-nomac-key": {
+      "digest": "2a869381ebdd06bb9e9a6c471aa3397d8d4a19ced7634188a3734cf41b401263",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-sm4-key": {
+      "digest": "d72c57a2064fb11b0ad494ab2a49502b77fc323bd565566df11431b798986d4f",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-twopass-key": {
+      "digest": "2669d30592cf9329218de645b469e7810d67a9a95e4c9529ab137fdccb71b491",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-twopass-key-passcerts": {
+      "digest": "a5ee7aff370bf692ee1278f87406f623e076b57b1ccec548a9ea4f242e199c58",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-twopass-mac": {
+      "digest": "09c1890733e1efa52a33f898bb255c131611b4abcb5e4c3a7f0738ebe91e7f82",
+      "wild": []
+    },
     "pkcs12-export-chain": {
       "digest": "e02f9d92da59fbcb99876da2cda555d4c3d18079ad183c46c9683d43e5569775",
       "wild": []
@@ -17927,6 +17983,18 @@
     },
     "pkcs12-read-x448": {
       "digest": "0eace487b1625a262ba101d6e3c86d01f6591d98085393db2cb501d72e61d59d",
+      "wild": []
+    },
+    "pkcs12-store-name-odd-info": {
+      "digest": "6b8d081d469cdaa70fb7a633297bb749584334042417b45b3094cc1eafaa4162",
+      "wild": []
+    },
+    "pkcs12-store-pbmac1-key-length-2-63": {
+      "digest": "18307d357d99315552bcbf1b4859f94ae097712c918e89853333302d09c4a38b",
+      "wild": []
+    },
+    "pkcs12-store-pbmac1-key-length-minus1": {
+      "digest": "54add6cd30c5c3d5a0fe88ec0924221da716d5844688a0a64d6fa89b9cdb0017",
       "wild": []
     },
     "pkcs12-two-ciphers": {
@@ -19579,6 +19647,10 @@
     },
     "pkey-p8-3des": {
       "digest": "45ef67ef14c8d97ce8d7df4c4cf2015b8068f695e9da356d0e24594b17b857a8",
+      "wild": []
+    },
+    "pkey-p8-ecb-noparams": {
+      "digest": "4f2efc9a95dbeab2a070ace0aa512e9788224fbf5a21dae9b23350fe14308238",
       "wild": []
     },
     "pkey-p8-scrypt": {
