@@ -571,7 +571,7 @@ impl PrivateKey {
         options: &DecodeOptions,
         rng: &mut impl Rng,
     ) -> Result<Self, Error> {
-        let der = ber_to_der(der, &[], MAX_KEY_DER)?;
+        let der = EncryptedPrivateKeyInfo::ber_to_der(der, MAX_KEY_DER)?;
         let mut reader = Reader::new(&der);
         let (encrypted, depth) = EncryptedPrivateKeyInfo::decode_fields(&mut reader)?;
         reader.finish()?;

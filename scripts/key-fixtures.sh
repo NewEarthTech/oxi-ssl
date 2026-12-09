@@ -47,7 +47,15 @@
 #            and as `genpkey -aes-256-cbc` writes it for ML-DSA-65, whose
 #            key comes from the seed 00 01 .. 1f so that both files hold it.
 #            encrypted-keys/refused/ gets the ED25519 key under schemes
-#            oxi-ssl does not read.
+#            oxi-ssl did not read when the group was written.
+# modes      encrypted-modes/ gets a `genpkey` Ed25519 key, plain.pem, its
+#            PKCS#8 DER, plain.der, 48 bytes, whole semiblocks for the key
+#            wraps, and the key encrypted by `pkcs8 -topk8 -v2` under the
+#            passphrase of the encrypted group with each PBES2 cipher outside
+#            CBC and ECB the oracle writes: AES, Camellia, and ARIA in OFB
+#            and CFB, Camellia and ARIA in CTR, AES's key wraps with and
+#            without padding, and AES's CFB8 and CFB1, which it writes as
+#            CFB; and with scrypt under AES-256-OFB and AES-256-WRAP-PAD.
 # legacy     keys/LEGACY-ENCRYPTED/ gets a 2048-bit RSA key and a P-256 key
 #            from `genpkey`, and each encrypted in the traditional PEM form,
 #            with `Proc-Type` and `DEK-Info` headers, under the passphrase of
@@ -59,14 +67,14 @@
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
-  echo "usage: $0 ORACLE OUTDIR [classical|sec1|rsa|multiprime|encrypted|legacy]..." >&2
+  echo "usage: $0 ORACLE OUTDIR [classical|sec1|rsa|multiprime|encrypted|modes|legacy]..." >&2
   exit 2
 fi
 oracle=$(command -v "$1")
 out=$2
 shift 2
 groups=("$@")
-if [ ${#groups[@]} -eq 0 ]; then groups=(classical sec1 rsa multiprime encrypted legacy); fi
+if [ ${#groups[@]} -eq 0 ]; then groups=(classical sec1 rsa multiprime encrypted modes legacy); fi
 if [ ! -f "$out/MANIFEST.tsv" ]; then
   echo "$out has no MANIFEST.tsv; run scripts/oracle-fixtures.sh first" >&2
   exit 2
@@ -281,6 +289,29 @@ encrypted() {
     -passout "$pass" -out "$dir/hmacWithMD5.pem"
 }
 
+modes() {
+  local dir=encrypted-modes pass="pass:$passphrase" cipher
+  local salted=" (a new salt and IV each run)"
+  local ciphers=(aes-128-ofb aes-192-ofb aes-256-ofb aes-128-cfb aes-192-cfb aes-256-cfb
+    aes-128-cfb8 aes-256-cfb1 camellia-128-ofb camellia-192-ofb camellia-256-ofb camellia-128-cfb
+    camellia-192-cfb camellia-256-cfb camellia-128-ctr camellia-192-ctr camellia-256-ctr
+    aria-128-ofb aria-192-ofb aria-256-ofb aria-128-cfb aria-192-cfb aria-256-cfb aria-128-ctr
+    aria-192-ctr aria-256-ctr id-aes128-wrap id-aes192-wrap id-aes256-wrap id-aes128-wrap-pad
+    id-aes192-wrap-pad id-aes256-wrap-pad)
+  mkdir -p "$dir"
+  folders+=("$dir")
+  made "$dir/plain.pem" " (a new key each run)" genpkey -algorithm ED25519 -out "$dir/plain.pem"
+  made "$dir/plain.der" "" pkcs8 -topk8 -nocrypt -in "$dir/plain.pem" -outform DER -out "$dir/plain.der"
+  for cipher in "${ciphers[@]}"; do
+    made "$dir/$cipher.pem" "$salted" pkcs8 -topk8 -in "$dir/plain.pem" -v2 "$cipher" \
+      -passout "$pass" -out "$dir/$cipher.pem"
+  done
+  for cipher in aes-256-ofb id-aes256-wrap-pad; do
+    made "$dir/scrypt-$cipher.pem" "$salted" pkcs8 -topk8 -in "$dir/plain.pem" -scrypt \
+      -v2 "$cipher" -passout "$pass" -out "$dir/scrypt-$cipher.pem"
+  done
+}
+
 legacy() {
   local dir=keys/LEGACY-ENCRYPTED pass="pass:$passphrase"
   mkdir -p "$dir"
@@ -303,6 +334,7 @@ for group in "${groups[@]}"; do
     rsa) patterns+=('keys/RSA-(2048|3072|4096|PSS)/') ;;
     multiprime) patterns+=('keys/RSA-MULTIPRIME/') ;;
     encrypted) patterns+=('encrypted-keys/') ;;
+    modes) patterns+=('encrypted-modes/') ;;
     legacy) patterns+=('keys/LEGACY-ENCRYPTED/') ;;
     *) echo "unknown group: $group" >&2; exit 2 ;;
   esac

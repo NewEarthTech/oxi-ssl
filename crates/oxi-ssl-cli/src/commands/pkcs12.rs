@@ -210,13 +210,16 @@ impl Pbe {
     /// looks it up: `NONE`, or a short name, long name or dotted object
     /// identifier, with case significant. Of the schemes and ciphers the
     /// oracle takes, oxi-ssl writes the PKCS #12 ones over Triple DES and
-    /// PBES2 over AES, Triple DES, Camellia, and ARIA in CBC mode; every
-    /// other name is unknown here.
+    /// PBES2 over every cipher [`Pbes2Cipher`] has; every other name is
+    /// unknown here.
     fn parse(value: &[u8]) -> Option<Self> {
         if value == b"NONE" {
             return Some(Self::Clear);
         }
         let text = std::str::from_utf8(value).ok()?;
+        if let Some(cipher) = cfb_segments(text) {
+            return Some(Self::Pbes2(cipher));
+        }
         let oid = oxi_ssl::x509::name::object_by_name(text).or_else(|| text.parse().ok())?;
         if let Some(cipher) = Pkcs12PbeCipher::ALL
             .into_iter()
@@ -231,14 +234,26 @@ impl Pbe {
     }
 }
 
+/// AES's CFB8 and CFB1 by the names the oracle's object table gives them,
+/// short (`AES-128-CFB8`) or long (`aes-128-cfb8`), case significant: they
+/// have no object identifier, and the oracle writes PBES2 under them as
+/// AES's CFB, as [`Pbes2Cipher::from_name`] reads them.
+fn cfb_segments(text: &str) -> Option<Pbes2Cipher> {
+    let upper = text.to_ascii_uppercase();
+    let one_case = text == upper || text == text.to_ascii_lowercase();
+    (one_case && (upper.ends_with("-CFB8") || upper.ends_with("-CFB1")))
+        .then(|| Pbes2Cipher::from_name(text))
+        .flatten()
+}
+
 /// The cipher option keys are written with when the file is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OutputCipher {
     /// PBES2 under this cipher.
     Pbes2(Pbes2Cipher),
     /// A cipher the oracle takes here and oxi-ssl writes no key under: an
-    /// authenticated or XTS cipher, a key wrap, ciphertext stealing, and
-    /// the other modes PBES2 does not run here. The oracle fails as it
+    /// authenticated or XTS cipher, ciphertext stealing, and the other
+    /// modes PBES2 does not run, those with no object identifier. The oracle fails as it
     /// writes the first key, after the key's attributes, and so does
     /// oxi-ssl.
     Unwritable,
@@ -670,9 +685,25 @@ mod tests {
             Pbe::parse(b"ARIA-128-CBC"),
             Some(Pbe::Pbes2(Pbes2Cipher::Aria128Cbc))
         );
+        for (name, cipher) in [
+            ("AES-128-OFB", Pbes2Cipher::Aes128Ofb),
+            ("camellia-192-ctr", Pbes2Cipher::Camellia192Ctr),
+            ("id-aes256-wrap-pad", Pbes2Cipher::Aes256WrapPad),
+            ("aes-128-cfb8", Pbes2Cipher::Aes128Cfb),
+            ("AES-192-CFB1", Pbes2Cipher::Aes192Cfb),
+        ] {
+            assert_eq!(
+                Pbe::parse(name.as_bytes()),
+                Some(Pbe::Pbes2(cipher)),
+                "{name}"
+            );
+        }
         for unknown in [
             "aes256",
             "Aes-128-cbc",
+            "Aes-128-Cfb8",
+            "camellia-128-cfb8",
+            "AES-128-WRAP",
             "pbe-sha1-3des",
             "sha256",
             "PBE-SHA1-RC2-40",

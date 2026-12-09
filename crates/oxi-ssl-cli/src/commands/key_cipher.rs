@@ -8,10 +8,12 @@
 //! traditional PEM encryption needs an IV, so no ECB. oxi-ssl takes the
 //! names `enc` takes (`super::enc::cipher`), the key wraps and ciphertext
 //! stealing among them, and the modes `enc` does not run that the PEM
-//! encryption does ([`PemCipher`]). PBES2 runs the CBC and ECB ones, and
-//! the PEM encryption every one but ECB. SM4 is taken by name too, so a
-//! command that writes no key runs as the oracle does; it and the key
-//! wraps fail when a key is written under them.
+//! encryption does ([`PemCipher`]). PBES2 runs those with an object
+//! identifier ([`Pbes2Cipher`]), AES's CFB8 and CFB1 as AES's CFB, which
+//! is how the oracle writes them, and the PEM encryption every one with an
+//! IV but the key wraps. SM4 is taken by name too, so a command that writes
+//! no key runs as the oracle does; it fails when a key is written under
+//! it, and so does a key wrap in the PEM encryption.
 
 use oxi_ssl::pkcs::{Pbes2Cipher, PemCipher};
 
@@ -25,7 +27,7 @@ use crate::opts::{ParseError, Spec};
 pub struct KeyCipher {
     /// The cipher of the traditional PEM encryption, unless it has no IV.
     pub pem: Option<PemCipher>,
-    /// The cipher of PBES2, for a CBC cipher that has one.
+    /// The cipher of PBES2, for a cipher that has one.
     pub pbes2: Option<Pbes2Cipher>,
 }
 
@@ -75,9 +77,7 @@ pub fn lookup(name: &[u8]) -> Result<KeyCipher, Refusal> {
 }
 
 /// The ciphers the oracle takes here that `enc` does not run and oxi-ssl
-/// writes no key under: SM4, which oxi-ssl does not implement. The key
-/// wraps, which the oracle writes PKCS#8 under and a traditional key not at
-/// all, are `enc`'s, and fail the same way when a key is written.
+/// writes no key under: SM4, which oxi-ssl does not implement.
 const UNWRITABLE: &[&str] = &[
     "SM4",
     "SM4-CBC",

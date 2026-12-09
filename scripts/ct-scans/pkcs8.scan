@@ -2,21 +2,29 @@
 # and encryption (RFC 8018, section 6.2), the steps that hold a passphrase,
 # a derived key, or a key's plaintext. Pbes2Parameters::decrypt derives the
 # key by PBKDF2 through the generic Digest impls that hash.scan roots, keys
-# the cipher (symm-cores, symm-ciphers), and runs oxi-ssl-symm's CBC core
-# and its PKCS #7 check over the ciphertext's copy (symm-aes-modes,
-# symm-ciphers), returning the plaintext whole with its Padding, the length
-# without the padding and whether it checks, both secret; seal derives the
-# key the same way and encrypts the padded plaintext in place. Both are
-# not generic and kept out of line. What can fail, the parameters' parsing,
-# the iteration limit, an IV that is not one block, and a ciphertext that
-# is not whole blocks, is checked before either runs (Pbes2Parameters::
-# check and encrypt), so no error comes back that a secret decides. The
-# caller reads the plaintext as far as its own encoding goes, outside the
-# roots, and Padding::ends_at folds whether the padding checks and ends it
-# there into one Choice for the caller to release: PrivateKey's encrypted
-# reader, and PKCS #12's key_from_plaintext and bags_from_plaintext, fail on
-# it after the same reading (pkcs12.scan roots the PKCS #12 steps that call
-# decrypt). The Triple DES schemes of PKCS #12 take their Padding here too.
+# the cipher (symm-cores, symm-ciphers), and runs the cipher's mode over a
+# copy of the ciphertext: oxi-ssl-symm's CBC core and its PKCS #7 check
+# (symm-aes-modes, symm-ciphers) for CBC and ECB, returning the plaintext
+# whole with its Padding, the length without the padding and whether it
+# checks, both secret; its OFB, CFB, and CTR cores for the modes with no
+# padding, the plaintext all of it; and its AES key wrap cores (kw_unwrap,
+# kwp_unwrap), which check the integrity value, and KWP's length and
+# padding, in constant time and return a key wrap's outcome, named
+# declassify here as in cms.scan, so the branch on it is public. seal
+# derives the key the same way and encrypts the plaintext, padded for CBC
+# and ECB, in a buffer it allocates, or wraps it (wrap_semiblocks,
+# kwp_wrap). Both are not generic and kept out of line. What can fail, the
+# parameters' parsing, the iteration limit, an IV not of the cipher's IV
+# length, a ciphertext of a length the mode cannot give, and a plaintext a
+# key wrap does not take, is checked before either runs
+# (Pbes2Parameters::check and encrypt), so no error comes back that a
+# secret decides. The caller reads the plaintext as far as its own encoding
+# goes, outside the roots, and Padding::ends_at folds whether the padding
+# checks and ends it there into one Choice for the caller to release:
+# PrivateKey's encrypted reader, and PKCS #12's key_from_plaintext and
+# bags_from_plaintext, fail on it after the same reading (pkcs12.scan roots
+# the PKCS #12 steps that call decrypt). The Triple DES schemes of PKCS #12
+# take their Padding here too.
 #
 # ScryptParameters::decrypt and seal do the same with scrypt's key, from
 # oxi_ssl_hash::scrypt::derive, which scrypt.scan roots with the
@@ -37,12 +45,14 @@ package oxi-ssl-pkcs
 scope oxi-ssl-pkcs/src/encrypted.rs
 scope oxi-ssl-pkcs/src/traditional.rs
 strict-calls
-root 15Pbes2Parameters7decrypt:passphrase.0
-root 15Pbes2Parameters4seal:passphrase.0,buffer.0
+declassify kw_unwrap
+declassify kwp_unwrap
+root 15Pbes2Parameters4open:passphrase.0
+root 15Pbes2Parameters4seal:passphrase.0,plaintext.0
 root 11traditional8open_cbc:passphrase.0
 root 11traditional8seal_cbc:passphrase.0,buffer.0
 root 11traditional11open_stream:passphrase.0
 root 11traditional11seal_stream:passphrase.0,buffer.0
-root 16ScryptParameters7decrypt:passphrase.0
-root 16ScryptParameters4seal:passphrase.0,buffer.0
+root 16ScryptParameters4open:passphrase.0
+root 16ScryptParameters4seal:passphrase.0,plaintext.0
 root 7Padding7ends_at:self.0,self.1

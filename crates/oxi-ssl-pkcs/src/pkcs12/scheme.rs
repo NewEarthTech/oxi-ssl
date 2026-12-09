@@ -166,9 +166,9 @@ pub struct Pkcs12PbeParameters {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EncryptionScheme {
-    /// PBES2 with PBKDF2 and AES, Triple DES, Camellia, or ARIA in CBC mode
-    /// (RFC 8018), keyed from the password's bytes, as OpenSSL keys it in a
-    /// PKCS #12 file.
+    /// PBES2 with PBKDF2 and a cipher [`Pbes2Cipher`](crate::Pbes2Cipher)
+    /// has (RFC 8018), keyed from the password's bytes, as OpenSSL keys it
+    /// in a PKCS #12 file.
     Pbes2(Pbes2Parameters),
     /// A PKCS #12 scheme over Triple DES.
     Pkcs12Pbe(Pkcs12PbeParameters),
@@ -185,8 +185,8 @@ impl EncryptionScheme {
     /// [`Error::LegacyAlgorithm`] for a scheme over RC2, RC4, or DES, which
     /// OpenSSL 4.1 reads only with its legacy provider;
     /// [`Error::UnsupportedEncryption`] for any other scheme oxi-ssl does
-    /// not implement, PBES2 over a cipher other than AES, Triple DES,
-    /// Camellia, or ARIA in CBC mode among them;
+    /// not implement, PBES2 over a cipher
+    /// [`Pbes2Cipher`](crate::Pbes2Cipher) does not have among them;
     /// [`Error::InvalidParameters`] for parameters the scheme does not take,
     /// an iteration count of 0 or above 2^31 − 1 among them; and
     /// [`Error::Der`] for parameters that are not DER.
