@@ -14,8 +14,9 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The OpenSSL release line conformance is measured against.
-pub const PARITY_TARGET: &str = "4.1";
+/// The OpenSSL release line conformance is measured against, declared once
+/// in the published facade.
+pub use oxi_ssl::PARITY_TARGET;
 
 /// A resolved `openssl` binary to test against.
 #[derive(Debug, Clone)]
@@ -433,7 +434,25 @@ pub mod kat {
 
 #[cfg(test)]
 mod tests {
-    use super::{hex, kat, parse_release, to_hex};
+    use super::{PARITY_TARGET, hex, kat, parse_release, to_hex};
+
+    /// The README and docs/PARITY.md declare the release line that
+    /// `PARITY_TARGET` gives (ADR 0002), so a new target cannot land in
+    /// the code without the documents, or the other way round.
+    #[test]
+    fn the_documents_declare_the_parity_target() {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = manifest.ancestors().nth(2).expect("the workspace root");
+        let declared = format!("**OpenSSL {PARITY_TARGET}**");
+        for document in [root.join("README.md"), root.join("docs").join("PARITY.md")] {
+            let text = std::fs::read_to_string(&document).expect("the document reads");
+            assert!(
+                text.contains(&declared),
+                "{} does not declare {declared}",
+                document.display()
+            );
+        }
+    }
 
     /// A child still running at its deadline is killed and the test
     /// fails; one that ends in time gives its output.
