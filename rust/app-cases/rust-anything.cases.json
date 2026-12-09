@@ -20405,6 +20405,54 @@
       "digest": "327716138ed63abb1fa636ac4956355b68b0fa79af55d5ff75a9fba60a64ae33",
       "wild": []
     },
+    "pkeyutl-3p-decap": {
+      "digest": "0db97818eef76a3ffde494a150a6f1414c017e9e64b903922c4bd2aee7463337",
+      "wild": []
+    },
+    "pkeyutl-3p-decap-hexdump": {
+      "digest": "9648340114d3d223dbcceead7375ddd178a8fee2806ab3f9c376cdd8e0408a0d",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt": {
+      "digest": "ca5f2a36b0b601112136d4e4082fd9d780485af82182a6c776209b74507c3f9c",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt-der-key": {
+      "digest": "b77bbd9c79089ca9187f3417a2ee71802b9ec04aa6e6d527c8691ee378cb9670",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt-explicit-good": {
+      "digest": "da4e05250d7a0d79457b515910eee5af70b7b2a1c6da03d3417ba3eef717c40d",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt-explicit-rejection": {
+      "digest": "9383c86679bcee4cb9dc8a2f36f1d48e03c45b8443435cf604e67ebf18eb21a3",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt-implicit-rejection": {
+      "digest": "b01169c45b728a4608d03d7ce5a48b0d09c89a2da73d6fbc09855ae29764bab1",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt-oaep": {
+      "digest": "98447ee3968c71fd8ba319e37f7ced88572626703ffced94901f418d109f6a85",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt-oaep-wrong-md": {
+      "digest": "04a1ee293e78cd94d950dcceb418d8246d7608c4a798216aa4281e6cd209c626",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt-raw": {
+      "digest": "a8c5b8f0c3721c9e262070a340d2e15578ed34aee6fcbaf86e60a95a4bfcb97f",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt-traditional-key": {
+      "digest": "f31da2b2c4b7f4440ce05c70807c3e4f9897daafb82cf9d0164e8c464946b1c0",
+      "wild": []
+    },
+    "pkeyutl-3p-decrypt-wrong-key": {
+      "digest": "45bbd8c76325f88fb4d9984e18c14d0d843ffa13a2656c0f282ec5d79c3e96e2",
+      "wild": []
+    },
     "pkeyutl-3p-sign": {
       "digest": "7659ee327ce44252e02c11239c6efa2cbf7ccadd663290d24fe35be266aa6b7a",
       "wild": []
@@ -20415,6 +20463,18 @@
     },
     "pkeyutl-3p-verify": {
       "digest": "7a7fdc8ddadc8eb6a0418642ce2cb4e8526901165be68185075ebf4d692531dc",
+      "wild": []
+    },
+    "pkeyutl-4p-decrypt": {
+      "digest": "99843284c0cffc5693e7f9053d7d09c0947fc29c3252ac15eb76fa1d8233f8e6",
+      "wild": []
+    },
+    "pkeyutl-4p-decrypt-as-oaep": {
+      "digest": "8d952762f30a46133c93af2ea2202bcca99f9aead48bed7336d46961d4606bfb",
+      "wild": []
+    },
+    "pkeyutl-4p-ptrad-decrypt": {
+      "digest": "7d45cf34529acdfa988525ece2ef0e0337855b3f2b554d3114b7061b939ceece",
       "wild": []
     },
     "pkeyutl-4p-sign": {

@@ -176,12 +176,14 @@ rsa_recovery_fixtures() {
 # - RSA.pkcs1.ct, RSA.oaep.ct, RSA.oaep256.ct (OAEP over SHA-256, MGF1 over
 #   SHA-512, and the label `oxi-ssl`): msg.txt encrypted to RSA, and
 #   RSA.sve.ct, an RSASVE encapsulation, kept as made once; RSA.sve.ss, its
-#   secret, which the oracle decapsulates here. RSA.vr-<name>.sig: the RSA
-#   key's raw private operation on a block with one property each, for
-#   -verifyrecover (bt2, block type 2; pad7 and pad8, 7 and 8 bytes of
-#   padding; sha1, a SHA-1 DigestInfo; nonull, a DigestInfo without its
-#   NULL; trail, one with a byte after it; nosep, no separator; empty, no
-#   data; lead1, a first byte of 01).
+#   secret, which the oracle decapsulates here. RSA-3P.pkcs1.ct,
+#   RSA-3P.oaep.ct, RSA-4P.pkcs1.ct, and RSA-3P.sve.ct: the same for the
+#   three- and four-prime keys, with RSA-3P.sve.ss decapsulated here.
+#   RSA.vr-<name>.sig: the RSA key's raw private operation on a block with
+#   one property each, for -verifyrecover (bt2, block type 2; pad7 and
+#   pad8, 7 and 8 bytes of padding; sha1, a SHA-1 DigestInfo; nonull, a
+#   DigestInfo without its NULL; trail, one with a byte after it; nosep, no
+#   separator; empty, no data; lead1, a first byte of 01).
 # - ED25519.enc.pem, RSA.enc.pem, P-256.enc.der: those keys encrypted under
 #   the passphrase `secret`, kept as made once; ED25519.iter600k.pem and
 #   ED25519.iter-over.pem: ED25519 encrypted with 600,000 and 2^31 PBKDF2
@@ -682,6 +684,15 @@ PEM
   unhex 0eb9229bbd47ebacb111f334f29223b2a8fb79ae4d339dba6ec3c5db3d240b56276496f0950c3a2940d1cf7f78163bbe1e6f896fbebe0b5b96e4bbf1a73aa57bcecaf1b7f6e7cbd8e8c4405f4da3023e4f525d3c0cf7b8081fb65fc63409172e2cb159212c00f6eab44198380ea6d1a12477381d9aaa125eefde441a644bdb59f6abf15fe61e7f19d3ce1071daf2020b3d3550b5e142cfe60a0d8456b84b40cd2d7fecaf9b301d03e01bf86f0aa8e1ddc9f075dbdeb7fff545dfe4f5ccf6fac230c09b9c3ab630c8ebfeec5966e2ebfc0e6d66feb5b57ece4429055a8a33ac4af13e4d796013465c4f86feb6faf943cd0474bc24c780d8f69194bb6595e417a7 \
     RSA.sve.ct
   "$oracle" pkeyutl -decap -inkey RSA.pem -in RSA.sve.ct -secret RSA.sve.ss
+  unhex 9e4756c245f81fb3ce6b6a718b1f354b59acca9274735a21d0115ae7d327140b59c1fb3ee6df4a45258258372072572728e569fdb0ca2ff642952f34f25089eeb56aa955f4ec690f3e79d1fce09987c814a9102bbd845a2fde1f198911f92dd64884c48d3687687b8f6e3e302907bbe7511ae2144f2087856a22fb15edbac517683ae020032a84d6ddc6ee91f9503878280062848c42f814e2e6e9717d3ab8cabaaa110129c541e07e6d7b9bba9a8b5324fa3323f9af4a0b55c61c23807e3f9872df22d9c334e9e4675123f366550df7d71f4049e7f7ff0d4d0ecc3d264a3e414a7804a9c16c46517ab75b7191a4be3b4f21647a43cd11198c107fd8b09ccb72 \
+    RSA-3P.pkcs1.ct
+  unhex 3be98facf3c25bc96348ffcd69958f25702aecc12e25ea903db9b0f51930082f05334ddffe2a53fbe43955d3b138d0c9b942e2d8b258fad58773bc01e0d23ec7a6f144e34b967541536a99c7d1083e4c760651f5bd3af7d90f1989931fce7680cd04f0b75e0f54f0820921a06b05edfeec763eed5e7b17cce6452c8088668bb0c23f84b6fe1da8721a21855b596807c013b870f64434edaed3b16e65005b42e328b5af28566eae31cea38bc11ea5e430199b65a519793806faed199196fbe1a739d2e5e05287d78efdfee9a52fef6590df48978d79051876f4aff8f14e8d34179f53463a807205b5a8d501ea04c1daf4733cbfb090afcfa66554726a478d68aa \
+    RSA-3P.oaep.ct
+  unhex 0ded0666de5b48fd56d6e89f2b298229b55b48d020158a9e47e27049d32018fbc612966748ce01e2239d5d0f9f63e3d9854d5dd5b9907e03411fcfafc8a8d076e795e7ad552bc82cfb05ff7d2c88e03bad3e6340e445a294f323c94f96e1d020296c8da5642eba0c49714fb8cb28c6d7d9930ca8218e1207f06b39e985cbe3b7475e817e08ca5a977dfdc50f882b3d861a46736c8acd6d47d44d22ebc66ccbb68678af00c91d2a3ce21b77e5f696ec02aa8f0e6452fcab076df24b83f3952d09afbf23f01729a70316eba08de5e8548ae5a8ab4dcbed3369bba2974a15f16e43fe5d2d0474a8decdb0de9d0fa90a3838827091307e5e44efed8a1025943c102bbceee2384fe7ee5f126e43b13e4f78ef2ca880a9b1d710178a9483d91cfe15c97aba9a808d8f1ff893b43e511ceaf66e7812c0490a0e835773db95ca1ba2a0c9dd64a0f01eeb0077bbbe47928ed23d2ca23d8d9d924f6347ede2116192106935a55ed60b432547253d2e714c6e4dcf5e59ad5e55683e938a47d6f4a3e18cedcfc159d0ff3db7c5fc64e8c8b45f58d38c5b6cf95a00d88ad7aee0ae3699f718816918ed7541a66ba9c466c8f546a726142e2ff72a1229c12e8dd4c8347aa60863b361181447ee3253edde7cb592a672e9e5788c1d66ecbbdf47f5b32a840314a8a67bf803207824136358c33f0f895784f0ac45f467b41d3285db6bf91a0757d4 \
+    RSA-4P.pkcs1.ct
+  unhex 907f097d4e459473a71ae6bf0160ee22e368bc349ce1444de0da80afa235a7698ef79b307219529de83d1031fad3f19ab0aa0770adfdf3b814ab4409cda2d80f3db6aa0fba7be7c82ace762213010be1312a46621f4e87511454cdf363ba8104421fd9086e35d73e354a55de03d13dc08f024de441f424dc365ff7f8670ca1b52abdee1510c20ddcdf151066abe2f1d6ac33fb1d9c661a44c95b649defcf7b642bf42c1beebd9777ba6563a6728e4b86982c91036f96c9499a4e67e740f0eb8ee13ce278bf0e9bde3324e767afa34543b6095246274c443a2eae716925d02d629cd5acc1ee0ed72d2528eba2e0d3405132d7da4c20cb18bad72569d799c72d0b \
+    RSA-3P.sve.ct
+  "$oracle" pkeyutl -decap -inkey RSA-3P.pem -in RSA-3P.sve.ct -secret RSA-3P.sve.ss
   rsa_recovery_fixtures
   printf 'secret\nnext\n' >pass.txt
   for set in P-256 P-256-peer P-384 P-521; do

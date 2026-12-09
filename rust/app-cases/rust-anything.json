@@ -3601,6 +3601,18 @@
     "pkeyparam-unreadable-then-out": [
       "stderr"
     ],
+    "pkeyutl-3p-decrypt-explicit-rejection": [
+      "stderr"
+    ],
+    "pkeyutl-3p-decrypt-oaep-wrong-md": [
+      "stderr"
+    ],
+    "pkeyutl-3p-decrypt-wrong-key": [
+      "stderr"
+    ],
+    "pkeyutl-4p-decrypt-as-oaep": [
+      "stderr"
+    ],
     "pkeyutl-asn1parse-derive": [
       "stderr"
     ],
@@ -14086,6 +14098,21 @@
     "rsa-3p-repeated-text",
     "rsa-3p-product-sign",
     "pkey-rsa-check-bad-d",
-    "pkey-rsa-check-bad-qinv"
+    "pkey-rsa-check-bad-qinv",
+    "pkeyutl-3p-decrypt",
+    "pkeyutl-3p-decrypt-der-key",
+    "pkeyutl-3p-decrypt-traditional-key",
+    "pkeyutl-3p-decrypt-oaep",
+    "pkeyutl-3p-decrypt-oaep-wrong-md",
+    "pkeyutl-3p-decrypt-implicit-rejection",
+    "pkeyutl-3p-decrypt-explicit-rejection",
+    "pkeyutl-3p-decrypt-explicit-good",
+    "pkeyutl-3p-decrypt-raw",
+    "pkeyutl-3p-decrypt-wrong-key",
+    "pkeyutl-4p-decrypt",
+    "pkeyutl-4p-decrypt-as-oaep",
+    "pkeyutl-4p-ptrad-decrypt",
+    "pkeyutl-3p-decap",
+    "pkeyutl-3p-decap-hexdump"
   ]
 }
