@@ -620,3 +620,138 @@ pub fn authority_names(name: &[u8]) -> Option<Vec<Certificate>> {
     }
     Some(names)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Chains, Given, chain_for};
+    use crate::Io;
+    use oxi_ssl::x509::{Certificate, TrustStore};
+
+    fn fixture(relative: &str) -> Certificate {
+        let path = format!(
+            "{}/../oxi-ssl-conformance/vectors/oracle/4.1.1/tls/{relative}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        Certificate::from_pem(&std::fs::read(path).expect("fixture")).expect("PEM")
+    }
+
+    fn store(certificates: &[&Certificate]) -> TrustStore {
+        let mut store = TrustStore::new();
+        for certificate in certificates {
+            store.add((*certificate).clone());
+        }
+        store
+    }
+
+    fn subjects(chain: &[Certificate]) -> Vec<Vec<u8>> {
+        chain.iter().map(|c| c.subject().to_der()).collect()
+    }
+
+    #[test]
+    fn a_chain_is_completed_from_the_store_as_far_as_it_reaches() {
+        let (leaf, int, root) = (
+            fixture("chain/leaf.pem"),
+            fixture("chain/intermediate.pem"),
+            fixture("chain/root.pem"),
+        );
+        let full = chain_for(&leaf, None, &store(&[&int, &root]), false).expect("a chain");
+        assert_eq!(
+            subjects(&full),
+            subjects(&[leaf.clone(), int.clone(), root.clone()])
+        );
+        let partial = chain_for(&leaf, None, &store(&[&int]), false).expect("a chain");
+        assert_eq!(subjects(&partial), subjects(&[leaf.clone(), int.clone()]));
+        let alone = chain_for(&leaf, None, &store(&[&root]), false).expect("a chain");
+        assert_eq!(subjects(&alone), subjects(std::slice::from_ref(&leaf)));
+        // A given chain is sent as it is, whatever the store holds.
+        let given = chain_for(
+            &leaf,
+            Some(std::slice::from_ref(&int)),
+            &store(&[&int, &root]),
+            false,
+        );
+        assert_eq!(subjects(&given.expect("a chain")), subjects(&[leaf, int]));
+    }
+
+    #[test]
+    fn build_chain_refuses_a_chain_that_does_not_verify() {
+        let (leaf, int, root) = (
+            fixture("chain/leaf.pem"),
+            fixture("chain/intermediate.pem"),
+            fixture("chain/root.pem"),
+        );
+        assert!(chain_for(&leaf, None, &store(&[&int]), true).is_none());
+        let built = chain_for(&leaf, None, &store(&[&int, &root]), true).expect("builds");
+        assert_eq!(built.len(), 3);
+        // With a given chain, it alone builds: the store is passed over.
+        let int_alone = std::slice::from_ref(&int);
+        assert!(chain_for(&leaf, Some(int_alone), &store(&[&int, &root]), true).is_none());
+        let given = [int.clone(), root.clone()];
+        assert_eq!(
+            chain_for(&leaf, Some(&given), &TrustStore::new(), true).map(|c| c.len()),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn xchain_build_builds_from_the_store_alone() {
+        let (leaf, int, root) = (
+            fixture("chain/leaf.pem"),
+            fixture("chain/intermediate.pem"),
+            fixture("chain/root.pem"),
+        );
+        let key = || {
+            let path = format!(
+                "{}/../oxi-ssl-conformance/vectors/oracle/4.1.1/tls/chain/leaf.key",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            oxi_ssl::pkcs::PrivateKey::from_pem(&std::fs::read(path).expect("key")).expect("key")
+        };
+        let given = |build_from_store| Given {
+            leaf: leaf.clone(),
+            chain: Some(vec![int.clone(), root.clone()]),
+            key: key(),
+            build: true,
+            build_from_store,
+        };
+        assert!(given(true).finish(&TrustStore::new()).chain.is_none());
+        assert_eq!(
+            given(false)
+                .finish(&TrustStore::new())
+                .chain
+                .map(|c| c.len()),
+            Some(3)
+        );
+        assert_eq!(given(true).finish(&store(&[&int, &root])).given.len(), 2);
+    }
+
+    #[test]
+    fn xcert_starts_a_certificate_and_a_second_key_is_refused() {
+        let (mut input, mut stdout, mut stderr) = (&b""[..], Vec::new(), Vec::new());
+        let mut io = Io {
+            stdin: crate::Stdin::new(&mut input),
+            stdout: &mut stdout,
+            stderr: &mut stderr,
+        };
+        let mut chains = Chains::default();
+        for (name, value) in [
+            ("xkey", "k1"),
+            ("xcert", "c1"),
+            ("xcert", "c2"),
+            ("xkey", "k2"),
+        ] {
+            assert!(
+                chains
+                    .option("s_client", name, value.as_bytes(), &mut io)
+                    .expect("taken")
+            );
+        }
+        let certificates: Vec<Option<&[u8]>> = chains.extended().map(|x| x.cert).collect();
+        let keys: Vec<Option<&[u8]>> = chains.extended().map(|x| x.key).collect();
+        assert_eq!(certificates, [Some(&b"c1"[..]), Some(&b"c2"[..])]);
+        assert_eq!(keys, [Some(&b"k1"[..]), Some(&b"k2"[..])]);
+        assert!(chains.option("s_client", "xkey", b"k3", &mut io).is_err());
+        drop(io);
+        assert_eq!(stderr, b"s_client: Key already specified\n");
+    }
+}

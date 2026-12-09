@@ -6908,6 +6908,20 @@ fn extended_certificates() {
             strings(&["-brief", "-tls1_2", "-sigalgs", "ecdsa_secp384r1_sha384"]),
         ),
         (
+            "same-family-last-kept",
+            join(&[
+                ec(),
+                x("ed25519"),
+                vec![
+                    "-xcert".to_string(),
+                    ocsp_path("certs/leaf16.pem"),
+                    "-xkey".into(),
+                    ocsp_path("keys/leaf16.pem"),
+                ],
+            ]),
+            strings(&["-brief"]),
+        ),
+        (
             "nameopt",
             join(&[ec(), x("ed25519"), strings(&["-nameopt", "oneline"])]),
             strings(&["-brief"]),
