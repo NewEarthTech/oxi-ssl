@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 86 at 0 depth lookup: Missing Subject Key Identifier
+error verify/strict-ca-no-skid.pem: verification failed
+[..]

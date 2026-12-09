@@ -58,7 +58,7 @@ impl<const N: usize, C: BlockCipher<N>> Ofb<C, N> {
             used,
         } = self;
         let at = *used;
-        *used = wiping_stack::<STACK_WORDS, _>(|| C::ofb_apply(cipher, keystream, at, data));
+        *used = wiping_stack::<STACK_WORDS, _>(move || C::ofb_apply(cipher, keystream, at, data));
     }
 }
 

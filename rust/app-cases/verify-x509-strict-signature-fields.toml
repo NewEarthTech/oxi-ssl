@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-x509_strict", "-CAfile", "verify/xp/errors/outer-signature-algorithm-differs/trusted.pem", "-no-CApath", "-no-CAstore", "-untrusted", "verify/xp/errors/outer-signature-algorithm-differs/untrusted.pem", "-attime", "1780272000", "verify/xp/errors/outer-signature-algorithm-differs/leaf.pem"]
+status.code = 2
+fs.sandbox = true

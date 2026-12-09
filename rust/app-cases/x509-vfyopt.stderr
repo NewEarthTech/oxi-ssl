@@ -1,0 +1,5 @@
+parameter error "bogus:1"
+Warning: error while verifying CSR self-signature
+parameter error "bogus:1"
+Error while verifying certificate request self-signature
+[..]

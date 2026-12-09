@@ -745,7 +745,7 @@ fn option<'a>(
         "verify_partial" => request.verify_partial = true,
         // The X.509 settings the library does not have are not
         // implemented, and the provider options change nothing.
-        "x509_strict" | "suiteB_128_only" | "suiteB_128" | "suiteB_192" | "allow_proxy_certs" => {
+        "suiteB_128_only" | "suiteB_128" | "suiteB_192" | "allow_proxy_certs" => {
             say!(io.stderr, flavor.name(), ": -", name, " is not implemented");
             return Err(Stop(1));
         }

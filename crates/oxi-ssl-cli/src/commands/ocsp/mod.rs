@@ -259,7 +259,7 @@ const CLIENT: [Entry; 35] = [
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 92] = join(&[&GENERAL, &RESPONDER, &CLIENT, &VALIDATION]);
+const ENTRIES: [Entry; 93] = join(&[&GENERAL, &RESPONDER, &CLIENT, &VALIDATION]);
 
 /// The nonce options: none given, `-nonce`, or `-no_nonce`, the last given
 /// winning.

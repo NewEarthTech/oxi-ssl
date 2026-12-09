@@ -51,6 +51,24 @@ fn oxi_ssl(dir: &Path, args: &[&str], stdout: Stdio) -> Output {
     common::finish(child, &format!("{args:?}"))
 }
 
+/// Runs `oxi-ssl` under the umask 022, through `sh`, so a file made with
+/// the process's usual mode gets 0644 whatever the test runner's umask.
+#[cfg(unix)]
+fn oxi_ssl_umask_022(dir: &Path, args: &[&str]) -> Output {
+    let child = Command::new("sh")
+        .current_dir(dir)
+        .arg("-c")
+        .arg("umask 022 && exec \"$0\" \"$@\"")
+        .arg(env!("CARGO_BIN_EXE_oxi-ssl"))
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|err| panic!("{args:?}: {err}"));
+    common::finish(child, &format!("{args:?}"))
+}
+
 #[cfg(unix)]
 fn mode(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
@@ -61,7 +79,8 @@ fn mode(path: &Path) -> u32 {
 
 /// Private keys, their text, shared secrets, and the `-writerand` file are
 /// created readable by their owner only, as the oracle creates them; a
-/// public key gets the process's usual mode.
+/// public key and EC parameters get the process's usual mode, 0644 under
+/// the umask 022.
 #[cfg(unix)]
 #[test]
 fn secret_files_are_readable_by_their_owner_only() {
@@ -115,13 +134,23 @@ fn secret_files_are_readable_by_their_owner_only() {
             "decap.out",
         ],
         &["rand", "-writerand", "seed.bin", "1"],
+        &[
+            "ecparam", "-name", "P-256", "-genkey", "-noout", "-out", "ec.pem",
+        ],
+        &[
+            "ecparam",
+            "-name",
+            "P-256",
+            "-genkey",
+            "-out",
+            "ec-params.pem",
+        ],
+        &["ecparam", "-name", "P-256", "-out", "params.pem"],
     ];
     for line in lines {
-        let ran = oxi_ssl(&dir, line, Stdio::null());
+        let ran = oxi_ssl_umask_022(&dir, line);
         assert_eq!(ran.status.code(), Some(0), "{line:?}: {:?}", ran.stderr);
     }
-    let usual = dir.join("usual");
-    fs::write(&usual, b"").unwrap_or_else(|err| panic!("{err}"));
     let modes: Vec<(&str, u32)> = [
         "key.pem",
         "pub.pem",
@@ -131,13 +160,15 @@ fn secret_files_are_readable_by_their_owner_only() {
         "decap.ss",
         "decap.out",
         "seed.bin",
+        "ec.pem",
+        "ec-params.pem",
         "public.pem",
         "ct.bin",
+        "params.pem",
     ]
     .into_iter()
     .map(|name| (name, mode(&dir.join(name))))
     .collect();
-    let usual = mode(&usual);
     assert_eq!(
         modes,
         [
@@ -149,8 +180,11 @@ fn secret_files_are_readable_by_their_owner_only() {
             ("decap.ss", 0o600),
             ("decap.out", 0o600),
             ("seed.bin", 0o600),
-            ("public.pem", usual),
-            ("ct.bin", usual),
+            ("ec.pem", 0o600),
+            ("ec-params.pem", 0o600),
+            ("public.pem", 0o644),
+            ("ct.bin", 0o644),
+            ("params.pem", 0o644),
         ]
     );
 }

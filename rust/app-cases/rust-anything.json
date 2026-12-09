@@ -9,7 +9,7 @@
     "rand": "\\A(?:(?:[0-9a-f]{2}|[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{66}|[0-9a-f]{2048}|[A-Za-z0-9+/]{64}|[A-Za-z0-9+/]{22}==|[A-Za-z0-9+/]{6}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)\\n)*(?:[0-9a-f]{2}|[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{66}|[0-9a-f]{2048}|[A-Za-z0-9+/]{64}|[A-Za-z0-9+/]{22}==|[A-Za-z0-9+/]{6}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)\\n?(?:\\[\\.\\.\\])?\\z",
     "stack": "(?m)(?:^[0-9A-F]+:error:[^\\n]*\\n)*(?:\\[\\.\\.\\])?\\z",
     "stack-connect": "(?m)^(?:[0-9A-F]+:error:[^\\n]*\\n)*connect:errno=[0-9]+",
-    "stack-inner": "\\n(?:[0-9A-F]+:error:[^\\n]*\\n)*[a-z]+: Error loading key"
+    "stack-inner": "\\n(?:[0-9A-F]+:error:[^\\n]*\\n)*(?:[a-z]+: Error loading key|unable to load Key\\n)"
   },
   "timeout_secs": 30,
   "across_lines": {
@@ -67,6 +67,18 @@
     "asn1parse-genstr-empty": [
       "stderr"
     ],
+    "asn1parse-genstr-gentime-1900-feb-29": [
+      "stderr"
+    ],
+    "asn1parse-genstr-gentime-bad": [
+      "stderr"
+    ],
+    "asn1parse-genstr-gentime-empty-fraction": [
+      "stderr"
+    ],
+    "asn1parse-genstr-gentime-z-no-seconds": [
+      "stderr"
+    ],
     "asn1parse-genstr-hex-bad": [
       "stderr"
     ],
@@ -85,6 +97,18 @@
     "asn1parse-genstr-offset": [
       "stderr"
     ],
+    "asn1parse-genstr-oid-first-arc-zero-pad": [
+      "stderr"
+    ],
+    "asn1parse-genstr-oid-one-arc-dot": [
+      "stderr"
+    ],
+    "asn1parse-genstr-oid-second-arc-040": [
+      "stderr"
+    ],
+    "asn1parse-genstr-oid-tab": [
+      "stderr"
+    ],
     "asn1parse-genstr-sequence-no-config": [
       "stderr"
     ],
@@ -92,6 +116,27 @@
       "stderr"
     ],
     "asn1parse-genstr-unknown-type": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-1950-feb-29": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-bad": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-feb-29": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-offset-13": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-second-60": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-space": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-z-no-seconds": [
       "stderr"
     ],
     "asn1parse-in-missing": [
@@ -526,6 +571,9 @@
     "cms-verify-receipt": [
       "stderr"
     ],
+    "cms-verify-receipt-badsig": [
+      "stderr"
+    ],
     "cms-verify-receipt-ed25519": [
       "stderr"
     ],
@@ -581,6 +629,12 @@
       "stderr"
     ],
     "cms-verify-verify-name-ssl": [
+      "stderr"
+    ],
+    "cms-verify-x509-strict-no-akid": [
+      "stderr"
+    ],
+    "cms-verify-x509-strict-no-akid-without": [
       "stderr"
     ],
     "crl-gendelta-ed25519": [
@@ -1234,6 +1288,9 @@
     "dhparam-two-blocks": [
       "stderr"
     ],
+    "ec-bad-inform": [
+      "stderr"
+    ],
     "ec-check-pubin": [
       "stderr"
     ],
@@ -1244,6 +1301,48 @@
       "stderr"
     ],
     "ec-cipher-rc4": [
+      "stderr"
+    ],
+    "ec-der-inform-pem-file": [
+      "stderr"
+    ],
+    "ec-empty-stdin": [
+      "stderr"
+    ],
+    "ec-folder": [
+      "stderr"
+    ],
+    "ec-garbage": [
+      "stderr"
+    ],
+    "ec-missing": [
+      "stderr"
+    ],
+    "ec-p8-md5des": [
+      "stderr"
+    ],
+    "ec-trad-badiv": [
+      "stderr"
+    ],
+    "ec-trad-badpad": [
+      "stderr"
+    ],
+    "ec-trad-bogus": [
+      "stderr"
+    ],
+    "ec-trad-noproc": [
+      "stderr"
+    ],
+    "ec-trad-plain": [
+      "stderr"
+    ],
+    "ec-trad-short": [
+      "stderr"
+    ],
+    "ec-trad-wrong-pass": [
+      "stderr"
+    ],
+    "ec-trad-wrong-pass-ctr": [
       "stderr"
     ],
     "ec-unknown": [
@@ -4088,6 +4187,33 @@
     "s-client-ocsp-check-leaf": [
       "stderr"
     ],
+    "s-client-option-fallback-scsv": [
+      "stderr"
+    ],
+    "s-client-option-grease": [
+      "stderr"
+    ],
+    "s-client-option-keymatexport": [
+      "stderr"
+    ],
+    "s-client-option-keymatexportlen": [
+      "stderr"
+    ],
+    "s-client-option-max-send-frag": [
+      "stderr"
+    ],
+    "s-client-option-maxfraglen": [
+      "stderr"
+    ],
+    "s-client-option-read-buf": [
+      "stderr"
+    ],
+    "s-client-option-split-send-frag": [
+      "stderr"
+    ],
+    "s-client-option-x509-strict": [
+      "stderr"
+    ],
     "s-client-policy-bad": [
       "stderr"
     ],
@@ -4263,6 +4389,12 @@
       "stderr"
     ],
     "verify-xp-issuer-wrong-key": [
+      "stderr"
+    ],
+    "x509-certopt-ext-parse-errors": [
+      "stderr"
+    ],
+    "x509-certopt-ext-parse-values": [
       "stderr"
     ],
     "x509-checkemail": [
@@ -10286,6 +10418,7 @@
     "cms-verify-receipt-wrong-form",
     "cms-verify-receipt-other-message",
     "cms-verify-receipt-ed25519",
+    "cms-verify-receipt-badsig",
     "cms-verify-receipt-untrusted",
     "cms-verify-receipt-not-receipt",
     "cms-verify-receipt-no-content",
@@ -11940,7 +12073,7 @@
     "asn1parse-der-empty",
     "asn1parse-inform-der",
     "asn1parse-inform-d",
-    "asn1parse-inform-der-6980",
+    "asn1parse-inform-der-6981",
     "asn1parse-inform-pem",
     "asn1parse-inform-p",
     "asn1parse-inform-b",
@@ -12221,6 +12354,137 @@
     "passwd-5-empty-password",
     "passwd-6-empty-password-stdin",
     "passwd-1-empty-password",
-    "asn1parse-ber-tagged-long-names"
+    "asn1parse-ber-tagged-long-names",
+    "verify-partial-chain-target-in-store",
+    "verify-partial-chain-untrusted-below-store",
+    "verify-policy-by-name",
+    "verify-policy-by-long-name",
+    "verify-policy-by-name-print",
+    "verify-policy-by-attribute-name",
+    "verify-policy-name-case-matters",
+    "cms-verify-x509-strict",
+    "cms-verify-x509-strict-no-akid",
+    "cms-verify-x509-strict-no-akid-without",
+    "req-vfyopt",
+    "req-vfyopt-load",
+    "req-vfyopt-new-verify",
+    "req-vfyopt-new",
+    "s-client-option-x509-strict",
+    "verify-vfyopt",
+    "verify-vfyopt-each-target",
+    "verify-x509-strict",
+    "verify-x509-strict-ku-cert-sign",
+    "verify-x509-strict-ku-cert-sign-without",
+    "verify-x509-strict-ee-pathlen",
+    "verify-x509-strict-ee-cert-sign",
+    "verify-x509-strict-ee-cert-sign-without",
+    "verify-x509-strict-no-subject",
+    "verify-x509-strict-no-subject-without",
+    "verify-x509-strict-no-akid",
+    "verify-x509-strict-no-akid-without",
+    "verify-x509-strict-ca-no-skid",
+    "verify-x509-strict-ca-no-skid-without",
+    "verify-x509-strict-empty-san",
+    "verify-x509-strict-ca-no-ku",
+    "verify-x509-strict-ca-no-ku-without",
+    "verify-x509-strict-akid-serial",
+    "verify-x509-strict-many",
+    "verify-x509-strict-ca-pathlen",
+    "verify-x509-strict-ca-pathlen-without",
+    "verify-x509-strict-no-issuer",
+    "verify-x509-strict-no-issuer-without",
+    "verify-x509-strict-signature-fields",
+    "verify-x509-strict-signature-fields-without",
+    "verify-x509-strict-many-expired",
+    "verify-x509-strict-goes-on-past-85",
+    "verify-x509-strict-stops-at-103",
+    "verify-x509-strict-show-chain",
+    "x509-vfyopt",
+    "x509-vfyopt-ca",
+    "x509-vfyopt-certificate-input",
+    "ocsp-x509-strict",
+    "x509-x509toreq-text",
+    "x509-x509toreq-text-dates",
+    "x509-x509toreq-prints",
+    "x509-x509toreq-subj",
+    "x509-x509toreq-set-issuer",
+    "x509-x509toreq-force-pubkey",
+    "x509-x509toreq-set-serial",
+    "x509-x509toreq-dates-reversed",
+    "x509-x509toreq-rsa-key-text",
+    "x509-x509toreq-out-order",
+    "verify-crl-download",
+    "verify-crl-download-no-point",
+    "verify-crl-download-crlfile-in-scope",
+    "x509-certopt-ext-parse",
+    "x509-certopt-ext-parse-values",
+    "x509-certopt-ext-parse-errors",
+    "req-reqopt-ext-parse",
+    "verify-x509-strict-top-needs-no-akid",
+    "verify-x509-strict-crl-sign-no-subject",
+    "verify-x509-strict-crl-sign-no-subject-without",
+    "asn1parse-genstr-utctime-bad",
+    "asn1parse-genstr-oid-leading-zero",
+    "asn1parse-genstr-oid-final-dot",
+    "asn1parse-genstr-utctime-offset",
+    "asn1parse-genstr-utctime-offset-no-seconds",
+    "asn1parse-genstr-utctime-z-no-seconds",
+    "asn1parse-genstr-utctime-offset-13",
+    "asn1parse-genstr-utctime-feb-29",
+    "asn1parse-genstr-utctime-leap-2048",
+    "asn1parse-genstr-utctime-1950-feb-29",
+    "asn1parse-genstr-utctime-second-60",
+    "asn1parse-genstr-utctime-space",
+    "asn1parse-genstr-gentime-fraction",
+    "asn1parse-genstr-gentime-empty-fraction",
+    "asn1parse-genstr-gentime-z-no-seconds",
+    "asn1parse-genstr-gentime-offset-no-seconds",
+    "asn1parse-genstr-gentime-1900-feb-29",
+    "asn1parse-genstr-gentime-2000-feb-29",
+    "asn1parse-genstr-gentime-bad",
+    "asn1parse-genstr-oid-spaces",
+    "asn1parse-genstr-oid-empty-arc",
+    "asn1parse-genstr-oid-two-final-dots",
+    "asn1parse-genstr-oid-final-space",
+    "asn1parse-genstr-oid-first-arc-zero-pad",
+    "asn1parse-genstr-oid-one-arc-dot",
+    "asn1parse-genstr-oid-second-arc-040",
+    "asn1parse-genstr-oid-tab",
+    "ec-der-inform-pem-file",
+    "ec-folder",
+    "ec-bad-inform",
+    "ec-trad-badpad",
+    "ec-trad-short",
+    "ec-trad-badiv",
+    "ec-trad-bogus",
+    "ec-trad-noproc",
+    "ec-trad-plain",
+    "ec-trad-wrong-pass",
+    "ec-trad-wrong-pass-ctr",
+    "ec-p8-md5des",
+    "s-server-servername-fatal",
+    "s-client-option-maxfraglen",
+    "s-client-option-max-send-frag",
+    "s-client-option-split-send-frag",
+    "s-client-option-max-pipelines",
+    "s-client-option-read-buf",
+    "s-client-option-fallback-scsv",
+    "s-client-option-grease",
+    "s-client-option-keymatexport",
+    "s-client-option-keymatexportlen",
+    "s-client-option-record-padding",
+    "s-server-option-dcert",
+    "s-server-option-dcertform",
+    "s-server-option-dcert-chain",
+    "s-server-option-dkey",
+    "s-server-option-dkeyform",
+    "s-server-option-dpass",
+    "s-server-option-keymatexport",
+    "s-server-option-keymatexportlen",
+    "s-server-option-max-pipelines",
+    "s-server-option-read-buf",
+    "s-server-option-split-send-frag",
+    "s-server-option-max-send-frag",
+    "s-server-option-record-padding"
   ]
 }

@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=err-leaf
+error 7 at 0 depth lookup: certificate signature failure
+error verify/xp/errors/outer-signature-algorithm-differs/leaf.pem: verification failed
+[..]

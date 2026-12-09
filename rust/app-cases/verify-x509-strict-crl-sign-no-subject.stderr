@@ -1,0 +1,4 @@
+
+error 84 at 0 depth lookup: Subject name empty
+error verify/strict-crl-sign-no-subject.pem: verification failed
+[..]

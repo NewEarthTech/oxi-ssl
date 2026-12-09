@@ -1,0 +1,4 @@
+Could not find or decode certificate file from verify/garbage.pem
+parameter error "x:y"
+Could not open file or uri for loading certificate file from verify/missing.pem: No such file or directory
+[..]

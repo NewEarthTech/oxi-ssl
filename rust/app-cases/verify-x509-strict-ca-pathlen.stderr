@@ -1,0 +1,6 @@
+C=US, O=oxi-ssl, CN=int
+error 81 at 1 depth lookup: Path length given without key usage keyCertSign
+C=US, O=oxi-ssl, CN=int
+error 92 at 1 depth lookup: CA cert does not include key usage extension
+error verify/leaf.pem: verification failed
+[..]

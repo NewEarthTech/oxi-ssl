@@ -56,12 +56,7 @@ use oxi_ssl_conformance::{Oracle, oracles};
 const THREADS: usize = 4;
 
 /// Options oxi-ssl does not take.
-const UNSUPPORTED: [&str; 4] = [
-    "-x509_strict",
-    "-crl_check",
-    "-crl_check_all",
-    "-no_check_time",
-];
+const UNSUPPORTED: [&str; 3] = ["-crl_check", "-crl_check_all", "-no_check_time"];
 
 /// Fixture runs whose error sequence differs from an oracle's after an
 /// agreeing first error: the oracle version (`*` for both), the case
@@ -215,6 +210,7 @@ fn inputs(dir: &Path, args: &[&str], target: &str) -> Result<Inputs, Skip> {
             }
             "-check_ss_sig" => options.check_self_signature = true,
             "-ignore_critical" => options.ignore_critical = true,
+            "-x509_strict" => options.x509_strict = true,
             "-policy_check" | "-no-CApath" | "-no-CAstore" | "-no-CAfile" | "-verbose"
             | "-show_chain" | "-policy_print" | "--" => {}
             file if !file.starts_with('-') => {}

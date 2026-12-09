@@ -1,0 +1,6 @@
+C=US, O=oxi-ssl, CN=leaf
+error 79 at 0 depth lookup: invalid CA certificate
+C=US, O=oxi-ssl, CN=leaf
+error 82 at 0 depth lookup: Key usage keyCertSign invalid for non-CA cert
+error verify/strict-ku-cert-sign.pem: verification failed
+[..]

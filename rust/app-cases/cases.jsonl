@@ -5323,6 +5323,7 @@
 {"name": "cms-verify-receipt-wrong-form", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.der", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/ca.pem"]}
 {"name": "cms-verify-receipt-other-message", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.der", "-rctform", "DER", "-inform", "DER", "-in", "cms/receipt/first.der", "-CAfile", "cms/certs/ca.pem"]}
 {"name": "cms-verify-receipt-ed25519", "args": ["cms", "-verify_receipt", "cms/receipt/first-ed.der", "-rctform", "DER", "-inform", "DER", "-in", "cms/receipt/first.der", "-CAfile", "cms/certs/ca.pem"]}
+{"name": "cms-verify-receipt-badsig", "args": ["cms", "-verify_receipt", "badsig.pem", "-rctform", "PEM", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/ca.pem"], "files": {"badsig.pem": "-----BEGIN CMS-----\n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\nTARDgxiKRtA=\n-----END CMS-----\n"}}
 {"name": "cms-verify-receipt-untrusted", "args": ["cms", "-verify_receipt", "cms/receipt/all-rsa.der", "-rctform", "DER", "-inform", "DER", "-in", "cms/receipt/all.der", "-CAfile", "cms/certs/other.pem"]}
 {"name": "cms-verify-receipt-not-receipt", "args": ["cms", "-verify_receipt", "cms/opaque.eml", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem"]}
 {"name": "cms-verify-receipt-no-content", "args": ["cms", "-verify_receipt", "cms/signed.eml", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem"]}
@@ -7259,6 +7260,113 @@
 {"name": "passwd-6-empty-password-stdin", "args": ["passwd", "-6", "-salt", "abc", "-stdin"], "stdin": "\nx\n"}
 {"name": "passwd-1-empty-password", "args": ["passwd", "-1", "-salt", "abc", ""]}
 {"name": "asn1parse-ber-tagged-long-names", "args": ["asn1parse", "-in", "b.pem"], "files": {"b.pem": "-----BEGIN X-----\nf4TM2IVSAF+EzNiFUgFBv4TM2IVSAwIBAQ==\n-----END X-----\n"}}
+{"name": "verify-partial-chain-target-in-store", "args": ["verify", "-CAfile", "verify/chain.pem", "-partial_chain", "-attime", "1780272000", "-show_chain", "verify/int.pem"]}
+{"name": "verify-partial-chain-untrusted-below-store", "args": ["verify", "-CAfile", "verify/int.pem", "-partial_chain", "-attime", "1780272000", "-show_chain", "-untrusted", "verify/chain.pem", "verify/leaf.pem"]}
+{"name": "verify-policy-by-name", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-policy", "anyPolicy", "verify/leaf.pem"]}
+{"name": "verify-policy-by-long-name", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-policy", "X509v3 Any Policy", "verify/leaf.pem"]}
+{"name": "verify-policy-by-name-print", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int-anypol.pem", "-attime", "1780272000", "-explicit_policy", "-policy", "ms-app-policies", "-policy_print", "verify/leaf-named-policy.pem"]}
+{"name": "verify-policy-by-attribute-name", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int-anypol.pem", "-attime", "1780272000", "-explicit_policy", "-policy", "commonName", "-policy_print", "verify/leaf-named-policy.pem"]}
+{"name": "verify-policy-name-case-matters", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-policy", "cn", "verify/leaf.pem"]}
+{"name": "cms-verify-x509-strict", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-x509_strict"]}
+{"name": "cms-verify-x509-strict-no-akid", "args": ["cms", "-verify", "-x509_strict", "-in", "verify/strict-no-akid.cms", "-inform", "PEM", "-CAfile", "verify/root.pem", "-certfile", "verify/int.pem"]}
+{"name": "cms-verify-x509-strict-no-akid-without", "args": ["cms", "-verify", "-in", "verify/strict-no-akid.cms", "-inform", "PEM", "-CAfile", "verify/root.pem", "-certfile", "verify/int.pem"]}
+{"name": "req-vfyopt", "args": ["req", "-in", "x509/leaf.csr", "-verify", "-vfyopt", "x:y", "-noout"]}
+{"name": "req-vfyopt-load", "args": ["req", "-in", "x509/leaf.csr", "-vfyopt", "x:y", "-noout", "-text"]}
+{"name": "req-vfyopt-new-verify", "args": ["req", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-vfyopt", "x:y", "-verify", "-noout"]}
+{"name": "req-vfyopt-new", "args": ["req", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-vfyopt", "x:y", "-noout"]}
+{"name": "s_client-option-x509_strict", "args": ["s_client", "-x509_strict", "-connect", "127.0.0.1:1"]}
+{"name": "verify-vfyopt", "args": ["verify", "-vfyopt", "x:y", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-vfyopt-each-target", "args": ["verify", "-vfyopt", "x:y", "-vfyopt", "a:b", "-CAfile", "verify/root.pem", "verify/garbage.pem", "verify/root.pem", "verify/missing.pem"]}
+{"name": "verify-x509-strict", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-x509-strict-ku-cert-sign", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ku-cert-sign.pem"]}
+{"name": "verify-x509-strict-ku-cert-sign-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ku-cert-sign.pem"]}
+{"name": "verify-x509-strict-ee-pathlen", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ee-pathlen.pem"]}
+{"name": "verify-x509-strict-ee-cert-sign", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ee-cert-sign.pem"]}
+{"name": "verify-x509-strict-ee-cert-sign-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ee-cert-sign.pem"]}
+{"name": "verify-x509-strict-no-subject", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-no-subject.pem"]}
+{"name": "verify-x509-strict-no-subject-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-no-subject.pem"]}
+{"name": "verify-x509-strict-no-akid", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-no-akid.pem"]}
+{"name": "verify-x509-strict-no-akid-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-no-akid.pem"]}
+{"name": "verify-x509-strict-ca-no-skid", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ca-no-skid.pem"]}
+{"name": "verify-x509-strict-ca-no-skid-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ca-no-skid.pem"]}
+{"name": "verify-x509-strict-empty-san", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-empty-san.pem"]}
+{"name": "verify-x509-strict-ca-no-ku", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ca-no-ku.pem"]}
+{"name": "verify-x509-strict-ca-no-ku-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-ca-no-ku.pem"]}
+{"name": "verify-x509-strict-akid-serial", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-akid-serial.pem"]}
+{"name": "verify-x509-strict-many", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-many.pem"]}
+{"name": "verify-x509-strict-ca-pathlen", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/strict-ca-pathlen.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-x509-strict-ca-pathlen-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/strict-ca-pathlen.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-x509-strict-no-issuer", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/strict-int-no-name.pem", "-attime", "1780272000", "verify/strict-no-issuer.pem"]}
+{"name": "verify-x509-strict-no-issuer-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/strict-int-no-name.pem", "-attime", "1780272000", "verify/strict-no-issuer.pem"]}
+{"name": "verify-x509-strict-signature-fields", "args": ["verify", "-x509_strict", "-CAfile", "verify/xp/errors/outer-signature-algorithm-differs/trusted.pem", "-no-CApath", "-no-CAstore", "-untrusted", "verify/xp/errors/outer-signature-algorithm-differs/untrusted.pem", "-attime", "1780272000", "verify/xp/errors/outer-signature-algorithm-differs/leaf.pem"]}
+{"name": "verify-x509-strict-signature-fields-without", "args": ["verify", "-CAfile", "verify/xp/errors/outer-signature-algorithm-differs/trusted.pem", "-no-CApath", "-no-CAstore", "-untrusted", "verify/xp/errors/outer-signature-algorithm-differs/untrusted.pem", "-attime", "1780272000", "verify/xp/errors/outer-signature-algorithm-differs/leaf.pem"]}
+{"name": "verify-x509-strict-many-expired", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-attime", "4102444800", "verify/strict-many.pem"]}
+{"name": "verify-x509-strict-goes-on-past-85", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-verify_hostname", "other.example", "verify/strict-no-akid.pem"]}
+{"name": "verify-x509-strict-stops-at-103", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-verify_hostname", "other.example", "verify/strict-akid-serial.pem"]}
+{"name": "verify-x509-strict-show-chain", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "-show_chain", "verify/leaf.pem"]}
+{"name": "x509-vfyopt", "args": ["x509", "-req", "-in", "x509/leaf.csr", "-key", "keys/ED25519.pem", "-vfyopt", "bogus:1", "-noout"]}
+{"name": "x509-vfyopt-ca", "args": ["x509", "-req", "-in", "x509/leaf.csr", "-vfyopt", "x:y", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout"]}
+{"name": "x509-vfyopt-certificate-input", "args": ["x509", "-in", "verify/leaf.pem", "-vfyopt", "x:y", "-noout"]}
+{"name": "ocsp-x509-strict", "args": ["ocsp", "-x509_strict", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem"]}
+{"name": "x509-x509toreq-text", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/ED25519.pem", "-text", "-noout", "-preserve_dates"]}
+{"name": "x509-x509toreq-text-dates", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/ED25519.pem", "-not_before", "20260101000000Z", "-not_after", "20300101000000Z", "-text"]}
+{"name": "x509-x509toreq-prints", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/ED25519.pem", "-preserve_dates", "-noout", "-issuer", "-fingerprint", "-pubkey", "-issuer_hash", "-ocspid", "-serial"]}
+{"name": "x509-x509toreq-subj", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/ED25519.pem", "-subj", "/CN=new"]}
+{"name": "x509-x509toreq-set-issuer", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/ED25519.pem", "-set_issuer", "/CN=iss", "-noout", "-issuer", "-preserve_dates"]}
+{"name": "x509-x509toreq-force-pubkey", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/ED25519.pem", "-force_pubkey", "keys/ED448.pub", "-noout", "-pubkey", "-preserve_dates"]}
+{"name": "x509-x509toreq-set-serial", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/ED25519.pem", "-set_serial", "7", "-noout", "-serial"]}
+{"name": "x509-x509toreq-dates-reversed", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/ED25519.pem", "-not_before", "20300101000000Z", "-not_after", "20200101000000Z", "-noout", "-dates"]}
+{"name": "x509-x509toreq-rsa-key-text", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/RSA.pem", "-noout", "-text", "-preserve_dates"]}
+{"name": "x509-x509toreq-out-order", "args": ["x509", "-in", "verify/leaf.pem", "-x509toreq", "-key", "keys/ED25519.pem", "-preserve_dates", "-subject", "-text", "-serial", "-out", "req.pem"]}
+{"name": "verify-crl-download", "args": ["verify", "-crl_download", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-crl-download-no-point", "args": ["verify", "-crl_download", "-crl_check", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-crl-download-crlfile-in-scope", "args": ["verify", "-crl_download", "-crl_check", "-CRLfile", "verify/crl/basic/good/int.crl.pem", "-CAfile", "verify/crl/basic/good/trusted.pem", "-untrusted", "verify/crl/basic/good/untrusted.pem", "-attime", "1780272000", "verify/crl/basic/good/leaf.pem"]}
+{"name": "x509-certopt-ext-parse", "args": ["x509", "-in", "verify/leaf-crit.pem", "-noout", "-text", "-certopt", "ext_parse"]}
+{"name": "x509-certopt-ext-parse-values", "args": ["x509", "-in", "ep.pem", "-noout", "-text", "-certopt", "ext_parse"], "files": {"ep.pem": "-----BEGIN CERTIFICATE-----\nMIIB9jCCAaigAwIBAgIBATAFBgMrZXAwDDEKMAgGA1UEAwwBeDAeFw0yNjAxMDEw\nMDAwMDBaFw0zNjAxMDEwMDAwMDBaMAwxCjAIBgNVBAMMAXgwKjAFBgMrZXADIQAN\nfvJb0Zu6LuDAKeqTL30geNzCMd6uKH/6i5nXgZpk56OCAS0wggEpMAoGAyoDAQQD\nAQH/MAoGAyoDAgQDAgGAMAoGAyoDAwQDCgECMAoGAyoDBAQDgAFhMA4GAyoDBQQH\nFgVoZWxsbzANBgMqAwYEBhIDMTIzNDAYBgMqAwcEERgPMjAyNjAxMDEwMDAwMDBa\nMAkGAyoDCAQCBAAwDgYDKgMJBAcEBWhlbGxvMBwGAyoDCgQVBBQwMTIzNDU2Nzg5\nYWJjZGVmZ2hpMAsGAyoDCwQEXx8BYTAKBgMqAwwEA0AB/zAKBgMqAw0EA8ABADAK\nBgMqAw4EAwIB/zALBgMqAw8EBAEC//8wDAYDKgMQBAUUA2FiYzAMBgMqAxEEBRoD\nYWJjMAkGAyoDEgQCMQAwEgYDKgMTBAsCCQEAAAAAAAAA/zAMBgMqAxQEBQYDVQQD\nMAUGAytlcANBALcz/Vrpk2m8afcRqAC84ja7JcNPD5vKqwcieKmevoh4uDdfuHKL\nFlaLgWdSab6yeIw5fjWvJmXWXHFXuGrhTgo=\n-----END CERTIFICATE-----\n"}}
+{"name": "x509-certopt-ext-parse-errors", "args": ["x509", "-in", "ep.pem", "-noout", "-text", "-certopt", "ext_parse"], "files": {"ep.pem": "-----BEGIN CERTIFICATE-----\nMIIBkzCCAUWgAwIBAgIBATAFBgMrZXAwDDEKMAgGA1UEAwwBeDAeFw0yNjAxMDEw\nMDAwMDBaFw0zNjAxMDEwMDAwMDBaMAwxCjAIBgNVBAMMAXgwKjAFBgMrZXADIQAN\nfvJb0Zu6LuDAKeqTL30geNzCMd6uKH/6i5nXgZpk56OByzCByDAVBgMqAwUEDjAL\nAgEFDANoZWxsbwUAMBQGAyoDBgEB/wQKBAgwBgIBAQIBAjAOBgMqAwcEBzCAAgEB\nAAAwCAYDKgMIBAEBMAoGAyoDCQQDBQD/MAwGAyoDCgQFoAMCAQEwEAYDKgMLBAkG\nA1UEAxMCenowFAYDVR0RBA0wC4IJeC5leGFtcGxlMAgGAyoDDAQBMDANBgMqAw0E\nBh4EAGgAaTAMBgMqAw4EBQMDAAECMBYGAyoDDwQPFw0yNjAxMDEwMDAwMDBaMAUG\nAytlcANBALLlrHcI2MFS611euCXH1iDmLrJLRdSIeTPe32Wxwi6pEce6AHYyMqIS\nfDwwDmWdgNcENmH1QrDo4rUSn6cPGgc=\n-----END CERTIFICATE-----\n"}}
+{"name": "req-reqopt-ext-parse", "args": ["req", "-in", "x509/leaf.csr", "-noout", "-text", "-reqopt", "ext_parse"]}
+{"name": "verify-x509-strict-top-needs-no-akid", "args": ["verify", "-x509_strict", "-partial_chain", "-CAfile", "verify/strict-no-akid.pem", "-attime", "1780272000", "verify/strict-no-akid.pem"]}
+{"name": "verify-x509-strict-crl-sign-no-subject", "args": ["verify", "-x509_strict", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-crl-sign-no-subject.pem"]}
+{"name": "verify-x509-strict-crl-sign-no-subject-without", "args": ["verify", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/strict-crl-sign-no-subject.pem"]}
+{"name": "asn1parse-genstr-utctime-bad", "args": ["asn1parse", "-genstr", "UTC:20260101"]}
+{"name": "asn1parse-genstr-oid-leading-zero", "args": ["asn1parse", "-genstr", "OID:1.2.03.4"]}
+{"name": "asn1parse-genstr-oid-final-dot", "args": ["asn1parse", "-genstr", "OID:1.2.3.4."]}
+{"name": "asn1parse-genstr-utctime-offset", "args": ["asn1parse", "-genstr", "UTC:260101000000-1259"]}
+{"name": "asn1parse-genstr-utctime-offset-no-seconds", "args": ["asn1parse", "-genstr", "UTC:2601010000+0100"]}
+{"name": "asn1parse-genstr-utctime-z-no-seconds", "args": ["asn1parse", "-genstr", "UTC:2601010000Z"]}
+{"name": "asn1parse-genstr-utctime-offset-13", "args": ["asn1parse", "-genstr", "UTC:260101000000+1300"]}
+{"name": "asn1parse-genstr-utctime-feb-29", "args": ["asn1parse", "-genstr", "UTC:260229000000Z"]}
+{"name": "asn1parse-genstr-utctime-leap-2048", "args": ["asn1parse", "-genstr", "UTC:480229000000Z"]}
+{"name": "asn1parse-genstr-utctime-1950-feb-29", "args": ["asn1parse", "-genstr", "UTC:500229000000Z"]}
+{"name": "asn1parse-genstr-utctime-second-60", "args": ["asn1parse", "-genstr", "UTC:260101000060Z"]}
+{"name": "asn1parse-genstr-utctime-space", "args": ["asn1parse", "-genstr", "UTC: 260101000000Z"]}
+{"name": "asn1parse-genstr-gentime-fraction", "args": ["asn1parse", "-genstr", "GENTIME:20260101000000.123Z"]}
+{"name": "asn1parse-genstr-gentime-empty-fraction", "args": ["asn1parse", "-genstr", "GENTIME:20260101000000.Z"]}
+{"name": "asn1parse-genstr-gentime-z-no-seconds", "args": ["asn1parse", "-genstr", "GENTIME:202601010000Z"]}
+{"name": "asn1parse-genstr-gentime-offset-no-seconds", "args": ["asn1parse", "-genstr", "GENTIME:202601010000-0100"]}
+{"name": "asn1parse-genstr-gentime-1900-feb-29", "args": ["asn1parse", "-genstr", "GENTIME:19000229000000Z"]}
+{"name": "asn1parse-genstr-gentime-2000-feb-29", "args": ["asn1parse", "-genstr", "GENTIME:20000229000000Z"]}
+{"name": "asn1parse-genstr-gentime-bad", "args": ["asn1parse", "-genstr", "GENTIME:20260101"]}
+{"name": "asn1parse-genstr-oid-spaces", "args": ["asn1parse", "-genstr", "OID:1 2 3"]}
+{"name": "asn1parse-genstr-oid-empty-arc", "args": ["asn1parse", "-genstr", "OID:1.2..3"]}
+{"name": "asn1parse-genstr-oid-two-final-dots", "args": ["asn1parse", "-genstr", "OID:1.2.3.4.."]}
+{"name": "asn1parse-genstr-oid-final-space", "args": ["asn1parse", "-genstr", "OID:2.5.4.3 "]}
+{"name": "asn1parse-genstr-oid-first-arc-zero-pad", "args": ["asn1parse", "-genstr", "OID:01.2.3"]}
+{"name": "asn1parse-genstr-oid-one-arc-dot", "args": ["asn1parse", "-genstr", "OID:1."]}
+{"name": "asn1parse-genstr-oid-second-arc-040", "args": ["asn1parse", "-genstr", "OID:0.040"]}
+{"name": "asn1parse-genstr-oid-tab", "args": ["asn1parse", "-genstr", "OID:1\t2.3"]}
+{"name": "ec-der-inform-pem-file", "args": ["ec", "-in", "keys/P-256.pem", "-inform", "DER"]}
+{"name": "ec-folder", "args": ["ec", "-in", "keys"]}
+{"name": "ec-bad-inform", "args": ["ec", "-in", "keys/P-256.pem", "-inform", "PVK"]}
+{"name": "ec-trad-badpad", "args": ["ec", "-in", "keys/P-256.trad.badpad.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-short", "args": ["ec", "-in", "keys/P-256.trad.short.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-badiv", "args": ["ec", "-in", "keys/P-256.trad.badiv.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-bogus", "args": ["ec", "-in", "keys/P-256.trad.bogus.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-noproc", "args": ["ec", "-in", "keys/P-256.trad.noproc.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-plain", "args": ["ec", "-in", "keys/P-256.trad.plain.pem", "-passin", "pass:secret"]}
+{"name": "ec-trad-wrong-pass", "args": ["ec", "-in", "keys/P-256.trad.aes-128-cbc.pem", "-passin", "pass:wrong"]}
+{"name": "ec-trad-wrong-pass-ctr", "args": ["ec", "-in", "keys/P-256.trad.aes-128-ctr.pem", "-passin", "pass:wrong"]}
+{"name": "ec-p8-md5des", "args": ["ec", "-in", "keys/P-256.p8-md5des.pem", "-passin", "pass:secret"]}
 {"name": "s_server-servername-fatal", "args": ["s_server", "-servername_fatal", "-cert", "nonexistent.pem"]}
 {"name": "s_client-option-maxfraglen", "args": ["s_client", "-maxfraglen", "512", "-connect", "127.0.0.1:1"]}
 {"name": "s_client-option-max_send_frag", "args": ["s_client", "-max_send_frag", "512", "-connect", "127.0.0.1:1"]}

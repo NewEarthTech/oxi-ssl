@@ -453,7 +453,7 @@ const TAIL: [Entry; 4] = [
     ),
 ];
 
-const ENTRIES: [Entry; 153] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 154] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

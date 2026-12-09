@@ -1,0 +1,6 @@
+C=US, O=oxi-ssl, CN=leaf
+error 83 at 0 depth lookup: Issuer name empty
+
+error 84 at 1 depth lookup: Subject name empty
+error verify/strict-no-issuer.pem: verification failed
+[..]

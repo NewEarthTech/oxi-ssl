@@ -14,9 +14,8 @@
 //! prints its names and origins; every certificate expired (2100-01-01),
 //! so a later error follows any error `verify` goes on past; and an
 //! unmet `-explicit_policy -policy 1.2.3.999` with `-policy_print`, so the
-//! policy lines follow too. Runs with options oxi-ssl does not take are
-//! counted and skipped. Under `--nocapture` the test prints the agreement
-//! table and every difference.
+//! policy lines follow too. Under `--nocapture` the test prints the
+//! agreement table and every difference.
 //!
 //! The binary is built as in cli_dgst.rs: `CARGO_BIN_EXE_oxi-ssl` exists
 //! only for tests of the package that owns it.
@@ -41,17 +40,13 @@ const THREADS: usize = 4;
 /// One limbo case in this many is run.
 const LIMBO_STRIDE: usize = 20;
 
-/// Options `oxi-ssl verify` does not take, with why.
-const UNSUPPORTED: [(&str, &str); 1] = [("-x509_strict", "no strict mode in the X.509 library")];
-
 /// Runs where oxi-ssl prints otherwise than both oracles: the run's label
 /// (a fixture case, with `#expired` or `#policy` for a variant, or a limbo
 /// id), matched exactly or, ending in `*`, as a prefix; a word the run's
 /// arguments hold (empty for any); and the rule. A run is labelled
 /// `CASE` for its first variant, so `CASE*` takes all three.
 ///
-/// All but [`CRL_PATH_LINES`] and `leaf-anchor-issuer-clean`'s
-/// `(untrusted)` mark are the library's: in each, `verify_report`
+/// All but [`CRL_PATH_LINES`] are the library's: in each, `verify_report`
 /// gives another verdict, another sequence of errors, or other policy sets
 /// than OpenSSL, and the command prints what the report says, as it does
 /// wherever the two agree.
@@ -135,11 +130,6 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
         "revocation/indirect/newer-ci-undecodable",
         "",
         UNDECODABLE_CERTIFICATE_ISSUER,
-    ),
-    (
-        "revocation/issuer/leaf-anchor-issuer-clean",
-        "-partial_chain",
-        "with -partial_chain a target the trust store holds is the trust anchor and the chain built on above it is marked (untrusted) nowhere, as both oracles print it and ChainCertificate::untrusted says; the command marks its issuer from -untrusted by origin instead, the command's own difference",
     ),
     (
         "revocation/capath-hash/crl-issuer-only-in-capath",
@@ -578,7 +568,6 @@ fn explain(run: &Run) -> Option<usize> {
 /// How one run came out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {
-    Skipped,
     Agree,
     Explained,
     Unexplained,
@@ -591,7 +580,6 @@ enum Outcome {
 #[derive(Default)]
 struct Row {
     runs: usize,
-    skipped: usize,
     agree: usize,
     explained: usize,
     unexplained: usize,
@@ -619,12 +607,6 @@ fn verify_prints_as_the_oracles_do() {
     runs.extend(limbo_runs());
     let outcomes = parallel(runs.len(), |index| {
         let run = &runs[index];
-        if UNSUPPORTED
-            .iter()
-            .any(|(option, _)| run.args.iter().any(|arg| arg == option))
-        {
-            return (Outcome::Skipped, String::new());
-        }
         let printed: Vec<(&Oracle, Printed)> = oracles
             .iter()
             .map(|oracle| (oracle, verify(&oracle.path, &run.dir, &run.args)))
@@ -676,7 +658,6 @@ fn verify_prints_as_the_oracles_do() {
         let row = table.entry(run.source).or_default();
         row.runs += 1;
         match outcome {
-            Outcome::Skipped => row.skipped += 1,
             Outcome::Agree => row.agree += 1,
             Outcome::Explained => {
                 row.explained += 1;
@@ -699,16 +680,15 @@ fn verify_prints_as_the_oracles_do() {
         }
     }
     eprintln!(
-        "| Runs | Total | Skipped | Oracles agree | oxi-ssl agrees | Differs, with its rule | Oracles differ | oxi-ssl as {} |",
+        "| Runs | Total | Oracles agree | oxi-ssl agrees | Differs, with its rule | Oracles differ | oxi-ssl as {} |",
         release(parity)
     );
-    eprintln!("|---|---|---|---|---|---|---|---|");
+    eprintln!("|---|---|---|---|---|---|---|");
     for (source, row) in &table {
         eprintln!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} |",
             source.name(),
             row.runs,
-            row.skipped,
             row.agree + row.explained + row.unexplained,
             row.agree,
             row.explained,

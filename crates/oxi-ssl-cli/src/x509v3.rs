@@ -240,10 +240,103 @@ fn trim(text: &[u8]) -> &[u8] {
     &text[start..end.max(start)]
 }
 
-/// An object named by short name, long name or dotted digits.
+/// An object named by short name, long name or number, as OpenSSL 4.1.1
+/// reads one wherever it takes an object's text: a name as written, or a
+/// number read by `dotted`.
 pub fn object(text: &[u8]) -> Option<ObjectIdentifier> {
     let text = std::str::from_utf8(text).ok()?;
-    object_by_name(text).or_else(|| text.parse().ok())
+    object_by_name(text).or_else(|| dotted(text)?.parse().ok())
+}
+
+/// `text` as arcs in canonical dotted form, read as the oracle reads a
+/// number (docs/research/cli-utils.md): a dot or a space separates arcs,
+/// one at the very end is dropped, an empty arc is 0, and arcs after the
+/// first may have leading zeros. The rest of what the arcs must be, a first
+/// of the one digit 0, 1 or 2, at least two of them, and a second below 40
+/// under 0 and 1, is left to the strict parse of the result.
+fn dotted(text: &str) -> Option<String> {
+    let separator = |c: char| c == '.' || c == ' ';
+    let text = text.strip_suffix(separator).unwrap_or(text);
+    let mut arcs = text.split(separator);
+    let mut out = arcs.next()?.to_string();
+    for arc in arcs {
+        if !arc.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let digits = arc.trim_start_matches('0');
+        out.push('.');
+        out.push_str(if digits.is_empty() { "0" } else { digits });
+    }
+    Some(out)
+}
+
+/// Whether `value` is a time the generator takes, as OpenSSL 4.1.1 checks
+/// one (docs/research/cli-utils.md): the year in `year_digits` digits (2
+/// for UTCTime, whose years 50 to 99 are 1950 to 1999 and the rest 2000 to
+/// 2049; 4 for GeneralizedTime), then the month, day, hour and minute, each
+/// in its range and the day within its month of that year; seconds below
+/// 60, which only an offset may follow without; for GeneralizedTime alone,
+/// a fraction of at least one digit after a dot after the seconds; and `Z`,
+/// or `+` or `-` and an offset of at most 12 hours and 59 minutes.
+fn is_time(value: &[u8], year_digits: usize) -> bool {
+    let digits = |at: usize, len: usize| -> Option<u32> {
+        value
+            .get(at..at + len)?
+            .iter()
+            .try_fold(0, |number, &digit| {
+                digit
+                    .is_ascii_digit()
+                    .then(|| number * 10 + u32::from(digit - b'0'))
+            })
+    };
+    let at = year_digits;
+    let (Some(year), Some(month), Some(day), Some(hour), Some(minute)) = (
+        digits(0, at),
+        digits(at, 2),
+        digits(at + 2, 2),
+        digits(at + 4, 2),
+        digits(at + 6, 2),
+    ) else {
+        return false;
+    };
+    let year = match (year_digits, year) {
+        (2, 50..) => 1900 + year,
+        (2, _) => 2000 + year,
+        _ => year,
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    let seconds = digits(at + 8, 2);
+    let mut end = at + 8 + if seconds.is_some() { 2 } else { 0 };
+    if year_digits == 4 && seconds.is_some() && value.get(end) == Some(&b'.') {
+        let fraction = value[end + 1..]
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        if fraction == 0 {
+            return false;
+        }
+        end += 1 + fraction;
+    }
+    let zone = match &value[end..] {
+        b"Z" => seconds.is_some(),
+        [b'+' | b'-', offset @ ..] if offset.len() == 4 => {
+            let offset = end + 1;
+            digits(offset, 2).is_some_and(|hours| hours <= 12)
+                && digits(offset + 2, 2).is_some_and(|minutes| minutes <= 59)
+        }
+        _ => false,
+    };
+    zone && (1..=12).contains(&month)
+        && (1..=days).contains(&day)
+        && hour <= 23
+        && minute <= 59
+        && seconds.is_none_or(|seconds| seconds <= 59)
 }
 
 /// A name-value list (OpenSSL's `X509V3_parse_list`): items split at
@@ -1386,8 +1479,14 @@ fn primitive(
         b"INT" | b"INTEGER" => Ok(element(Tag::INTEGER, &integer(need()?)?)),
         b"ENUM" | b"ENUMERATED" => Ok(element(Tag::ENUMERATED, &integer(need()?)?)),
         b"OID" | b"OBJECT" => Ok(oid_der(&object(need()?).ok_or(ExtError::Check)?)),
-        b"UTC" | b"UTCTIME" => Ok(element(Tag::UTC_TIME, need()?)),
-        b"GENTIME" | b"GENERALIZEDTIME" => Ok(element(Tag::GENERALIZED_TIME, need()?)),
+        b"UTC" | b"UTCTIME" => {
+            let time = need().ok().filter(|time| is_time(time, 2));
+            Ok(element(Tag::UTC_TIME, time.ok_or(ExtError::Check)?))
+        }
+        b"GENTIME" | b"GENERALIZEDTIME" => {
+            let time = need().ok().filter(|time| is_time(time, 4));
+            Ok(element(Tag::GENERALIZED_TIME, time.ok_or(ExtError::Check)?))
+        }
         b"OCT" | b"OCTETSTRING" => {
             let bytes = need()?;
             let contents = match format {
@@ -1459,7 +1558,8 @@ fn primitive(
 #[cfg(test)]
 mod tests {
     use super::{
-        Build, ExtError, MAX_GENERATED, build, integer, ip_address, named_bits, parse_list,
+        Build, ExtError, MAX_GENERATED, build, integer, ip_address, is_time, named_bits, object,
+        parse_list,
     };
     use crate::config::Config;
 
@@ -1566,6 +1666,101 @@ mod tests {
         );
         for refused in [&b"DNS:a,\r "[..], b"DNS:a,", b"DNS: ,b", b" :a", b""] {
             assert_eq!(items(refused), Err(ExtError::Check), "{refused:?}");
+        }
+    }
+
+    /// What OpenSSL 4.1.1 and 3.5.10 take and refuse, each found by
+    /// `asn1parse -genstr`.
+    #[test]
+    fn times_check_as_the_oracle_checks_them() {
+        for utc in [
+            "260101000000Z",
+            "2601010000+0100",
+            "260101000000-1259",
+            "240229000000Z",
+            "000229000000Z",
+            "480229000000Z",
+            "520229000000Z",
+            "261231235959Z",
+            "260101000000-0000",
+        ] {
+            assert!(is_time(utc.as_bytes(), 2), "{utc}");
+        }
+        for utc in [
+            "20260101",
+            "2601010000Z",
+            "260101000000",
+            "260229000000Z",
+            "500229000000Z",
+            "261301000000Z",
+            "260100000000Z",
+            "260431000000Z",
+            "260101240000Z",
+            "260101006000Z",
+            "260101000060Z",
+            "260101000000+1300",
+            "260101000000+0060",
+            "260101000000+01",
+            "260101000000z",
+            "260101000000.5Z",
+            " 260101000000Z",
+            "260101000000Z ",
+            "260101000000ZZ",
+        ] {
+            assert!(!is_time(utc.as_bytes(), 2), "{utc}");
+        }
+        for generalized in [
+            "20260101000000Z",
+            "202601010000+0100",
+            "20260101000000.5Z",
+            "20260101000000.123456789012345678901234567890Z",
+            "20260101000000.5-1259",
+            "20000229000000Z",
+            "16000229000000Z",
+            "00000101000000Z",
+        ] {
+            assert!(is_time(generalized.as_bytes(), 4), "{generalized}");
+        }
+        for generalized in [
+            "202601010000Z",
+            "20260101000000",
+            "20260101000000.Z",
+            "202601010000.5Z",
+            "20260101000000.5",
+            "19000229000000Z",
+            "21000229000000Z",
+            "20260101000000+1300",
+            "20260101000000,5Z",
+        ] {
+            assert!(!is_time(generalized.as_bytes(), 4), "{generalized}");
+        }
+    }
+
+    /// What OpenSSL 4.1.1 and 3.5.10 make of an object's text, each found
+    /// by `asn1parse -genstr OID:...`.
+    #[test]
+    fn objects_read_as_the_oracle_reads_them() {
+        let dotted = |text: &str| object(text.as_bytes()).map(|oid| oid.to_string());
+        for (text, oid) in [
+            ("1.2.03.4", "1.2.3.4"),
+            ("1.2.3.4.", "1.2.3.4"),
+            ("1.2.3.4..", "1.2.3.4.0"),
+            ("1.2..3", "1.2.0.3"),
+            ("1 2 3", "1.2.3"),
+            ("1.2.3 ", "1.2.3"),
+            ("1.2.3  ", "1.2.3.0"),
+            ("1 .", "1.0"),
+            ("1.039", "1.39"),
+            ("2.999", "2.999"),
+            ("CN", "2.5.4.3"),
+        ] {
+            assert_eq!(dotted(text).as_deref(), Some(oid), "{text}");
+        }
+        for text in [
+            "1", "1.", "2 ", "01.2.3", ".1.2.3", " 1.2.3", "3.1", "0.40", "0.040", "1.2.3a",
+            "1\t2.3", "1.+2", "CN ", "cn",
+        ] {
+            assert_eq!(dotted(text), None, "{text}");
         }
     }
 

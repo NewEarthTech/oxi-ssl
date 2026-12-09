@@ -38,7 +38,9 @@ pub enum Continuation {
     /// `openssl verify`: go on past an expired certificate (10), a CRL
     /// not yet valid or expired (11, 12), a self-signed target (18), a
     /// path length (25), a purpose (26), an unhandled critical extension
-    /// (34) or a CA mark (79), and stop at any other failure.
+    /// (34), a CA mark (79), and every `x509_strict` failure but an
+    /// unpaired authorityKeyIdentifier (78, 80 to 87, 92), and stop at any
+    /// other failure.
     Verify,
     /// Go on past every failure, as `s_client -verify` and `s_server
     /// -verify` do without `-verify_return_error`.
@@ -61,6 +63,16 @@ impl Continuation {
                     | VerifyErrorKind::InvalidPurpose
                     | VerifyErrorKind::UnhandledCriticalExtension
                     | VerifyErrorKind::InvalidCa
+                    | VerifyErrorKind::SignatureFieldsDiffer
+                    | VerifyErrorKind::PathLengthWithoutCa
+                    | VerifyErrorKind::PathLengthWithoutCertSign
+                    | VerifyErrorKind::CertSignWithoutCa
+                    | VerifyErrorKind::EmptyIssuerName
+                    | VerifyErrorKind::EmptySubjectName
+                    | VerifyErrorKind::MissingAuthorityKeyId
+                    | VerifyErrorKind::MissingSubjectKeyId
+                    | VerifyErrorKind::EmptySubjectAltName
+                    | VerifyErrorKind::CaWithoutKeyUsage
             ),
         }
     }

@@ -18,23 +18,28 @@
 //! as both oracles keep one store for the command. The exit status is 2
 //! when any file fails.
 //!
-//! Not here: `-crl_download`, which needs an HTTP client; `-x509_strict`,
-//! `-allow_proxy_certs`, the Suite B modes and `-vfyopt`, which the library
-//! has no setting for; `-policy` by object name; and the provider options
+//! With `-crl_download`, a certificate whose issuer's CRLs the store does
+//! not hold gets them over HTTP from its CRL distribution points
+//! ([`Download`]). Not here: `-allow_proxy_certs` and the Suite B modes,
+//! which ADR 0012 places out, and the provider options
 //! (docs/research/cli-verify.md).
 
+use std::cell::RefCell;
 use std::io::Read;
+use std::time::Instant;
 
 use oxi_ssl::asn1::{Integer, ObjectIdentifier, Reader, Tag};
 use oxi_ssl::x509::name::{NameFlags, NameOptions, object_name};
 use oxi_ssl::x509::{
-    Certificate, Continuation, Lookups, Name, NameContext, NoRevocation, Origin, PolicyQualifier,
-    PolicySets, ValidPolicy, VerifyErrorKind, VerifyEvent, VerifyOptions, VerifyReport,
-    verify_report_with_lookups,
+    Certificate, CertificateRevocationList, Continuation, CrlDistributionPoints,
+    DistributionPointName, GeneralName, Lookups, Name, NameContext, NoRevocation, PolicyQualifier,
+    PolicySets, Revocation, ValidPolicy, VerifyError, VerifyErrorKind, VerifyEvent, VerifyOptions,
+    VerifyReport, verify_report_with_lookups,
 };
 
 use super::usage_error;
 use crate::Io;
+use crate::http::{self, Url};
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 use crate::verification::{
     self, Lazy, Stop, StoreError, Trust, VALIDATION, Validation, is_pem, join, load_certificates,
@@ -47,7 +52,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 16] = [
+const HEAD: [Entry; 17] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::flag(
@@ -95,18 +100,30 @@ const HEAD: [Entry; 16] = [
         "File containing one or more CRL's (in PEM format) to load",
     ),
     Entry::flag(
+        "crl_download",
+        "Try downloading CRL information for certificates via their CDP entries",
+    ),
+    Entry::flag(
         "show_chain",
         "Display information about the certificate chain",
     ),
     Entry::Section("Validation options"),
 ];
 
+/// The option 4.1.1 lists last of the validation options in `verify`
+/// alone.
+const VFYOPT: [Entry; 1] = [Entry::opt(
+    "vfyopt",
+    Value::Str,
+    "Verification parameter in n:v form",
+)];
+
 const PARAMS: [Entry; 1] = [Entry::Param(
     "cert",
     "Certificate(s) to verify (optional; stdin used otherwise)",
 )];
 
-const ENTRIES: [Entry; 42] = join(&[&HEAD, &VALIDATION, &PARAMS]);
+const ENTRIES: [Entry; 45] = join(&[&HEAD, &VALIDATION, &VFYOPT, &PARAMS]);
 
 /// A `verify` command line, read before any certificate is checked.
 struct Request<'a> {
@@ -114,7 +131,12 @@ struct Request<'a> {
     untrusted: Vec<Certificate>,
     validation: Validation,
     show_chain: bool,
+    crl_download: bool,
     names: NameOptions,
+    /// The first `-vfyopt`. oxi-ssl's verifiers take no signature
+    /// parameters, so each target that loads fails with it, as 4.1.1
+    /// fails one with any name but the SM2 identifiers.
+    vfyopt: Option<&'a [u8]>,
     targets: Vec<&'a [u8]>,
 }
 
@@ -160,7 +182,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         untrusted: Vec::new(),
         validation: Validation::new()?,
         show_chain: false,
+        crl_download: false,
         names: NameOptions::new(),
+        vfyopt: None,
         targets: Vec::new(),
     };
     let usage = |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("verify", &SPEC, error, io));
@@ -217,6 +241,10 @@ fn option<'a>(
             request.untrusted.extend(certificates);
         }
         "show_chain" => request.show_chain = true,
+        "crl_download" => request.crl_download = true,
+        "vfyopt" => {
+            request.vfyopt.get_or_insert(value);
+        }
         // `-verbose` prints nothing more here.
         _ => {}
     }
@@ -237,21 +265,34 @@ fn check(
     let Some(certificate) = load_target(target, io) else {
         return false;
     };
+    if let Some(vfyopt) = request.vfyopt {
+        say!(io.stderr, "parameter error \"", vfyopt, "\"");
+        return false;
+    }
     let name = target.unwrap_or(b"stdin");
     let names: Vec<&Name> = std::iter::once(&certificate)
         .chain(&request.untrusted)
         .flat_map(|certificate| [certificate.subject(), certificate.issuer()])
         .collect();
     store.include(&names);
+    let download = Download::default();
+    let hook: &dyn Revocation = if request.crl_download {
+        &download
+    } else {
+        &NoRevocation
+    };
     let report = verify_report_with_lookups(
         &certificate,
         &request.untrusted,
         store.store(),
         options,
-        &NoRevocation,
+        hook,
         Continuation::Verify,
         lookups,
     );
+    for url in download.failed.take() {
+        say!(io.stderr, "Unable to load CRL via CDP from ", url);
+    }
     let flags = request.names.flags();
     for event in report.events() {
         let VerifyEvent::Failed(error) = event else {
@@ -287,6 +328,76 @@ fn check(
     true
 }
 
+/// `-crl_download`: the CRL at the first `http://` URI among a
+/// certificate's CRL distribution points, fetched with GET as both oracles
+/// fetch it ([`http::get`]), each URI that gave none recorded for the
+/// oracle's message; URIs of other schemes and the points after the first
+/// such URI are not tried, as in both oracles
+/// (docs/research/cli-verify.md, "`-crl_download`"). Each certificate is
+/// fetched for once per target, as in both oracles, however often the
+/// library searches for its CRLs.
+#[derive(Default)]
+struct Download {
+    failed: RefCell<Vec<String>>,
+    fetched: RefCell<Vec<(Vec<u8>, Option<CertificateRevocationList>)>>,
+}
+
+impl Revocation for Download {
+    fn check(
+        &self,
+        _: &[&Certificate],
+        _: usize,
+        _: oxi_ssl::asn1::DateTime,
+    ) -> Result<(), VerifyError> {
+        Ok(())
+    }
+
+    fn crls(&self, certificate: &Certificate) -> Option<Vec<CertificateRevocationList>> {
+        let der = certificate.to_der();
+        if let Some((_, crl)) = self.fetched.borrow().iter().find(|(seen, _)| seen == der) {
+            return Some(crl.iter().cloned().collect());
+        }
+        let crl = self.fetch(certificate);
+        self.fetched.borrow_mut().push((der.to_vec(), crl.clone()));
+        Some(crl.into_iter().collect())
+    }
+}
+
+impl Download {
+    fn fetch(&self, certificate: &Certificate) -> Option<CertificateRevocationList> {
+        let uri = first_http_uri(certificate)?;
+        let crl = Url::parse(uri.as_bytes())
+            .and_then(|url| http::fetch(&url, http::MAX_CRL, Instant::now() + http::CRL_TIME).ok())
+            .and_then(|der| CertificateRevocationList::from_der(&der).ok());
+        if crl.is_none() {
+            self.failed.borrow_mut().push(uri);
+        }
+        crl
+    }
+}
+
+/// The first `http://` URI among the full names of a certificate's CRL
+/// distribution points, each read up to its first NUL, as both oracles
+/// read it, fetch it, and name it when it gives no CRL.
+fn first_http_uri(certificate: &Certificate) -> Option<String> {
+    let points: CrlDistributionPoints = certificate.extensions().find().ok().flatten()?;
+    points
+        .0
+        .into_iter()
+        .filter_map(|point| match point.distribution_point {
+            Some(DistributionPointName::FullName(names)) => Some(names),
+            _ => None,
+        })
+        .flatten()
+        .find_map(|name| match name {
+            GeneralName::Uri(uri) => {
+                let uri = uri.split('\0').next().unwrap_or_default();
+                uri.starts_with("http://").then(|| uri.to_string())
+            }
+            _ => None,
+        })
+}
+
 /// The certificate in a target file, or stdin: the first in PEM text, or
 /// DER bytes; or the oracle's message for a file that does not open or
 /// holds none.
@@ -317,15 +428,17 @@ fn subject(certificate: &Certificate, flags: NameFlags) -> Vec<u8> {
     certificate.subject().print(flags, NameContext::Indented(0))
 }
 
-/// `-show_chain`: each certificate of the chain that verified, those the
-/// trust store did not supply marked.
+/// `-show_chain`: each certificate of the chain that verified, those
+/// below the first one the trust store supplied marked, as
+/// [`ChainCertificate::untrusted`](oxi_ssl::x509::ChainCertificate::untrusted)
+/// says.
 fn print_chain(report: &VerifyReport, flags: NameFlags, io: &mut Io<'_>) {
     say!(io.stdout, "Chain:");
     for (depth, entry) in report.chain().iter().enumerate() {
-        let mark = if entry.origin() == Origin::TrustStore {
-            ""
-        } else {
+        let mark = if entry.untrusted() {
             " (untrusted)"
+        } else {
+            ""
         };
         say!(
             io.stdout,

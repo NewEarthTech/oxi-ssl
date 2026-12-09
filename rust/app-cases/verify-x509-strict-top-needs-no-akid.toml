@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-x509_strict", "-partial_chain", "-CAfile", "verify/strict-no-akid.pem", "-attime", "1780272000", "verify/strict-no-akid.pem"]
+status.code = 0
+fs.sandbox = true

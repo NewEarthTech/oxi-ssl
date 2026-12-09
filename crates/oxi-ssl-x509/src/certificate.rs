@@ -427,6 +427,12 @@ impl Certificate {
         self.envelope.signature(&self.der)
     }
 
+    /// Whether the signatureAlgorithm field and the TBSCertificate's
+    /// signature field are the same DER (RFC 5280 section 4.1.1.2).
+    pub(crate) fn signature_fields_agree(&self) -> bool {
+        self.envelope.algorithm_der(&self.der) == self.tbs_signature_der.as_slice()
+    }
+
     /// Checks the signature with the issuer's public key, over the
     /// TBSCertificate as read.
     ///

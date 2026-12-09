@@ -642,7 +642,7 @@ mod tests {
         let digest = [0x5a; 32];
         let e = digest_scalar::<C, N>(&digest);
         let s = Scalar::<C, N>::from_be_bytes(&[0x07]).unwrap();
-        let big_r = Projective::<C, N>::GENERATOR.double();
+        let big_r = Projective::<C, N>::GENERATOR.add(&Projective::GENERATOR);
         let x = big_r.affine().unwrap().x().canonical();
         let n = <C::Order as Modulus<N>>::M;
         let mut wrapped = [0u64; N];

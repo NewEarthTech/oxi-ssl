@@ -894,12 +894,11 @@ impl ScryptParameters {
     /// The decryption of `ciphertext`, which [`ScryptParameters::check`]
     /// passed under `limits`, with `passphrase`, as
     /// [`Pbes2Parameters::decrypt`] runs it with scrypt's key: the plaintext
-    /// whole, with what its padding says. Not generic and kept out of line.
-    /// No scan starts here yet (`scripts/ct-plants.tsv`, K10): rooting
-    /// `oxi_ssl_hash::scrypt::derive`, which the call needs, makes the scan
-    /// count the lengths its stack-wiping closure carries as secret. scrypt
-    /// itself reads its memory at addresses the passphrase decides, as RFC
-    /// 7914 defines it (`oxi_ssl_hash::scrypt`).
+    /// whole, with what its padding says. Not generic and kept out of line,
+    /// so that `scripts/ct-scans/pkcs8.scan` starts at it; scrypt.scan roots
+    /// `oxi_ssl_hash::scrypt::derive`, which reads its memory at addresses
+    /// the passphrase decides, as RFC 7914 defines it
+    /// (`oxi_ssl_hash::scrypt`).
     #[inline(never)]
     pub(crate) fn decrypt(
         &self,
