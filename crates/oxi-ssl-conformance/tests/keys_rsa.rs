@@ -7,7 +7,7 @@
 //! -RSAPublicKey_out` read back and write again byte for byte, and every
 //! form of one key gives the same key. The RSA-PSS keys keep their
 //! parameters: none, the defaults written out, the hash alone, and all
-//! three. Three-prime keys are refused.
+//! three. Keys of more primes are `rsa_multi_prime.rs`'s.
 //!
 //! One difference, recorded in docs/research/key-formats.md: 3.5.10's
 //! `genpkey -outform DER` writes an RSA key as a bare PKCS#1 RSAPrivateKey,
@@ -179,23 +179,6 @@ fn rsa_pss_key_files_keep_their_parameters() {
         files += 2;
         assert_eq!(files, 10, "{version}");
         eprintln!("{version}: {files} RSA-PSS key files round-trip");
-    }
-}
-
-#[test]
-fn three_prime_keys_are_refused() {
-    for version in VERSIONS {
-        let dir = key_dir(version, "RSA-2048");
-        let pkcs8 = read(&dir.join("priv-3prime.pem"));
-        let pkcs1 = read(&dir.join("priv-3prime-pkcs1.pem"));
-        let refused = Err(Error::Rsa(rsa::Error::MultiPrime(3)));
-        assert_eq!(PrivateKey::from_pem(&pkcs8).map(drop), refused, "{version}");
-        assert_eq!(
-            PrivateKey::from_pkcs1_pem(&pkcs1).map(drop),
-            refused,
-            "{version}"
-        );
-        eprintln!("{version}: 2 three-prime key files refused");
     }
 }
 

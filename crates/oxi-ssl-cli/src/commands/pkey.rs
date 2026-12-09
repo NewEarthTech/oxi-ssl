@@ -93,7 +93,11 @@ struct PkeyRequest<'a> {
     noout: bool,
     text: bool,
     text_pub: bool,
+    /// `-check` or `-pubcheck`.
     check: bool,
+    /// `-check`, which checks a private key's parts with or without
+    /// `-pubcheck`.
+    check_private: bool,
     traditional: bool,
     codecs: KeyCodecs,
     /// The one option the table does not list, which the oracle tries as a
@@ -200,7 +204,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8
             "noout" => request.noout = true,
             "text" => request.text = true,
             "text_pub" => request.text_pub = true,
-            "check" | "pubcheck" => request.check = true,
+            "check" => {
+                request.check = true;
+                request.check_private = true;
+            }
+            "pubcheck" => request.check = true,
             "ec_conv_form" => {
                 request.point_format = Some(match value {
                     b"uncompressed" => PointFormat::Uncompressed,
@@ -312,8 +320,19 @@ fn convert(request: &PkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     }
     let mut output = Vec::new();
     if request.check {
-        // oxi-ssl refuses an inconsistent key when it reads it, so every
-        // key that loads is valid.
+        // An RSA key whose parts do not fit together loads, as the oracle
+        // loads it, and -check judges it; every other kind of key that
+        // loads is valid, since its reader refuses one that is not.
+        let invalid = match &key {
+            Key::Private(private) if request.check_private => {
+                crate::keys::rsa_key_is_valid(private) == Some(false)
+            }
+            _ => false,
+        };
+        if invalid {
+            say!(io.stderr, "Key is invalid");
+            return Err(1);
+        }
         output.push(Zeroizing::new(b"Key is valid\n".to_vec()));
     }
     let access = if request.writes_secrets() {

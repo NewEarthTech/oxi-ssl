@@ -6478,3 +6478,13 @@ ocsp/crafted/wrong-key-hash.txt	openssl ocsp -respin crafted/wrong-key-hash.der 
 ocsp/crafted/wrong-name-hash.txt	openssl ocsp -respin crafted/wrong-name-hash.der -resp_text -noverify
 ocsp/crafted/wrong-serial.txt	openssl ocsp -respin crafted/wrong-serial.der -resp_text -noverify
 ocsp/verdicts.tsv	openssl ocsp -respin on every response, one line per run (format in scripts/ocsp-fixtures.sh)
+keys/RSA-MULTIPRIME/priv-2048-3.pem	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_primes:3 -out keys/RSA-MULTIPRIME/priv-2048-3.pem (a new key each run)
+keys/RSA-MULTIPRIME/priv-2048-3-pkcs1.pem	openssl pkey -in keys/RSA-MULTIPRIME/priv-2048-3.pem -traditional -out keys/RSA-MULTIPRIME/priv-2048-3-pkcs1.pem
+keys/RSA-MULTIPRIME/priv-3072-3.pem	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -pkeyopt rsa_keygen_primes:3 -out keys/RSA-MULTIPRIME/priv-3072-3.pem (a new key each run)
+keys/RSA-MULTIPRIME/priv-3072-3-pkcs1.pem	openssl pkey -in keys/RSA-MULTIPRIME/priv-3072-3.pem -traditional -out keys/RSA-MULTIPRIME/priv-3072-3-pkcs1.pem
+keys/RSA-MULTIPRIME/priv-4096-4.pem	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -pkeyopt rsa_keygen_primes:4 -out keys/RSA-MULTIPRIME/priv-4096-4.pem (a new key each run)
+keys/RSA-MULTIPRIME/priv-4096-4-pkcs1.pem	openssl pkey -in keys/RSA-MULTIPRIME/priv-4096-4.pem -traditional -out keys/RSA-MULTIPRIME/priv-4096-4-pkcs1.pem
+keys/RSA-MULTIPRIME/priv-8192-5.pem	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:8192 -pkeyopt rsa_keygen_primes:5 -out keys/RSA-MULTIPRIME/priv-8192-5.pem (a new key each run)
+keys/RSA-MULTIPRIME/priv-8192-5-pkcs1.pem	openssl pkey -in keys/RSA-MULTIPRIME/priv-8192-5.pem -traditional -out keys/RSA-MULTIPRIME/priv-8192-5-pkcs1.pem
+keys/RSA-MULTIPRIME/priv-2048-3-aes256.pem	openssl pkcs8 -topk8 -in keys/RSA-MULTIPRIME/priv-2048-3.pem -v2 aes-256-cbc -passout pass:oxi-ssl fixture passphrase -out keys/RSA-MULTIPRIME/priv-2048-3-aes256.pem (a new salt and IV each run)
+keys/RSA-MULTIPRIME/priv-pss-2048-3.pem	openssl genpkey -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_primes:3 -out keys/RSA-MULTIPRIME/priv-pss-2048-3.pem (a new key each run)

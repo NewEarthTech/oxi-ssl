@@ -11,7 +11,23 @@ pub mod table;
 pub mod text;
 pub mod write;
 
+use oxi_ssl::pkcs::PrivateKey;
+use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
+
+/// Whether an RSA or RSA-PSS key passes `rsa -check` and `pkey -check`: its
+/// parts fit together as RFC 8017 says, with no more primes than its size
+/// allows, and each prime passes 64 rounds of Miller-Rabin; `None` for a
+/// key of another algorithm. oxi-ssl reads a key whose parts do not fit
+/// together, as the oracle reads it, and judges it here.
+pub fn rsa_key_is_valid(key: &PrivateKey) -> Option<bool> {
+    match key {
+        PrivateKey::Rsa(key) | PrivateKey::RsaPss { key, .. } => {
+            Some(key.check(&mut SystemRng).is_ok())
+        }
+        _ => None,
+    }
+}
 
 /// A `-pkeyopt` value split at its first `:` into the parameter name and
 /// its value. A value with no `:` has no value, which every parameter

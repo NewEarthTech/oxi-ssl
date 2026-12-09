@@ -1,5 +1,6 @@
 //! RSA key generation, signatures, encryption, and key encapsulation (RFC
-//! 8017, FIPS 186-5, NIST SP 800-56B Rev. 2), with two-prime keys only.
+//! 8017, FIPS 186-5, NIST SP 800-56B Rev. 2), with keys of two primes or
+//! more (RFC 8017, section 3.2).
 //!
 //! [`RsaPrivateKey::generate`] makes primes by FIPS 186-5 Appendix A.1.3 and
 //! sizes the key and derives `d` the way OpenSSL does: when the key has at
@@ -8,13 +9,18 @@
 //! `lcm(p - 1, q - 1)`; otherwise `d` is reduced modulo `(p - 1)(q - 1)`.
 //! OpenSSL's FIPS path makes its primes by Appendix A.1.6 instead, so the
 //! keys match its in shape but not in how their primes were found.
+//! [`RsaPrivateKey::generate_multi_prime`] makes keys of up to
+//! [`max_primes`] primes as OpenSSL's multi-prime generator shapes them:
+//! exactly the asked size, the primes of a third, a quarter, or a fifth of
+//! it each, and `d` reduced modulo the product of every `r_i - 1`.
 //!
-//! The private operation runs in time that depends on the key's size only:
-//! it blinds its input with a fresh random `r^e`, exponentiates modulo `p`
-//! and `q` with a fixed window and constant-time table lookups, recombines
-//! by Garner's formula, and checks `s^e = m` before it releases `s`, so a
-//! fault in the CRT half cannot leak a factor (Boneh, DeMillo, and Lipton
-//! 1997).
+//! The private operation runs in time that depends on the key's size and
+//! number of primes only: it blinds its input with a fresh random `r^e`,
+//! exponentiates modulo each prime with a fixed window and constant-time
+//! table lookups, recombines by Garner's formula as RSADP does (RFC 8017,
+//! section 5.1.2, step 2.b), and checks `s^e = m` before it releases `s`,
+//! so a fault in a CRT half cannot leak a factor (Boneh, DeMillo, and
+//! Lipton 1997).
 //!
 //! Signatures are over a digest the caller computes: PKCS#1 v1.5
 //! ([`RsaPrivateKey::sign_pkcs1v15`]), PSS ([`RsaPrivateKey::sign_pss`])
@@ -98,6 +104,23 @@ pub const MAX_MODULUS_BITS: usize = 16384;
 /// (OpenSSL's limit).
 pub const MIN_GENERATE_BITS: usize = 512;
 
+/// The most primes any key may have to be valid, and to be made (OpenSSL's
+/// limit; RFC 8017 sets none).
+pub const MAX_PRIMES: usize = 5;
+
+/// The most primes a valid key of `bits` bits may have, which
+/// [`RsaPrivateKey::generate_multi_prime`] makes and [`RsaPrivateKey::check`]
+/// accepts: 2 below 1024 bits, 3 below 4096, 4 below 8192, and
+/// [`MAX_PRIMES`] from there, as OpenSSL 4.1 allows.
+pub fn max_primes(bits: usize) -> usize {
+    match bits {
+        0..1024 => 2,
+        1024..4096 => 3,
+        4096..8192 => 4,
+        _ => MAX_PRIMES,
+    }
+}
+
 /// Above this many modulus bits, a public operation refuses an `e` longer
 /// than [`MAX_LARGE_KEY_EXPONENT_BITS`] (OpenSSL's limit).
 pub const SMALL_MODULUS_BITS: usize = 3072;
@@ -134,13 +157,19 @@ fn wiping_stack<T>(f: impl FnOnce() -> T) -> T {
 pub enum KeyProblem {
     /// `e` is even or 1.
     BadE,
-    /// `n` is not `p q`.
+    /// The key has more primes than [`max_primes`] allows for its size.
+    InvalidMultiPrime,
+    /// `n` is not `p q`, for a key of two primes.
     NNotPq,
+    /// `n` is not the product of the primes, for a key of more than two.
+    NNotProduct,
     /// `p` is not prime.
     PNotPrime,
     /// `q` is not prime.
     QNotPrime,
-    /// `d e` is not 1 modulo `lcm(p - 1, q - 1)`.
+    /// A prime after the second is not prime.
+    RNotPrime,
+    /// `d e` is not 1 modulo every `r_i - 1`, which together are `λ(n)`.
     DeNotOne,
     /// `d` is not below `n`. OpenSSL accepts such a `d` when it has no more
     /// bits than `n` and fits the other parts, and does not load a key whose
@@ -151,22 +180,34 @@ pub enum KeyProblem {
     DpNotD,
     /// `dQ` is not `d mod (q - 1)`.
     DqNotD,
-    /// `qInv q` is not 1 modulo `p`.
+    /// `qInv q` is not 1 modulo `p`, or `q` has no inverse modulo `p`.
     QinvNotInverse,
+    /// A prime's CRT exponent `d_i`, after the second, is not
+    /// `d mod (r_i - 1)`.
+    ExponentNotD,
+    /// A CRT coefficient `t_i`, after `qInv`, does not invert the product of
+    /// the primes before `r_i` modulo `r_i`, or that product has no inverse
+    /// (a repeated prime).
+    CoefficientNotInverse,
 }
 
 impl core::fmt::Display for KeyProblem {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Self::BadE => "bad e value",
+            Self::InvalidMultiPrime => "invalid multi prime key",
             Self::NNotPq => "n does not equal p q",
+            Self::NNotProduct => "n does not equal product of primes",
             Self::PNotPrime => "p not prime",
             Self::QNotPrime => "q not prime",
+            Self::RNotPrime => "mp r not prime",
             Self::DeNotOne => "d e not congruent to 1",
             Self::DNotBelowN => "d not below n",
             Self::DpNotD => "dmp1 not congruent to d",
             Self::DqNotD => "dmq1 not congruent to d",
             Self::QinvNotInverse => "iqmp not inverse of q",
+            Self::ExponentNotD => "mp exponent not congruent to d",
+            Self::CoefficientNotInverse => "mp coefficient not inverse of r",
         })
     }
 }
@@ -181,6 +222,10 @@ pub enum Error {
     ModulusTooLarge,
     /// Key generation was asked for fewer than [`MIN_GENERATE_BITS`] bits.
     KeySizeTooSmall,
+    /// Key generation was asked for fewer than two primes, or more than
+    /// [`max_primes`] allows for the size (OpenSSL's "key prime num
+    /// invalid").
+    InvalidPrimeCount,
     /// Key generation was asked for an even `e` or one below 3.
     ExponentOutOfRange,
     /// A public operation's `e` is at least `n`, or is longer than
@@ -191,11 +236,8 @@ pub enum Error {
     BadExponent,
     /// The parts of a private key do not fit together.
     InvalidPrivateKey(KeyProblem),
-    /// A private key came without its two primes.
+    /// A private key came with fewer than two primes.
     MissingPrimes,
-    /// A private key has more than two primes, which this module does not
-    /// support. The value is the number of primes.
-    MultiPrime(usize),
     /// `e` has no inverse modulo `lcm(p - 1, q - 1)` (or `(p - 1)(q - 1)`).
     ExponentNotInvertible,
     /// The hash cannot be used in this RSA padding, as OpenSSL allows it in
@@ -271,14 +313,11 @@ impl core::fmt::Display for Error {
             Self::InvalidModulus => f.write_str("RSA modulus is even or less than 3"),
             Self::ModulusTooLarge => write!(f, "RSA modulus over {MAX_MODULUS_BITS} bits"),
             Self::KeySizeTooSmall => write!(f, "RSA key size below {MIN_GENERATE_BITS} bits"),
+            Self::InvalidPrimeCount => f.write_str("invalid number of primes for the RSA key size"),
             Self::ExponentOutOfRange => f.write_str("RSA public exponent is even or below 3"),
             Self::BadExponent => f.write_str("bad RSA public exponent for this modulus"),
             Self::InvalidPrivateKey(problem) => write!(f, "invalid RSA private key: {problem}"),
-            Self::MissingPrimes => f.write_str("RSA private key without its two primes"),
-            Self::MultiPrime(count) => write!(
-                f,
-                "RSA keys with {count} primes are not supported, only two-prime keys"
-            ),
+            Self::MissingPrimes => f.write_str("RSA private key with fewer than two primes"),
             Self::ExponentNotInvertible => {
                 f.write_str("RSA public exponent has no inverse modulo the key's totient")
             }
