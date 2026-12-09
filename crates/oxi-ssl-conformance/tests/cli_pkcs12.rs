@@ -643,6 +643,83 @@ fn a_file_on_stdin_reads_as_from_in() {
     }
 }
 
+/// PKCS #12 files read as `-certfile` stores by `oxi-ssl pkcs12 -export`
+/// and by each oracle, which must agree on the exit code, on stderr
+/// (3.5.10's "Could not find extra certificates" read as 4.1.1's "Could
+/// not find or decode"), and on the file written. Each file is in
+/// `store/`, made once with 4.1.1. What oxi-ssl does is pinned too, so
+/// that the cases hold without an oracle:
+///
+/// - The store reads the keys as the oracles' store does, with the
+///   password that opened the file: a key under another password refuses
+///   the file (`twopass-key.p12`, its MAC under "" and its key under `x`;
+///   `twopass-mac.p12`, the other way round; `nomac-key.p12`, no MAC and
+///   its key under `x`), while a key oxi-ssl cannot decrypt at all, under
+///   SM4, is passed over (`sm4-key.p12`, which the oracles decrypt).
+/// - The empty and absent passwords each try the MAC on a budget of their
+///   own, so a file whose MAC and safe run 260,000 iterations each opens
+///   with the right `-passcerts`.
+/// - A friendlyName BMPString of odd length refuses the file; one with a
+///   surrogate gives no name.
+/// - A file with no MAC is read under the absent password, so a safe
+///   encrypted under the empty one does not open (`nomac-3des-empty.p12`).
+#[test]
+fn certificate_stores_open_as_the_oracles_open_them() {
+    let work = scratch("store");
+    let store = fixtures().join("store");
+    let leaf = fixtures().join("keys").join("P-256");
+    let cases: [(&str, &[&str], bool); 11] = [
+        ("sm4-key.p12", &[], true),
+        ("twopass-key.p12", &[], false),
+        ("twopass-key.p12", &["-passcerts", "pass:x"], false),
+        ("twopass-mac.p12", &["-passcerts", "pass:x"], false),
+        ("nomac-key.p12", &[], false),
+        ("nomac-key.p12", &["-passcerts", "pass:x"], false),
+        ("iter-260000.p12", &["-passcerts", "pass:secret"], true),
+        ("iter-260000.p12", &["-passcerts", "pass:wrong"], false),
+        ("name-odd.p12", &[], false),
+        ("name-surrogate.p12", &[], true),
+        ("nomac-3des-empty.p12", &[], false),
+    ];
+    let out = work.join("out.p12");
+    let store_run = |program: &Path, file: &str, extra: &[&str]| {
+        let _ = fs::remove_file(&out);
+        let mut args = words(&["pkcs12", "-export", "-in"]);
+        args.push(leaf.join("cert.pem").into());
+        args.push("-inkey".into());
+        args.push(leaf.join("key.pem").into());
+        args.push("-certfile".into());
+        args.push(store.join(file).into());
+        args.extend(words(extra));
+        args.extend(words(&[
+            "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out",
+        ]));
+        args.push(out.clone().into());
+        let mut ran = run(program, &args, &work, b"");
+        ran.stderr = ran.stderr.replace(
+            "Could not find extra certificates",
+            "Could not find or decode extra certificates",
+        );
+        (ran, fs::read(&out).unwrap_or_default())
+    };
+    let found = oracles();
+    for (file, extra, opens) in cases {
+        let ours = store_run(oxi_ssl(), file, extra);
+        assert_eq!(ours.0.ok(), opens, "{file} {extra:?}: {}", ours.0.stderr);
+        for oracle in &found {
+            assert_eq!(
+                ours,
+                store_run(&oracle.path, file, extra),
+                "{file} {extra:?}: {}",
+                oracle.version
+            );
+        }
+    }
+    if found.is_empty() {
+        eprintln!("SKIP certificate_stores_open_as_the_oracles_open_them: no oracle to compare");
+    }
+}
+
 /// The least of `runs` wall times of `args` under `program`, the runs of
 /// each binary interleaved by the caller.
 fn time_once(program: &Path, args: &[OsString], dir: &Path) -> Duration {
