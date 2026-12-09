@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ED25519.pub", "-in", "keys/missing", "-sigfile", "keys/ED25519.sig", "-rev"]
+status.code = 1
+fs.sandbox = true

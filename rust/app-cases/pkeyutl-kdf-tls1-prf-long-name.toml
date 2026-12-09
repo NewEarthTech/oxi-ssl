@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-kdf", "tls1-prf", "-kdflen", "16", "-pkeyopt", "md:SHA256", "-pkeyopt", "secret:s", "-pkeyopt", "seed:x", "-hexdump"]
+status.code = 0
+fs.sandbox = true

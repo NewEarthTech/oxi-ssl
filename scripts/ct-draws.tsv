@@ -23,6 +23,7 @@ oxi-ssl-pkcs/src/pkcs12/export.rs	to_safes	pkcs	the salts and IVs of PKCS #12 en
 oxi-ssl-pkcs/src/pkcs12/mac.rs	generate	pkcs	the salts and IVs of PKCS #12 encryption and of its MAC, public values, are drawn in generic bodies
 oxi-ssl-pkcs/src/pkcs12/scheme.rs	generate	pkcs	the salts and IVs of PKCS #12 encryption and of its MAC, public values, are drawn in generic bodies
 oxi-ssl-pkey/src/dh/params.rs	check	pkey/dh	the primality test of a parameter check draws in a generic body
+oxi-ssl-pkey/src/dh/fips186.rs	generate_fips186	pkey/dh	the domain parameter seeds and Miller-Rabin bases of a FIPS 186 search are drawn in generic bodies; they make public parameters, so no secret reaches the draw
 oxi-ssl-pkey/src/dh/generate.rs	generate_safe_prime	pkey/dh	the candidates and Miller-Rabin bases of a safe-prime search are drawn in generic bodies; they make public parameters, so no secret reaches the draw
 oxi-ssl-pkey/src/rsa/key.rs	check	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-pkey/src/rsa/key.rs	generate	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies

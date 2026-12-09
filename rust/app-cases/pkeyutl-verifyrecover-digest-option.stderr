@@ -1,0 +1,3 @@
+pkeyutl: -digest and -rawin can only be used with -sign or -verify
+pkeyutl: Use -help for summary.
+[..]

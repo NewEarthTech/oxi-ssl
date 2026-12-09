@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["genpkey", "-genparam", "-algorithm", "DH", "-pkeyopt", "pbits:512", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:300"]
+status.code = 0
+fs.sandbox = true

@@ -93,6 +93,45 @@ unhex() {
   printf '%b' "$(sed 's/../\\x&/g' <<<"$1")" >"$2"
 }
 
+# rsa_recovery_fixtures: in the current folder of key fixtures, the RSA
+# key's raw private operation on PKCS#1 v1.5 blocks with one property each,
+# RSA.vr-<name>.sig, for -verifyrecover.
+rsa_recovery_fixtures() {
+  local sha256 sha1 info256 info1 name block
+  sha256=$(od -An -tx1 -v msg.sha256 | tr -d ' \n')
+  sha1=$(od -An -tx1 -v msg.sha1 | tr -d ' \n')
+  info256=3031300d060960864801650304020105000420$sha256
+  info1=3021300906052b0e03021a05000414$sha1
+  # pkcs1_block TYPE FILL DATA: 00 TYPE, FILL to 256 bytes, 00, DATA.
+  pkcs1_block() {
+    local fill=$(( 256 - 3 - ${#3} / 2 )) out="00$1" i
+    for ((i = 0; i < fill; i++)); do out+=$2; done
+    echo "${out}00$3"
+  }
+  local -A blocks=(
+    [bt2]=$(pkcs1_block 02 ff "$info256")
+    [sha1]=$(pkcs1_block 01 ff "$info1")
+    [nonull]=$(pkcs1_block 01 ff "302f300b0609608648016503040201042000${sha256:2}")
+    [trail]=$(pkcs1_block 01 ff "${info256}00")
+    [empty]=$(pkcs1_block 01 ff "")
+    [pad7]="0001ffffffffffffff00$(printf '41%.0s' {1..246})"
+    [pad8]="0001ffffffffffffffff00$(printf '41%.0s' {1..245})"
+    [nosep]="0001$(printf 'ff%.0s' {1..254})"
+    [lead1]="01$(pkcs1_block 01 ff "$info256" | cut -c3-)"
+  )
+  for name in "${!blocks[@]}"; do
+    block=${blocks[$name]}
+    if [ "${#block}" != 512 ]; then
+      echo "cli-cases: the $name block is not 256 bytes" >&2
+      exit 1
+    fi
+    unhex "$block" vr.blk
+    "$oracle" pkeyutl -decrypt -inkey RSA.pem -in vr.blk -pkeyopt rsa_padding_mode:none \
+      -out "RSA.vr-$name.sig"
+  done
+  rm vr.blk
+}
+
 # key_fixtures DIR: the files the key cases read, made by the oracle.
 # - <set>.pem and .der: a key of every ML-KEM, ML-DSA, and SLH-DSA set, from
 #   the seed 00 01 02 ...; <set>.pub and .pub.der: its public key.
@@ -134,6 +173,15 @@ unhex() {
 #   carry no randomness; x931.txt and RSA.x931short.sig, the RSA key's X9.31
 #   signature of it under SHA-256, which starts with a zero byte, with that
 #   byte dropped.
+# - RSA.pkcs1.ct, RSA.oaep.ct, RSA.oaep256.ct (OAEP over SHA-256, MGF1 over
+#   SHA-512, and the label `oxi-ssl`): msg.txt encrypted to RSA, and
+#   RSA.sve.ct, an RSASVE encapsulation, kept as made once; RSA.sve.ss, its
+#   secret, which the oracle decapsulates here. RSA.vr-<name>.sig: the RSA
+#   key's raw private operation on a block with one property each, for
+#   -verifyrecover (bt2, block type 2; pad7 and pad8, 7 and 8 bytes of
+#   padding; sha1, a SHA-1 DigestInfo; nonull, a DigestInfo without its
+#   NULL; trail, one with a byte after it; nosep, no separator; empty, no
+#   data; lead1, a first byte of 01).
 # - ED25519.enc.pem, RSA.enc.pem, P-256.enc.der: those keys encrypted under
 #   the passphrase `secret`, kept as made once; ED25519.iter600k.pem and
 #   ED25519.iter-over.pem: ED25519 encrypted with 600,000 and 2^31 PBKDF2
@@ -465,6 +513,16 @@ PEM
   fi
   tail -c +2 x931.sig >RSA.x931short.sig
   rm x931.sig
+  unhex 23e333d9b9d4d861f9dd4b6d5e1e30546ffeab5a0081df7523391ed07e72246d50aad11e432caa6868293e4907cd7b65f967e56d2579e75ab62471772f6317df013bf6308e4daab655fa3ee59665b7746c1c4f1f65c841576838ab3bb2f0c8e3d996b2ace86a753de72f9d1dc4de5255463383e4e022e8f2befa16bea292c96ca0bbe5e4a08b6a393d3f89f1b9fd4bb711b10f0497bd865ce40fba4a05e8a00ebd9df1ae79af3eb8dcca79cd31506a93b46098fc3a3301d66bbcf6ebf085ab4c1dbb4545015b60f5a8818c96e91b213ad23c8c1aa84433970991174941a1f6bef45a7a5679b7135433a8bb7f953c84189ed1ebddcf56ba72e6aad8b2cb4ed28a \
+    RSA.pkcs1.ct
+  unhex 86fa09c12bd9710e49287a6e77a58608cdfae9de8f17f5383820dabae99ee09c6b4ea8c80bf7b97ca920d3d5a30872f20237ee30815889dc191305c3c811861fe5ef140b4f1f2f29618cb293b1be49d510914a5806a525abdbe8d338a06feda301f4357d9cc7fb88c54cb6883288efac7b2f112ccd8ec22ccee5e44641916e6f3a43f4e662a805f59bc36b00b9992f66fcd46ff6045905d4009a961a39871efd5002a402444943bd39b60276ebd5de2bb13ac83e3342677e836710d2278de97583fe1eefd74132d85e1f7225d516c99f86ad425c98700596e554aa4bd1be3cd756c7800f716cbb2c9c5c0f40a4df0119814fcbe36d1aa365e411423b034a8a1e \
+    RSA.oaep.ct
+  unhex 53ae7740f91c7bbd9ca848146a5fa171cf60b25b690314ecd8fc94865869dc8df566f30434c147314d929c954019525ae40552a12fbc37a4139643e582b48976a17890eb01aaf9b03b8eecf92bd3a7e71dad6140aa1bcc00e2e1b2b0e207cef3310e0234b094d7d0ad500c83f5426552aa8262e1506cd8c80a5e18d65c005aac5be10cf34ec371a362389be40e1b385d74723f5cb7c79dd23dfa29bf9d30cab8c4cde71a14cdbf4165aaaef66c33316f001849a3c1e8e92b3d535b166746e2727d00e4aa8d10d9344533b3401c18cc8e2a1f486693ce2d89914b115760d07aa3ccead76ba8bff438ef2bef3199fac2d9a15fa4f0edb2ecd2536bd21347d477d3 \
+    RSA.oaep256.ct
+  unhex 0eb9229bbd47ebacb111f334f29223b2a8fb79ae4d339dba6ec3c5db3d240b56276496f0950c3a2940d1cf7f78163bbe1e6f896fbebe0b5b96e4bbf1a73aa57bcecaf1b7f6e7cbd8e8c4405f4da3023e4f525d3c0cf7b8081fb65fc63409172e2cb159212c00f6eab44198380ea6d1a12477381d9aaa125eefde441a644bdb59f6abf15fe61e7f19d3ce1071daf2020b3d3550b5e142cfe60a0d8456b84b40cd2d7fecaf9b301d03e01bf86f0aa8e1ddc9f075dbdeb7fff545dfe4f5ccf6fac230c09b9c3ab630c8ebfeec5966e2ebfc0e6d66feb5b57ece4429055a8a33ac4af13e4d796013465c4f86feb6faf943cd0474bc24c780d8f69194bb6595e417a7 \
+    RSA.sve.ct
+  "$oracle" pkeyutl -decap -inkey RSA.pem -in RSA.sve.ct -secret RSA.sve.ss
+  rsa_recovery_fixtures
   printf 'secret\nnext\n' >pass.txt
   for set in P-256 P-256-peer P-384 P-521; do
     "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"

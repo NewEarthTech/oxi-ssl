@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-decrypt", "-inkey", "keys/RSA.pem", "-in", "empty.bin"]
+status.code = 1
+fs.sandbox = true
+fs.base = "pkeyutl-rsa-decrypt-empty.in"

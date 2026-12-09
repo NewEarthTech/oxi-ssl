@@ -176,6 +176,26 @@ impl<T: DhValue> X942<T> {
         })
     }
 
+    /// `inner` with validationParms: the domain parameter `seed` and the
+    /// `counter` at which `p` was found, as OpenSSL writes the parameters
+    /// it generates (FIPS 186-4 Appendix A.1.1.2), with no `j`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParameters`] when `q` is not known.
+    pub fn with_validation(inner: T, seed: &[u8], counter: u32) -> Result<Self, Error> {
+        let mut parameters = Self::new(inner)?;
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            if let Ok(seed) = BitString::new(0, seed) {
+                w.write(&seed);
+            }
+            w.write(&u64::from(counter));
+        });
+        parameters.extras = writer.into_vec();
+        Ok(parameters)
+    }
+
     /// The key or parameters.
     pub fn get(&self) -> &T {
         &self.inner
@@ -192,6 +212,32 @@ impl<T: DhValue> X942<T> {
                 w.element(element.tag(), element.contents());
             }
         });
+    }
+}
+
+impl X942<dh::Params> {
+    /// `key`, made on these parameters, in the X9.42 form with their `j`:
+    /// a key OpenSSL 4.1.1 generates from a parameters file carries `j`
+    /// and drops validationParms.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParameters`] when `key` is on other parameters.
+    pub fn key(&self, key: dh::PrivateKey) -> Result<X942<dh::PrivateKey>, Error> {
+        if key.params() != &self.inner {
+            return Err(Error::InvalidParameters);
+        }
+        let mut j = Writer::new();
+        let mut extras = Reader::new(&self.extras);
+        while let Ok(element) = extras.read_element() {
+            if element.tag() == Tag::INTEGER {
+                j.element(Tag::INTEGER, element.contents());
+            }
+        }
+        Ok(X942 {
+            inner: key,
+            extras: j.into_vec(),
+        })
     }
 }
 

@@ -1,0 +1,2 @@
+pkeyutl: -verifyrecover can be used only with RSA
+[..]

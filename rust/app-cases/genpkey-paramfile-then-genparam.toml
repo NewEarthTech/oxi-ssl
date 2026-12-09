@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["genpkey", "-paramfile", "keys/DH.params.pem", "-genparam"]
+status.code = 1
+fs.sandbox = true
