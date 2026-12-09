@@ -416,6 +416,29 @@ const DIFFERENCES: &[Difference] = &[
         Some(&[Mask::Line("    Master-Key:")]),
         UNSAVED_MASTER_KEY,
     ),
+    // The server ends the handshake once it has read too much 0-RTT data,
+    // after its flight; on a busy machine the client may read stdin's end
+    // first, as with a late refusal of its certificate.
+    Difference {
+        always: false,
+        ..differs(
+            "recv-early/taken-over",
+            Role::Client,
+            Part::Code,
+            None,
+            ALERT_AFTER_EOF,
+        )
+    },
+    Difference {
+        always: false,
+        ..differs(
+            "recv-early/taken-over",
+            Role::Client,
+            Part::Stderr,
+            Some(&[Mask::Line("DONE")]),
+            ALERT_AFTER_EOF,
+        )
+    },
     // The session lines: the library's ClientHello is another size, and
     // the server's full output prints no PEM session and its own shared
     // lists.
