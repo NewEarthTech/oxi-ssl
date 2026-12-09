@@ -6,7 +6,13 @@
 # kept out of line, which is rooted here: blinding_pair makes the blinding
 # value and its inverse from the bytes the generic blinding draws, with
 # the bytes secret, private_op takes that pair, and from_generated_primes
-# the primes the generic generate draws; PKCS#1 v1.5 and PSS signing reach private_op
+# the primes the generic generate_multi_prime draws. A key of any number of
+# primes runs the same bodies: private_op exponentiates modulo every prime
+# and blinding_pair inverts modulo every prime, each recombining the parts
+# by Garner's formula (Crt::combine, RSADP's step 2.b), and a key read
+# leniently whose primes give no CRT exponentiates by d modulo n instead;
+# the branch between the two is on the key's shape, which import decided
+# in public; PKCS#1 v1.5 and PSS signing reach private_op
 # through sign_raw, and check hands its primes to oxi-ssl-bignum's
 # primality test. Decryption roots everything after the blinding
 # draw: rsadp, the private operation and the encoded message's bytes, which
@@ -82,6 +88,7 @@ declassify public_ciphertext
 root 13RsaPrivateKey10private_op
 root 13RsaPrivateKey13blinding_pair:bytes.0
 root 13RsaPrivateKey15from_components:d.0
+root 13RsaPrivateKey15read_components:d.0
 root 13RsaPrivateKey11from_primes:p.0,q.0
 root 13RsaPrivateKey21from_generated_primes
 root 4oaep6decode:em.0

@@ -455,6 +455,83 @@ mod tests {
         assert!(!fits(&n, &positive(128), &positive(128), &positive(257)));
     }
 
+    /// An RSAPrivateKey of the textbook key 61 * 53 * 59 with e = 17, as
+    /// version `version` with `triplets` OtherPrimeInfo entries of its third
+    /// prime, or none at all when `triplets` is `None`.
+    fn textbook(version: u64, triplets: Option<usize>) -> Vec<u8> {
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.write(&version);
+            for value in [
+                &[0x02, 0xe9, 0x1b][..],
+                &[17],
+                &[0x01, 0x23, 0x11],
+                &[61],
+                &[53],
+                &[53],
+                &[49],
+                &[38],
+            ] {
+                w.unsigned_integer(value);
+            }
+            if let Some(count) = triplets {
+                w.sequence(|w| {
+                    for _ in 0..count {
+                        w.sequence(|w| {
+                            for value in [59u8, 41, 54] {
+                                w.unsigned_integer(&[value]);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        writer.into_vec()
+    }
+
+    #[test]
+    fn version_1_holds_the_other_primes_and_version_0_none() {
+        let read = |der: &[u8]| {
+            super::decode_private_key(&mut Reader::new(der)).map(|key| key.prime_count())
+        };
+        assert_eq!(read(&textbook(1, Some(1))), Ok(3));
+        assert_eq!(read(&textbook(1, Some(0))), Err(Error::UnsupportedVersion));
+        assert_eq!(read(&textbook(1, None)), Err(Error::UnsupportedVersion));
+        assert_eq!(read(&textbook(0, Some(1))), Err(Error::UnsupportedVersion));
+        assert_eq!(read(&textbook(2, Some(1))), Err(Error::UnsupportedVersion));
+        let der = textbook(1, Some(1));
+        let key = super::decode_private_key(&mut Reader::new(&der)).expect("reads");
+        let mut writer = Writer::new();
+        super::encode_private_key(&mut writer, &key);
+        assert_eq!(writer.into_vec(), der);
+    }
+
+    #[test]
+    fn primes_may_together_be_one_octet_per_further_prime_longer_than_n() {
+        let n = positive(256);
+        let fits = |primes: &[Vec<u8>]| {
+            super::lengths_fit(
+                &n,
+                primes.iter().map(Vec::as_slice),
+                [n.as_slice()].into_iter(),
+            )
+        };
+        assert!(fits(&[positive(86), positive(86), positive(86)]));
+        assert!(!fits(&[positive(86), positive(86), positive(87)]));
+        assert!(fits(&[
+            positive(65),
+            positive(65),
+            positive(65),
+            positive(64)
+        ]));
+        assert!(!fits(&[
+            positive(65),
+            positive(65),
+            positive(65),
+            positive(65)
+        ]));
+    }
+
     #[test]
     fn salt_lengths_stop_at_2_to_the_31_minus_1() {
         let longest = RsaPssParameters::new(Algorithm::Sha256, Algorithm::Sha256, (1 << 31) - 1)

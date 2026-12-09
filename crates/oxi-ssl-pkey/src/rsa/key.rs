@@ -1736,6 +1736,38 @@ mod tests {
         }
     }
 
+    /// OpenSSL's multi-prime generator reduces d modulo the product of
+    /// every r_i - 1, never modulo lambda(n), whatever the size and e.
+    #[test]
+    fn a_multi_prime_d_inverts_e_modulo_the_product_of_every_r_minus_1() {
+        let key = RsaPrivateKey::generate_multi_prime(2048, 3, &F4, &mut TestRng(0x3_0003))
+            .unwrap_or_else(|err| panic!("{err}"));
+        let others = key.other_primes();
+        let primes = [key.p().to_vec(), key.q().to_vec(), others[0][0].to_vec()];
+        let phi = product(
+            &primes
+                .each_ref()
+                .map(|prime| minus_one(&Uint::from_be_bytes(prime))),
+        );
+        let d = Uint::from_be_bytes(&key.d());
+        assert!(d.mul(&Uint::from_be_bytes(&F4)).rem(&phi) == Uint::one(1));
+        assert!(bool::from(d.ct_lt(&phi)));
+    }
+
+    /// A drawn set calls for fresh primes when its product falls short of
+    /// the size asked or it repeats a prime.
+    #[test]
+    fn generated_primes_short_of_the_size_or_repeated_are_drawn_again() -> Result<(), Error> {
+        let primes = |values: [u64; 3]| values.map(|value| Uint::from_u64(value, 1));
+        let e = Uint::from_u64(17, 1);
+        // 61 * 53 * 59 = 190,747 has 18 bits.
+        assert!(RsaPrivateKey::from_generated_primes(&primes([61, 53, 59]), &e, 19)?.is_none());
+        let key = RsaPrivateKey::from_generated_primes(&primes([61, 53, 59]), &e, 18)?;
+        assert_eq!(key.map(|key| key.prime_count()), Some(3));
+        assert!(RsaPrivateKey::from_generated_primes(&primes([61, 53, 53]), &e, 18)?.is_none());
+        Ok(())
+    }
+
     #[test]
     fn generate_multi_prime_refuses_counts_the_size_does_not_allow() {
         let mut rng = rng();

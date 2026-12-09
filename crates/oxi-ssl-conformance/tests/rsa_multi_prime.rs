@@ -13,12 +13,16 @@
 //! both ways, and each side decrypts what the other encrypts under OAEP and
 //! PKCS#1 v1.5. Keys made here pass both oracles' `rsa -check` and `pkey
 //! -check`, and the oracles' verdicts on broken keys, of two primes and
-//! more, are this crate's. Every test skips, saying so on stderr, when no
-//! oracle is installed.
+//! more, are this crate's. An OCSP response `oxi-ssl ocsp` signs with a
+//! three-prime responder key verifies in both oracles. Every test skips,
+//! saying so on stderr, when no oracle is installed.
 
 #![forbid(unsafe_code)]
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl::bignum::Uint;
@@ -583,5 +587,142 @@ fn checks_judge_broken_keys_as_the_oracles_do() {
             );
             assert_eq!(valid, theirs, "{what}, {}", oracle.version);
         }
+    }
+}
+
+/// The `oxi-ssl` binary, built on first use as cli_ocsp.rs builds it.
+fn oxi_ssl() -> &'static Path {
+    static BINARY: OnceLock<PathBuf> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .parent()
+            .unwrap_or_else(|| panic!("{}: no target folder", env!("CARGO_TARGET_TMPDIR")));
+        let exe = std::env::current_exe().unwrap_or_else(|err| panic!("current_exe: {err}"));
+        let dir = exe
+            .ancestors()
+            .find(|dir| dir.parent() == Some(target))
+            .unwrap_or_else(|| panic!("{} is not under {}", exe.display(), target.display()));
+        let profile = match dir.file_name().and_then(OsStr::to_str) {
+            Some("debug") | None => "test",
+            Some(other) => other,
+        };
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--quiet", "--profile", profile])
+            .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
+            .status()
+            .unwrap_or_else(|err| panic!("cargo build: {err}"));
+        assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
+        let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
+        assert!(binary.is_file(), "{} was not built", binary.display());
+        binary
+    })
+}
+
+#[test]
+fn ocsp_responses_signed_with_three_primes_verify_in_the_oracles() {
+    let oracles = oracles_or_skip("ocsp_responses_signed_with_three_primes_verify_in_the_oracles");
+    let Some(first) = oracles.first() else {
+        return;
+    };
+    let ocsp = vectors_dir().join("oracle/4.1.1/ocsp");
+    let file = |relative: &str| {
+        ocsp.join(relative)
+            .to_str()
+            .expect("utf-8 path")
+            .to_string()
+    };
+    let key = fixture("4.1.1", "RSA-MULTIPRIME/priv-2048-3.pem");
+    let extensions = scratch(
+        "ocsp.cnf",
+        b"[ocsp]\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=OCSPSigning\n",
+    );
+    let responder = scratch("resp-3p.pem", b"");
+    let ca = file("certs/ca.pem");
+    let ca_key = file("keys/ca.pem");
+    stdout(
+        first,
+        &[
+            "x509",
+            "-new",
+            "-force_pubkey",
+            path_str(&key),
+            "-set_subject",
+            "/CN=resp-3P",
+            "-set_serial",
+            "300",
+            "-not_before",
+            "20260101000000Z",
+            "-not_after",
+            "20360101000000Z",
+            "-CA",
+            &ca,
+            "-CAkey",
+            &ca_key,
+            "-extfile",
+            path_str(&extensions),
+            "-extensions",
+            "ocsp",
+            "-out",
+            path_str(&responder),
+        ],
+    );
+    let response = scratch("response.der", b"");
+    let index = file("inputs/index.txt");
+    let signed = Command::new(oxi_ssl())
+        .args([
+            "ocsp",
+            "-index",
+            &index,
+            "-CA",
+            &ca,
+            "-rsigner",
+            path_str(&responder),
+            "-rkey",
+        ])
+        .args([
+            path_str(&key),
+            "-issuer",
+            &ca,
+            "-serial",
+            "16",
+            "-no_nonce",
+            "-respout",
+            path_str(&response),
+        ])
+        .env("OPENSSL_CONF", "/dev/null")
+        .output_in_time()
+        .expect("oxi-ssl runs");
+    assert!(
+        signed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&signed.stderr)
+    );
+    for oracle in &oracles {
+        let (ok, out, err) = run(
+            oracle,
+            &[
+                "ocsp",
+                "-respin",
+                path_str(&response),
+                "-CAfile",
+                &ca,
+                "-issuer",
+                &ca,
+                "-serial",
+                "16",
+                "-no_nonce",
+            ],
+        );
+        assert!(ok, "{}: {err}", oracle.version);
+        assert!(
+            err.contains("Response verify OK"),
+            "{}: {err}",
+            oracle.version
+        );
+        assert!(
+            String::from_utf8_lossy(&out).contains(": good"),
+            "{}",
+            oracle.version
+        );
     }
 }

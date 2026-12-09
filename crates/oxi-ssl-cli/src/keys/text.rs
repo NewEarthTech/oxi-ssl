@@ -574,6 +574,43 @@ mod tests {
 
     use super::{private_text, public_text};
 
+    /// The oracle's dumps of the textbook key 61 * 53 * 59 with e = 17 and
+    /// of the same key with t_3 = 0: every number fits in 64 bits, so each is
+    /// printed on its label's line, after a space for the quintuple and with
+    /// none for the triplet (docs/research/rsa-multi-prime.md, "Text").
+    #[test]
+    fn a_three_prime_dump_matches_the_oracle() {
+        use oxi_ssl::pkey::rsa::RsaPrivateKey;
+        let dump = |t_3: &[u8]| {
+            let key = RsaPrivateKey::read_components(
+                &[0x02, 0xe9, 0x1b],
+                &[17],
+                &[0x01, 0x23, 0x11],
+                [&[61], &[53], &[53], &[49], &[38]],
+                &[[&[59], &[41], t_3]],
+            );
+            let key = key.map(PrivateKey::from).ok();
+            key.as_ref()
+                .and_then(private_text)
+                .map(|text| text.as_str().to_string())
+        };
+        let expected = "Private-Key: (18 bit, 3 primes)\n\
+            modulus: 190747 (0x2e91b)\n\
+            publicExponent: 17 (0x11)\n\
+            privateExponent: 74513 (0x12311)\n\
+            prime1: 61 (0x3d)\n\
+            prime2: 53 (0x35)\n\
+            exponent1: 53 (0x35)\n\
+            exponent2: 49 (0x31)\n\
+            coefficient: 38 (0x26)\n\
+            prime3:59 (0x3b)\n\
+            exponent3:41 (0x29)\n\
+            coefficient3:54 (0x36)\n";
+        assert_eq!(dump(&[54]).as_deref(), Some(expected));
+        let zero = expected.replace("coefficient3:54 (0x36)", "coefficient3:0");
+        assert_eq!(dump(&[0]).as_deref(), Some(zero.as_str()));
+    }
+
     /// The oracle's dump of the SLH-DSA-SHA2-128s key made from the seed
     /// 00 01 .. 2f (docs/research/pqc-oracle.md, "Key generation from a
     /// seed").

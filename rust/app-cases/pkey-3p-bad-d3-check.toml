@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "k.pem", "-check", "-noout"]
+status.code = 1
+fs.sandbox = true
+fs.base = "pkey-3p-bad-d3-check.in"

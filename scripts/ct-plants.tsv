@@ -72,6 +72,11 @@ RSA2	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/primitive.rs	after	1	let drawn = Uint::fr
 RSA3	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let len = implicit_rejection(self, padded, &mut em);	em[0]
 RSA4	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/ct.rs	after	1	) -> Result<Zeroizing<Vec<u8>>, Error> {	em[0]
 RSA5	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let mut em = self.rsadp(c, r, r_inv)?;	em[0]	in: decrypt_pkcs1v15_explicit_rejection_blinded
+RSA6	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/key.rs	after	1	let h = r.to_uint(&r.mul(&r.sub(m_i, &r.to_residue(&m)), &step.coefficient));	h.as_limbs()[0] as u8
+RSA7	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/key.rs	after	1	let first = q.to_uint(&q.pow(&q.to_residue(c), &self.first.exponent));	first.as_limbs()[0] as u8
+RSA8	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/key.rs	after	1	let (inverse, has) = r.invert_parts(&r.to_residue(x));	inverse.as_montgomery().as_limbs()[0] as u8
+RSA9	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/key.rs	before	1	n.to_uint(&n.pow(&n.to_residue(c), &self.d))	c.as_limbs()[0] as u8
+RSA10	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/key.rs	after	1	let (inverse, exists) = r.invert_parts(&r.to_residue(&before));	inverse.as_montgomery().as_limbs()[0] as u8	in: assemble
 B1	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	let mut inverse = Uint::zero(m.nlimbs());	self.as_limbs()[0] as u8
 B2	rsa-bignum	bignum	oxi-ssl-bignum/src/uint.rs	after	1	pub fn write_be_bytes(&self, out: &mut [u8]) -> Result<(), Error> {	self.as_limbs()[0] as u8
 B3	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let window = window_for(bits);	exp.as_limbs()[0] as u8

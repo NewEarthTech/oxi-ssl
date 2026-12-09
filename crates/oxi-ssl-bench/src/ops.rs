@@ -865,7 +865,66 @@ fn rsa_key(bits: usize) -> rsa::RsaPrivateKey {
     }
 }
 
+/// The three-prime key of `bits` bits the 4.1.1 oracle wrote
+/// (`scripts/key-fixtures.sh multiprime`).
+fn rsa_three_prime_key(bits: usize) -> rsa::RsaPrivateKey {
+    let pem = match bits {
+        2048 => fixture!("keys/RSA-MULTIPRIME/priv-2048-3.pem"),
+        _ => fixture!("keys/RSA-MULTIPRIME/priv-3072-3.pem"),
+    };
+    match PrivateKey::from_pem(pem).expect("RSA key") {
+        PrivateKey::Rsa(key) => key,
+        _ => unreachable!("an RSA fixture"),
+    }
+}
+
+/// The private operations of three-prime keys (RFC 8017, section 3.2),
+/// beside `openssl speed -primes 3`.
+fn rsa_three_prime_ops(ops: &mut Vec<Op>) {
+    for bits in [2048usize, 3072] {
+        let speed = format!("speed -primes 3 rsa{bits}");
+        let digest = Sha256::digest(&MESSAGE);
+        pk(
+            ops,
+            format!("sig/RSA-{bits}-3P/sign"),
+            1,
+            format!("{speed} => F2:0"),
+            move || {
+                let key = rsa_three_prime_key(bits);
+                let mut rng = Seeded::new(1);
+                Box::new(move || {
+                    black_box(
+                        key.sign_pkcs1v15(Algorithm::Sha256, black_box(&digest), &mut rng)
+                            .expect("sign"),
+                    );
+                })
+            },
+        );
+        pk(
+            ops,
+            format!("pkey/RSA-{bits}-3P/decrypt"),
+            1,
+            format!("{speed} => F2:3"),
+            move || {
+                let key = rsa_three_prime_key(bits);
+                let mut rng = Seeded::new(1);
+                let ciphertext = key
+                    .public_key()
+                    .encrypt_pkcs1v15(&MESSAGE[..32], &mut rng)
+                    .expect("encrypt");
+                Box::new(move || {
+                    black_box(
+                        key.decrypt_pkcs1v15(black_box(&ciphertext), &mut rng)
+                            .expect("decrypt"),
+                    );
+                })
+            },
+        );
+    }
+}
+
 fn rsa_ops(ops: &mut Vec<Op>) {
+    rsa_three_prime_ops(ops);
     for bits in [2048usize, 3072, 4096] {
         let speed = format!("speed rsa{bits}");
         let digest = Sha256::digest(&MESSAGE);
