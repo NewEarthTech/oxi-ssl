@@ -329,7 +329,10 @@ pub fn read_secret_capped(
     most: u64,
 ) -> std::io::Result<Zeroizing<Vec<u8>>> {
     let hint = usize::try_from(size.min(most)).unwrap_or(0);
-    within(read_secret(&mut reader.take(most.saturating_add(1)), hint)?, most)
+    within(
+        read_secret(&mut reader.take(most.saturating_add(1)), hint)?,
+        most,
+    )
 }
 
 /// `bytes`, or [`too_large`] when they are more than `most`.
