@@ -45,6 +45,7 @@ pkey	Ed448 public key	crates/oxi-ssl-pkey/src/ed448.rs	from_bytes	certificates, 
 pkey	EC points (SEC1)	crates/oxi-ssl-pkey/src/ec/keys.rs	from_sec1	peers' key shares, certificates
 pkey	ECDSA signature	crates/oxi-ssl-pkey/src/ec/ecdsa.rs	Signature>::from_der	signatures
 pkey	DH public value	crates/oxi-ssl-pkey/src/dh/key.rs	dh::key::PublicKey>::new	peers' key exchange, keys
+pkey	DH key generation on read parameters	crates/oxi-ssl-pkey/src/dh/key.rs	dh::key::PrivateKey>::generate	parameter files (genpkey -paramfile)
 pkey	RSA OAEP decoding	crates/oxi-ssl-pkey/src/rsa/oaep.rs	oaep::decode	ciphertexts
 pkey	RSA PKCS #1 v1.5 decryption block	crates/oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	decrypt_pkcs1v15_block	ciphertexts
 symm	AES key unwrap (KW, KWP)	crates/oxi-ssl-symm/src/kw.rs	unwrap	wrapped keys
@@ -111,6 +112,7 @@ cli	asn1parse -oid files	crates/oxi-ssl-cli/src/commands/asn1parse.rs	OidTable>:
 cli	asn1parse -oid identifiers	crates/oxi-ssl-cli/src/commands/asn1parse.rs	asn1parse::parse_dotted	files
 cli	rehash link names	crates/oxi-ssl-cli/src/commands/rehash.rs	rehash::link_name	folder listings
 cli	rehash certificate and CRL files	crates/oxi-ssl-cli/src/commands/rehash.rs	rehash::read_object	files in a folder
+cli	-verifyrecover's recovered block (PKCS#1 v1.5 payload and DigestInfo, X9.31, none)	crates/oxi-ssl-cli/src/keys/signature.rs	signature::rsa_recover	signatures
 names	digest names	crates/oxi-ssl-hash/src/algorithm.rs	Algorithm>::from_name	command lines
 names	MAC and KDF names	crates/oxi-ssl-hash/src/registry.rs	from_name	command lines
 names	PBES2 cipher and PRF names	crates/oxi-ssl-pkcs/src/encrypted.rs	from_name	command lines
