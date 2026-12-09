@@ -34,7 +34,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use oxi_ssl_pkcs::{PrivateKey, PublicKey};
+use oxi_ssl_asn1::{ObjectIdentifier, Reader};
+use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey, PublicKey, SubjectPublicKeyInfo};
 use oxi_ssl_pkey::dh;
 use oxi_ssl_pkey::rsa::RsaPrivateKey;
 use oxi_ssl_rand::Rng;
@@ -825,7 +826,7 @@ fn certificate_types(requested: &[SignatureScheme]) -> Vec<u8> {
 /// Whether the client's lists cover `certified`'s chain, as `s_server
 /// -strict` holds a TLS 1.2 chain to them: each certificate signed with a
 /// scheme the client offered, and each authority's EC key on a curve it
-/// listed.
+/// listed, which a curve no TLS group names never is.
 fn strictly_covered(
     certified: &CertifiedKey,
     offered: &CodeSet,
@@ -840,9 +841,10 @@ fn strictly_covered(
                 .iter()
                 .any(|scheme| offered.contains(scheme.code()));
             let curve_listed = index == 0
-                || match (certificate_curve(certificate), client_groups) {
-                    (Some(group), Some(groups)) => groups.contains(group.code()),
-                    _ => true,
+                || match (key_curve(certificate), client_groups) {
+                    (KeyCurve::NotEc, _) | (_, None) => true,
+                    (KeyCurve::Group(code), Some(groups)) => groups.contains(code),
+                    (KeyCurve::Unnamed, Some(_)) => false,
                 };
             signed && curve_listed
         })
@@ -852,7 +854,6 @@ fn strictly_covered(
 /// algorithm: in TLS 1.2 an ECDSA scheme of the digest on any curve.
 fn certificate_schemes(certificate: &Certificate) -> Vec<SignatureScheme> {
     use crate::signature::SchemeKey;
-    use oxi_ssl_pkcs::KeyAlgorithm;
     use oxi_ssl_x509::SignatureAlgorithm;
     let (key, digest, pss) = match certificate.signature_algorithm() {
         SignatureAlgorithm::Known(algorithm) | SignatureAlgorithm::KnownWithoutNull(algorithm) => {
@@ -881,17 +882,47 @@ fn certificate_schemes(certificate: &Certificate) -> Vec<SignatureScheme> {
         .collect()
 }
 
-/// The group of an authority's EC key's curve.
-fn certificate_curve(certificate: &Certificate) -> Option<NamedGroup> {
-    match certificate.public_key().ok()? {
-        PublicKey::Ec { key, .. } => match key.curve() {
-            oxi_ssl_pkey::ec::Curve::P256 => Some(NamedGroup::Secp256r1),
-            oxi_ssl_pkey::ec::Curve::P384 => Some(NamedGroup::Secp384r1),
-            oxi_ssl_pkey::ec::Curve::P521 => Some(NamedGroup::Secp521r1),
-            _ => None,
-        },
-        _ => None,
+/// The curve of an authority's key, which `-strict` holds to the groups
+/// the client listed.
+enum KeyCurve {
+    /// Not an EC key.
+    NotEc,
+    /// An EC key on the curve of this TLS group code.
+    Group(u16),
+    /// An EC key on a curve no TLS group names, or with explicit
+    /// parameters.
+    Unnamed,
+}
+
+/// The TLS 1.2 groups of the named curves (RFC 8422 §5.1.1, RFC 7027 §2),
+/// by the object identifier of the curve.
+const CURVE_GROUPS: [(ObjectIdentifier, u16); 7] = [
+    (ObjectIdentifier::from_dotted("1.3.132.0.10"), 22),
+    (ObjectIdentifier::from_dotted("1.2.840.10045.3.1.7"), 23),
+    (ObjectIdentifier::from_dotted("1.3.132.0.34"), 24),
+    (ObjectIdentifier::from_dotted("1.3.132.0.35"), 25),
+    (ObjectIdentifier::from_dotted("1.3.36.3.3.2.8.1.1.7"), 26),
+    (ObjectIdentifier::from_dotted("1.3.36.3.3.2.8.1.1.11"), 27),
+    (ObjectIdentifier::from_dotted("1.3.36.3.3.2.8.1.1.13"), 28),
+];
+
+/// The curve of `certificate`'s key, read from its SubjectPublicKeyInfo,
+/// so a curve oxi-ssl has no arithmetic for is told apart from a key that
+/// is not EC.
+fn key_curve(certificate: &Certificate) -> KeyCurve {
+    let Ok(info) = SubjectPublicKeyInfo::from_der(certificate.subject_public_key_info()) else {
+        return KeyCurve::NotEc;
+    };
+    if *info.algorithm.oid() != KeyAlgorithm::Ec.oid() {
+        return KeyCurve::NotEc;
     }
+    let named: Option<ObjectIdentifier> = info
+        .algorithm
+        .parameters()
+        .and_then(|der| Reader::new(der).read().ok());
+    named
+        .and_then(|oid| CURVE_GROUPS.iter().find(|(curve, _)| *curve == oid))
+        .map_or(KeyCurve::Unnamed, |&(_, code)| KeyCurve::Group(code))
 }
 
 /// A TLS 1.2 ServerHello: version 0x0303, `session_id`, the suite, no

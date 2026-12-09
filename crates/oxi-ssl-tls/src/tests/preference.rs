@@ -161,6 +161,40 @@ fn the_order_followed_picks_the_signature_scheme_in_each_version() {
 }
 
 #[test]
+fn the_server_s_order_passes_over_what_the_client_did_not_offer() {
+    use NamedGroup::{Secp256r1, Secp384r1, X25519};
+    use SignatureScheme::{RsaPssRsaeSha256 as SHA256, RsaPssRsaeSha512 as SHA512};
+    for versions in [TLS13, TLS12] {
+        // The server's first group is not listed, and its tuple's other
+        // one has no share: a HelloRetryRequest asks for it in TLS 1.3.
+        let (_, _, group, _) = settled(
+            p256_key(63),
+            |c| {
+                c.protocol_versions(versions)
+                    .groups(&[X25519, Secp256r1])
+                    .key_shares(&[X25519])
+            },
+            |s| {
+                s.protocol_versions(versions)
+                    .groups(&[Secp384r1, Secp256r1])
+                    .server_preference(true)
+            },
+        );
+        assert_eq!(group, Some(Secp256r1), "{versions:?}");
+        let (.., scheme) = settled(
+            rsa_key(2048),
+            |c| c.protocol_versions(versions).signature_schemes(&[SHA256]),
+            |s| {
+                s.protocol_versions(versions)
+                    .signature_schemes(&[SHA512, SHA256])
+                    .server_preference(true)
+            },
+        );
+        assert_eq!(scheme, Some(SHA256), "{versions:?}");
+    }
+}
+
+#[test]
 fn client_signature_schemes_name_the_request_and_hold_the_client() {
     for versions in [TLS13, TLS12] {
         let (client_certified, client_verifier) = identity(p256_key(63), 2);
@@ -249,6 +283,84 @@ fn a_request_names_the_certificate_authorities_given() {
             assert_eq!(names, &expected[..], "{versions:?} {named}");
             assert_eq!(server.requested_certificate_authorities(), None);
         }
+    }
+}
+
+/// A certificate whose subject's DER is `len` bytes, from 300 to 60,000.
+fn authority_named(len: usize) -> Certificate {
+    let key = p256_key(70);
+    let validity = Validity::new(
+        DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+        DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+    );
+    let algorithm =
+        Algorithm::for_key(key.algorithm(), Some(oxi_ssl_hash::Algorithm::Sha256)).expect("ECDSA");
+    let named = |text: usize| {
+        let name = Name::from_attributes([(
+            oxi_ssl_x509::name::attribute::COMMON_NAME,
+            oxi_ssl_x509::AttributeValue::Utf8("n".repeat(text)),
+        )]);
+        CertificateBuilder::new(1u64.into(), name.clone(), validity, name, &key.public_key())
+            .sign_deterministic(&key, algorithm)
+            .expect("signs")
+    };
+    // The name's DER is its text and a fixed head for texts of 256 to
+    // 65,000 bytes or so, all of whose lengths take two bytes.
+    let head = named(1000).subject().to_der().len() - 1000;
+    let certificate = named(len - head);
+    assert_eq!(certificate.subject().to_der().len(), len);
+    certificate
+}
+
+#[test]
+fn a_tls13_server_s_authorities_must_fit_beside_the_schemes_it_requests() {
+    use SignatureScheme::EcdsaSecp256r1Sha256 as SCHEME;
+    // The request's extension block holds the two extensions' heads, the
+    // lists' lengths, and one scheme: 14 bytes besides the names, each
+    // with its own 2-byte length.
+    let room = 0xffff - 14;
+    let names = |total: usize| {
+        let big = authority_named(16_000);
+        alloc::vec![
+            big.clone(),
+            big.clone(),
+            big,
+            authority_named(total - 3 * 16_002 - 2)
+        ]
+    };
+    let (_, client_verifier) = identity(ml_dsa_key(66), 2);
+    let server = |versions: &[ProtocolVersion], authorities: &[Certificate]| {
+        ServerConfig::builder(alloc::vec![identity(p256_key(67), 1).0])
+            .protocol_versions(versions)
+            .client_signature_schemes(&[SCHEME])
+            .client_auth(ClientAuth::Optional(client_verifier.clone()))
+            .certificate_authorities(authorities)
+            .build()
+    };
+    let over = names(room + 1);
+    assert_eq!(server(TLS13, &over).err(), Some(Error::InvalidConfig));
+    assert!(
+        server(TLS12, &over).is_ok(),
+        "TLS 1.2's list has 0xffff bytes"
+    );
+    let full = names(room);
+    for versions in [TLS13, TLS12] {
+        let pair = pair_with(
+            p256_key(67),
+            |c| c.protocol_versions(versions),
+            |s| {
+                s.protocol_versions(versions)
+                    .client_signature_schemes(&[SCHEME])
+                    .client_auth(ClientAuth::Optional(client_verifier.clone()))
+                    .certificate_authorities(&full)
+            },
+        );
+        let (mut client, mut server, _) = connect(pair, 635);
+        pump(&mut client, &mut server).expect("handshake");
+        let names = client
+            .requested_certificate_authorities()
+            .unwrap_or_default();
+        assert_eq!(names.len(), 4, "{versions:?}");
     }
 }
 
@@ -375,5 +487,80 @@ fn strict_holds_a_tls12_chain_to_the_client_s_lists() {
         if !works {
             assert_eq!(result, Err(Error::NoCommonCipherSuite));
         }
+    }
+}
+
+/// A P-256 leaf under an authority whose key names secp192r1, a curve
+/// oxi-ssl has no arithmetic for: the authority is a P-256 one with the
+/// curve's identifier changed in its DER, which only `-strict` reads.
+fn leaf_under_an_unlisted_curve() -> CertifiedKey {
+    let authority = p256_key(71);
+    let leaf = p256_key(72);
+    let validity = Validity::new(
+        DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+        DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+    );
+    let name = |text: &str| {
+        Name::from_attributes([(
+            oxi_ssl_x509::name::attribute::COMMON_NAME,
+            oxi_ssl_x509::AttributeValue::Utf8(text.into()),
+        )])
+    };
+    let algorithm =
+        Algorithm::for_key(authority.algorithm(), Some(oxi_ssl_hash::Algorithm::Sha256))
+            .expect("ECDSA");
+    let sign = |issuer: &str, subject: &str, key: &PrivateKey| {
+        CertificateBuilder::new(
+            2u64.into(),
+            name(issuer),
+            validity,
+            name(subject),
+            &key.public_key(),
+        )
+        .sign_deterministic(&authority, algorithm)
+        .expect("signs")
+    };
+    let mut der = sign("root", "root", &authority).to_der().to_vec();
+    // prime256v1 (1.2.840.10045.3.1.7) becomes secp192r1 (…3.1.1).
+    let prime256v1 = [0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+    let at = der
+        .windows(prime256v1.len())
+        .position(|window| window == prime256v1)
+        .expect("the curve's identifier");
+    der[at + prime256v1.len() - 1] = 0x01;
+    let root = Certificate::from_der(&der).expect("parses");
+    CertifiedKey::new(alloc::vec![sign("root", "leaf", &leaf), root], leaf).expect("pair")
+}
+
+#[test]
+fn strict_counts_an_ec_authority_on_an_unlisted_curve_as_uncovered() {
+    let leaf = leaf_under_an_unlisted_curve();
+    let verifier = alloc::sync::Arc::new(TrustExactly(leaf.chain()[0].clone()));
+    for strict in [false, true] {
+        let client = ClientConfig::builder(verifier.clone())
+            .protocol_versions(TLS12)
+            .signature_schemes(&[SignatureScheme::EcdsaSecp256r1Sha256])
+            .groups(&[NamedGroup::Secp256r1, NamedGroup::X25519])
+            .build()
+            .expect("client config");
+        let server = ServerConfig::builder(alloc::vec![leaf_under_an_unlisted_curve()])
+            .protocol_versions(TLS12)
+            .strict(strict)
+            .build()
+            .expect("server config");
+        let pair = super::Pair {
+            client: alloc::sync::Arc::new(client),
+            server: alloc::sync::Arc::new(server),
+            client_log: alloc::sync::Arc::default(),
+            server_log: alloc::sync::Arc::default(),
+        };
+        let (mut client, mut server, _) = connect(pair, 650);
+        let result = pump(&mut client, &mut server);
+        let expected = if strict {
+            Err(Error::NoCommonCipherSuite)
+        } else {
+            Ok(())
+        };
+        assert_eq!(result, expected, "{strict}");
     }
 }
