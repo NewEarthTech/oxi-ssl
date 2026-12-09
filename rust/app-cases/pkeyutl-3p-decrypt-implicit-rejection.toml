@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-decrypt", "-inkey", "keys/RSA-3P.pem", "-in", "keys/RSA-3P.oaep.ct", "-hexdump"]
+status.code = 0
+fs.sandbox = true

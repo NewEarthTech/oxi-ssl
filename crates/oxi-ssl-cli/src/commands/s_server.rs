@@ -2096,43 +2096,69 @@ fn session_block(
     lines
 }
 
-/// The options whose values the `-www` page shows as `****`: a passphrase
-/// source, a pre-shared key, and the identity it goes with. The oracle's
-/// page shows them as given to any client that completes a handshake.
-const MASKED: [&[u8]; 3] = [b"pass", b"psk", b"psk_identity"];
+/// How the `-www` page shows an option's value. The oracle's page shows
+/// every value as given to any client that completes a handshake.
+#[derive(Clone, Copy)]
+enum Masked {
+    /// As `****`: a passphrase source, a pre-shared key, its identity.
+    Whole,
+    /// With the URL's user information as `****`.
+    Userinfo,
+}
+
+/// The options whose values the `-www` page hides, and how.
+const MASKED: [(&str, Masked); 6] = [
+    ("pass", Masked::Whole),
+    ("dpass", Masked::Whole),
+    ("psk", Masked::Whole),
+    ("psk_identity", Masked::Whole),
+    ("proxy", Masked::Userinfo),
+    ("status_url", Masked::Userinfo),
+];
 
 /// The command line as the `-www` page shows it, with the values of the
-/// [`MASKED`] options as `****`, given apart (`-pass VALUE`) or joined
-/// (`-pass=VALUE`).
+/// [`MASKED`] options hidden, given apart (`-pass VALUE`) or joined
+/// (`-pass=VALUE`). It walks the arguments with the parser that read
+/// them, so a value is hidden exactly where the command took it for one
+/// of those options.
 fn shown_command_line(args: &[Vec<u8>]) -> String {
-    let mut line = String::from("s_server");
-    let mut value_next = false;
-    for arg in args {
-        line.push(' ');
-        if std::mem::take(&mut value_next) {
-            line.push_str("****");
-            continue;
+    let mut shown: Vec<String> = args
+        .iter()
+        .map(|arg| String::from_utf8_lossy(arg).into_owned())
+        .collect();
+    let mut at = 0;
+    for token in SPEC.parser(args) {
+        let Ok(Token::Opt(opt, value)) = token else {
+            break;
+        };
+        let joined = args.get(at).is_some_and(|arg| arg.contains(&b'='));
+        let value_at = if value.is_some() && !joined {
+            at + 1
+        } else {
+            at
+        };
+        let mask = MASKED
+            .iter()
+            .find_map(|&(name, mask)| (name == opt.name).then_some(mask));
+        if let (Some(value), Some(mask), Some(slot)) = (value, mask, shown.get_mut(value_at)) {
+            let hidden = match mask {
+                Masked::Whole => "****".to_string(),
+                Masked::Userinfo => crate::http::hide_userinfo(&String::from_utf8_lossy(value)),
+            };
+            let head = match args.get(at) {
+                Some(arg) if joined => arg
+                    .get(..arg.len().saturating_sub(value.len()))
+                    .unwrap_or_default(),
+                _ => b"",
+            };
+            *slot = format!("{}{hidden}", String::from_utf8_lossy(head));
         }
-        let dashes = arg.iter().take(2).take_while(|&&byte| byte == b'-').count();
-        let body = arg.get(dashes..).unwrap_or_default();
-        let name_end = body.iter().position(|&byte| byte == b'=');
-        let name = body
-            .get(..name_end.unwrap_or(body.len()))
-            .unwrap_or_default();
-        if dashes > 0 && MASKED.contains(&name) {
-            match name_end {
-                Some(at) => {
-                    let head = arg.get(..dashes + at + 1).unwrap_or_default();
-                    line.push_str(&String::from_utf8_lossy(head));
-                    line.push_str("****");
-                    continue;
-                }
-                None => value_next = true,
-            }
-        }
-        line.push_str(&String::from_utf8_lossy(arg));
+        at = value_at + 1;
     }
-    line
+    std::iter::once("s_server".to_string())
+        .chain(shown)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The `-www` page: the command line, the connection, and the counters,
@@ -3288,17 +3314,32 @@ mod tests {
                     "id-zq9",
                     "-psk_hint",
                     "hint",
+                    "-dpass",
+                    "pass:Hunter2Secret",
+                    "-proxy=http://alice:ProxySecret@127.0.0.1:3128",
+                    "-status_url",
+                    "http://u:StatusPw@127.0.0.1:1/ocsp",
                 ],
             ),
             &client(EC, &["-quiet", "-ign_eof"]),
             b"GET / HTTP/1.0\r\n",
         );
         assert!(
-            ran.client_out
-                .contains(" -www -pass **** --psk=**** -psk_identity **** -psk_hint hint \n"),
+            ran.client_out.contains(
+                " -www -pass **** --psk=**** -psk_identity **** -psk_hint hint -dpass **** \
+                 -proxy=http://****@127.0.0.1:3128 -status_url http://****@127.0.0.1:1/ocsp \n"
+            ),
             "{ran}"
         );
-        for secret in ["Wr0ngHorse", "c0ffee42", "id-zq9"] {
+        for secret in [
+            "Wr0ngHorse",
+            "c0ffee42",
+            "id-zq9",
+            "Hunter2Secret",
+            "alice",
+            "ProxySecret",
+            "StatusPw",
+        ] {
             assert!(!ran.client_out.contains(secret), "{ran}");
         }
         // The session the page and the full output print.
@@ -3309,6 +3350,30 @@ mod tests {
         assert!(
             ran.server_out.contains("\n    Timeout   : 7200 (sec)\n"),
             "{ran}"
+        );
+    }
+
+    #[test]
+    fn the_page_hides_each_value_the_command_took_for_a_secret() {
+        let args: Vec<Vec<u8>> = [
+            "-psk_hint",
+            "-pass",
+            "-dpass",
+            "pass:Secret",
+            "-proxy",
+            "u:p/w@h:1",
+            "--status_url=https://a:b@d/e",
+            "-naccept",
+            "1",
+        ]
+        .iter()
+        .map(|arg| arg.as_bytes().to_vec())
+        .collect();
+        // `-pass` is the hint here, and `-dpass` takes the value after it.
+        assert_eq!(
+            super::shown_command_line(&args),
+            "s_server -psk_hint -pass -dpass **** -proxy ****@h:1 \
+             --status_url=https://****@d/e -naccept 1"
         );
     }
 

@@ -27,6 +27,15 @@
 #            parameters (PEM and DER), with all three parameters set, with
 #            only the hash set, and with the defaults written out, each with
 #            its public key.
+# multiprime keys/RSA-MULTIPRIME/ gets `genpkey` keys of more than two
+#            primes (RFC 8017, section 3.2), each as PKCS#8 PEM and in its
+#            PKCS#1 form from `pkey -traditional`: 2048 bits of three
+#            primes, also encrypted by `pkcs8 -topk8 -v2 aes-256-cbc` under
+#            the passphrase of the encrypted group; 3072 bits of three; 4096
+#            of four and 8192 of five, whose coefficients after the first
+#            the oracle writes against the wrong products of primes
+#            (docs/research/rsa-multi-prime.md); and a 2048-bit RSA-PSS key
+#            of three primes.
 # encrypted  encrypted-keys/<name>/ gets a `genpkey` key, plain.pem, its
 #            PKCS#8 DER, plain.der, and the key encrypted by `pkcs8 -topk8`
 #            under the passphrase in encrypted-keys/passphrase.txt: with each
@@ -50,14 +59,14 @@
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
-  echo "usage: $0 ORACLE OUTDIR [classical|sec1|rsa|encrypted|legacy]..." >&2
+  echo "usage: $0 ORACLE OUTDIR [classical|sec1|rsa|multiprime|encrypted|legacy]..." >&2
   exit 2
 fi
 oracle=$(command -v "$1")
 out=$2
 shift 2
 groups=("$@")
-if [ ${#groups[@]} -eq 0 ]; then groups=(classical sec1 rsa encrypted legacy); fi
+if [ ${#groups[@]} -eq 0 ]; then groups=(classical sec1 rsa multiprime encrypted legacy); fi
 if [ ! -f "$out/MANIFEST.tsv" ]; then
   echo "$out has no MANIFEST.tsv; run scripts/oracle-fixtures.sh first" >&2
   exit 2
@@ -187,6 +196,24 @@ rsa() {
   made "$dir/pub.der" "" pkey -inform DER -in "$dir/priv.der" -pubout -outform DER -out "$dir/pub.der"
 }
 
+multiprime() {
+  local dir=keys/RSA-MULTIPRIME name spec
+  mkdir -p "$dir"
+  folders+=("$dir")
+  for spec in 2048:3 3072:3 4096:4 8192:5; do
+    name=priv-${spec%:*}-${spec#*:}
+    made "$dir/$name.pem" " (a new key each run)" genpkey -algorithm RSA \
+      -pkeyopt "rsa_keygen_bits:${spec%:*}" -pkeyopt "rsa_keygen_primes:${spec#*:}" \
+      -out "$dir/$name.pem"
+    made "$dir/$name-pkcs1.pem" "" pkey -in "$dir/$name.pem" -traditional -out "$dir/$name-pkcs1.pem"
+  done
+  made "$dir/priv-2048-3-aes256.pem" " (a new salt and IV each run)" pkcs8 -topk8 \
+    -in "$dir/priv-2048-3.pem" -v2 aes-256-cbc -passout "pass:$passphrase" \
+    -out "$dir/priv-2048-3-aes256.pem"
+  made "$dir/priv-pss-2048-3.pem" " (a new key each run)" genpkey -algorithm RSA-PSS \
+    -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_primes:3 -out "$dir/priv-pss-2048-3.pem"
+}
+
 encrypted() {
   local names=(X25519 X448 ED25519 ED448 P-256 P-384 P-521 ML-KEM-768 ML-DSA-65 SLH-DSA-SHA2-128s)
   local ciphers=(aes-128-cbc aes-192-cbc aes-256-cbc)
@@ -274,6 +301,7 @@ for group in "${groups[@]}"; do
     classical) patterns+=('keys/(X25519|X448|ED25519|ED448|P-256|P-384|P-521)/') ;;
     sec1) patterns+=('keys/SEC1-P-(256|384|521)/') ;;
     rsa) patterns+=('keys/RSA-(2048|3072|4096|PSS)/') ;;
+    multiprime) patterns+=('keys/RSA-MULTIPRIME/') ;;
     encrypted) patterns+=('encrypted-keys/') ;;
     legacy) patterns+=('keys/LEGACY-ENCRYPTED/') ;;
     *) echo "unknown group: $group" >&2; exit 2 ;;

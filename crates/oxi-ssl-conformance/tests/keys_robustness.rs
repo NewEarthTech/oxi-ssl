@@ -147,9 +147,9 @@ fn every_truncation_reads_without_panic() {
             inputs_read += bytes.len();
         }
         // 4.1.1 has one file more, the `-encopt` key 3.5.10 cannot write.
-        // The SEC1 and RSA folders add 55 files, encrypted-keys/ 90, and
-        // LEGACY-ENCRYPTED/ 4.
-        let expected = if version == "4.1.1" { 354 } else { 353 };
+        // The SEC1, RSA, and RSA-MULTIPRIME folders add 65 files,
+        // encrypted-keys/ 90, and LEGACY-ENCRYPTED/ 4.
+        let expected = if version == "4.1.1" { 364 } else { 363 };
         assert_eq!(files, expected, "{version}");
         eprintln!("{version}: {inputs_read} truncations of {files} key files read without panic");
     }
@@ -216,7 +216,7 @@ fn random_changes_read_without_panic() {
         eprintln!("{version}: {changes} random changes read without panic (seed {SEED:#x})");
         total += changes;
     }
-    assert_eq!(total, (354 + 353) * MUTATIONS_PER_FILE);
+    assert_eq!(total, (364 + 363) * MUTATIONS_PER_FILE);
 }
 
 #[test]

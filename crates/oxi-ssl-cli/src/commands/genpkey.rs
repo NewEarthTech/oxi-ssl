@@ -12,7 +12,8 @@
 //!
 //! A cipher option encrypts the key under the `-pass` passphrase, or one
 //! asked for when the key is written. RSA keys take `rsa_keygen_bits`,
-//! `rsa_keygen_pubexp`, and `rsa_keygen_primes`, two only; RSA-PSS keys
+//! `rsa_keygen_pubexp`, and `rsa_keygen_primes`, up to the primes the size
+//! allows (RFC 8017, section 3.2; `max_primes`); RSA-PSS keys
 //! take those and the restrictions `rsa_pss_keygen_md`,
 //! `rsa_pss_keygen_mgf1_md`, and `rsa_pss_keygen_saltlen`. DH and DHX keys
 //! take a named group, by `group`, `dh_param`, or `dh_rfc5114` (1 to 3 for
@@ -27,8 +28,8 @@
 //! reads DH, DHX, or EC parameters, as the oracle reads them while it reads
 //! the command line, and makes a key on them.
 //!
-//! Not here: explicit EC parameters, RSA keys of more than two primes, and
-//! the provider and random-state options other than `-provparam`.
+//! Not here: explicit EC parameters, and the provider and random-state
+//! options other than `-provparam`.
 
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{
@@ -131,7 +132,7 @@ pub(super) struct KeygenParams {
     bits: Option<u32>,
     /// An RSA key's public exponent, big-endian; 65,537 unless set.
     exponent: Option<Vec<u8>>,
-    /// An RSA key's number of primes; only two are made.
+    /// An RSA key's number of primes, two unless set.
     primes: Option<u32>,
     /// An RSA-PSS key's restrictions, each `None` until set.
     pss_digest: Option<Algorithm>,
@@ -789,11 +790,10 @@ fn context_params<'a>(
             }
             b"rsa_keygen_primes" | b"primes" if rsa => {
                 let (negative, primes) = signed_magnitude(value).ok_or(opt)?;
-                params.primes = Some(if negative {
-                    0
-                } else {
-                    u32::try_from(primes).unwrap_or(u32::MAX)
-                });
+                if negative {
+                    return Err(opt);
+                }
+                params.primes = Some(u32::try_from(primes).unwrap_or(u32::MAX));
             }
             b"rsa_keygen_pubexp" | b"e" if rsa => {
                 let (negative, exponent) = exponent_value(value).ok_or(opt)?;
@@ -904,16 +904,14 @@ const MIN_RSA_BITS: u32 = 512;
 /// The size of an RSA key with no `rsa_keygen_bits`.
 const DEFAULT_RSA_BITS: u32 = 2048;
 
-/// A new RSA key, of two primes only, and an RSA-PSS key's restrictions
+/// A new RSA key of the primes asked for, and an RSA-PSS key's restrictions
 /// when any was set: each one not set takes its default, SHA-1 for the
 /// digests and 20 bytes for the salt, and a salt of -1 is 0.
 fn new_rsa(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> {
-    if params.primes.is_some_and(|primes| primes != 2) {
-        return None;
-    }
+    let primes = usize::try_from(params.primes.unwrap_or(2)).ok()?;
     let bits = usize::try_from(params.bits.unwrap_or(DEFAULT_RSA_BITS)).ok()?;
     let exponent = params.exponent.as_deref().unwrap_or(&F4);
-    let key = RsaPrivateKey::generate(bits, exponent, &mut SystemRng).ok()?;
+    let key = RsaPrivateKey::generate_multi_prime(bits, primes, exponent, &mut SystemRng).ok()?;
     if algorithm == KeyAlgorithm::Rsa {
         return Some(key.into());
     }

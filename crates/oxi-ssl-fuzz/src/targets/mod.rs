@@ -146,6 +146,7 @@ pub const TARGETS: &[Target] = &[
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/E*/priv*",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/ML-*/priv*",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/P-*/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/RSA-MULTIPRIME/priv-2048-3.pem",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/SLH-DSA-*f/priv*",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/X*/priv*",
             "crates/oxi-ssl-conformance/vectors/oracle-der/*.pkcs8.der",

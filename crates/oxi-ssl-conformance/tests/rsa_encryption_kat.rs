@@ -38,8 +38,8 @@ impl Rng for TestRng {
     }
 }
 
-/// Every Wycheproof OAEP file with two-prime keys.
-const WYCHEPROOF_OAEP: [&str; 22] = [
+/// Every Wycheproof OAEP file, the last three with three-prime keys.
+const WYCHEPROOF_OAEP: [&str; 25] = [
     "rsa/wycheproof-oaep-2048-sha1-mgf1sha1.kat",
     "rsa/wycheproof-oaep-2048-sha224-mgf1sha1.kat",
     "rsa/wycheproof-oaep-2048-sha224-mgf1sha224.kat",
@@ -62,6 +62,9 @@ const WYCHEPROOF_OAEP: [&str; 22] = [
     "rsa/wycheproof-oaep-4096-sha512-mgf1sha1.kat",
     "rsa/wycheproof-oaep-4096-sha512-mgf1sha512.kat",
     "rsa/wycheproof-oaep-misc.kat",
+    "rsa/wycheproof-three-primes-oaep-2048-sha1-mgf1sha1.kat",
+    "rsa/wycheproof-three-primes-oaep-3072-sha224-mgf1sha224.kat",
+    "rsa/wycheproof-three-primes-oaep-4096-sha256-mgf1sha256.kat",
 ];
 
 /// Wycheproof's PKCS#1 v1.5 decryption files.
@@ -107,9 +110,33 @@ fn integer(record: &Record, key: &str) -> Vec<u8> {
 
 /// The record's private key from its parts: `n`, `e`, `d`, `p`, `q`, and,
 /// when present and not empty, `dp`, `dq`, and `qinv` (or ACVP's `dmp1`,
-/// `dmq1`, and `iqmp`).
+/// `dmq1`, and `iqmp`). A key of more primes gives each further prime's
+/// `r3`, `d3`, and `t3`, then `r4`, and so on, and must be valid.
 fn private_key(record: &Record) -> RsaPrivateKey {
     let get = |key: &str| integer(record, key);
+    let others: Vec<[Vec<u8>; 3]> = (3..)
+        .map_while(|i| {
+            record.get(&format!("r{i}"))?;
+            Some([format!("r{i}"), format!("d{i}"), format!("t{i}")].map(|name| get(&name)))
+        })
+        .collect();
+    if !others.is_empty() {
+        let quintuple = ["p", "q", "dp", "dq", "qinv"].map(get);
+        let others: Vec<[&[u8]; 3]> = others
+            .iter()
+            .map(|triplet| triplet.each_ref().map(Vec::as_slice))
+            .collect();
+        let key = RsaPrivateKey::read_components(
+            &get("n"),
+            &get("e"),
+            &get("d"),
+            quintuple.each_ref().map(Vec::as_slice),
+            &others,
+        )
+        .unwrap_or_else(|err| panic!("line {}: {err}", record.line));
+        assert_eq!(key.problem(), None, "line {}", record.line);
+        return key;
+    }
     let crt_names = if record.get("dp").is_some() {
         ["dp", "dq", "qinv"]
     } else {

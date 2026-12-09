@@ -2,9 +2,10 @@
 //! appendix A.1), and the RSASSA-PSS-params an RSA-PSS key may carry
 //! (RFC 4055, section 3.1; RFC 8017, appendix A.2.3).
 
+use alloc::vec::Vec;
 use oxi_ssl_asn1::{Integer, Null, ObjectIdentifier, Reader, Tag, Writer};
 use oxi_ssl_hash::Algorithm;
-use oxi_ssl_pkey::rsa::{self, RsaPrivateKey, RsaPublicKey};
+use oxi_ssl_pkey::rsa::{RsaPrivateKey, RsaPublicKey};
 
 use crate::{AlgorithmIdentifier, Error};
 
@@ -285,7 +286,8 @@ pub(crate) fn encode_public_key(writer: &mut Writer, key: &RsaPublicKey) {
     writer.sequence(|w| encode_public_fields(w, key));
 }
 
-/// Reads an RSAPrivateKey and imports it with the RSA module's checks:
+/// Reads an RSAPrivateKey (RFC 8017, appendix A.1.2) as OpenSSL reads a key
+/// file, with the RSA module's [`RsaPrivateKey::read_components`]:
 ///
 /// ```text
 /// RSAPrivateKey ::= SEQUENCE {
@@ -300,13 +302,22 @@ pub(crate) fn encode_public_key(writer: &mut Writer, key: &RsaPublicKey) {
 ///   coefficient       INTEGER,  -- (inverse of q) mod p
 ///   otherPrimeInfos   OtherPrimeInfos OPTIONAL
 /// }
+/// OtherPrimeInfos ::= SEQUENCE SIZE(1..MAX) OF OtherPrimeInfo
+/// OtherPrimeInfo ::= SEQUENCE {
+///   prime             INTEGER,  -- ri
+///   exponent          INTEGER,  -- di
+///   coefficient       INTEGER   -- ti
+/// }
 /// ```
 ///
-/// A key with more primes, version 1 with `otherPrimeInfos`, is refused with
-/// the RSA module's [`rsa::Error::MultiPrime`] and the number of primes, and
-/// a part longer than the modulus allows with [`Error::InvalidPrivateKey`],
-/// before any arithmetic: the RSA module multiplies p by q before it compares
-/// the product with n, which takes half a minute for primes of 64 KB.
+/// Version 0 has two primes and no otherPrimeInfos, and version 1 at least
+/// one OtherPrimeInfo; any other pairing is [`Error::UnsupportedVersion`].
+/// A key whose values do not fit together is kept, with its first problem
+/// ([`RsaPrivateKey::problem`]), as OpenSSL keeps it. A negative value is
+/// refused, and so is a part longer than the modulus allows
+/// ([`Error::InvalidPrivateKey`]), before any arithmetic: the RSA module
+/// multiplies the primes before it compares their product with n, which
+/// took half a minute for primes of 64 KB.
 pub(crate) fn decode_private_key(reader: &mut Reader<'_>) -> Result<RsaPrivateKey, Error> {
     let mut fields = reader.read_sequence()?;
     let version = fields.read::<u64>()?;
@@ -314,40 +325,50 @@ pub(crate) fn decode_private_key(reader: &mut Reader<'_>) -> Result<RsaPrivateKe
     for part in &mut parts {
         *part = non_negative(fields.read::<Integer>()?, Error::InvalidPrivateKey)?;
     }
-    let other_primes = match fields.read_optional_constructed(Tag::SEQUENCE)? {
+    let mut others: Vec<[&[u8]; 3]> = Vec::new();
+    let listed = match fields.read_optional_constructed(Tag::SEQUENCE)? {
         Some(mut infos) => {
-            let mut count = 0;
             while !infos.is_empty() {
                 let mut info = infos.read_sequence()?;
-                for _ in 0..3 {
-                    info.read::<Integer>()?;
+                let mut triplet = [&[][..]; 3];
+                for value in &mut triplet {
+                    *value = non_negative(info.read::<Integer>()?, Error::InvalidPrivateKey)?;
                 }
                 info.finish()?;
-                count += 1;
+                others.push(triplet);
             }
-            Some(count)
+            true
         }
-        None => None,
+        None => false,
     };
     fields.finish()?;
-    match (version, other_primes) {
-        (0, None) => {}
-        (1, Some(count)) if count > 0 => return Err(Error::Rsa(rsa::Error::MultiPrime(2 + count))),
+    match (version, listed) {
+        (0, false) => {}
+        (1, true) if !others.is_empty() => {}
         _ => return Err(Error::UnsupportedVersion),
     }
     let [n, e, d, p, q, dp, dq, qinv] = parts;
-    if !lengths_fit(n, [d, p, q, dp, dq, qinv]) {
+    let primes = [p, q].into_iter().chain(others.iter().map(|[r, _, _]| *r));
+    let values = [d, dp, dq, qinv]
+        .into_iter()
+        .chain(others.iter().flat_map(|[_, d_i, t_i]| [*d_i, *t_i]));
+    if !lengths_fit(n, primes, values) {
         return Err(Error::InvalidPrivateKey);
     }
-    RsaPrivateKey::from_components(n, e, d, &[p, q], Some([dp, dq, qinv])).map_err(Error::Rsa)
+    RsaPrivateKey::read_components(n, e, d, [p, q, dp, dq, qinv], &others).map_err(Error::Rsa)
 }
 
 /// Whether the private parts are no longer than a key with modulus `n`
-/// allows: `d` and the CRT values no longer than `n`, and `p` and `q`, whose
-/// product is `n`, no longer together than `n` and one octet. Every key
-/// whose parts fit together passes. The lengths compared are those of the
-/// parts without leading zeros, which their DER encoding already shows.
-fn lengths_fit(n: &[u8], [d, p, q, dp, dq, qinv]: [&[u8]; 6]) -> bool {
+/// allows: `values`, `d` and the CRT values, each no longer than `n`, and
+/// the primes, whose product is `n`, no longer together than `n` and one
+/// octet for each prime after the first. Every key whose parts fit
+/// together passes. The lengths compared are those of the parts without
+/// leading zeros, which their DER encoding already shows.
+fn lengths_fit<'a>(
+    n: &[u8],
+    primes: impl Iterator<Item = &'a [u8]>,
+    mut values: impl Iterator<Item = &'a [u8]>,
+) -> bool {
     let len = |value: &[u8]| {
         value
             .iter()
@@ -355,14 +376,19 @@ fn lengths_fit(n: &[u8], [d, p, q, dp, dq, qinv]: [&[u8]; 6]) -> bool {
             .map_or(0, |zeros| value.len() - zeros)
     };
     let n = len(n);
-    len(p) + len(q) <= n + 1 && [d, dp, dq, qinv].into_iter().all(|part| len(part) <= n)
+    let (count, total) = primes.fold((0, 0), |(count, total), prime| {
+        (count + 1, total + len(prime))
+    });
+    total < n + count && values.all(|value| len(value) <= n)
 }
 
-/// Writes the RSAPrivateKey: version 0 and the eight values, each in its
-/// fewest octets, as OpenSSL writes them.
+/// Writes the RSAPrivateKey, each value in its fewest octets, as OpenSSL
+/// writes them: version 0 and the eight values for two primes, and for
+/// more, version 1 with an OtherPrimeInfo for each prime after the second.
 pub(crate) fn encode_private_key(writer: &mut Writer, key: &RsaPrivateKey) {
+    let others = key.other_primes();
     writer.sequence(|w| {
-        w.write(&0u64);
+        w.write(&u64::from(!others.is_empty()));
         encode_public_fields(w, key.public_key());
         w.unsigned_integer(&key.d());
         w.unsigned_integer(&key.p());
@@ -370,6 +396,17 @@ pub(crate) fn encode_private_key(writer: &mut Writer, key: &RsaPrivateKey) {
         w.unsigned_integer(&key.dp());
         w.unsigned_integer(&key.dq());
         w.unsigned_integer(&key.qinv());
+        if !others.is_empty() {
+            w.sequence(|w| {
+                for triplet in &others {
+                    w.sequence(|w| {
+                        for value in triplet {
+                            w.unsigned_integer(value);
+                        }
+                    });
+                }
+            });
+        }
     });
 }
 
@@ -410,12 +447,89 @@ mod tests {
         // A 2,048-bit n, 256 octets after its sign octet, as every part here.
         let n = positive(256);
         let fits = |d: &[u8], p: &[u8], q: &[u8], crt: &[u8]| {
-            super::lengths_fit(&n, [d, p, q, crt, crt, crt])
+            super::lengths_fit(&n, [p, q].into_iter(), [d, crt, crt, crt].into_iter())
         };
         assert!(fits(&n, &positive(129), &positive(128), &n));
         assert!(!fits(&n, &positive(129), &positive(129), &n));
         assert!(!fits(&positive(257), &positive(128), &positive(128), &n));
         assert!(!fits(&n, &positive(128), &positive(128), &positive(257)));
+    }
+
+    /// An RSAPrivateKey of the textbook key 61 * 53 * 59 with e = 17, as
+    /// version `version` with `triplets` OtherPrimeInfo entries of its third
+    /// prime, or none at all when `triplets` is `None`.
+    fn textbook(version: u64, triplets: Option<usize>) -> Vec<u8> {
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.write(&version);
+            for value in [
+                &[0x02, 0xe9, 0x1b][..],
+                &[17],
+                &[0x01, 0x23, 0x11],
+                &[61],
+                &[53],
+                &[53],
+                &[49],
+                &[38],
+            ] {
+                w.unsigned_integer(value);
+            }
+            if let Some(count) = triplets {
+                w.sequence(|w| {
+                    for _ in 0..count {
+                        w.sequence(|w| {
+                            for value in [59u8, 41, 54] {
+                                w.unsigned_integer(&[value]);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        writer.into_vec()
+    }
+
+    #[test]
+    fn version_1_holds_the_other_primes_and_version_0_none() {
+        let read = |der: &[u8]| {
+            super::decode_private_key(&mut Reader::new(der)).map(|key| key.prime_count())
+        };
+        assert_eq!(read(&textbook(1, Some(1))), Ok(3));
+        assert_eq!(read(&textbook(1, Some(0))), Err(Error::UnsupportedVersion));
+        assert_eq!(read(&textbook(1, None)), Err(Error::UnsupportedVersion));
+        assert_eq!(read(&textbook(0, Some(1))), Err(Error::UnsupportedVersion));
+        assert_eq!(read(&textbook(2, Some(1))), Err(Error::UnsupportedVersion));
+        let der = textbook(1, Some(1));
+        let key = super::decode_private_key(&mut Reader::new(&der)).expect("reads");
+        let mut writer = Writer::new();
+        super::encode_private_key(&mut writer, &key);
+        assert_eq!(writer.into_vec(), der);
+    }
+
+    #[test]
+    fn primes_may_together_be_one_octet_per_further_prime_longer_than_n() {
+        let n = positive(256);
+        let fits = |primes: &[Vec<u8>]| {
+            super::lengths_fit(
+                &n,
+                primes.iter().map(Vec::as_slice),
+                [n.as_slice()].into_iter(),
+            )
+        };
+        assert!(fits(&[positive(86), positive(86), positive(86)]));
+        assert!(!fits(&[positive(86), positive(86), positive(87)]));
+        assert!(fits(&[
+            positive(65),
+            positive(65),
+            positive(65),
+            positive(64)
+        ]));
+        assert!(!fits(&[
+            positive(65),
+            positive(65),
+            positive(65),
+            positive(65)
+        ]));
     }
 
     #[test]

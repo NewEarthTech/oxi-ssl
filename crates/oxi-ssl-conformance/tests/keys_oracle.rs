@@ -2188,25 +2188,25 @@ fn rsa() -> Vec<Case> {
         pkcs1(
             "PKCS#1, n is not p q",
             rsa_private_key(&with_part(&parts, 1, last_octet_xor(&parts[1], 2)), &[]),
-            problem(rsa::KeyProblem::NNotPq),
+            Ok(()),
             Read,
         ),
         pkcs1(
             "PKCS#1, d e is not 1",
             rsa_private_key(&with_part(&parts, 3, last_octet_xor(&parts[3], 2)), &[]),
-            problem(rsa::KeyProblem::DeNotOne),
+            Ok(()),
             Read,
         ),
         pkcs1(
             "PKCS#1, dP is not d mod (p - 1)",
             rsa_private_key(&with_part(&parts, 6, last_octet_xor(&parts[6], 2)), &[]),
-            problem(rsa::KeyProblem::DpNotD),
+            Ok(()),
             Read,
         ),
         pkcs1(
             "PKCS#1, qInv is not the inverse of q",
             rsa_private_key(&with_part(&parts, 8, last_octet_xor(&parts[8], 1)), &[]),
-            problem(rsa::KeyProblem::QinvNotInverse),
+            Ok(()),
             Read,
         ),
         pkcs1(

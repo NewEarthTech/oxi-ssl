@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["rsa", "-in", "k.pem", "-check", "-noout"]
+status.code = 0
+fs.sandbox = true
+fs.base = "rsa-3p-repeated-check.in"

@@ -234,3 +234,16 @@
 {"name": "genpkey-dhx-keygen-properties-x", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "pkeyutl-kdf-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "genrsa-cipher-ecb", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-3-2048", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-3-1024-traditional", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-3-1023", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-4-4095", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-4-4096", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-15-1024", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genrsa-primes-3-e3", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-rsa-primes-3-2048", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-rsa-primes-alias", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-rsa-primes-4-2048", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-rsa-pss-primes-3", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "req-newkey-rsa-primes-3", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "req-newkey-rsa-primes-4-1024", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}

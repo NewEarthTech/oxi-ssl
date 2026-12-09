@@ -196,6 +196,18 @@ impl Proxy {
     }
 }
 
+/// `url` with everything between its scheme and its last `@` shown as
+/// `****`: the user information, and the rest of a password that holds a
+/// `/`, `?` or `#`, which would otherwise end the authority early.
+pub fn hide_userinfo(url: &str) -> String {
+    let start = url.find("://").map_or(0, |at| at + 3);
+    let (scheme, rest) = url.split_at_checked(start).unwrap_or(("", url));
+    match rest.rsplit_once('@') {
+        Some((_, host)) => format!("{scheme}****@{host}"),
+        None => url.to_string(),
+    }
+}
+
 /// Why a request got no response.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ClientError {

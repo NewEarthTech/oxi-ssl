@@ -53,7 +53,7 @@ The oracle differs in one place on purpose: a key whose padding checks and ends 
 ## genrsa
 
 - The size is read as an `int` without the usage line: `genrsa: Invalid number of bits: 0`, `Can't parse "x" as a number`, `Value "2147483648" outside integer range`. A second size is `Extra option` naming the first, with the usage line. An unknown option and an AEAD cipher are refused without the usage line; two ciphers and XTS with it.
-- Then the passphrase (`Error getting password`), the output, the provider (`Error initializing RSA context` under `-provider base`), and the size: below 512 bits is `Error setting RSA length`. `-primes` other than 2 fails at generation for 512 bits in the oracle as in oxi-ssl (`genrsa: Error generating RSA key`); the oracle makes three-prime keys at 2,048 bits, which oxi-ssl's RSA library does not (pending).
+- Then the passphrase (`Error getting password`), the output, the provider (`Error initializing RSA context` under `-provider base`), and the size: below 512 bits is `Error setting RSA length`. `-primes` makes keys of as many primes as the size allows, three from 1,024 bits, four from 4,096, and five from 8,192, in the oracle as in oxi-ssl, and fails at generation past that and for 0 or 1 (`genrsa: Error generating RSA key`; docs/research/rsa-multi-prime.md).
 - `-verbose` prints `Generating RSA key with N bits`, progress characters the prime search draws at random, and `e is 65537 (0x010001)`; oxi-ssl prints the two lines (pending).
 
 ## Key files the store reads
