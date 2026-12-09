@@ -1185,36 +1185,39 @@ mod tests {
             text.resize(usize::try_from(len).expect("fits"), b'\n');
             text
         };
-        let dir =
-            std::env::temp_dir().join(alloc::format!("oxi-ssl-x509-store-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("folder");
-        let exact = dir.join("exact.pem");
+        // The folder goes when the test ends, failing or not.
+        struct Folder(std::path::PathBuf);
+        impl Drop for Folder {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Folder(
+            std::env::temp_dir().join(alloc::format!("oxi-ssl-x509-store-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&dir.0);
+        std::fs::create_dir_all(&dir.0).expect("folder");
+        let exact = dir.0.join("exact.pem");
         std::fs::write(&exact, padded(MAX_FILE)).expect("written");
-        let hashed = dir.join("hashed");
+        assert_eq!(TrustStore::new().add_ca_file(&exact).ok(), Some(1));
+        let hashed = dir.0.join("hashed");
         std::fs::create_dir_all(&hashed).expect("folder");
         std::fs::write(hashed.join(&entry), padded(MAX_FILE + 1)).expect("written");
-        let read = TrustStore::new().add_ca_file(&exact).ok();
-        let refused = TrustStore::new()
-            .add_ca_file(hashed.join(&entry))
-            .map_err(|error| error.kind());
-        let added = TrustStore::new().add_ca_path(&hashed).ok();
+        let refused = TrustStore::new().add_ca_file(hashed.join(&entry));
+        assert_eq!(
+            refused.map_err(|error| error.kind()),
+            Err(std::io::ErrorKind::FileTooLarge)
+        );
+        assert_eq!(TrustStore::new().add_ca_path(&hashed).ok(), Some(0));
         #[cfg(unix)]
-        let endless = {
-            let linked = dir.join("linked");
+        {
+            let linked = dir.0.join("linked");
             std::fs::create_dir_all(&linked).expect("folder");
             std::os::unix::fs::symlink("/dev/zero", linked.join(&entry)).expect("link");
             let listed = super::HashedDirectory::list(&linked).expect("listed");
-            let mut store = TrustStore::new();
-            store
-                .add_hashed_directory(&listed, subject_hash(root.subject()))
-                .ok()
-        };
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(read, Some(1));
-        assert_eq!(refused, Err(std::io::ErrorKind::FileTooLarge));
-        assert_eq!(added, Some(0));
-        #[cfg(unix)]
-        assert_eq!(endless, Some(0));
+            let added =
+                TrustStore::new().add_hashed_directory(&listed, subject_hash(root.subject()));
+            assert_eq!(added.ok(), Some(0));
+        }
     }
 }
