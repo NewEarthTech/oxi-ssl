@@ -852,6 +852,8 @@ pub struct ClientConfig {
     certificate_authorities: Vec<Vec<u8>>,
     /// Extended certificates, which replace `certificate` when set.
     extended: Option<Extended>,
+    /// Whether every flag of an extended certificate's check counts.
+    strict: bool,
 }
 
 impl ClientConfig {
@@ -884,6 +886,7 @@ impl ClientConfig {
                 fallback_scsv: false,
                 certificate_authorities: Vec::new(),
                 extended: None,
+                strict: false,
             },
         }
     }
@@ -1104,7 +1107,7 @@ impl ClientConfig {
             groups: None,
             authorities,
             certificate_types: if tls13 { Some(&[]) } else { types },
-            strict: false,
+            strict: self.strict,
         };
         let valid = extended.select(&offer)?;
         Ok(valid.into_iter().find_map(|index| {
@@ -1262,6 +1265,14 @@ impl ClientConfigBuilder {
             certificates: certificates.into(),
             checks,
         });
+        self
+    }
+
+    /// Whether an extended client certificate is valid only when every
+    /// flag of its check holds, as under `s_client -strict`; off by
+    /// default.
+    pub fn strict(mut self, on: bool) -> Self {
+        self.config.strict = on;
         self
     }
 

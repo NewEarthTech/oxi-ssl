@@ -10,7 +10,8 @@
 //! and its curve be one the peer listed; in TLS 1.3 a scheme must take the
 //! key itself, and in TLS 1.2 the end-entity certificate's own signature
 //! must use a scheme the peer offered unless the certificate is
-//! self-issued. The authorities' signatures and curves, and on a client the
+//! self-issued (an EdDSA or RSASSA-PSS signature never does, as 4.1.1
+//! names no scheme for one). The authorities' signatures and curves, and on a client the
 //! requested names and certificate types, count only under `-strict`.
 
 use alloc::sync::Arc;
@@ -298,10 +299,16 @@ fn self_issued(certificate: &Certificate) -> bool {
     certificate.subject() == certificate.issuer()
 }
 
-/// Whether `certificate` is signed with a scheme among `offered`.
+/// Whether `certificate` is signed with a scheme among `offered`, as
+/// 4.1.1 matches a certificate's signature: by its key and digest, and
+/// never for an EdDSA or RSASSA-PSS signature, which it names no scheme
+/// for, however the peer's list reads.
 fn signed_as_offered(certificate: &Certificate, offered: &CodeSet) -> bool {
     certificate_schemes(certificate)
         .iter()
+        .filter(|scheme| {
+            !scheme.is_pss() && !matches!(scheme.key(), SchemeKey::Ed25519 | SchemeKey::Ed448)
+        })
         .any(|scheme| offered.contains(scheme.code()))
 }
 

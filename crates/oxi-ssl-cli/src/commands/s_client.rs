@@ -1065,7 +1065,9 @@ fn prepare(
         builder = builder.certificate_authorities(names);
     }
     if let Some(checks) = &checks {
-        builder = builder.extended_client_certificates(extended, checks.clone());
+        builder = builder
+            .extended_client_certificates(extended, checks.clone())
+            .strict(request.tls.strict);
     }
     let config = if settings.versions.is_empty() {
         None

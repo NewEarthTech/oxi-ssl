@@ -52,9 +52,9 @@ use oxi_ssl_symm::{
     Aead, Aes, Aes128Ccm, Aes128Gcm, Aes256Ccm, Aes256Gcm, ChaCha20Poly1305, Padding, cbc_encrypt,
 };
 use oxi_ssl_tls::{
-    CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, Connection, Error, ExternalPsk,
-    KeyLog, ProtocolVersion, ServerConfig, SessionStore, Ticket, TicketKey, Tls12CipherSuite,
-    Tls12Session, UnixTime,
+    CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, Connection, Error,
+    ExtendedCertificate, ExternalPsk, KeyLog, ProtocolVersion, ServerConfig, SessionStore, Ticket,
+    TicketKey, Tls12CipherSuite, Tls12Session, UnixTime,
 };
 use oxi_ssl_x509::{Algorithm, AttributeValue, Certificate, CertificateBuilder, Name, Validity};
 
@@ -297,15 +297,24 @@ fn server_config(
     identities: &[(Certificate, &[u8])],
     sessions: usize,
 ) -> Option<Arc<ServerConfig>> {
-    let certified = identities
-        .iter()
-        .map(|(certificate, key)| {
-            CertifiedKey::new(vec![certificate.clone()], PrivateKey::from_der(key).ok()?).ok()
-        })
-        .collect::<Option<Vec<_>>>()?;
+    let certified = || {
+        identities
+            .iter()
+            .map(|(certificate, key)| {
+                CertifiedKey::new(vec![certificate.clone()], PrivateKey::from_der(key).ok()?).ok()
+            })
+            .collect::<Option<Vec<_>>>()
+    };
+    // The same certificates again as extended ones, which replace the
+    // default set, so the fuzzed ClientHellos reach the checks.
+    let extended = certified()?
+        .into_iter()
+        .map(|certified| ExtendedCertificate::new(certified, Vec::new()))
+        .collect();
     let verifier: Arc<dyn CertificateVerifier> = Arc::new(AcceptAll);
     let authorities: Vec<Certificate> = identities.iter().map(|(c, _)| c.clone()).collect();
-    ServerConfig::builder(certified)
+    ServerConfig::builder(certified()?)
+        .extended_certificates(extended, Arc::new(super::handshake::AnyCheck))
         .protocol_versions(&[ProtocolVersion::Tls13, ProtocolVersion::Tls12])
         .tls12_cipher_suites(Tls12CipherSuite::ALL)
         .server_preference(true)
@@ -346,8 +355,12 @@ fn build() -> Option<Peers> {
                 .encrypt_then_mac(suite.encrypt_then_mac)
                 .psk(psk()?)
                 .server_name("localhost")
-                .client_certificate(
-                    CertifiedKey::new(vec![client_certificate.clone()], client_key()).ok()?,
+                .extended_client_certificates(
+                    vec![ExtendedCertificate::new(
+                        CertifiedKey::new(vec![client_certificate.clone()], client_key()).ok()?,
+                        Vec::new(),
+                    )],
+                    Arc::new(super::handshake::AnyCheck),
                 )
                 .session_store(Arc::new(Sessions))
                 .tls12_session_tickets(tickets)
