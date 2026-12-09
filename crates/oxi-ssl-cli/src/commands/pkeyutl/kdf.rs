@@ -648,6 +648,38 @@ mod tests {
         context
     }
 
+    /// Extract-only gives the hash's length, and fails for a shorter
+    /// `-kdflen`.
+    #[test]
+    fn extract_only_gives_the_hash_length() {
+        let hkdf = context(
+            b"HKDF",
+            &[
+                (b"md", b"SHA256"),
+                (b"key", b"k"),
+                (b"mode", b"EXTRACT_ONLY"),
+            ],
+        );
+        assert!(hkdf.derive(31).is_none());
+        for len in [32, 100] {
+            assert_eq!(hkdf.derive(len).map(|out| out.len()), Some(32));
+        }
+    }
+
+    /// scrypt's N is a power of two above 1, refused when it is set.
+    #[test]
+    fn scrypt_takes_powers_of_two_above_1() {
+        let Lookup::Found(mut scrypt) = lookup(b"scrypt") else {
+            panic!("scrypt has a context");
+        };
+        for refused in [&b"0"[..], b"1", b"3", b"-2"] {
+            assert_eq!(scrypt.set(b"N", refused), None, "{refused:?}");
+        }
+        for taken in [&b"2"[..], b"1024", b"0x400"] {
+            assert_eq!(scrypt.set(b"N", taken), Some(()), "{taken:?}");
+        }
+    }
+
     /// An output no derivation can give fails before it is allocated: an
     /// allocation of `usize::MAX` bytes would panic, and one of 2 GB took
     /// 2 GB and two seconds to fail where the oracle took none.

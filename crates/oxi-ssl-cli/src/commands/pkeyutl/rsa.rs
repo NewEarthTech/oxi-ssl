@@ -354,6 +354,21 @@ mod tests {
         std::fs::read(path).expect("RSA.der")
     }
 
+    /// With no padding the ciphertext must be 1 to the modulus length
+    /// bytes long: an empty one fails, as in both oracles, and is not read
+    /// as zero.
+    #[test]
+    fn no_padding_refuses_an_empty_ciphertext() {
+        let key = key();
+        let none = params(&[(b"rsa_padding_mode", b"none")]);
+        assert!(decrypt(&key, &none, &[], &mut SystemRng).is_none());
+        assert!(decrypt(&key, &none, &[0; 257], &mut SystemRng).is_none());
+        assert_eq!(
+            decrypt(&key, &none, &[1], &mut SystemRng).map(|block| block.len()),
+            Some(256)
+        );
+    }
+
     #[test]
     fn settings_are_checked_as_the_oracle_sets_them() {
         let mut params = CipherParams::default();
