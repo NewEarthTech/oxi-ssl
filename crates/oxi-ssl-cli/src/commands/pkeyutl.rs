@@ -44,13 +44,13 @@ use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{
     Access, Input, KeySource, Output, create_output, open_input, read_input as read_whole,
-    read_secret,
 };
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::table::{KeyType, Operation};
 use crate::keys::{split_pkeyopt, text_or_hex};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value, integer};
+use crate::stream::MAX_INPUT;
 
 const SPEC: Spec = Spec {
     command: "pkeyutl",
@@ -256,8 +256,9 @@ fn write_output(
 /// longest digest the oracle knows.
 const MAX_DIGEST_LEN: usize = 64;
 
-/// The longest answer a `-pkeyopt_passin` prompt takes.
-const PROMPT_MAX: usize = 1024;
+/// The longest answer a `-pkeyopt_passin` prompt takes, as both oracles
+/// take it (found by bisection): a longer one is refused.
+const PROMPT_MAX: usize = 4095;
 
 const ONESHOT_NOT_A_FILE: &str = "Error: failed to use memory-mapped file";
 const OPERATION_ERROR: &str = "Public Key operation error";
@@ -475,7 +476,15 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             }
         }
         Op::VerifyRecover | Op::Encrypt | Op::Decrypt => {
-            let mut sink = open_sink(request.out, Access::Public, None, io)?;
+            // A decrypted message is usually a key, so it goes to a file
+            // only its owner reads, as a shared secret does; the oracle's
+            // is 0644 under umask 022.
+            let access = if request.op == Op::Decrypt {
+                Access::Private
+            } else {
+                Access::Public
+            };
+            let mut sink = open_sink(request.out, access, None, io)?;
             let mut data = read_input(input, io).map_err(|line| {
                 let _ = writeln!(io.stderr, "{line}");
                 1u8
@@ -967,11 +976,31 @@ fn open_sink<'p>(
     create_output(path, access, command, io).map_err(|_| 1)
 }
 
+/// The signature file, at most [`MAX_INPUT`] bytes: `Can't open signature
+/// file F` when it does not open, and `Error reading signature data` when
+/// it cannot be read, a folder or a longer file included, as the oracle
+/// says for both (it gives up on `/dev/zero` after 36 MB).
 fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
-    std::fs::read(crate::opts::path(path)).map_err(|_| {
+    let Ok(file) = std::fs::File::open(crate::opts::path(path)) else {
         say!(io.stderr, "Can't open signature file ", path);
+        return Err(1);
+    };
+    read_capped(file).map_err(|_| {
+        let _ = writeln!(io.stderr, "Error reading signature data");
         1
     })
+}
+
+/// Everything `reader` holds, at most [`MAX_INPUT`] bytes. A longer input
+/// fails as one that cannot be read: the oracle reads its input whole for
+/// as long as it lasts, `/dev/zero` until its memory runs out.
+fn read_capped(reader: impl Read) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.take(MAX_INPUT + 1).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).map_or(true, |len| len > MAX_INPUT) {
+        return Err(std::io::ErrorKind::FileTooLarge.into());
+    }
+    Ok(bytes)
 }
 
 /// The digest under `hash` of the whole input, which streams from a file of
@@ -1004,16 +1033,14 @@ fn digest_input(input: Option<Input>, hash: Algorithm, io: &mut Io<'_>) -> Resul
     Ok(digest)
 }
 
-/// The whole input, from a file of any kind or from stdin, or the line the
-/// oracle prints when it cannot be read.
+/// The whole input, at most [`MAX_INPUT`] bytes, from a file of any kind or
+/// from stdin, or the line the oracle prints when it cannot be read.
 fn read_input(input: Option<Input>, io: &mut Io<'_>) -> Result<Vec<u8>, String> {
-    let mut message = Vec::new();
-    let read = match input {
-        Some(Input::File(mut file)) => file.read_to_end(&mut message),
-        Some(Input::Stdin { .. }) | None => io.stdin.read_to_end(&mut message),
-    };
-    read.map(|_| message)
-        .map_err(|_| "Error reading input Data".to_string())
+    match input {
+        Some(Input::File(file)) => read_capped(file),
+        Some(Input::Stdin { .. }) | None => read_capped(&mut io.stdin),
+    }
+    .map_err(|_| "Error reading input Data".to_string())
 }
 
 /// How many bytes of raw input are digested at a time.
@@ -1143,14 +1170,10 @@ fn decap(
         Some("pkeyutl"),
         io,
     )?;
-    let ciphertext = match input {
-        Some(Input::File(mut file)) => read_secret(&mut file, 0),
-        Some(Input::Stdin { .. }) | None => read_secret(&mut io.stdin, 0),
-    };
-    let Ok(mut ciphertext) = ciphertext else {
-        let _ = writeln!(io.stderr, "Error reading input Data");
-        return Err(1);
-    };
+    let mut ciphertext = read_input(input, io).map_err(|line| {
+        let _ = writeln!(io.stderr, "{line}");
+        1u8
+    })?;
     if request.rev {
         ciphertext.reverse();
     }
@@ -1205,6 +1228,88 @@ mod tests {
         );
     }
 
+    /// A `-pkeyopt_passin` prompt takes an answer of 4,095 bytes, all of
+    /// them, and refuses a longer one, as both oracles do.
+    #[test]
+    fn a_prompt_takes_4095_bytes() {
+        let derive = |key: &str, stdin: &[u8]| {
+            let opt = if key.is_empty() {
+                "key".to_string()
+            } else {
+                format!("key:pass:{key}")
+            };
+            run(
+                &[
+                    "pkeyutl",
+                    "-kdf",
+                    "HKDF",
+                    "-kdflen",
+                    "8",
+                    "-pkeyopt",
+                    "md:SHA256",
+                    "-pkeyopt_passin",
+                    &opt,
+                    "-hexdump",
+                ],
+                stdin,
+            )
+        };
+        let longest = "a".repeat(4095);
+        let (code, out, err) = derive("", format!("{longest}\n").as_bytes());
+        assert_eq!((code, err.as_str()), (0, "Enter key: \n"));
+        assert_eq!(out, derive(&longest, b"").1);
+        let (code, out, err) = derive("", format!("{longest}a\n").as_bytes());
+        assert_eq!(
+            (code, out.as_str(), err.as_str()),
+            (1, "", "Enter key: \nentry failed\n")
+        );
+    }
+
+    /// Input that never ends, which the oracle reads until its memory runs
+    /// out, is refused after 16 MiB, where it aborted on a 1 GiB allocation.
+    #[cfg(unix)]
+    #[test]
+    fn endless_input_is_refused() {
+        let keys = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("rust")
+            .join("app-cases")
+            .join("files")
+            .join("keys");
+        let rsa = keys.join("RSA.pem").to_string_lossy().into_owned();
+        let public = keys.join("RSA.pub").to_string_lossy().into_owned();
+        let digest = keys.join("msg.sha256").to_string_lossy().into_owned();
+        for op in ["-decap", "-decrypt", "-verifyrecover"] {
+            assert_eq!(
+                run(&["pkeyutl", op, "-inkey", &rsa, "-in", "/dev/zero"], b""),
+                (1, String::new(), "Error reading input Data\n".to_string()),
+                "{op}"
+            );
+        }
+        assert_eq!(
+            run(
+                &[
+                    "pkeyutl",
+                    "-verify",
+                    "-pubin",
+                    "-inkey",
+                    &public,
+                    "-in",
+                    &digest,
+                    "-sigfile",
+                    "/dev/zero"
+                ],
+                b""
+            ),
+            (
+                1,
+                String::new(),
+                "Error reading signature data\n".to_string()
+            )
+        );
+    }
+
     #[test]
     fn signing_with_a_public_key_fails_before_loading() {
         for form in ["-pubin", "-certin"] {
@@ -1215,9 +1320,10 @@ mod tests {
         }
     }
 
-    /// `-derive` and `-kdf` write their output for its owner alone, where
-    /// the oracle writes 0644 under umask 022: a deliberate difference the
-    /// corpus, which compares no modes, cannot hold.
+    /// `-derive`, `-kdf`, `-decap`, and `-decrypt` write their output for
+    /// its owner alone, where the oracle writes 0644 under umask 022: a
+    /// deliberate difference the corpus, which compares no modes, cannot
+    /// hold.
     #[cfg(unix)]
     #[test]
     fn derived_secrets_are_written_for_the_owner_alone() {
@@ -1233,7 +1339,18 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("dir");
         let key = keys.join("X25519.pem").to_string_lossy().into_owned();
         let peer = keys.join("X25519-peer.pub").to_string_lossy().into_owned();
+        let rsa = keys.join("RSA.pem").to_string_lossy().into_owned();
+        let ciphertext = keys.join("RSA.pkcs1.ct").to_string_lossy().into_owned();
+        let encapsulated = keys.join("RSA.sve.ct").to_string_lossy().into_owned();
         for (name, args) in [
+            (
+                "plain.bin",
+                vec!["pkeyutl", "-decrypt", "-inkey", &rsa, "-in", &ciphertext],
+            ),
+            (
+                "secret.bin",
+                vec!["pkeyutl", "-decap", "-inkey", &rsa, "-in", &encapsulated],
+            ),
             (
                 "shared.bin",
                 vec!["pkeyutl", "-derive", "-inkey", &key, "-peerkey", &peer],
