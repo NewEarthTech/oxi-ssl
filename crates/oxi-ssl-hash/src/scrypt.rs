@@ -108,13 +108,13 @@ impl Params {
     }
 }
 
-/// The checks [`derive`] makes before it allocates or derives anything,
+/// The checks [`derive()`] makes before it allocates or derives anything,
 /// for an output of `out_len` bytes, so that a caller can make them before
 /// it allocates the output.
 ///
 /// # Errors
 ///
-/// As for [`derive`], but for memory that cannot be allocated.
+/// As for [`derive()`], but for memory that cannot be allocated.
 pub fn check(params: &Params, limits: &Limits, out_len: usize) -> Result<(), Error> {
     params.check()?;
     if (out_len as u64).div_ceil(32) > u64::from(u32::MAX) {
