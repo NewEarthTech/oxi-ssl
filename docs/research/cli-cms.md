@@ -136,6 +136,7 @@ Limits: what an oracle cannot make or read at all (3.5.10 has no ML-KEM and no d
 | an S/MIME body with bytes that are not base64 a few lines past the message's end | reads ahead a fixed amount and never sees them | "decode error", exit 2 | EVP_DecodeUpdate(3): the body is decoded whole by the rules the oracle documents |
 | `-stream` with AES-CCM content | refused, as all AES-CCM content | holds the plaintext until it encrypts it | NIST SP 800-38C appendix A.2.1: CCM's first block holds the plaintext's length |
 | the library's own differences | | | `docs/research/cms-oracle.md` |
+- `pkcs7 -in`, `crl2pkcs7 -in` and `-certfile`, and their stdin, stop at 16 MiB, past which, as in a folder, they hold nothing: `unable to load PKCS7 object`, `unable to load CRL`, or no certificates from `-certfile`, which are 4.1.1's own answers to `/dev/zero`, a folder and a long file of zeros (`pkcs7-in-dev-zero`, `crl2pkcs7-in-dev-zero`, `crl2pkcs7-certfile-dev-zero`, each with a `-folder` twin). A file past 16 MiB that starts with a PKCS #7 object, a CRL or certificates is the difference: 4.1.1 reads it to the end and uses it; oxi-ssl refuses it (`commands::pkcs7::tests::long_inputs_hold_nothing`).
 
 ## Not here
 

@@ -2649,6 +2649,10 @@
       "digest": "c4258a30ea5fe8454f80969ee136fb8c435f4cb60b4b0e8cb4076696ed3e9cb5",
       "wild": []
     },
+    "cms-verify-cafile-dev-zero": {
+      "digest": "b2550f3546fbfcc9e4858b56aa897c30e77d35e71f40deb76bb72f0c3ed3d534",
+      "wild": []
+    },
     "cms-verify-cafile-missing": {
       "digest": "e44eae6e83f41a9c3da2bf67335f232b2bcc811450f931f64f7904191bbab0e8",
       "wild": []
@@ -3213,6 +3217,10 @@
       "digest": "8e4101da8d4440628fd6a0e0311fc011103a4fdd4acf7a486ad5f49b29b5a0fa",
       "wild": []
     },
+    "crl-cafile-dev-zero": {
+      "digest": "fba2a257f905ef1465ffe0c4cbb07a18518d31ae82e082153bdb00a3cb367e20",
+      "wild": []
+    },
     "crl-cert-then-crl": {
       "digest": "9645475f9b0b29a872b4f172e740f47d0c80feed73f5a7cf8a49d8c2dcead358",
       "wild": []
@@ -3721,6 +3729,14 @@
       "digest": "0cbc6d0b3c3279c8a67bf6f743688f861e488194e883867da476c210e1905eda",
       "wild": []
     },
+    "crl2pkcs7-certfile-dev-zero": {
+      "digest": "bcb7a5ef140b8cbcbfeffdef075e571717f62f7da31d9f10e01eec49a824f695",
+      "wild": []
+    },
+    "crl2pkcs7-certfile-folder": {
+      "digest": "c1495a05098471710dfda079090d1295d0042a63c8a9c11c12abf35130cc6e25",
+      "wild": []
+    },
     "crl2pkcs7-certfile-missing": {
       "digest": "3569b356f42c228791bce3e4db1ab0a0904fbf67767ea5a8dce71520540648f2",
       "wild": []
@@ -3751,6 +3767,14 @@
     },
     "crl2pkcs7-help": {
       "digest": "621ee08696eb47090a72fab76cb51fce3719031355dec58530c2d2d745e489c2",
+      "wild": []
+    },
+    "crl2pkcs7-in-dev-zero": {
+      "digest": "ef65ebdd0d7483568801223729c4a5ccb6c069760136073d7f183adc83948666",
+      "wild": []
+    },
+    "crl2pkcs7-in-folder": {
+      "digest": "14782a8fed9cea3292b6d824283d97a8d1cd764644182ac9a5b1f50733e116dc",
       "wild": []
     },
     "crl2pkcs7-in-missing": {
@@ -4531,6 +4555,18 @@
     },
     "dgst-mac-hmac-keyfile": {
       "digest": "5e5b8bfab8ae055f404e0f316d8d88d9637d78ca3e35c5a369aedae1c48fce4f",
+      "wild": []
+    },
+    "dgst-mac-hmac-keyfile-2048": {
+      "digest": "843b8cc53c4f3f6bec20847957c16b83e86a2b0fe369e3ef367bed62c37c9e25",
+      "wild": []
+    },
+    "dgst-mac-hmac-keyfile-2049": {
+      "digest": "e7ad7cffc1d4fe49755872e3e7071a7cbe8f6669af9be5fc980b2bd118e85c79",
+      "wild": []
+    },
+    "dgst-mac-hmac-keyfile-dev-zero": {
+      "digest": "a52bf9fe25465146d7e477a688698ac84d470e1aa41faaae733f0d6e1b5fdf0b",
       "wild": []
     },
     "dgst-mac-hmac-keyfile-missing": {
@@ -5565,6 +5601,10 @@
       "digest": "de0762e038e091cc67bfaba377a7c76b0368a2812306050496e1968827f52c54",
       "wild": []
     },
+    "dgst-verify-ml-dsa-signature-dev-zero": {
+      "digest": "bca7fb3dddbc5a241307056df881763dada691f1c476f9acce8b25bb386f9c2b",
+      "wild": []
+    },
     "dgst-verify-out": {
       "digest": "fc49dfe6bae96cd5c17387db80397d13bdb041d88b1a217d803eb9f58370f4bd",
       "wild": []
@@ -5579,6 +5619,14 @@
     },
     "dgst-verify-rsa-blake2b512": {
       "digest": "1d86888412c34fbcfeee376325c70ecea2e5df399fce5a2f60715b9b7fa7afa1",
+      "wild": []
+    },
+    "dgst-verify-signature-dev-zero": {
+      "digest": "73cf2af924edd32cf2690c0d8cf5868e846cd9206bd4709f32aedf6431f05d71",
+      "wild": []
+    },
+    "dgst-verify-signature-folder": {
+      "digest": "ecb41f2498ab21212afe74c5d91736e19aebe4e0174f4d47fa307f7f127f264e",
       "wild": []
     },
     "dgst-verify-slh-dsa": {
@@ -6119,6 +6167,10 @@
     },
     "dhparam-help": {
       "digest": "6d16f9aadf06d85031b563ffdf281ac09eda2e5ba8a2aceeefaaf74023d7ac0e",
+      "wild": []
+    },
+    "dhparam-in-dev-zero": {
+      "digest": "7a29a22fcf585fad2639b375a2601ea24c4bed9d77e3edfdb50f91b475515e6e",
       "wild": []
     },
     "dhparam-in-missing": {
@@ -15597,6 +15649,10 @@
       "digest": "9c3878ef628bfb289fdce328741339287f2c079aae23881613694f7b70cca40f",
       "wild": []
     },
+    "mac-keyfile-2049": {
+      "digest": "043aac5c986dcb80ded03aaf59700d202b8c7317777343326ce083e6be115c36",
+      "wild": []
+    },
     "mac-keyfile-before-name": {
       "digest": "bebb298d361992f77784f891fd1a5b87001425642e0d91b7cf9d90988e080b07",
       "wild": []
@@ -15607,6 +15663,10 @@
     },
     "mac-keyfile-binary": {
       "digest": "11c8fe539b895ebbbe6268565216fb8c68c717b73477ed4aa31138b01b767a0c",
+      "wild": []
+    },
+    "mac-keyfile-dev-zero": {
+      "digest": "9934ddb3141b212e7dd8d1ada89a34bece9a24ca6aca92c3287daa7ce7878c7b",
       "wild": []
     },
     "mac-keyfile-empty": {
@@ -16033,6 +16093,10 @@
       "digest": "0c753670cfb3c040e0b7b290655f85da946323b02f80a6f8fe810a38fbb03d9f",
       "wild": []
     },
+    "ocsp-cafile-dev-zero": {
+      "digest": "3df59b9782c1f76160906b9bb3550afe89c2584b615c5c11ecdf2017807c436b",
+      "wild": []
+    },
     "ocsp-index-bad-date": {
       "digest": "9de8810c215ed2183716b225ffd1bb47b944e9ffac5e4fae718f307028476c39",
       "wild": []
@@ -16047,6 +16111,14 @@
     },
     "ocsp-index-ca-missing": {
       "digest": "7edf7c87f449469af0f49867d8ee497e3c195e912f120a52952748e53ca28603",
+      "wild": []
+    },
+    "ocsp-index-dev-zero": {
+      "digest": "bfe317b68263cc254a6d996a4cb3d240998268d9e6464429f2cd69e833db0b5d",
+      "wild": []
+    },
+    "ocsp-index-folder": {
+      "digest": "e818f334c2bee1a2fae967175fb2587702d052ffcc81c54ae326fa83e81d7271",
       "wild": []
     },
     "ocsp-index-name-twice": {
@@ -16257,8 +16329,24 @@
       "digest": "7e6f3932a40a74c78775900be2e20eea9416de4ffb51cd01a79334c70218269d",
       "wild": []
     },
+    "ocsp-reqin-dev-zero": {
+      "digest": "63d87d6e7290d755345cf76d032eb2c425f4d54373b49ca4a447b9fe9357466b",
+      "wild": []
+    },
+    "ocsp-reqin-folder": {
+      "digest": "5c0969a469402ba684d6fa5e62781b4f24e515544d1d6615ecfac5e637157a97",
+      "wild": []
+    },
     "ocsp-reqout-copy": {
       "digest": "8436e4e0ab051e6329431c0a07a0b43dbd9f29155ef7190eea7ce0733f8813e3",
+      "wild": []
+    },
+    "ocsp-respin-dev-zero": {
+      "digest": "f0982d82cdf6fbc1b22c6469982d4a87210c357cdff7892178d3a1559e6be195",
+      "wild": []
+    },
+    "ocsp-respin-folder": {
+      "digest": "80d0cc0dfc95fd91ae5c972d4c7ba02005b0a2261c84ea509aff7ac1488da903",
       "wild": []
     },
     "ocsp-respout-copy": {
@@ -18305,6 +18393,14 @@
       "digest": "305d7bae33aec48a6d56890b2659b4dc085966248caa8b83658caa4fc265706e",
       "wild": []
     },
+    "pkcs7-in-dev-zero": {
+      "digest": "8b0f0ac3af9ffcd668d1e676154f0b9fe06e6ceebf22ae7eadbc7c6c57bc63a5",
+      "wild": []
+    },
+    "pkcs7-in-folder": {
+      "digest": "2ae1beb18b9035c39f4409240dedea6d5ced8534158a11f34015142fb789bc64",
+      "wild": []
+    },
     "pkcs7-in-missing": {
       "digest": "3af54bc3ae730dd9ec5a1ed5267f4d542072f41155a494d6f7bac29405ab68ec",
       "wild": []
@@ -18535,6 +18631,10 @@
     },
     "pkcs8-help": {
       "digest": "868b009b7e65690b7303560144de052c1d96fc077b5c91fd06ea69fccf3a7f38",
+      "wild": []
+    },
+    "pkcs8-in-dev-zero": {
+      "digest": "3b5ef0945d3b5507e6bb87bce43c2ac5bda50ed898e309d4dfb953d893cb8d65",
       "wild": []
     },
     "pkcs8-iter-0": {
@@ -20791,6 +20891,10 @@
     },
     "pkeyparam-help": {
       "digest": "d78dea4955ab1acab617a60e2d238c171d2639a864476b3f7924648b2208321c",
+      "wild": []
+    },
+    "pkeyparam-in-dev-zero": {
+      "digest": "5ca37d5be2b27b54112216210cd8526145b380de8155c5f0c7314e4565161f36",
       "wild": []
     },
     "pkeyparam-key-file": {
@@ -28573,6 +28677,10 @@
       "digest": "2a21e931f5360b72535c90cf6f4ac9a685f94423f0bd00802a35673c3bab1304",
       "wild": []
     },
+    "verify-cafile-dev-zero": {
+      "digest": "4ceb9f579b9062ec7d352ffc727b8544df54d14dbaeaedf07274caade52d415f",
+      "wild": []
+    },
     "verify-cafile-empty": {
       "digest": "9b9289f2c97a82c963bb6bef6a6c980c72064211926030e10d201cbf3641e989",
       "wild": []
@@ -28631,6 +28739,10 @@
     },
     "verify-castore-der": {
       "digest": "6ed65fbec586dfe4d5c4a3ed45c88af2a19852408f66e0c3063154b0465e4631",
+      "wild": []
+    },
+    "verify-castore-dev-zero": {
+      "digest": "426d6848fb73ed59ee1372b19a389c25fb563811ee34db740c816908913ad3b9",
       "wild": []
     },
     "verify-castore-file": {
@@ -29493,6 +29605,10 @@
       "digest": "0176fcbd96458b211b55ae76e6e632433c267ff3d59e16876cf6b321a1e0aa4c",
       "wild": []
     },
+    "verify-ssl-cert-file-dev-zero": {
+      "digest": "a484221691b0ee5c858bf3c2319ad52b8c37249ab7dfef02c11fa3ab693d3e03",
+      "wild": []
+    },
     "verify-stdin": {
       "digest": "3d01e0cd5b96b7c4663f445fb76c3c02874bb8237ef5cdf794329126f61a338c",
       "wild": []
@@ -29919,6 +30035,18 @@
     },
     "x509-cakeyform-der": {
       "digest": "6180c9ec6d6c1ff119f6ac2516c9e84849866f2ba3c89731d59f576af66a677d",
+      "wild": []
+    },
+    "x509-caserial-dev-zero": {
+      "digest": "ad29800f3178cd8713592cfcdb51f08da05407832206df77e04a5c5b2cb0c79f",
+      "wild": []
+    },
+    "x509-caserial-empty": {
+      "digest": "07725ee9ca9d3623668875f930b63fe583c6743aa60bb66e6b9eb1d7193ea17c",
+      "wild": []
+    },
+    "x509-caserial-folder": {
+      "digest": "437f53b0d659a51a5acdfdb764946f2b6799b1b188c7432346ee56cd4e1d34d6",
       "wild": []
     },
     "x509-caserial-without-ca": {
@@ -32895,6 +33023,10 @@
     },
     "x509-req-key-subj": {
       "digest": "6acdeded9fda921dbac85f21b6caa21e0f22d94a7771bf7cfdc614efc21b5ac7",
+      "wild": []
+    },
+    "x509-req-stdin-empty": {
+      "digest": "87961bd6f09850e85601b1fe56672ee405d24f0edbc4d925246f98755dfb3238",
       "wild": []
     },
     "x509-resign-ca": {

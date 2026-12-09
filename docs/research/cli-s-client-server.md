@@ -223,6 +223,7 @@ The flags that only serve a server (`-serverpref`, `-prioritize_chacha`, `-no_re
 | a client that resets the connection after the handshake (it closes with the server's tickets unread) | the oracle's server prints `DONE`, as for a close; oxi-ssl's reader sees the end of the stream either way and prints `ERROR` |
 | `-adv`'s `{reneg}` in TLS 1.2 | `UNRECOGNISED COMMAND (IGNORED): reneg`: oxi-ssl does not renegotiate (ADR 0012); the oracle prints `RENEGOTIATING` |
 | a header of a known type and version that claims 2^14 + 1 to 2^14 + 2048 bytes | the oracle refuses it at the header where the record's type or the version forbids that length (`data length too long`); oxi-ssl hands the connection whole records, so as to count only the handshake's bytes, and the library refuses it with `record_overflow` once its bytes have come. A header that claims more than any version allows is refused at once |
+- A `-status_file` past 16 MiB, or a folder, holds no response, `cert_status: Error reading OCSP response from file F`, and the handshake goes on without a staple: 4.1.1's own answer to `/dev/zero`, a FIFO, a folder and a long file of zeros, measured with 4.1.1's `s_client -status`. 3.5.10 prints `cert_status: Error reading OCSP response` and fails the handshake. (`net::status::tests::long_status_files_hold_no_response`.)
 
 ## Pending, with reasons
 
