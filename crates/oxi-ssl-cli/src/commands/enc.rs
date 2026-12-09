@@ -26,9 +26,16 @@
 //! stealing read as the oracle reads, filling the buffer unless the input
 //! ends, since each read is a message to them (`cipher`).
 //!
-//! Not here: the ciphers oxi-ssl does not implement (SM4, the `NULL`
-//! cipher), `-debug`, the opaque-key options (`-skeyopt`, `-skeymgmt`,
-//! `-skeyuri`, `-storepass`), and the provider options.
+//! `-null` names the `NULL` cipher, which takes no key and no IV: it runs
+//! through the same steps, so it asks for a passphrase unless `-K` is
+//! given, warns that any `-K` digits are too long and that an `-iv` is not
+//! used, and prints only the salt under `-p` and `-P`; the legacy
+//! derivation fails under it, as the oracle reads a derivation of no bytes
+//! as a failure, and PBKDF2 does not.
+//!
+//! Not here: the ciphers oxi-ssl does not implement (SM4), `-debug`, the
+//! opaque-key options (`-skeyopt`, `-skeymgmt`, `-skeyuri`, `-storepass`),
+//! and the provider options.
 
 pub(crate) mod base64;
 pub(super) mod cipher;
@@ -699,7 +706,11 @@ fn derive(
     } else {
         say!(io.stderr, "*** WARNING : deprecated key derivation used.");
         say!(io.stderr, "Using -iter or -pbkdf2 would be better.");
-        if bytes_to_key::derive_dyn(md, passphrase, salt, 1, &mut derived).is_err() {
+        // The oracle takes the length EVP_BytesToKey(3) returns as whether
+        // it worked, so a derivation of no bytes, `NULL`'s, fails there.
+        if derived.is_empty()
+            || bytes_to_key::derive_dyn(md, passphrase, salt, 1, &mut derived).is_err()
+        {
             say!(io.stderr, "EVP_BytesToKey failed");
             return Err(1);
         }

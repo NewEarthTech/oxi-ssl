@@ -1101,7 +1101,7 @@ fn keyed_cipher(family: Family, key: &[u8]) -> Option<Keyed> {
         Family::Aria => Keyed::Wide(Box::new(Aria::new(key).ok()?)),
         Family::DesEde3 => Keyed::Narrow(Box::new(DesEde3::new(key.try_into().ok()?))),
         Family::DesEde => Keyed::Narrow(Box::new(DesEde::new(key.try_into().ok()?))),
-        Family::ChaCha20 => return None,
+        Family::ChaCha20 | Family::Null => return None,
     })
 }
 

@@ -80,7 +80,7 @@ fn ids(line: &str) -> Vec<&str> {
 }
 
 /// Ciphers no oxi-ssl library implements: SM4, the legacy provider's,
-/// single DES and DESX, the stitched AES-CBC-HMAC ciphers, and NULL.
+/// single DES and DESX, and the stitched AES-CBC-HMAC ciphers.
 fn cipher_missing(id: &str) -> bool {
     let id = id.to_ascii_uppercase();
     [
@@ -89,7 +89,7 @@ fn cipher_missing(id: &str) -> bool {
     .iter()
     .any(|family| id.starts_with(family))
         || [
-            "DES", "DES-CBC", "DES-CFB", "DES-CFB1", "DES-CFB8", "DES-ECB", "DES-OFB", "NULL",
+            "DES", "DES-CBC", "DES-CFB", "DES-CFB1", "DES-CFB8", "DES-ECB", "DES-OFB",
         ]
         .contains(&id.as_str())
         || id.contains("CBC-HMAC")

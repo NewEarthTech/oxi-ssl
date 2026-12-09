@@ -3,8 +3,9 @@
 //!
 //! AES, Camellia, and ARIA run in CBC, ECB, CTR, CFB, CFB8, CFB1, and OFB,
 //! Triple DES with three keys in all but CTR and with two in CBC, ECB, CFB,
-//! and OFB, and ChaCha20 on its own, as the oracle runs each (the modes are
-//! `oxi_ssl::symm`'s). These engines take input in pieces of any length and
+//! and OFB, ChaCha20 on its own, and the `NULL` cipher, which takes no key
+//! and no IV and passes the data through as it is, as the oracle runs each
+//! (the modes are `oxi_ssl::symm`'s). These engines take input in pieces of any length and
 //! append output as the oracle writes it: a block cipher in CBC or ECB every
 //! whole block as soon as it is known, holding back the last whole block of
 //! a padded decryption until [`Engine::finish`] checks its padding, and the
@@ -49,6 +50,8 @@ pub enum Family {
     /// ChaCha20 with a 16-byte IV: a 4-byte little-endian block counter,
     /// then the 12-byte nonce.
     ChaCha20,
+    /// The `NULL` cipher: no key, no IV, and the data as it is.
+    Null,
 }
 
 /// How a block cipher runs.
@@ -68,7 +71,8 @@ pub enum Mode {
     Cfb1,
     /// OFB.
     Ofb,
-    /// A stream cipher's own: ChaCha20.
+    /// A stream cipher's own: ChaCha20, and `NULL`'s, which leaves the data
+    /// as it is.
     Stream,
     /// CBC with ciphertext stealing, CS1 (the addendum to SP 800-38A): each
     /// piece is a message of its own, and only one piece is taken.
@@ -501,6 +505,14 @@ pub const CIPHERS: &[Cipher] = &[
         key_len: 32,
         iv_len: 16,
         family: Family::ChaCha20,
+        mode: Mode::Stream,
+    },
+    Cipher {
+        name: "NULL",
+        names: &["NULL"],
+        key_len: 0,
+        iv_len: 0,
+        family: Family::Null,
         mode: Mode::Stream,
     },
     block(
@@ -1100,6 +1112,7 @@ impl Engine {
             }
             Family::DesEde => run.modes(DesEde::new(key.try_into().ok()?), mode, &iv_block(iv))?,
             Family::ChaCha20 => Box::new(Streaming(ChaChaStream::new(key, iv), encrypt)),
+            Family::Null => Box::new(Streaming(Unchanged, encrypt)),
         };
         Some(Self(engine, mode))
     }
@@ -1364,6 +1377,13 @@ trait InPlace {
     fn apply(&mut self, data: &mut [u8], encrypt: bool);
 }
 
+/// The `NULL` cipher's stream, which leaves the data as it is.
+struct Unchanged;
+
+impl InPlace for Unchanged {
+    fn apply(&mut self, _: &mut [u8], _: bool) {}
+}
+
 impl<C: BlockCipher> InPlace for Ctr<C> {
     fn apply(&mut self, data: &mut [u8], _: bool) {
         self.apply_keystream(data);
@@ -1612,7 +1632,7 @@ fn nonce(high: u32, tail: &[u8; 8]) -> [u8; 12] {
 mod tests {
     use zeroize::Zeroizing;
 
-    use super::{CIPHERS, Engine, LISTED, Lookup, Mode};
+    use super::{CIPHERS, Engine, Family, LISTED, Lookup, Mode};
 
     #[test]
     fn names_ignore_case_and_take_aliases_and_oids() {
@@ -1652,11 +1672,13 @@ mod tests {
     }
 
     #[test]
-    fn only_ecb_and_triple_des_wrap_run_without_an_iv() {
+    fn only_ecb_triple_des_wrap_and_null_run_without_an_iv() {
         for cipher in CIPHERS {
             assert_eq!(
                 cipher.iv_len == 0,
-                cipher.mode == Mode::Ecb || cipher.name == "DES3-WRAP",
+                cipher.mode == Mode::Ecb
+                    || cipher.name == "DES3-WRAP"
+                    || cipher.family == Family::Null,
                 "{}",
                 cipher.name
             );
@@ -1671,12 +1693,13 @@ mod tests {
                 "{name}"
             );
         }
-        // The oracle runs ciphertext stealing and the inverse key wraps but
-        // does not list them.
-        for cipher in CIPHERS
-            .iter()
-            .filter(|cipher| cipher.mode != Mode::Cts && !cipher.name.ends_with("-INV"))
-        {
+        // The oracle runs ciphertext stealing, the inverse key wraps, and
+        // NULL but does not list them.
+        for cipher in CIPHERS.iter().filter(|cipher| {
+            cipher.mode != Mode::Cts
+                && !cipher.name.ends_with("-INV")
+                && cipher.family != Family::Null
+        }) {
             assert!(
                 LISTED.iter().any(|name| cipher
                     .names
@@ -1737,11 +1760,22 @@ mod tests {
     }
 
     /// Every streaming cipher's engine gives the same bytes however the
-    /// input is split, and decrypts what it encrypts, padding included.
+    /// input is split, and decrypts what it encrypts, padding included;
+    /// NULL gives the input as it is.
     #[test]
     fn every_cipher_streams_and_round_trips() {
         let plain: Vec<u8> = (0..1000u32).map(|i| (i * 7 + 3) as u8).collect();
-        for cipher in CIPHERS.iter().filter(|cipher| !cipher.mode.pieces()) {
+        let null = CIPHERS.iter().find(|cipher| cipher.family == Family::Null);
+        for encrypt in [true, false] {
+            for piece in [0, 1, 7] {
+                let run = null.and_then(|cipher| run(cipher, encrypt, &plain, piece));
+                assert_eq!(run.as_deref(), Some(&plain[..]), "NULL by {piece}");
+            }
+        }
+        for cipher in CIPHERS
+            .iter()
+            .filter(|cipher| !cipher.mode.pieces() && cipher.family != Family::Null)
+        {
             let whole = run(cipher, true, &plain, 0);
             assert!(whole.is_some(), "{}", cipher.name);
             for piece in [1, 7, 16, 33] {
