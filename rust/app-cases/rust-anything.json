@@ -1699,6 +1699,12 @@
     "enc-nopad-base64-bad-encrypt": [
       "stderr"
     ],
+    "enc-null-iv-prompt-d": [
+      "stderr"
+    ],
+    "enc-null-prompt": [
+      "stderr"
+    ],
     "enc-out-folder": [
       "stderr"
     ],
@@ -1802,6 +1808,9 @@
       "stderr"
     ],
     "genpkey-cipher-unknown": [
+      "stderr"
+    ],
+    "genpkey-cipher-wrap-ec": [
       "stderr"
     ],
     "genpkey-dh-cipher-unknown": [
@@ -3562,10 +3571,19 @@
     "pkcs8-v2-aes-128-ctr": [
       "stderr"
     ],
+    "pkcs8-v2-aes-128-wrap-p256": [
+      "stderr"
+    ],
+    "pkcs8-v2-camellia-128-cfb8": [
+      "stderr"
+    ],
     "pkcs8-v2-chacha20": [
       "stderr"
     ],
     "pkcs8-v2-des-ede-cbc": [
+      "stderr"
+    ],
+    "pkcs8-v2-des-ede3-ofb": [
       "stderr"
     ],
     "pkey-3p-768-check": [
@@ -3628,6 +3646,9 @@
     "pkey-cipher-unknown": [
       "stderr"
     ],
+    "pkey-cipher-wrap-p256": [
+      "stderr"
+    ],
     "pkey-der-as-pem": [
       "stderr"
     ],
@@ -3653,6 +3674,12 @@
       "stderr"
     ],
     "pkey-ml-dsa-prefer-priv": [
+      "stderr"
+    ],
+    "pkey-p8-kw-wrong-pass": [
+      "stderr"
+    ],
+    "pkey-p8-ofb-wrong-pass": [
       "stderr"
     ],
     "pkey-passin-after-unknown-option": [
@@ -14648,7 +14675,40 @@
     "asn1parse-genstr-oid-root-2-past-u128",
     "asn1parse-genstr-oid-arc-79-digits",
     "pkey-p8-ecb-noparams",
+    "pkey-p8-cfb8",
+    "pkey-p8-ctr-text",
+    "pkcs8-p8-ofb",
+    "pkey-p8-kw-pubout",
+    "ec-p8-kwp",
+    "pkcs8-p8-kwp-der",
+    "pkey-p8-kw-wrong-pass",
+    "pkey-p8-ofb-wrong-pass",
+    "asn1parse-p8-kw",
+    "pkcs8-v2-aes-128-wrap-p256",
+    "pkcs8-v2-camellia-128-cfb8",
+    "pkcs8-v2-des-ede3-ofb",
+    "pkey-cipher-ofb",
+    "pkey-cipher-wrap",
+    "pkey-cipher-wrap-p256",
+    "rsa-cipher-ofb-noout",
+    "genpkey-cipher-wrap-ec",
     "enc-kw-base64-8184",
+    "enc-tier3-null",
+    "enc-null-k-a",
+    "enc-null-k-empty-d",
+    "enc-null-k-not-hex",
+    "enc-null-upper",
+    "enc-null-d-a",
+    "enc-null-p-nosalt",
+    "enc-null-p-nosalt-8375",
+    "enc-null-nopad-v",
+    "enc-null-pbkdf2-s-p",
+    "enc-null-pbkdf2-d-p",
+    "enc-null-pbkdf2-nosalt-a",
+    "enc-null-legacy-s",
+    "enc-null-legacy-nosalt-p",
+    "enc-null-prompt",
+    "enc-null-iv-prompt-d",
     "enc-kw-base64-8184-bufsize-8191",
     "enc-kw-base64-8184-bufsize-8100",
     "enc-kw-base64-8184-bufsize-7537",

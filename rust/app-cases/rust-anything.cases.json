@@ -809,6 +809,10 @@
       "digest": "83e2ce2f3f86563b67b06173b29e087a97f8360f6b0b7a671f67c538d12a6540",
       "wild": []
     },
+    "asn1parse-p8-kw": {
+      "digest": "df6352383b997d6c53dd341cfa87c9bf130bd420764bbaaa8ffe0577eeb5148b",
+      "wild": []
+    },
     "asn1parse-pem-bare-base64": {
       "digest": "e5e78b11fbeef21e391f684930ca8ee92e3787f5b2c424b204e2d82aa9a60acc",
       "wild": []
@@ -6557,6 +6561,10 @@
       "digest": "a5ef3811cb99fb66bf608a442450e31fff9dc1d557c3cb41dff15959d53fff0f",
       "wild": []
     },
+    "ec-p8-kwp": {
+      "digest": "4639dcbffa84913284ff47ada6daac92ff7b1bf5c5273671229b05351db610e7",
+      "wild": []
+    },
     "ec-p8-md5des": {
       "digest": "2044044dddf1f737d000c8ea2d57e3992c22f0738b37c24e858a4872fd125a3d",
       "wild": []
@@ -10529,6 +10537,66 @@
       "digest": "43ada91b0a3def09ca0bdd58aa1a62c46a93365a6b2ee4c0863f34b90dc51d89",
       "wild": []
     },
+    "enc-null-d-a": {
+      "digest": "f0a29df08d1602302a66dcce88e5460aa54da43fb0e518dee80f9c257302057c",
+      "wild": []
+    },
+    "enc-null-iv-prompt-d": {
+      "digest": "00f197c33aab5a8fb7388228947a2020edccc91436b58a5a444cbc5a39d609dd",
+      "wild": []
+    },
+    "enc-null-k-a": {
+      "digest": "b6a0e20df210f2ff4c4554085bbb215618b4ca139b4acb2c44328d8897350c62",
+      "wild": []
+    },
+    "enc-null-k-empty-d": {
+      "digest": "71db61742d8656b4f24daaed6697b4e79d8ad9d6e676373d0068842afb15dc82",
+      "wild": []
+    },
+    "enc-null-k-not-hex": {
+      "digest": "932528aa19c30878dc97351bd36eb466063741430481dedbd59b8d070108254e",
+      "wild": []
+    },
+    "enc-null-legacy-nosalt-p": {
+      "digest": "ff989fecf7c7fe0f95c118e6e21b349c34456b8d52f9b1ed717cda97ba0d8f37",
+      "wild": []
+    },
+    "enc-null-legacy-s": {
+      "digest": "91a1b6c0914e44a3ffe3a72b3fa685273a44d68baf3885b557ffcd5f2ece9f66",
+      "wild": []
+    },
+    "enc-null-nopad-v": {
+      "digest": "e74347b2109c83df49b2e3463b239826fb2ee99f5e1a9b017a1c1103b7d773b6",
+      "wild": []
+    },
+    "enc-null-p-nosalt": {
+      "digest": "0507fcd75455af641f356b48c76b430faa474e401e2c6e19ec5b7ce7d74b9521",
+      "wild": []
+    },
+    "enc-null-p-nosalt-8375": {
+      "digest": "5bb4935e4d3b24f58ca552b0c04132876718c8d85f337f3835fd339b8458a889",
+      "wild": []
+    },
+    "enc-null-pbkdf2-d-p": {
+      "digest": "1fffc5d87d9d4a8dd664e66281916e475e514fc37280a5cd44adef959b018ff9",
+      "wild": []
+    },
+    "enc-null-pbkdf2-nosalt-a": {
+      "digest": "2214bf89e6062c3bad9ecabf9164bf9d787cb1ebd797f73544deb01d3df533f4",
+      "wild": []
+    },
+    "enc-null-pbkdf2-s-p": {
+      "digest": "1fe988129b756eda44524f49026635e8ca53e87e66d914674c1293fbc10d97d8",
+      "wild": []
+    },
+    "enc-null-prompt": {
+      "digest": "e39b99c7d5843fec904022e771e41428c702e0ade5105a6c4b3806d0d7052fb2",
+      "wild": []
+    },
+    "enc-null-upper": {
+      "digest": "dfc5b90a59e30575f4a9779e4b1945989ece9d173a8401b9172645e5543dd2d2",
+      "wild": []
+    },
     "enc-oid-aes-128-cbc": {
       "digest": "004b8a8df7948245c83ad4e10e4e0c2ebfe04171c64e1b5b3d103016c0f7027c",
       "wild": []
@@ -10905,6 +10973,10 @@
       "digest": "d2697e1ce7d8cc2645a86bc3a827f462edbc8f735fd0ddbbffb225015db39239",
       "wild": []
     },
+    "enc-tier3-null": {
+      "digest": "84599e014909aa59b6d83bf379f0c484a1f2d12e4941841afb90617cc259f3bd",
+      "wild": []
+    },
     "enc-two-ciphers": {
       "digest": "45f0b43eb62a16c559d1a2808b9bb8f7994f836812954c923f4ff18d6563b68a",
       "wild": []
@@ -11143,6 +11215,10 @@
     },
     "genpkey-cipher-unknown": {
       "digest": "247d893c89ccba1ec85d65494efa4b2875643e599b551ea151cd554192459541",
+      "wild": []
+    },
+    "genpkey-cipher-wrap-ec": {
+      "digest": "801dfcbd086af7e0b5c87c2bfe690bf95d3c2065bc269ea231a610ef91b66bcb",
       "wild": []
     },
     "genpkey-dh-by-oid": {
@@ -18853,8 +18929,16 @@
       "digest": "0fb3cfb80460446d45cbf3077057ddb34e80b26a30f20e59d3ff0904b7f5d0bd",
       "wild": []
     },
+    "pkcs8-p8-kwp-der": {
+      "digest": "a7ff40d66ad93348f6430b127a67448243a035832f8b352d1a4c43437e51b51d",
+      "wild": []
+    },
     "pkcs8-p8-md5des": {
       "digest": "06b8c34c99475054c139c5b3257c90ce96432b396597d273d4cd8847b48ae79a",
+      "wild": []
+    },
+    "pkcs8-p8-ofb": {
+      "digest": "c531ab255e90a651f5a21a83f0131729c0c9faf45ef0e3c5b5419a845c68102a",
       "wild": []
     },
     "pkcs8-p8-scrypt": {
@@ -19077,12 +19161,20 @@
       "digest": "785cf611c7da0a55751acb49a7af3418f7c2fcda19a197d8790f9df540039886",
       "wild": []
     },
+    "pkcs8-v2-aes-128-wrap-p256": {
+      "digest": "2cdefb95c109dae01edc233cceb3c5d3ce5cd5ccb1c0673ee2d99c0617e15381",
+      "wild": []
+    },
     "pkcs8-v2-aes-128-xts": {
       "digest": "a99dfa30d2b049f967a5245a7644e649fd6604823c62aad7139ea600fa6f88c2",
       "wild": []
     },
     "pkcs8-v2-bogus": {
       "digest": "0245f87f55dbd73462cd38f98ffc7fdb32aa873a7d6e950664a354dde09c596d",
+      "wild": []
+    },
+    "pkcs8-v2-camellia-128-cfb8": {
+      "digest": "a457e8281d4adf914084cb7e066c9c5dff7ae79b270926b629bbca51eebfd36f",
       "wild": []
     },
     "pkcs8-v2-chacha20": {
@@ -19095,6 +19187,10 @@
     },
     "pkcs8-v2-des-ede-cbc": {
       "digest": "1b5a68eef2bdca6832fa00451ac558e46924593d2d60029212e0cb803a487f08",
+      "wild": []
+    },
+    "pkcs8-v2-des-ede3-ofb": {
+      "digest": "0d9f49f3ddd881f4c50a3237e53cb3270a0a748e5f940d8bc53f2fe5e139f437",
       "wild": []
     },
     "pkcs8-v2-rc2-cbc": {
@@ -19249,6 +19345,10 @@
       "digest": "84571c2e0582bdc844627f8b932356539843bb9b69ad23ead8576a55b21c7d69",
       "wild": []
     },
+    "pkey-cipher-ofb": {
+      "digest": "1a5c3bcbcd0c90d59133c9a6dde650d78dd5de5059eb76c90d47dbf65ade11e9",
+      "wild": []
+    },
     "pkey-cipher-passout-env-missing": {
       "digest": "dc717cd2c21dd4e1e594f892d701b45b95f79ce2a38feb1734240099a092f3d3",
       "wild": []
@@ -19315,6 +19415,14 @@
     },
     "pkey-cipher-unknown": {
       "digest": "e8809aba471d46942ecf3435d821caddeb0cc678de277b6b4c7d5e7b17310974",
+      "wild": []
+    },
+    "pkey-cipher-wrap": {
+      "digest": "b14590f260bdf106ce312f3ee2b6876b131226d64fe237d27ab79778b657fe40",
+      "wild": []
+    },
+    "pkey-cipher-wrap-p256": {
+      "digest": "585e1638c1b131607ba68e44994fad585bb1ac1107b7166d5cd675cf0b3f86e1",
       "wild": []
     },
     "pkey-cipher-xts": {
@@ -19993,8 +20101,28 @@
       "digest": "45ef67ef14c8d97ce8d7df4c4cf2015b8068f695e9da356d0e24594b17b857a8",
       "wild": []
     },
+    "pkey-p8-cfb8": {
+      "digest": "f8bcf5af7e014d5e82a1e65a9c547aaf6dd0c53eb59e3986cea3385f750a050a",
+      "wild": []
+    },
+    "pkey-p8-ctr-text": {
+      "digest": "ebb08fff927bc8b40eb0af400c11338d094e7825224d96415dd544bde117b1a3",
+      "wild": []
+    },
     "pkey-p8-ecb-noparams": {
       "digest": "4f2efc9a95dbeab2a070ace0aa512e9788224fbf5a21dae9b23350fe14308238",
+      "wild": []
+    },
+    "pkey-p8-kw-pubout": {
+      "digest": "abe0ec5be90e4e16e1b3c894d352c806ceab1442dd0e661c419e67bfef21a4ef",
+      "wild": []
+    },
+    "pkey-p8-kw-wrong-pass": {
+      "digest": "7bee9f2701ffc7b833dd2ad2951f6f93d6f58a22d4cf30e4aa38ed7bb7ebb8b4",
+      "wild": []
+    },
+    "pkey-p8-ofb-wrong-pass": {
+      "digest": "13b652162c7308189c096700e268baacec6dff82ca8a95430ad88e34fd6871c4",
       "wild": []
     },
     "pkey-p8-scrypt": {
@@ -26847,6 +26975,10 @@
     },
     "rsa-cipher-msblob": {
       "digest": "dac3fd193d7dafb3988346fe6fd57c3a34881fdf1910a083895d68d65853acb4",
+      "wild": []
+    },
+    "rsa-cipher-ofb-noout": {
+      "digest": "89df5f5b59ab318c210c3589434a2a4638e2fa0ed7e5bf679949bbdc6802e0e8",
       "wild": []
     },
     "rsa-cipher-pubout": {
