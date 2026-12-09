@@ -4,7 +4,7 @@ oxi-ssl is finished when it is a stable, up-to-date, memory-safe, performant por
 
 ## Definition of done
 
-The project is finished when every check below passes on `main`. On 2026-12-08 `main` is still the scaffold commit 06ddf891, so no check passes there yet. The State column says where each check stands on `pqc-slice` at 7ff8d14e. The CI figures come from run 48184785264, at 6c7dd638, the latest run to finish.
+The project is finished when every check below passes on `main`. On 2026-12-08 `main` is still the scaffold commit 06ddf891, so no check passes there yet. The State column says where each check stands on `pqc-slice` at 8044ac16. The CI figures come from run 48184785264, at 6c7dd638, the latest run to finish.
 
 | Requirement | Check | State |
 |---|---|---|
