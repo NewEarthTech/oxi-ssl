@@ -5,6 +5,11 @@
 //! The value an element holds may be at or above p until `write_bytes`
 //! reduces it. A [`Loose`] sum or difference skips the carry when the next
 //! operation is a product, which accepts limbs up to 2^54.
+//!
+//! The operations the X25519 ladder runs in its loop are `#[inline]`, so
+//! they inline into it the same way whichever codegen units the ladder and
+//! this module land in. Left to LLVM, that placement moved the ladder's
+//! instruction count by up to 5% (docs/PERFORMANCE.md, the X25519 row).
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -108,16 +113,19 @@ impl Fe {
         Self(mul_limbs(&self.0, rhs.limbs()))
     }
 
+    #[inline]
     pub(crate) fn square(&self) -> Self {
         Self(square_limbs(&self.0))
     }
 
     /// self + rhs without the carry, for one multiplication or squaring.
+    #[inline]
     pub(crate) fn add_loose(&self, rhs: &Self) -> Loose {
         Loose(core::array::from_fn(|i| self.0[i] + rhs.0[i]))
     }
 
     /// self - rhs without the carry, for one multiplication or squaring.
+    #[inline]
     pub(crate) fn sub_loose(&self, rhs: &Self) -> Loose {
         Loose(core::array::from_fn(|i| self.0[i] + FOUR_P[i] - rhs.0[i]))
     }
@@ -180,6 +188,7 @@ impl Fe {
     }
 
     /// Swaps `a` and `b` when `choice` is set, in constant time.
+    #[inline]
     pub(crate) fn conditional_swap(a: &mut Self, b: &mut Self, choice: Choice) {
         for (x, y) in a.0.iter_mut().zip(&mut b.0) {
             u64::conditional_swap(x, y, choice);
@@ -209,11 +218,13 @@ impl Loose {
         Fe(mul_limbs(&self.0, rhs.limbs()))
     }
 
+    #[inline]
     pub(crate) fn square(&self) -> Fe {
         Fe(square_limbs(&self.0))
     }
 
     /// The product with a small constant.
+    #[inline]
     pub(crate) fn mul_small(&self, k: u32) -> Fe {
         Fe(carry_wide(self.0.map(|limb| m(limb, u64::from(k)))))
     }
@@ -321,17 +332,21 @@ fn m(a: u64, b: u64) -> u128 {
 }
 
 /// Carries 128-bit limb sums below 2^115 into limbs below 2^52. Every
-/// carry is below 2^64, so it moves as a 64-bit value; only 19 times the
-/// carry out of the top limb, below 2^69, needs 128 bits, and adding it to
-/// the low limb carries less than 2^19 into the next.
+/// carry is below 2^64, so it moves as a 64-bit value, put together from
+/// the two 64-bit halves of its sum: written as `(sum >> 51) as u64`, the
+/// carry stays 128 bits wide in the code LLVM emits wherever inlining lets
+/// it prove the sum small, which made the X25519 ladder 5% slower. Only 19
+/// times the carry out of the top limb, below 2^69, needs 128 bits, and
+/// adding it to the low limb carries less than 2^19 into the next.
 #[inline(always)]
 fn carry_wide(c: [u128; 5]) -> [u64; 5] {
     let mut out = [0u64; 5];
     let mut carry = 0u64;
     for (limb, column) in out.iter_mut().zip(c) {
-        let sum = column + u128::from(carry);
-        *limb = sum as u64 & MASK;
-        carry = (sum >> 51) as u64;
+        let (low, overflow) = (column as u64).overflowing_add(carry);
+        let high = (column >> 64) as u64 + u64::from(overflow);
+        *limb = low & MASK;
+        carry = (low >> 51) | (high << 13);
     }
     let low = u128::from(out[0]) + u128::from(carry) * 19;
     out[0] = low as u64 & MASK;

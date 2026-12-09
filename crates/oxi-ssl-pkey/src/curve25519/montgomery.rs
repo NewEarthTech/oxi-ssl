@@ -67,17 +67,20 @@ fn ladder(scalar: &[u8; 32], u: &[u8; 32], out: &mut [u8; 32]) {
     };
     clamp(&mut s.k);
 
-    let mut swap = Choice::from(0);
+    // One `Choice` per step, made from the XOR of two bits: each `Choice`
+    // costs a call to `subtle`'s optimization barrier.
+    let mut swap = 0u8;
     for t in (0..255).rev() {
-        let bit = Choice::from((s.k[t / 8] >> (t % 8)) & 1);
-        swap ^= bit;
-        Fe::conditional_swap(&mut s.x2, &mut s.x3, swap);
-        Fe::conditional_swap(&mut s.z2, &mut s.z3, swap);
+        let bit = (s.k[t / 8] >> (t % 8)) & 1;
+        let choice = Choice::from(swap ^ bit);
+        Fe::conditional_swap(&mut s.x2, &mut s.x3, choice);
+        Fe::conditional_swap(&mut s.z2, &mut s.z3, choice);
         swap = bit;
         s.step();
     }
-    Fe::conditional_swap(&mut s.x2, &mut s.x3, swap);
-    Fe::conditional_swap(&mut s.z2, &mut s.z3, swap);
+    let choice = Choice::from(swap);
+    Fe::conditional_swap(&mut s.x2, &mut s.x3, choice);
+    Fe::conditional_swap(&mut s.z2, &mut s.z3, choice);
 
     s.z2 = s.z2.invert();
     s.x2 = s.x2.mul(&s.z2);
