@@ -7,9 +7,8 @@
 //! lines the printer lays out itself. An extension that is not known, or
 //! that does not decode, prints its extnValue octets as text, each octet
 //! outside space to tilde but a newline or carriage return as a dot
-//! (docs/research/cli-x509.md, "The text form").
-
-mod parse;
+//! (docs/research/cli-x509.md, "The text form"). Under `-certopt
+//! ext_parse` it prints the lines `asn1parse -i -dump` prints instead.
 
 use oxi_ssl::asn1::{Class, DateTime, Element, ObjectIdentifier, Reader, Tag};
 use oxi_ssl::pkcs::PublicKey;
@@ -1053,7 +1052,7 @@ fn unknown_value(out: &mut Vec<u8>, value: &[u8], width: usize, unknown: Unknown
         }
         Unknown::Dump => hex_dump(out, value, width),
         Unknown::Parse => {
-            if !parse::parse(out, value) {
+            if !crate::commands::indented_dump(value, out) {
                 unknown_value(out, value, width, Unknown::Text);
             }
         }

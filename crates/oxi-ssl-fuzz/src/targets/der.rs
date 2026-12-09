@@ -58,7 +58,12 @@ fn copy_elements(reader: &mut Reader<'_>, writer: &mut Writer) -> Result<(), oxi
             Tag::NULL => writer.write(&reader.read::<Null>()?),
             Tag::OBJECT_IDENTIFIER => {
                 let oid: ObjectIdentifier = reader.read()?;
-                let _ = oid.to_string();
+                let again = oid.to_string().parse::<ObjectIdentifier>();
+                assert_eq!(
+                    again.as_ref(),
+                    Ok(&oid),
+                    "an identifier prints as text that reads otherwise"
+                );
                 writer.write(&oid);
             }
             Tag::UTF8_STRING => writer.write(&reader.read::<Utf8String>()?),

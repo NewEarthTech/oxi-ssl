@@ -40,6 +40,7 @@ mod verify;
 mod version;
 mod x509;
 
+pub(crate) use self::asn1parse::indented_dump;
 pub use self::asn1parse::print_with_oids;
 pub use self::rehash::read_entry;
 

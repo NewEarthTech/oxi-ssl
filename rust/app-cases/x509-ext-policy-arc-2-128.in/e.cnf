@@ -1,0 +1,7 @@
+[e]
+certificatePolicies=2.25.340282366920938463463374607431768211456,@pol
+[pol]
+policyIdentifier=2.340282366920938463463374607431768211456
+userNotice.1=@n
+[n]
+explicitText=x

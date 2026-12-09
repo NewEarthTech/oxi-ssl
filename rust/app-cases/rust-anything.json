@@ -5546,6 +5546,9 @@
     "verify-xp-issuer-wrong-key": [
       "stderr"
     ],
+    "x509-certopt-ext-parse-dumps": [
+      "stderr"
+    ],
     "x509-certopt-ext-parse-errors": [
       "stderr"
     ],
@@ -14579,6 +14582,22 @@
     "genpkey-genparam-dhx-dh-paramgen-subprime-len-18446744073709551615",
     "genpkey-genparam-dh-pbits-2147483648",
     "genpkey-genparam-dh-pbits-18446744073709551615",
-    "genpkey-genparam-dh-dh-paramgen-prime-len-4294967296"
+    "genpkey-genparam-dh-dh-paramgen-prime-len-4294967296",
+    "asn1parse-oid-empty-arc",
+    "asn1parse-oid-arc-2-128",
+    "asn1parse-oid-two-empty-arcs",
+    "x509-certopt-ext-parse-dumps",
+    "x509-ext-number-arc-2-128-text",
+    "x509-ext-number-arc-2-128-der",
+    "x509-ext-eku-arc-2-128",
+    "x509-ext-policy-arc-2-128",
+    "x509-ext-by-number",
+    "x509-ext-by-long-name",
+    "x509-ext-names-and-numbers",
+    "x509-text-reads-arc-2-128",
+    "x509-text-reads-arc-2-128-ext-parse",
+    "asn1parse-genstr-oid-arc-2-128",
+    "asn1parse-genstr-oid-root-2-past-u128",
+    "asn1parse-genstr-oid-arc-79-digits"
   ]
 }

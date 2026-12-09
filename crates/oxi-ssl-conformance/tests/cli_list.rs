@@ -10,10 +10,10 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
 
-use oxi_ssl_conformance::oracles;
+use oxi_ssl_conformance::{BUILD_DEADLINE, CommandDeadline, oracles};
 
 fn oxi_ssl() -> &'static Path {
     static BINARY: OnceLock<PathBuf> = OnceLock::new();
@@ -33,7 +33,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
@@ -59,8 +59,7 @@ fn list(binary: &Path, args: &[&str]) -> String {
         .arg("list")
         .args(args)
         .env("OPENSSL_CONF", no_config())
-        .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
     assert!(
         output.status.success(),
