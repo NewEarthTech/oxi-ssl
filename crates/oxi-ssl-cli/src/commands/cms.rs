@@ -2001,7 +2001,7 @@ fn read_message(
     request: &Request<'_>,
     io: &mut Io<'_>,
 ) -> Result<(ContentInfo, Option<Vec<u8>>), Stop> {
-    let raw = load::read_input(request.input, io)?;
+    let raw = load::read_message_input(request.input, io)?;
     let flavor = request.flavor;
     let fail = |io: &mut Io<'_>, why: &str| {
         match flavor {
@@ -2012,6 +2012,11 @@ fn read_message(
             reason(io, "asn1 encoding", why, "");
         }
         Stop(2)
+    };
+    // A stream too long to read is a message that does not read, as
+    // /dev/zero is to the oracle.
+    let Some(raw) = raw else {
+        return Err(fail(io, ""));
     };
     // The text goes once it is decoded, before the message is parsed.
     let (bytes, content) = match request.inform {

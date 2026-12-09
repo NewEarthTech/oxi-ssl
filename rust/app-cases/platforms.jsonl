@@ -247,6 +247,14 @@
 {"name": "genpkey-rsa-pss-primes-3", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "req-newkey-rsa-primes-3", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "req-newkey-rsa-primes-4-1024", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-paramfile-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "genpkey-paramfile-dev-urandom", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "pkeyutl-sigfile-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "pkeyutl-sigfile-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "cms-verify-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "cms-verify-der-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "cms-cmsout-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "smime-verify-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
 {"name": "verify-cafile-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
 {"name": "verify-castore-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
 {"name": "verify-ssl-cert-file-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}

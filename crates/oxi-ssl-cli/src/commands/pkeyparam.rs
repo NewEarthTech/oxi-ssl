@@ -87,7 +87,7 @@ pub(super) enum Parameters {
 
 /// The PEM labels of the parameters `pkeyparam` reads, with the algorithm
 /// whose parameters each holds.
-const LABELS: [(&str, KeyAlgorithm); 2] = [
+pub(super) const LABELS: [(&str, KeyAlgorithm); 2] = [
     ("DH PARAMETERS", KeyAlgorithm::Dh),
     ("X9.42 DH PARAMETERS", KeyAlgorithm::Dhx),
 ];

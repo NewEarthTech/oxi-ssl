@@ -177,9 +177,24 @@ pub fn sigalg_name(code: u16) -> Option<&'static str> {
         })
 }
 
+/// The groups of TLS 1.2 the oracle names and the library does not have
+/// (RFC 7027 §2).
+const OTHER_GROUPS: [(u16, &str); 3] = [
+    (26, "brainpoolP256r1"),
+    (27, "brainpoolP384r1"),
+    (28, "brainpoolP512r1"),
+];
+
 /// A group's name as the oracle prints it, if it has one.
 pub fn group_name(code: u16) -> Option<&'static str> {
-    NamedGroup::from_code(code).map(NamedGroup::name)
+    NamedGroup::from_code(code)
+        .map(NamedGroup::name)
+        .or_else(|| {
+            OTHER_GROUPS
+                .iter()
+                .find(|(known, _)| *known == code)
+                .map(|(_, name)| *name)
+        })
 }
 
 /// A client's list as the oracle prints it, joined with `:`: each code
@@ -247,6 +262,14 @@ mod tests {
         body.extend([1, 0]);
         body.extend([0, 8, 0, 10, 0, 4, 0, 2, 0, 0x1d]);
         body
+    }
+
+    #[test]
+    fn groups_print_by_name_or_number_as_the_oracle_prints_them() {
+        assert_eq!(
+            super::listed(&[23, 26, 28, 0x0a0a], super::Listed::Groups),
+            "secp256r1:brainpoolP256r1:brainpoolP512r1:NID 16779786"
+        );
     }
 
     #[test]

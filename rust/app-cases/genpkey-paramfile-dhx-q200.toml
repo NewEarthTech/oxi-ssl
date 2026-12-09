@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["genpkey", "-paramfile", "params.pem", "-out", "key.pem"]
+status.code = 1
+fs.sandbox = true
+fs.base = "genpkey-paramfile-dhx-q200.in"

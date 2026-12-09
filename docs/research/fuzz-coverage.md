@@ -170,6 +170,8 @@ Every target's latest CPU hour, through `scripts/fuzz.sh <target> 3600`, with th
 | `tls-server` | 8bcebce7 | 3,600 | 4,253 | 2,431,519 | 9 to 304 | 2,561 to 4,111 of 34,913 | 0 |
 | `tls-records` | f8bfbe03 | 3,600 | 6,463 | 45,585,532 | 30 to 75 | 417 to 478 of 20,160 | 0 |
 
+`verifyrecover` and `dh-keygen` came with the pkeyutl and genpkey fix round, for `-verifyrecover`'s readers of a recovered block and for keys made on read DH parameters, and have run 600 CPU seconds each at 402148b7, not yet their hour: `verifyrecover` 56,086 executions in 655 s of wall time, its corpus 10 to 16 and 1,544 to 1,561 of 51,043 counters, every input signed with the RSA private operation; `dh-keygen` 143,540 executions in 612 s, its corpus 58 to 151 and 2,239 to 2,472 counters. Neither found a crash, a hang, or a mismatch.
+
 Loop 3 was still running `tls-client` and `tls-records` at 8bcebce7 when this was written. The `tls-client` hour above, at e1979513, is the one with the HelloRetryRequest seeds, so it stands for that target either way.
 
 The hours ran at five commits, and the parsers changed between them: loop 1's targets ran at f8bfbe03, and `certificate` has gained eleven extension views since. The roadmap's claim holds for a release only when every target runs its hour at that release's commit, in one loop.

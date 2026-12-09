@@ -16,11 +16,11 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use oxi_ssl_conformance::{CommandDeadline, Oracle, oracles};
+use oxi_ssl_conformance::{ChildDeadline, CommandDeadline, Oracle, oracles, send_input};
 
 /// The `oxi-ssl` binary, built on first use.
 fn oxi_ssl() -> &'static Path {
@@ -367,5 +367,54 @@ fn paramfile_keys_keep_the_files_parameters() {
             texts.push(parameters.unwrap_or_else(|| panic!("no parameters in {text}")));
         }
         assert_eq!(texts[0], texts[1]);
+    }
+}
+
+/// A `-pkeyopt_passin` prompt takes an answer of 4,095 bytes from stdin,
+/// all of them, and refuses one of 4,096, in oxi-ssl and each oracle alike.
+#[test]
+fn a_prompt_takes_4095_bytes_with_each_oracle() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP a_prompt_takes_4095_bytes_with_each_oracle: no oracle installed");
+        return;
+    }
+    let run = |binary: &Path, answer: usize| {
+        let mut child = Command::new(binary)
+            .env("OPENSSL_CONF", "/dev/null")
+            .args([
+                "pkeyutl",
+                "-kdf",
+                "HKDF",
+                "-kdflen",
+                "8",
+                "-pkeyopt",
+                "md:SHA256",
+                "-pkeyopt_passin",
+                "key",
+                "-hexdump",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
+        send_input(&mut child, format!("{}\n", "a".repeat(answer)).as_bytes());
+        let output = child
+            .wait_with_output_in_time()
+            .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
+        (output.status.success(), output.stdout)
+    };
+    for answer in [4095, 4096] {
+        let ours = run(oxi_ssl(), answer);
+        assert_eq!(ours.0, answer == 4095, "oxi-ssl, {answer} bytes");
+        for oracle in &oracles {
+            assert_eq!(
+                run(&oracle.path, answer),
+                ours,
+                "{}, {answer} bytes",
+                oracle.version
+            );
+        }
     }
 }

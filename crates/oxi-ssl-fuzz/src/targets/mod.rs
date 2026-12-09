@@ -21,6 +21,7 @@ mod ocsp_responder;
 mod pem;
 mod pkcs12;
 mod plain;
+mod recover;
 mod request;
 mod revocation;
 mod saved_session;
@@ -517,6 +518,35 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 30_000,
         run: dh::run,
+    },
+    Target {
+        name: "dh-keygen",
+        about: "a key made on DhParameters read from DER and PEM, as genpkey -paramfile makes one, written and read back with its public key",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-fuzz/corpus/dh-params/*",
+            "crates/oxi-ssl-fuzz/corpus/dh-keygen/*",
+        ],
+        generate: dh::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 14,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 30_000,
+        run: dh::keygen,
+    },
+    Target {
+        name: "verifyrecover",
+        about: "pkeyutl -verifyrecover's readers of a recovered RSA block, PKCS#1 v1.5 with and without a DigestInfo, X9.31, and none, over blocks the target signs with the corpus's RSA key",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/verifyrecover/*"],
+        generate: recover::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 512,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: recover::run,
     },
     Target {
         name: "session-file",

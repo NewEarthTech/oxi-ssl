@@ -289,6 +289,24 @@ pub fn read_file_capped(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     read_capped(file, size)
 }
 
+/// The whole of a regular file, which the oracle maps into memory rather
+/// than reads: its length bounds the read, where [`MAX_INPUT`] bounds a
+/// stream's. Anything else, a pipe or a device such as `/dev/zero`, which
+/// may never end, is refused.
+///
+/// # Errors
+///
+/// [`ErrorKind::InvalidInput`] for a file that is not a regular file, and
+/// otherwise the first read error other than an interruption.
+pub fn read_mapped(mut file: std::fs::File) -> std::io::Result<Vec<u8>> {
+    if !file.metadata()?.is_file() {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// The file at `path` as [`read_file_capped`] reads it, except that a
 /// folder and a file past [`MAX_INPUT`] read as empty: neither holds what a
 /// command looks for, as the oracle finds nothing in a folder or in a long

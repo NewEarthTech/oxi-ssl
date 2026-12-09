@@ -14,14 +14,18 @@
 //! its own head included.
 //!
 //! Every name stays inside the folder. The checks above refuse a name that
-//! climbs out of it, and a name that reaches a file outside it through a
-//! symbolic link, which both oracles follow and serve, is answered as a
-//! file that does not open: the file is opened first, and is served only
-//! when its real path lies under the folder's and, where the system tells,
-//! it is the same file the path names.
+//! climbs out of it, and before any call to the file system a name that
+//! is not plain parts and `.` on this system (a Windows drive, UNC or
+//! verbatim prefix, which would replace the folder when joined to it) is
+//! answered as a file that does not open. So is a name whose real path,
+//! every link resolved, lies outside the folder, which both oracles follow
+//! and serve, and one that is not a regular file there, such as a FIFO,
+//! whose open blocks both oracles for good. The file is opened only then,
+//! without blocking, and served only when, where the system tells, it is
+//! the file that real path named.
 
-use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::fs::{File, Metadata};
+use std::path::{Component, Path, PathBuf};
 
 use super::plain::c_str;
 
@@ -121,17 +125,29 @@ pub fn answer(mode: Mode, root: &Root, line: &[u8], binary: bool) -> Answer {
             .concat(),
         )
     };
-    if name.is_empty() {
+    let relative = crate::opts::path(name);
+    if name.is_empty() || !plain(&relative) {
         return opening();
     }
-    let path = root.folder.join(crate::opts::path(name));
-    if std::fs::metadata(&path).is_ok_and(|meta| meta.is_dir()) {
-        return Answer::Refused(quoted(name, b"is a directory"));
-    }
-    let Ok(file) = File::open(&path) else {
+    let Ok(real) = std::fs::canonicalize(root.folder.join(&relative)) else {
         return opening();
     };
-    if !inside(root, &path, &file) {
+    if !real.starts_with(&root.real) {
+        return opening();
+    }
+    let Ok(meta) = std::fs::metadata(&real) else {
+        return opening();
+    };
+    if meta.is_dir() {
+        return Answer::Refused(quoted(name, b"is a directory"));
+    }
+    if !meta.is_file() {
+        return opening();
+    }
+    let Ok(file) = open(&real) else {
+        return opening();
+    };
+    if !same_file(&meta, &file) {
         return opening();
     }
     let head = match mode {
@@ -159,28 +175,62 @@ fn html(name: &[u8]) -> bool {
     matches!(name.get(dot + 1..), Some(b"html" | b"htm" | b"php"))
 }
 
-/// Whether the file opened at `path` lies under `root`: its real path,
-/// every link resolved, does, and where the system tells, the file opened
-/// is the one that real path names, so a link changed between the two
-/// steps is caught.
-fn inside(root: &Root, path: &Path, file: &File) -> bool {
-    let Ok(real) = std::fs::canonicalize(path) else {
-        return false;
-    };
-    real.starts_with(&root.real) && same_file(&real, file)
+/// Whether `name` is plain parts and `.` as this system reads a path: no
+/// prefix, root or `..`, so joined to the folder it stays under it.
+fn plain(name: &Path) -> bool {
+    name.components()
+        .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
 }
 
+/// The target's `O_NONBLOCK`, so that a FIFO swapped in after the checks
+/// does not block the open; none where this table does not know it.
 #[cfg(unix)]
-fn same_file(real: &Path, file: &File) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (std::fs::metadata(real), file.metadata()) {
-        (Ok(named), Ok(opened)) => named.dev() == opened.dev() && named.ino() == opened.ino(),
-        _ => false,
-    }
+const O_NONBLOCK: i32 = if cfg!(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd",
+    target_os = "dragonfly"
+)) {
+    0x4
+} else if cfg!(any(target_os = "solaris", target_os = "illumos")) {
+    0x80
+} else if cfg!(not(any(target_os = "linux", target_os = "android"))) {
+    0
+} else if cfg!(any(target_arch = "mips", target_arch = "mips64")) {
+    0x80
+} else if cfg!(any(target_arch = "sparc", target_arch = "sparc64")) {
+    0x4000
+} else {
+    0o4000
+};
+
+#[cfg(unix)]
+fn open(real: &Path) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK)
+        .open(real)
 }
 
 #[cfg(not(unix))]
-fn same_file(_real: &Path, _file: &File) -> bool {
+fn open(real: &Path) -> std::io::Result<File> {
+    File::open(real)
+}
+
+/// Whether `file` is the file `named` describes, so a link or file changed
+/// between the checks and the open is caught.
+#[cfg(unix)]
+fn same_file(named: &Metadata, file: &File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    file.metadata()
+        .is_ok_and(|opened| named.dev() == opened.dev() && named.ino() == opened.ino())
+}
+
+#[cfg(not(unix))]
+fn same_file(_named: &Metadata, _file: &File) -> bool {
     true
 }
 

@@ -569,12 +569,13 @@ fn rsa_verify(key: &RsaPublicKey, params: &RsaParams, input: &[u8], signature: &
 }
 
 /// What `signature` recovers under `key` (`-verifyrecover`): the whole
-/// block with no padding; the PKCS#1 v1.5 payload, or with a digest set
-/// its DigestInfo's digest; or the ANSI X9.31 digest. `None` when the
-/// signature does not check, as the oracle's verification would refuse it.
+/// block with no padding, a shorter signature read as the number it spells;
+/// the PKCS#1 v1.5 payload, or with a digest set its DigestInfo's digest; or
+/// the ANSI X9.31 digest. `None` when the signature does not check, as the
+/// oracle's verification would refuse it.
 fn rsa_recover(key: &RsaPublicKey, params: &RsaParams, signature: &[u8]) -> Option<Vec<u8>> {
     match params.padding {
-        Padding::None => key.verify_raw(signature).ok(),
+        Padding::None => key.verify_raw(&padded(signature, key.size())?).ok(),
         Padding::Pkcs1 => {
             let block = key.verify_raw(signature).ok()?;
             let payload = pkcs1_payload(&block)?;
@@ -608,9 +609,7 @@ fn pkcs1_payload(block: &[u8]) -> Option<&[u8]> {
 /// against that digest, which settles every other byte of the block.
 fn x931_recover(key: &RsaPublicKey, digest: Algorithm, signature: &[u8]) -> Option<Vec<u8>> {
     let k = key.size();
-    let pad = k.checked_sub(signature.len())?;
-    let padded = [&vec![0u8; pad][..], signature].concat();
-    let recovered = key.verify_raw(&padded).ok()?;
+    let recovered = key.verify_raw(&padded(signature, k)?).ok()?;
     let block = if recovered.last()? & 0x0f == 0x0c {
         recovered
     } else {
@@ -620,6 +619,13 @@ fn x931_recover(key: &RsaPublicKey, digest: Algorithm, signature: &[u8]) -> Opti
     let candidate = block.get(end.checked_sub(digest.output_len())?..end)?;
     key.verify_x931(digest, candidate, signature).ok()?;
     Some(candidate.to_vec())
+}
+
+/// `signature` left-padded with zeros to `k` bytes, the number it spells;
+/// `None` when it is longer.
+fn padded(signature: &[u8], k: usize) -> Option<Vec<u8>> {
+    let pad = k.checked_sub(signature.len())?;
+    Some([&vec![0u8; pad][..], signature].concat())
 }
 
 /// `a - b` for big-endian numbers of the same length with `a >= b`.

@@ -571,3 +571,36 @@ fn early_data_in_encrypted_extensions_without_a_resumption_is_illegal_parameter(
     );
     assert_eq!(client.receive(&flight, NOW), Err(Error::IllegalParameter));
 }
+
+#[test]
+fn the_agreed_max_fragment_length_holds_the_client_s_records_after_zero_rtt() {
+    let pair = early_pair(16_384, |c| c.max_fragment_length(512), |s| s);
+    let (mut client, mut server) = session(&pair, 530);
+    client.send_early_data(b"early").expect("sends");
+    pump(&mut client, &mut server).expect("handshake");
+    assert_eq!(server.early_data(), EarlyData::Accepted);
+    let secret = pair.client_log.secret("CLIENT_TRAFFIC_SECRET_0");
+    let mut sealer = Sealer::new(
+        TrafficSecret::from_bytes(crate::tests::DEFAULT_SUITE, &secret)
+            .expect("secret")
+            .traffic_keys()
+            .expect("keys"),
+    );
+    for (len, refused) in [(512usize, false), (513, true)] {
+        let mut sealed = Vec::new();
+        let _ = sealer
+            .seal(
+                ContentType::ApplicationData,
+                &alloc::vec![1; len],
+                0,
+                &mut sealed,
+            )
+            .expect("seals");
+        let result = server.receive(&sealed, NOW);
+        if refused {
+            assert_eq!(result, Err(Error::RecordOverflow), "{len} bytes");
+        } else {
+            assert_eq!(result, Ok(()), "{len} bytes");
+        }
+    }
+}

@@ -88,22 +88,58 @@ fn long_output(args: &[Vec<u8>]) -> bool {
     })
 }
 
+/// The longest prime `genpkey -genparam` may ask for, read as genpkey
+/// reads it: a coverage build makes the default 2,048-bit DH safe prime
+/// in more than the deadline.
+const MAX_PARAMGEN_BITS: u64 = 512;
+
+/// Whether `args` generate new DH or DHX parameters longer than
+/// [`MAX_PARAMGEN_BITS`]: `genpkey -genparam` naming no group or curve,
+/// whose last `pbits` or `dh_paramgen_prime_len` is not at most that long.
+fn costly_paramgen(args: &[Vec<u8>]) -> bool {
+    let option = |arg: &Vec<u8>| {
+        let name = arg.strip_prefix(b"-").unwrap_or(arg);
+        name.strip_prefix(b"-").unwrap_or(name).to_vec()
+    };
+    if args.first().map(Vec::as_slice) != Some(b"genpkey")
+        || !args.iter().any(|arg| option(arg) == b"genparam")
+    {
+        return false;
+    }
+    let named = args.iter().any(|arg| {
+        let lower = arg.to_ascii_lowercase();
+        [&b"group:"[..], b"curve:", b"dh_param:", b"dh_rfc5114:"]
+            .iter()
+            .any(|key| lower.windows(key.len()).any(|window| window == *key))
+    });
+    let bits = args.iter().rev().find_map(|arg| {
+        arg.strip_prefix(b"pbits:")
+            .or_else(|| arg.strip_prefix(b"dh_paramgen_prime_len:"))
+    });
+    let short = bits.is_some_and(
+        |bits| matches!(signed_magnitude(bits), Some((false, bits)) if bits <= MAX_PARAMGEN_BITS),
+    );
+    !named && !short
+}
+
 /// The longest RSA key `genpkey` may make: a coverage build makes the
 /// default 2,048-bit key within the deadline, and the longest the library
 /// makes, 16,384 bits, in minutes.
 const MAX_RSA_KEYGEN_BITS: u64 = 2048;
 
 /// Whether `args` make an RSA key longer than [`MAX_RSA_KEYGEN_BITS`]:
-/// `genpkey` whose last `rsa_keygen_bits` or `bits`, in any argument, is
-/// longer once read as genpkey reads it, keeping the low 32 bits.
+/// `genpkey` whose last `rsa_keygen_bits` or `bits`, given alone or after
+/// an option's `=`, is longer once read as genpkey reads it, keeping the
+/// low 32 bits.
 fn costly_rsa_keygen(args: &[Vec<u8>]) -> bool {
-    const KEY: &[u8] = b"bits:";
     if args.first().map(Vec::as_slice) != Some(b"genpkey") {
         return false;
     }
     let bits = args.iter().rev().find_map(|arg| {
-        let at = arg.windows(KEY.len()).rposition(|window| window == KEY)?;
-        arg.get(at + KEY.len()..)
+        let value = arg.rsplit(|&byte| byte == b'=').next()?;
+        value
+            .strip_prefix(b"rsa_keygen_bits:")
+            .or_else(|| value.strip_prefix(b"bits:"))
     });
     bits.and_then(signed_magnitude)
         .is_some_and(|(_, bits)| bits & u64::from(u32::MAX) > MAX_RSA_KEYGEN_BITS)
@@ -112,7 +148,7 @@ fn costly_rsa_keygen(args: &[Vec<u8>]) -> bool {
 /// Whether the target runs `args` as a command: a command it knows, with
 /// no argument that reaches outside the working directory, asks for an
 /// SLH-DSA s-set key, asks for more output than the deadline allows, or
-/// makes a long RSA key.
+/// generates long DH parameters, or makes a long RSA key.
 fn runs(args: &[Vec<u8>]) -> bool {
     args.first()
         .is_some_and(|command| COMMANDS.iter().any(|known| known.as_bytes() == command))
@@ -121,6 +157,7 @@ fn runs(args: &[Vec<u8>]) -> bool {
             !escapes(&text) && !slow(&text)
         })
         && !long_output(args)
+        && !costly_paramgen(args)
         && !costly_rsa_keygen(args)
 }
 
@@ -400,6 +437,29 @@ mod tests {
         assert!(!runs(&args("dgst -shake128 -xoflen 92337203")));
         assert!(!runs(&args("dgst -shake128 -xoflen=92337203")));
         assert!(runs(&args("dgst -shake128 -xoflen 64")));
+    }
+
+    #[test]
+    fn long_dh_parameter_generation_does_not_run() {
+        assert!(!runs(&args("genpkey -genparam -algorithm DH")));
+        assert!(!runs(&args(
+            "genpkey -genparam -algorithm DHX -pkeyopt pbits:2048"
+        )));
+        assert!(!runs(&args(
+            "genpkey -genparam -algorithm DH -pkeyopt pbits:512 -pkeyopt pbits:4096"
+        )));
+        assert!(runs(&args(
+            "genpkey -genparam -algorithm DH -pkeyopt pbits:512"
+        )));
+        assert!(runs(&args(
+            "genpkey -genparam -algorithm DH -pkeyopt group:ffdhe2048"
+        )));
+        assert!(runs(&args(
+            "genpkey -genparam -algorithm EC -pkeyopt group:P-256"
+        )));
+        assert!(runs(&args(
+            "genpkey -algorithm DH -pkeyopt group:ffdhe2048"
+        )));
     }
 
     #[test]

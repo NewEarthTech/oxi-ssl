@@ -20,7 +20,7 @@ use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use super::{Format, Options, Style, coreutils_name, hex_pair, strerror};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, KeySource, create_output, read_capped};
+use crate::keys::file::{Access, KeySource, create_output, read_capped, read_mapped};
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::split_pkeyopt;
 use crate::keys::table::{KeyType, Operation};
@@ -281,14 +281,6 @@ fn open_mapped(path: &[u8], io: &mut Io<'_>) -> Result<std::fs::File, u8> {
     } else {
         Err(fail(io, MAP_FAILED))
     }
-}
-
-/// The whole of a regular file, which the oracle maps into memory whole:
-/// its length bounds the read.
-fn read_mapped(mut file: std::fs::File) -> std::io::Result<Vec<u8>> {
-    let mut message = Vec::new();
-    file.read_to_end(&mut message)?;
-    Ok(message)
 }
 
 /// A signature as `dgst` prints it: raw bytes, or with `-hex` a line

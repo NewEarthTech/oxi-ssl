@@ -247,6 +247,9 @@
     "cms-cmsout-certsout-unwritable": [
       "stderr"
     ],
+    "cms-cmsout-in-dev-zero": [
+      "stderr"
+    ],
     "cms-cmsout-mime-no-boundary": [
       "stderr"
     ],
@@ -448,9 +451,6 @@
     "cms-unknown-option": [
       "stderr"
     ],
-    "cms-verify-cafile-dev-zero": [
-      "stderr"
-    ],
     "cms-verify-cafile-missing": [
       "stderr"
     ],
@@ -481,6 +481,9 @@
     "cms-verify-depth-zero": [
       "stderr"
     ],
+    "cms-verify-der-in-dev-zero": [
+      "stderr"
+    ],
     "cms-verify-ed25519-cades-missing": [
       "stderr"
     ],
@@ -506,6 +509,9 @@
       "stderr"
     ],
     "cms-verify-hostname": [
+      "stderr"
+    ],
+    "cms-verify-in-dev-zero": [
       "stderr"
     ],
     "cms-verify-nochain": [
@@ -643,9 +649,6 @@
     "cms-verify-x509-strict-no-akid-without": [
       "stderr"
     ],
-    "crl-cafile-dev-zero": [
-      "stderr"
-    ],
     "crl-gendelta-ed25519": [
       "stderr"
     ],
@@ -707,12 +710,6 @@
       "stderr"
     ],
     "crl2pkcs7-der-in-pem": [
-      "stderr"
-    ],
-    "crl2pkcs7-in-dev-zero": [
-      "stderr"
-    ],
-    "crl2pkcs7-in-folder": [
       "stderr"
     ],
     "crl2pkcs7-in-missing": [
@@ -839,12 +836,6 @@
       "stderr"
     ],
     "dgst-mac-hmac-keyenvhex-bad": [
-      "stderr"
-    ],
-    "dgst-mac-hmac-keyfile-2049": [
-      "stderr"
-    ],
-    "dgst-mac-hmac-keyfile-dev-zero": [
       "stderr"
     ],
     "dgst-mac-hmac-keyfile-missing": [
@@ -1105,16 +1096,7 @@
     "dgst-verify-missing-signature": [
       "stderr"
     ],
-    "dgst-verify-ml-dsa-signature-dev-zero": [
-      "stderr"
-    ],
     "dgst-verify-rsa-blake2b512": [
-      "stderr"
-    ],
-    "dgst-verify-signature-dev-zero": [
-      "stderr"
-    ],
-    "dgst-verify-signature-folder": [
       "stderr"
     ],
     "dgst-verify-without-signature": [
@@ -1286,9 +1268,6 @@
       "stderr"
     ],
     "dhparam-generate-511": [
-      "stderr"
-    ],
-    "dhparam-in-dev-zero": [
       "stderr"
     ],
     "dhparam-in-missing": [
@@ -1975,6 +1954,9 @@
     "genpkey-genparam-dh-bogus": [
       "stderr"
     ],
+    "genpkey-genparam-dh-dh-paramgen-prime-len-4294967296": [
+      "stderr"
+    ],
     "genpkey-genparam-dh-generator-0": [
       "stderr"
     ],
@@ -1988,6 +1970,12 @@
       "stderr"
     ],
     "genpkey-genparam-dh-pbits-10001": [
+      "stderr"
+    ],
+    "genpkey-genparam-dh-pbits-18446744073709551615": [
+      "stderr"
+    ],
+    "genpkey-genparam-dh-pbits-2147483648": [
       "stderr"
     ],
     "genpkey-genparam-dh-pbits-511": [
@@ -2050,6 +2038,9 @@
     "genpkey-genparam-dhx-bogus": [
       "stderr"
     ],
+    "genpkey-genparam-dhx-dh-paramgen-subprime-len-18446744073709551615": [
+      "stderr"
+    ],
     "genpkey-genparam-dhx-fails-digest-bogus": [
       "stderr"
     ],
@@ -2089,10 +2080,28 @@
     "genpkey-genparam-dhx-fips186-4-short-seed": [
       "stderr"
     ],
+    "genpkey-genparam-dhx-pbits-0x80000000": [
+      "stderr"
+    ],
+    "genpkey-genparam-dhx-pbits-18446744073709551615": [
+      "stderr"
+    ],
+    "genpkey-genparam-dhx-pbits-2147483648": [
+      "stderr"
+    ],
+    "genpkey-genparam-dhx-pbits-4294967296": [
+      "stderr"
+    ],
     "genpkey-genparam-dhx-pbits-511": [
       "stderr"
     ],
     "genpkey-genparam-dhx-pbits-negative": [
+      "stderr"
+    ],
+    "genpkey-genparam-dhx-qbits-2147483648": [
+      "stderr"
+    ],
+    "genpkey-genparam-dhx-qbits-4294967295": [
       "stderr"
     ],
     "genpkey-genparam-dhx-refuses-dh-paramgen-generator-5": [
@@ -2171,6 +2180,48 @@
       "stderr"
     ],
     "genpkey-paramfile-bogus": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dev-urandom": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dev-zero": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dh-p-10001": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dh-p-511": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dh-p-even": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dhx-g-outside": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dhx-g1": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dhx-gpm1": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dhx-q-big": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dhx-q-not-divide": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dhx-q200": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dhx-q226": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dhx-q255": [
+      "stderr"
+    ],
+    "genpkey-paramfile-dhx-q300": [
       "stderr"
     ],
     "genpkey-paramfile-ec-der": [
@@ -3097,9 +3148,6 @@
     "mac-unknown-name": [
       "stderr"
     ],
-    "ocsp-cafile-dev-zero": [
-      "stderr"
-    ],
     "ocsp-index-rmd-eddsa": [
       "stderr"
     ],
@@ -3161,18 +3209,6 @@
       "stderr"
     ],
     "ocsp-refuse-url-scheme": [
-      "stderr"
-    ],
-    "ocsp-reqin-dev-zero": [
-      "stderr"
-    ],
-    "ocsp-reqin-folder": [
-      "stderr"
-    ],
-    "ocsp-respin-dev-zero": [
-      "stderr"
-    ],
-    "ocsp-respin-folder": [
       "stderr"
     ],
     "ocsp-verify-anyeku": [
@@ -3379,12 +3415,6 @@
     "pkcs7-cms-label": [
       "stderr"
     ],
-    "pkcs7-in-dev-zero": [
-      "stderr"
-    ],
-    "pkcs7-in-folder": [
-      "stderr"
-    ],
     "pkcs7-in-missing": [
       "stderr"
     ],
@@ -3410,9 +3440,6 @@
       "stderr"
     ],
     "pkcs8-garbage-enc": [
-      "stderr"
-    ],
-    "pkcs8-in-dev-zero": [
       "stderr"
     ],
     "pkcs8-missing": [
@@ -3710,9 +3737,6 @@
       "stderr"
     ],
     "pkeyparam-garbage": [
-      "stderr"
-    ],
-    "pkeyparam-in-dev-zero": [
       "stderr"
     ],
     "pkeyparam-key-file": [
@@ -4066,6 +4090,12 @@
     "pkeyutl-kdf-scrypt-bogus-1": [
       "stderr"
     ],
+    "pkeyutl-kdf-scrypt-kdflen-2147483647-bad-n": [
+      "stderr"
+    ],
+    "pkeyutl-kdf-scrypt-kdflen-2147483647-over-maxmem": [
+      "stderr"
+    ],
     "pkeyutl-kdf-scrypt-maxmem-bytes-1000": [
       "stderr"
     ],
@@ -4160,6 +4190,9 @@
       "stderr"
     ],
     "pkeyutl-pkeyopt-passin-file-missing": [
+      "stderr"
+    ],
+    "pkeyutl-pkeyopt-passin-prompt-4096": [
       "stderr"
     ],
     "pkeyutl-pkeyopt-passin-prompt-eof": [
@@ -4535,6 +4568,9 @@
       "stderr"
     ],
     "pkeyutl-sigfile-dash": [
+      "stderr"
+    ],
+    "pkeyutl-sigfile-folder": [
       "stderr"
     ],
     "pkeyutl-sign-encrypted-prompt-empty": [
@@ -5423,6 +5459,9 @@
     "smime-verify-content-override": [
       "stderr"
     ],
+    "smime-verify-in-dev-zero": [
+      "stderr"
+    ],
     "smime-verify-nocerts": [
       "stderr"
     ],
@@ -5456,9 +5495,6 @@
     "verify-cafile-crl-octet-string-issuer": [
       "stderr"
     ],
-    "verify-cafile-dev-zero": [
-      "stderr"
-    ],
     "verify-cafile-empty": [
       "stderr"
     ],
@@ -5475,9 +5511,6 @@
       "stderr"
     ],
     "verify-cafile-without-certificate": [
-      "stderr"
-    ],
-    "verify-castore-dev-zero": [
       "stderr"
     ],
     "verify-castore-missing": [
@@ -5511,15 +5544,6 @@
       "stderr"
     ],
     "verify-xp-issuer-wrong-key": [
-      "stderr"
-    ],
-    "x509-caserial-dev-zero": [
-      "stderr"
-    ],
-    "x509-caserial-empty": [
-      "stderr"
-    ],
-    "x509-caserial-folder": [
       "stderr"
     ],
     "x509-certopt-ext-parse-errors": [
@@ -14514,38 +14538,47 @@
     "pkeyutl-4p-ptrad-decrypt",
     "pkeyutl-3p-decap",
     "pkeyutl-3p-decap-hexdump",
-    "verify-cafile-dev-zero",
-    "verify-castore-dev-zero",
-    "verify-ssl-cert-file-dev-zero",
-    "crl-cafile-dev-zero",
-    "cms-verify-cafile-dev-zero",
-    "ocsp-cafile-dev-zero",
-    "x509-req-stdin-empty",
-    "x509-caserial-dev-zero",
-    "x509-caserial-folder",
-    "x509-caserial-empty",
-    "pkcs7-in-dev-zero",
-    "pkcs7-in-folder",
-    "crl2pkcs7-in-dev-zero",
-    "crl2pkcs7-in-folder",
-    "crl2pkcs7-certfile-dev-zero",
-    "crl2pkcs7-certfile-folder",
-    "dhparam-in-dev-zero",
-    "pkeyparam-in-dev-zero",
-    "dgst-mac-hmac-keyfile-dev-zero",
-    "dgst-mac-hmac-keyfile-2048",
-    "dgst-mac-hmac-keyfile-2049",
-    "mac-keyfile-dev-zero",
-    "mac-keyfile-2049",
-    "dgst-verify-signature-dev-zero",
-    "dgst-verify-ml-dsa-signature-dev-zero",
-    "dgst-verify-signature-folder",
-    "ocsp-reqin-dev-zero",
-    "ocsp-reqin-folder",
-    "ocsp-respin-dev-zero",
-    "ocsp-respin-folder",
-    "ocsp-index-dev-zero",
-    "ocsp-index-folder",
-    "pkcs8-in-dev-zero"
+    "pkeyutl-kdf-hkdf-kdflen-2147483647",
+    "pkeyutl-kdf-hkdf-expand-only-kdflen-2147483647",
+    "pkeyutl-kdf-scrypt-kdflen-2147483647-bad-n",
+    "pkeyutl-kdf-scrypt-kdflen-2147483647-over-maxmem",
+    "pkeyutl-kdf-scrypt-work-past-2-24",
+    "pkeyutl-verifyrecover-none-short-0",
+    "pkeyutl-verifyrecover-none-short-1",
+    "pkeyutl-verifyrecover-none-short-2",
+    "pkeyutl-verifyrecover-none-short-128",
+    "pkeyutl-verifyrecover-none-short-255",
+    "pkeyutl-pkeyopt-passin-prompt-4095",
+    "pkeyutl-pkeyopt-passin-prompt-4096",
+    "genpkey-paramfile-dev-zero",
+    "genpkey-paramfile-dev-urandom",
+    "pkeyutl-sigfile-dev-zero",
+    "pkeyutl-sigfile-folder",
+    "cms-verify-in-dev-zero",
+    "cms-verify-der-in-dev-zero",
+    "cms-cmsout-in-dev-zero",
+    "smime-verify-in-dev-zero",
+    "genpkey-paramfile-dhx-q200",
+    "genpkey-paramfile-dhx-q226",
+    "genpkey-paramfile-dhx-q255",
+    "genpkey-paramfile-dhx-q300",
+    "genpkey-paramfile-dh-p-10001",
+    "genpkey-paramfile-dh-p-511",
+    "genpkey-paramfile-dh-p-even",
+    "genpkey-paramfile-dhx-g-outside",
+    "genpkey-paramfile-dhx-q-not-divide",
+    "genpkey-paramfile-dhx-g1",
+    "genpkey-paramfile-dhx-gpm1",
+    "genpkey-paramfile-dhx-q-big",
+    "genpkey-genparam-dhx-pbits-2147483648",
+    "genpkey-genparam-dhx-pbits-4294967296",
+    "genpkey-genparam-dhx-pbits-0x80000000",
+    "genpkey-genparam-dhx-pbits-18446744073709551615",
+    "genpkey-genparam-dhx-qbits-2147483648",
+    "genpkey-genparam-dhx-qbits-4294967295",
+    "genpkey-genparam-dhx-dh-paramgen-subprime-len-18446744073709551615",
+    "genpkey-genparam-dh-pbits-2147483648",
+    "genpkey-genparam-dh-pbits-18446744073709551615",
+    "genpkey-genparam-dh-dh-paramgen-prime-len-4294967296"
   ]
 }

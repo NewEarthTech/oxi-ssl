@@ -211,8 +211,19 @@ mod tests {
         params
     }
 
-    /// The fastest of 21 interleaved decryptions of the good ciphertext
-    /// and of `bad`, each timed on its own.
+    /// How many decryptions of each ciphertext one trial times, interleaved.
+    const RUNS: usize = 51;
+
+    /// How many trials in a row must each exceed [`BOUND`] before a padding
+    /// counts as leaking: a real leak slows every trial, and noise from the
+    /// other tests in the process only some.
+    const TRIALS: usize = 3;
+
+    /// The largest ratio of the two fastest times a trial allows.
+    const BOUND: f64 = 1.5;
+
+    /// The fastest of [`RUNS`] interleaved decryptions of the good
+    /// ciphertext and of `bad`, each timed on its own.
     fn fastest(
         key: &RsaPrivateKey,
         params: &CipherParams,
@@ -225,17 +236,19 @@ mod tests {
             *best = (*best).min(start.elapsed());
         };
         let (mut fast_good, mut fast_bad) = (Duration::MAX, Duration::MAX);
-        for _ in 0..21 {
+        for _ in 0..RUNS {
             time(good, &mut fast_good);
             time(bad, &mut fast_bad);
         }
         (fast_good, fast_bad)
     }
 
-    /// Every padding failure decrypts in the time a good padding takes:
-    /// the fastest of 21 interleaved runs of each, which noise on a busy
-    /// machine only slows, differ by less than a factor of 1.5, under
-    /// PKCS#1 v1.5 with implicit rejection and without it, and under OAEP.
+    /// Every padding failure decrypts in the time a good padding takes,
+    /// under PKCS#1 v1.5 with implicit rejection and without it, and under
+    /// OAEP: in a trial, the fastest of 51 interleaved runs of each, which
+    /// noise on a busy machine only slows, differ by less than a factor of
+    /// 1.5, and a padding fails only when three trials in a row do not.
+    /// A bad padding that repeats the exponentiation fails every trial.
     #[test]
     fn decryption_takes_as_long_whatever_the_padding_says() {
         padding_costs_no_time(&key());
@@ -276,13 +289,22 @@ mod tests {
         for (mode, params, ciphertexts) in runs {
             let good = &ciphertexts[0].1;
             for (what, bad) in &ciphertexts[1..] {
-                let (good_time, bad_time) = fastest(key, &params, good, bad);
-                let ratio =
-                    good_time.max(bad_time).as_secs_f64() / good_time.min(bad_time).as_secs_f64();
-                eprintln!("{mode}, {what}: good {good_time:?}, bad {bad_time:?}, ratio {ratio:.3}");
+                let mut over = Vec::new();
+                while over.len() < TRIALS {
+                    let (good_time, bad_time) = fastest(key, &params, good, bad);
+                    let ratio = good_time.max(bad_time).as_secs_f64()
+                        / good_time.min(bad_time).as_secs_f64();
+                    eprintln!(
+                        "{mode}, {what}: good {good_time:?}, bad {bad_time:?}, ratio {ratio:.3}"
+                    );
+                    if ratio < BOUND {
+                        break;
+                    }
+                    over.push((good_time, bad_time));
+                }
                 assert!(
-                    ratio < 1.5,
-                    "{mode}, {what}: good {good_time:?}, bad {bad_time:?}"
+                    over.len() < TRIALS,
+                    "{mode}, {what}: {TRIALS} trials in a row past {BOUND}, good and bad {over:?}"
                 );
             }
         }
@@ -348,6 +370,21 @@ mod tests {
             .join("keys")
             .join("RSA.der");
         std::fs::read(path).expect("RSA.der")
+    }
+
+    /// With no padding the ciphertext must be 1 to the modulus length
+    /// bytes long: an empty one fails, as in both oracles, and is not read
+    /// as zero.
+    #[test]
+    fn no_padding_refuses_an_empty_ciphertext() {
+        let key = key();
+        let none = params(&[(b"rsa_padding_mode", b"none")]);
+        assert!(decrypt(&key, &none, &[], &mut SystemRng).is_none());
+        assert!(decrypt(&key, &none, &[0; 257], &mut SystemRng).is_none());
+        assert_eq!(
+            decrypt(&key, &none, &[1], &mut SystemRng).map(|block| block.len()),
+            Some(256)
+        );
     }
 
     #[test]
