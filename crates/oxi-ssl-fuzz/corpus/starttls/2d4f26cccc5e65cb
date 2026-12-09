@@ -1,0 +1,2 @@
+<stream:stream>V<stream:features><starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/></stream:features>
+<proceed/>

@@ -331,6 +331,14 @@ fn strict_holds_a_tls12_chain_to_the_client_s_lists() {
             &[NamedGroup::Secp256r1, NamedGroup::Secp384r1],
             true,
         ),
+        // The curves listed, the signatures not.
+        (
+            TLS12,
+            true,
+            &[SignatureScheme::EcdsaSecp256r1Sha256],
+            &[NamedGroup::Secp256r1, NamedGroup::Secp384r1],
+            false,
+        ),
         (
             TLS13,
             true,

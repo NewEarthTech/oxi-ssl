@@ -98,6 +98,10 @@ cli	asn1parse BER headers and printer	crates/oxi-ssl-cli/src/commands/asn1parse/
 cli	asn1parse -strparse values	crates/oxi-ssl-cli/src/commands/asn1parse/ber.rs	asn1parse::ber::dig	files, standard input
 cli	passwd salts and SHA-crypt rounds	crates/oxi-ssl-cli/src/commands/passwd/crypt.rs	ShaSalt>::parse	command lines
 cli	passwd password lines	crates/oxi-ssl-cli/src/commands/passwd.rs	Lines>::next_password	files, standard input
+cli	lines and reads before TLS (STARTTLS, a proxy's answer)	crates/oxi-ssl-cli/src/net/plain.rs	Plain<S>>::	servers and proxies before TLS
+cli	s_client -starttls dialogues	crates/oxi-ssl-cli/src/net/starttls.rs	starttls::	servers before TLS
+cli	s_client -proxy's CONNECT answer	crates/oxi-ssl-cli/src/net/proxy.rs	proxy::	proxies
+cli	s_server -WWW and -HTTP requests	crates/oxi-ssl-cli/src/net/files.rs	files::answer	clients
 names	digest names	crates/oxi-ssl-hash/src/algorithm.rs	Algorithm>::from_name	command lines
 names	MAC and KDF names	crates/oxi-ssl-hash/src/registry.rs	from_name	command lines
 names	PBES2 cipher and PRF names	crates/oxi-ssl-pkcs/src/encrypted.rs	from_name	command lines

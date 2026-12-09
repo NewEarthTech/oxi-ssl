@@ -718,6 +718,11 @@ fn option<'a>(
     {
         return Ok(());
     }
+    // A key that is not hex is refused as the option is read.
+    if name == "psk" && !value.iter().all(u8::is_ascii_hexdigit) {
+        say!(io.stderr, b"Not a hex number '", value, b"'");
+        return Err(Stop(1));
+    }
     if request.tls.option(name, value) {
         // Conflicting protocol flags end the command as the second is read.
         if let Some(line) = request.tls.conflict() {
@@ -743,11 +748,6 @@ fn option<'a>(
             .load("s_server", value, io)
             .map_err(Stop)?,
         "propquery" => request.providers.query(value),
-        // A key that is not hex is refused as the option is read.
-        "psk" if !value.iter().all(u8::is_ascii_hexdigit) => {
-            say!(io.stderr, b"Not a hex number '", value, b"'");
-            return Err(Stop(1));
-        }
         "port" => request.target.port = String::from_utf8_lossy(value).into_owned(),
         "accept" => {
             request.target = match HostPort::parse(value) {

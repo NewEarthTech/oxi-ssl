@@ -96,6 +96,13 @@ fn smtp_and_lmtp() {
     // A short line ends a reply, as the oracle reads it.
     let (sent, _, _) = talk(Protocol::Smtp, &[b"22\r\n", b"25\n", b"220\r\n"]);
     assert_eq!(sent, b"EHLO mail.example.com\r\nSTARTTLS\r\n");
+    // What the oracle prints again ends at a NUL, as a C string does.
+    let (_, said, dialogue) = talk(
+        Protocol::Smtp,
+        &[b"220 x\r\n", b"250 STA\0RTTLS\r\n", b"220\r\n"],
+    );
+    assert_eq!(said, NOT_FOUND);
+    assert_eq!(dialogue.echo, b"250 STA");
 }
 
 #[test]
@@ -119,6 +126,18 @@ fn pop3_imap_and_ftp() {
     assert_eq!(sent, b". CAPABILITY\r\n. STARTTLS\r\n");
     assert_eq!(said, NOT_FOUND);
     assert_eq!(dialogue.echo, b".x OK\r\n");
+    // A line of four bytes goes on; one of three ends the list.
+    let (_, said, _) = talk(
+        Protocol::Imap,
+        &[
+            b"* OK\r\n",
+            b"ab\r\n",
+            b"* CAPABILITY STARTTLS\r\n",
+            b"a\r\n",
+            b". OK\r\n",
+        ],
+    );
+    assert_eq!(said, "");
     let (sent, _, dialogue) = talk(Protocol::Ftp, &[b"220-a\r\n220 b\r\n", b"234 go\r\n"]);
     assert_eq!(sent, b"AUTH TLS\r\n");
     assert_eq!(dialogue.echo, b"220 b\r\n");
@@ -150,6 +169,10 @@ fn xmpp_looks_at_each_read_alone() {
     let (_, said, dialogue) = talk(Protocol::Xmpp, &[features, b"<failure/>"]);
     assert!(!dialogue.proceed);
     assert_eq!(said, "", "the oracle ends silently");
+    let other = b"<stream:features><starttls xmlns='urn:example'/></stream:features>";
+    let (sent, _, dialogue) = talk(Protocol::Xmpp, &[other, b"<proceed/>"]);
+    assert!(!dialogue.proceed, "another namespace is no STARTTLS");
+    assert!(!String::from_utf8_lossy(&sent).contains("<starttls"));
     let (sent, _, _) = talk_named(Protocol::Xmpp, Some(b"jabber.example"), &[]);
     let sent = String::from_utf8_lossy(&sent);
     assert!(sent.contains("to='jabber.example'"), "{sent}");
@@ -164,6 +187,14 @@ fn telnet_wants_the_exact_options() {
     assert_eq!(sent, [255, 251, 46, 255, 250, 46, 1, 255, 240]);
     assert!(dialogue.proceed);
     assert_eq!(dialogue.written, 9);
+    let (sent, _, dialogue) = talk(
+        Protocol::Telnet,
+        &[b"\xff\xfd.xyz", &[255, 250, 46, 1, 255, 240]],
+    );
+    assert!(
+        !dialogue.proceed && sent.is_empty(),
+        "DO and more is not DO"
+    );
     for reads in [
         &[&b"\xff\xfd.xyz"[..]][..],
         &[b"\xff\xfd"],
@@ -287,6 +318,14 @@ fn nntp_and_sieve() {
         &[b"200 x\r\n", b"101 STARTTLS\r\n.\r\n", b"ab382\r\n"],
     );
     assert_eq!(said, NOT_FOUND, "the 101 line is not looked in");
+    let (_, said, _) = talk(
+        Protocol::Nntp,
+        &[b"200 x\r\n", b"100 x\r\nSTARTTLS\r\n.\r\n", b"382\r\n"],
+    );
+    assert!(
+        said.starts_with(NOT_FOUND),
+        "without 101 the list is not read: {said}"
+    );
     let (sent, said, dialogue) = talk(
         Protocol::Sieve,
         &[b"\"STARTTLS\"\r\nOK\r\n", b"OK \"go\"\r\n"],

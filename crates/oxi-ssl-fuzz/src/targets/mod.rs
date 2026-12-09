@@ -18,6 +18,7 @@ mod ocsp_index;
 mod ocsp_responder;
 mod pem;
 mod pkcs12;
+mod plain;
 mod request;
 mod revocation;
 mod saved_session;
@@ -606,6 +607,45 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 2_000,
         run: saved_session::run,
+    },
+    Target {
+        name: "starttls",
+        about: "each s_client -starttls dialogue against a server of fuzzed reads, the first byte picking the protocol: at most the budget read, and an echo that is a line of a C string",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/starttls/*"],
+        generate: plain::starttls_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: plain::starttls,
+    },
+    Target {
+        name: "proxy-answer",
+        about: "a proxy's answer to s_client -proxy's CONNECT, in fuzzed reads: the status line as the oracle checks it and the headers up to a blank line, within the budget",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/proxy-answer/*"],
+        generate: plain::proxy_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: plain::proxy_answer,
+    },
+    Target {
+        name: "www-request",
+        about: "s_server -WWW and -HTTP: the first request line of the input answered from a folder of two files, every file served inside it",
+        format: Format::Args,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/www-request/*"],
+        generate: plain::www_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 15,
+        files: &plain::WWW_FILES,
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: plain::www_request,
     },
 ];
 
