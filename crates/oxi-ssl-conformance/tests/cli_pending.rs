@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use oxi_ssl_conformance::{Oracle, oracles};
+use oxi_ssl_conformance::{BUILD_DEADLINE, CommandDeadline, Oracle, oracles};
 
 /// Pending lines that agree with 4.1.1 when run live, by name (a trailing
 /// `*` matches a prefix), with why each stays pending.
@@ -88,7 +88,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));

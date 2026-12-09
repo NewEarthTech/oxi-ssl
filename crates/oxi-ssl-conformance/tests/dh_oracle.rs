@@ -18,7 +18,6 @@
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl::asn1::{BitString, ObjectIdentifier, Writer};
@@ -28,7 +27,7 @@ use oxi_ssl::pkcs::{
 };
 use oxi_ssl::pkey::dh::{self, Group, PublicKeyProblem};
 use oxi_ssl::rand::{self, Rng};
-use oxi_ssl_conformance::{Oracle, oracles};
+use oxi_ssl_conformance::{CommandDeadline, Oracle, oracles};
 
 struct TestRng(u64);
 
@@ -94,8 +93,7 @@ fn output(oracle: &Oracle, args: &[&str]) -> Result<Vec<u8>, String> {
     let out = oracle
         .command()
         .args(args)
-        .stdin(Stdio::null())
-        .output()
+        .output_in_time()
         .expect("oracle runs");
     if out.status.success() {
         Ok(out.stdout)

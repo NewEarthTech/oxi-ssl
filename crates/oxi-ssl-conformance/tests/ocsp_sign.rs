@@ -9,7 +9,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use oxi_ssl::asn1::{DateTime, GeneralizedTime, Writer};
 use oxi_ssl::hash::Algorithm as Digest;
@@ -21,7 +21,7 @@ use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::x509::{Certificate, CrlReason, Extension, SerialNumber};
 use oxi_ssl_conformance::kat::vectors_dir;
-use oxi_ssl_conformance::oracles;
+use oxi_ssl_conformance::{CommandDeadline, oracles};
 
 const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
 
@@ -446,8 +446,7 @@ fn both_oracles_verify_what_oxi_ssl_signs() {
                 .arg("-cert")
                 .arg(leaf("18"))
                 .env("OPENSSL_CONF", "/dev/null")
-                .stdin(Stdio::null())
-                .output()
+                .output_in_time()
                 .expect("oracle runs");
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
