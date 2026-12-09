@@ -52,6 +52,33 @@ fn parse(stat: &str) -> Result<Duration, String> {
 mod tests {
     use super::*;
 
+    /// Runs `command` to its end and gives its status and stdout; a child
+    /// still running after a minute is killed and the test fails.
+    #[cfg(target_os = "linux")]
+    fn finish(
+        command: &mut std::process::Command,
+    ) -> std::io::Result<(std::process::ExitStatus, Vec<u8>)> {
+        use std::io::Read;
+        let mut child = command.stdout(std::process::Stdio::piped()).spawn()?;
+        let started = std::time::Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if started.elapsed() > Duration::from_secs(60) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("{command:?} ran past a minute");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let mut stdout = Vec::new();
+        if let Some(mut pipe) = child.stdout.take() {
+            pipe.read_to_end(&mut stdout)?;
+        }
+        Ok((status, stdout))
+    }
+
     #[test]
     fn sums_the_four_time_fields() {
         let stat = "4242 (a (b) c) S 1 4242 4242 0 -1 4194560 100 0 0 0 \
@@ -71,10 +98,11 @@ mod tests {
     #[test]
     fn counts_a_reaped_child_and_this_process() {
         let before = used().expect("clock");
-        let status = std::process::Command::new("sh")
-            .args(["-c", "i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done"])
-            .status()
-            .expect("sh");
+        let (status, _) = finish(
+            std::process::Command::new("sh")
+                .args(["-c", "i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done"]),
+        )
+        .expect("sh");
         assert!(status.success());
         let after_child = used().expect("clock");
         assert!(
@@ -96,13 +124,10 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn user_hz_is_what_getconf_reports() {
-        let Ok(output) = std::process::Command::new("getconf")
-            .arg("CLK_TCK")
-            .output()
-        else {
+        let Ok((_, stdout)) = finish(std::process::Command::new("getconf").arg("CLK_TCK")) else {
             return;
         };
-        let reported = String::from_utf8_lossy(&output.stdout);
+        let reported = String::from_utf8_lossy(&stdout);
         assert_eq!(reported.trim(), USER_HZ.to_string());
     }
 }

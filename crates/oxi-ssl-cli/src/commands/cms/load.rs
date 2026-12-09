@@ -13,10 +13,9 @@ use crate::Io;
 use crate::commands::strerror;
 use crate::config::{Config, ConfigError};
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{KeySource, Reported};
+use crate::keys::file::{KeySource, Reported, read_capped, read_mapped};
 use crate::keys::pass;
 use crate::opts;
-use crate::stream::MAX_INPUT;
 use crate::verification::{is_pem, read_file};
 
 /// What the operation loaded before it runs.
@@ -64,12 +63,12 @@ pub fn certificates(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Cert
     Ok(found)
 }
 
-/// The first certificate on stdin, named `what` in the message, as the
-/// oracle reads a certificate file it was given no name for: up to
-/// [`MAX_INPUT`] bytes, which no certificate comes near.
+/// The first certificate on stdin, named `what` in the message, as the oracle
+/// reads a certificate file it was given no name for: up to
+/// [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes, which no certificate comes
+/// near.
 pub fn stdin_certificate(what: &str, io: &mut Io<'_>) -> Result<Certificate, Loaded> {
-    let mut bytes = Vec::new();
-    let _ = (&mut io.stdin).take(MAX_INPUT).read_to_end(&mut bytes);
+    let bytes = crate::keys::file::read_input(&mut io.stdin, 0).unwrap_or_default();
     let mut found = certificates_in(&bytes);
     if found.is_empty() {
         say!(
@@ -183,9 +182,10 @@ pub fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, Stop>
 pub fn read_message_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Option<Vec<u8>>, Stop> {
     let name = match path {
         None | Some(b"-") => {
-            let mut bytes = Vec::new();
-            let _ = (&mut io.stdin).take(MAX_INPUT + 1).read_to_end(&mut bytes);
-            return Ok(within_limit(bytes));
+            return Ok(match read_capped(&mut io.stdin, 0) {
+                Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => None,
+                read => Some(read.unwrap_or_default()),
+            });
         }
         Some(name) => name,
     };
@@ -203,25 +203,18 @@ pub fn read_message_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Option
         })
 }
 
-/// Everything `file` holds: a regular file whole, as its length bounds it,
-/// and anything else, a pipe or a device such as `/dev/zero`, which may
-/// never end, up to [`MAX_INPUT`] bytes, or `None` past that, where the
-/// oracle reads on for as long as the input lasts.
-fn read_whole(mut file: std::fs::File) -> std::io::Result<Option<Vec<u8>>> {
-    let mut bytes = Vec::new();
+/// Everything `file` holds: a regular file whole, as its length bounds it, and
+/// anything else, a pipe or a device such as `/dev/zero`, which may never end,
+/// up to [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes, or `None` past that,
+/// where the oracle reads on for as long as the input lasts.
+fn read_whole(file: std::fs::File) -> std::io::Result<Option<Vec<u8>>> {
     if file.metadata()?.is_file() {
-        file.read_to_end(&mut bytes)?;
-        return Ok(Some(bytes));
+        return read_mapped(file).map(Some);
     }
-    file.take(MAX_INPUT + 1).read_to_end(&mut bytes)?;
-    Ok(within_limit(bytes))
-}
-
-/// `bytes`, or `None` when they are more than [`MAX_INPUT`].
-fn within_limit(bytes: Vec<u8>) -> Option<Vec<u8>> {
-    u64::try_from(bytes.len())
-        .is_ok_and(|len| len <= MAX_INPUT)
-        .then_some(bytes)
+    match read_capped(file, 0) {
+        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Ok(None),
+        read => read.map(Some),
+    }
 }
 
 /// The input, open for reading in pieces, and what the first read gave.

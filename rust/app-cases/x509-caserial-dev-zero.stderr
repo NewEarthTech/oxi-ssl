@@ -1,0 +1,4 @@
+Certificate request self-signature ok
+subject=C=US, O=oxi-ssl, CN=leaf, emailAddress=leaf@x.example
+Unable to load number from /dev/zero
+[..]

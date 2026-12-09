@@ -25,7 +25,6 @@ mod serve;
 #[cfg(test)]
 mod tests;
 
-use std::io::Read as _;
 use std::time::Duration;
 
 use oxi_ssl::asn1::{DateTime, Integer, Writer};
@@ -46,7 +45,9 @@ use crate::Io;
 use crate::certtext::{self, DateFormat, TextOptions};
 use crate::http::{Post, Proxy, Url, split_host};
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, KeySource, Output, Reported, create_output};
+use crate::keys::file::{
+    Access, KeySource, Output, Reported, create_output, read_file_capped, read_file_or_empty,
+};
 use crate::keys::pass;
 use crate::opts::{self, Entry, ParseError, Spec, Token, Value};
 use crate::verification::{self, Stop, StoreError, Trust, VALIDATION, Validation, join};
@@ -400,12 +401,16 @@ fn run_inner(
             return Ok(0);
         };
         // Both oracles read the response as part of the exchange, so one
-        // that is no OCSPResponse is an error querying the responder.
-        match post
-            .send(request.to_der())
-            .ok()
-            .and_then(|der| OcspResponse::from_der(&der).ok())
-        {
+        // that is no OCSPResponse is an error querying the responder; a
+        // server that does not speak TLS is named first.
+        let sent = post.send(request.to_der());
+        if matches!(sent, Err(crate::http::ClientError::NotTls)) {
+            say!(
+                io.stderr,
+                "The server does not support (a suitable version of) TLS"
+            );
+        }
+        match sent.ok().and_then(|der| OcspResponse::from_der(&der).ok()) {
             Some(response) => response,
             None => {
                 say!(io.stderr, "Error querying OCSP responder");
@@ -546,7 +551,7 @@ impl<'a> Settings<'a> {
         let anchors = self
             .trust
             .ca_file
-            .and_then(|name| std::fs::read(opts::path(name)).ok())
+            .and_then(|name| read_file_capped(&opts::path(name)).ok())
             .and_then(|text| ocsp_signing_anchors(&text).ok())
             .unwrap_or_default();
         Ok((store, anchors))
@@ -927,7 +932,7 @@ impl ResponderFiles {
 
     /// Reads the index again when its file changed, for `-multi`.
     fn reload(&mut self) {
-        if let Ok(bytes) = std::fs::read(opts::path(&self.index_file))
+        if let Ok(bytes) = read_file_or_empty(&opts::path(&self.index_file))
             && let Ok(index) = Index::parse(&bytes)
         {
             self.index = index;
@@ -986,7 +991,9 @@ impl Settings<'_> {
 
 /// An `-index` file, or the oracle's messages.
 fn load_index(file: &[u8], io: &mut Io<'_>) -> Result<Index, Stop> {
-    let parsed = std::fs::read(opts::path(file))
+    // A folder, and a file past 16 MiB, are an empty index, as the oracle
+    // finds no entry in them.
+    let parsed = read_file_or_empty(&opts::path(file))
         .map_err(|_| None)
         .and_then(|bytes| Index::parse(&bytes).map_err(|error| error.line()));
     parsed.map_err(|line| {
@@ -1008,22 +1015,19 @@ fn first_certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certifi
     super::pkcs12::store::certificates(file, what, io).map(|mut found| found.swap_remove(0))
 }
 
-/// The bytes of a `-reqin` or `-respin` file.
+/// The bytes of a `-reqin` or `-respin` file. A folder, and a file past 16
+/// MiB, hold no request or response ([`read_file_or_empty`]).
 fn read_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
-    let mut bytes = Vec::new();
-    std::fs::File::open(opts::path(file))
-        .and_then(|mut handle| handle.read_to_end(&mut bytes))
-        .map_err(|error| {
-            say!(
-                io.stderr,
-                "Can't open \"",
-                file,
-                "\" for reading, ",
-                super::strerror(&error)
-            );
-            Stop(1)
-        })?;
-    Ok(bytes)
+    read_file_or_empty(&opts::path(file)).map_err(|error| {
+        say!(
+            io.stderr,
+            "Can't open \"",
+            file,
+            "\" for reading, ",
+            super::strerror(&error)
+        );
+        Stop(1)
+    })
 }
 
 /// A response read from DER, or the oracle's message.

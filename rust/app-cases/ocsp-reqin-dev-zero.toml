@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-reqin", "/dev/zero", "-req_text"]
+status.code = 1
+fs.sandbox = true

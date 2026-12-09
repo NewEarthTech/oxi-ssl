@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-in", "pkcs12/store/pbmac1-key-length-minus1.p12", "-passin", "pass:x", "-info", "-noout"]
+status.code = 1
+fs.sandbox = true

@@ -92,6 +92,8 @@ pub(crate) fn asn1parse_oid_seeds() -> Vec<Vec<u8>> {
             object(&[0x2a, 3, 4]),
             object(&[0x88, 0x37, 1]),
             object(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1]),
+            object(&[0x2a, 0, 3]),
+            object(&[[0x2a, 0x84].as_slice(), &[0x80; 17], &[0]].concat()),
         ]
         .concat(),
     );
@@ -100,6 +102,7 @@ pub(crate) fn asn1parse_oid_seeds() -> Vec<Vec<u8>> {
         b"1.2.03.4. a b\n1.2.3.5 a c\n",
         b"1.2.3.4\n2.999.1 x\n",
         b"0.39 x y\n2.999 z w\n# end\n1.2.3.4 q r\n",
+        b"1.2..3 e f\n1.2.340282366920938463463374607431768211456 big Big Arc\n",
     ]
     .iter()
     .map(|oids| [*oids, &[0], &data].concat())

@@ -4,10 +4,22 @@
 //! -certfile` and every certificate option of `ocsp` read files so.
 //!
 //! The store opens a PKCS #12 file with no MAC under the absent password,
-//! and one with a MAC under the empty password if that verifies, else
-//! under the command's certificate-file password (`-passcerts`), else
-//! under one it asks for. A file that does not open, or holds no
-//! certificate, is one it cannot decode.
+//! and one with a MAC under the empty password if that verifies, else the
+//! absent one, else the command's certificate-file password
+//! (`-passcerts`), else one it asks for. A MAC that does not verify under
+//! a password, or cannot be verified at all (a PBMAC1 key length outside
+//! 20 to 64 bytes), moves it on to the next, as the oracle moves on; a
+//! file that fails after its MAC verified does not. Each password is tried
+//! on a read of its own,
+//! with the whole budget of [`Limits`], so the two that fail first spend
+//! none of the one that opens the file. Then it reads the safes with the
+//! password that opened the file, as the oracle's store does, decrypting
+//! each shrouded key and keeping only what the bags hold beside it: a key
+//! that does not decrypt refuses the file, as the oracle refuses it, while
+//! one oxi-ssl cannot decrypt at all, under a scheme it lacks (SM4) or
+//! past its limits on iterations, which the oracle has not, is passed over.
+//! A file that does not open, or holds no certificate, is one it cannot
+//! decode.
 
 use oxi_ssl::pkcs::pkcs12::{BagValue, Error, Limits, Pfx, SafeBag};
 use oxi_ssl::x509::Certificate;
@@ -44,10 +56,10 @@ pub fn load(
     password: Option<&[u8]>,
     io: &mut Io<'_>,
 ) -> Result<Vec<Stored>, Stop> {
-    let pfx = std::fs::read(store_path(name))
+    let bytes = std::fs::read(store_path(name))
         .ok()
-        .and_then(|bytes| Pfx::from_der(&bytes, &Limits::default()).ok());
-    let Some(pfx) = pfx else {
+        .filter(|bytes| Pfx::from_der(bytes, &Limits::default()).is_ok());
+    let Some(bytes) = bytes else {
         let found = verification::load_certificates(name, what, io)?;
         return Ok(found
             .into_iter()
@@ -58,7 +70,7 @@ pub fn load(
             })
             .collect());
     };
-    let found: Vec<Stored> = open(&pfx, password, io)
+    let found: Vec<Stored> = open(&bytes, password, io)
         .unwrap_or_default()
         .iter()
         .filter_map(stored)
@@ -81,25 +93,74 @@ pub fn certificates(name: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Cert
         .map(|found| found.into_iter().map(|stored| stored.certificate).collect())
 }
 
-/// Every bag of `pfx`, opened as the store opens it.
-fn open(pfx: &Pfx, password: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<SafeBag>, Error> {
+/// The bags of the PKCS #12 file `bytes` but its keys, opened as the store
+/// opens it, nested bags in their parents' place.
+fn open(bytes: &[u8], password: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<SafeBag>, Error> {
+    let read = || Pfx::from_der(bytes, &Limits::default());
+    let pfx = read()?;
     if pfx.mac_data().is_none() {
-        return pfx.decrypt_with(None);
+        return bags(&pfx, None);
     }
-    let opened = pfx.decrypt_all(b"").or_else(|_| match password {
-        Some(password) => pfx.decrypt_all(password),
-        None => pass::prompt_verified(
-            b"Enter pass phrase for PKCS12 import pass phrase:",
-            false,
-            PROMPT_MAX,
-            "-passcerts",
-            io,
-        )
-        .map_or(Err(Error::MacMismatch), |password| {
-            pfx.decrypt_all(&password)
-        }),
-    });
-    opened.map(|(_, bags)| bags)
+    for probe in [Some(&b""[..]), None] {
+        let pfx = read()?;
+        if pfx.verify_mac(probe).is_ok() {
+            return bags(&pfx, probe);
+        }
+    }
+    let asked;
+    let password: &[u8] = match password {
+        Some(password) => password,
+        None => {
+            asked = pass::prompt_verified(
+                b"Enter pass phrase for PKCS12 import pass phrase:",
+                false,
+                PROMPT_MAX,
+                "-passcerts",
+                io,
+            )
+            .ok_or(Error::MacMismatch)?;
+            &asked
+        }
+    };
+    let pfx = read()?;
+    let resolved = pfx.resolve_password(password)?;
+    bags(&pfx, resolved.password())
+}
+
+/// Every bag but the keys of every safe of `pfx`, the safes and shrouded
+/// keys decrypted with `password`, nested bags in their parents' place.
+fn bags(pfx: &Pfx, password: Option<&[u8]>) -> Result<Vec<SafeBag>, Error> {
+    let mut out = Vec::new();
+    for safe in pfx.safes()? {
+        flatten(pfx, safe.contents(password)?.bags, password, &mut out)?;
+    }
+    Ok(out)
+}
+
+fn flatten(
+    pfx: &Pfx,
+    bags: Vec<SafeBag>,
+    password: Option<&[u8]>,
+    out: &mut Vec<SafeBag>,
+) -> Result<(), Error> {
+    for bag in bags {
+        match bag.value {
+            BagValue::SafeContents(nested) => flatten(pfx, nested, password, out)?,
+            BagValue::ShroudedKey(key) => {
+                if let Err(error) = pfx.decrypt_key(&key, password)
+                    && !matches!(
+                        error,
+                        Error::UnsupportedEncryption | Error::TooManyIterations | Error::WorkLimit
+                    )
+                {
+                    return Err(error);
+                }
+            }
+            BagValue::Key(_) => {}
+            _ => out.push(bag),
+        }
+    }
+    Ok(())
 }
 
 /// The certificate a bag holds, if it holds an X.509 certificate that

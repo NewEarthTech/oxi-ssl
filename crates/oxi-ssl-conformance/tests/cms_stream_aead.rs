@@ -38,7 +38,7 @@ use oxi_ssl::cms::{
 };
 use oxi_ssl::rand::{Error, Rng, SystemRng};
 use oxi_ssl_conformance::kat::vectors_dir;
-use oxi_ssl_conformance::{hex, oracles, to_hex};
+use oxi_ssl_conformance::{BUILD_DEADLINE, CommandDeadline, hex, oracles, to_hex};
 
 /// The ciphers whose content is encrypted as it comes.
 const STREAMED: [ContentCipher; 4] = [
@@ -170,7 +170,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));

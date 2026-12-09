@@ -122,10 +122,33 @@ fn costly_paramgen(args: &[Vec<u8>]) -> bool {
     !named && !short
 }
 
+/// The longest RSA key `genpkey` may make: a coverage build makes the
+/// default 2,048-bit key within the deadline, and the longest the library
+/// makes, 16,384 bits, in minutes.
+const MAX_RSA_KEYGEN_BITS: u64 = 2048;
+
+/// Whether `args` make an RSA key longer than [`MAX_RSA_KEYGEN_BITS`]:
+/// `genpkey` whose last `rsa_keygen_bits` or `bits`, given alone or after
+/// an option's `=`, is longer once read as genpkey reads it, keeping the
+/// low 32 bits.
+fn costly_rsa_keygen(args: &[Vec<u8>]) -> bool {
+    if args.first().map(Vec::as_slice) != Some(b"genpkey") {
+        return false;
+    }
+    let bits = args.iter().rev().find_map(|arg| {
+        let value = arg.rsplit(|&byte| byte == b'=').next()?;
+        value
+            .strip_prefix(b"rsa_keygen_bits:")
+            .or_else(|| value.strip_prefix(b"bits:"))
+    });
+    bits.and_then(signed_magnitude)
+        .is_some_and(|(_, bits)| bits & u64::from(u32::MAX) > MAX_RSA_KEYGEN_BITS)
+}
+
 /// Whether the target runs `args` as a command: a command it knows, with
 /// no argument that reaches outside the working directory, asks for an
 /// SLH-DSA s-set key, asks for more output than the deadline allows, or
-/// generates long DH parameters.
+/// generates long DH parameters, or makes a long RSA key.
 fn runs(args: &[Vec<u8>]) -> bool {
     args.first()
         .is_some_and(|command| COMMANDS.iter().any(|known| known.as_bytes() == command))
@@ -135,6 +158,7 @@ fn runs(args: &[Vec<u8>]) -> bool {
         })
         && !long_output(args)
         && !costly_paramgen(args)
+        && !costly_rsa_keygen(args)
 }
 
 pub(crate) fn run(input: &[u8]) -> Outcome {
@@ -436,6 +460,28 @@ mod tests {
         assert!(runs(&args(
             "genpkey -algorithm DH -pkeyopt group:ffdhe2048"
         )));
+    }
+
+    #[test]
+    fn long_rsa_keys_are_not_made() {
+        for line in [
+            "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:16384",
+            "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2049",
+            "genpkey -algorithm RSA-PSS -pkeyopt bits:0x1000",
+            "genpkey -algorithm RSA -pkeyopt=rsa_keygen_bits:4096",
+            "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:512 -pkeyopt rsa_keygen_bits:8192",
+        ] {
+            assert!(!runs(&args(line)), "{line}");
+        }
+        for line in [
+            "genpkey -algorithm RSA",
+            "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048",
+            "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:8192 -pkeyopt rsa_keygen_bits:1024",
+            "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4294969344",
+            "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:x",
+        ] {
+            assert!(runs(&args(line)), "{line}");
+        }
     }
 
     #[test]
