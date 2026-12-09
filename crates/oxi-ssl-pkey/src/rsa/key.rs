@@ -2213,7 +2213,7 @@ mod tests {
         let key = three_prime();
         let m = [0x42; 64];
         let expected = by_d(&key, &m);
-        let cases: [(&str, Change, KeyProblem); 7] = [
+        let cases: [(&str, Change, KeyProblem); 8] = [
             (
                 "t_3 + 1",
                 |parts: &mut FileParts| parts.others[0][2] = add(&parts.others[0][2], 1),
@@ -2237,6 +2237,23 @@ mod tests {
             (
                 "d + 2",
                 |parts: &mut FileParts| parts.d = add(&parts.d, 2),
+                KeyProblem::DeNotOne,
+            ),
+            // d still inverts e modulo p - 1 and q - 1, but not modulo
+            // r_3 - 1, and d_3 follows d, so only d e = 1 fails, at r_3.
+            (
+                "d + lcm(p - 1, q - 1)",
+                |parts: &mut FileParts| {
+                    let [p1, q1, r1] =
+                        [&parts.quintuple[0], &parts.quintuple[1], &parts.others[0][0]]
+                            .map(|prime| minus_one(&Uint::from_be_bytes(prime)));
+                    let mut d = Uint::from_be_bytes(&parts.d);
+                    d.add_assign(&p1.lcm(&q1));
+                    let d_3 = d.rem(&r1).to_be_bytes(parts.others[0][1].len());
+                    parts.others[0][1] = d_3.unwrap_or_else(|err| panic!("{err}"));
+                    let d = d.to_be_bytes(parts.d.len());
+                    parts.d = d.unwrap_or_else(|err| panic!("{err}"));
+                },
                 KeyProblem::DeNotOne,
             ),
             (
