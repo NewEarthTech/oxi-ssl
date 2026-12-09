@@ -4,7 +4,7 @@
 # exchange's shared secret (a hybrid's two parts written into one
 # allocation, an FFDHE group's Z padded to the length of p, on either
 # side), a ticket's plaintext as the PSK enters it,
-# and a new ticket key. Every secret lives in a heap allocation, which the
+# a new ticket key, and the TLS-Exporter's keying material. Every secret lives in a heap allocation, which the
 # scan counts as secret wherever it is read, so only the shared secret
 # handed to next_stage needs naming. Nothing here may branch on, index
 # by, or divide a secret byte. A TLS 1.2 session's master secret enters
@@ -36,3 +36,4 @@ root 5group12respond_with
 root 9TicketKey10from_drawn:drawn
 root 12SessionState10write_body
 root 9Session1210write_body
+root 14ExporterSecret6export

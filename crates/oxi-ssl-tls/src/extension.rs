@@ -67,6 +67,8 @@ pub(crate) const ALPN: u16 = 16;
 pub(crate) const ENCRYPT_THEN_MAC: u16 = 22;
 pub(crate) const EXTENDED_MASTER_SECRET: u16 = 23;
 pub(crate) const RECORD_SIZE_LIMIT: u16 = 28;
+/// `max_fragment_length` (RFC 6066 §4).
+pub(crate) const MAX_FRAGMENT_LENGTH: u16 = 1;
 /// TLS 1.2's `session_ticket` (RFC 5077 §3.2).
 pub(crate) const SESSION_TICKET: u16 = 35;
 pub(crate) const PRE_SHARED_KEY: u16 = 41;
@@ -271,9 +273,16 @@ pub(crate) fn write(writer: &mut Writer, code: u16, body: impl FnOnce(&mut Write
 
 /// `supported_versions` in a ClientHello: TLS 1.3, and TLS 1.2 after it
 /// when `tls12` says so.
-pub(crate) fn write_supported_versions_client(writer: &mut Writer, tls12: bool) {
+pub(crate) fn write_supported_versions_client(
+    writer: &mut Writer,
+    tls12: bool,
+    grease: Option<u16>,
+) {
     write(writer, SUPPORTED_VERSIONS, |w| {
         w.vec8(|w| {
+            if let Some(grease) = grease {
+                w.u16(grease);
+            }
             w.u16(TLS13);
             if tls12 {
                 w.u16(TLS12);
@@ -553,6 +562,23 @@ pub(crate) fn read_record_size_limit(data: &[u8]) -> Result<u16, Error> {
         return Err(Error::IllegalParameter);
     }
     Ok(limit)
+}
+
+/// Reads `max_fragment_length` (RFC 6066 §4): one MaxFragmentLength,
+/// 2^9 (1) to 2^12 (4). Returns the code and the length it names.
+///
+/// # Errors
+///
+/// [`Error::DecodeError`] when it is not one byte, and
+/// [`Error::IllegalParameter`] for a value RFC 6066 does not allow.
+pub(crate) fn read_max_fragment_length(data: &[u8]) -> Result<(u8, usize), Error> {
+    let mut reader = Reader::new(data);
+    let code = reader.u8()?;
+    reader.finish()?;
+    match code {
+        1..=4 => Ok((code, 1 << (8 + code))),
+        _ => Err(Error::IllegalParameter),
+    }
 }
 
 /// The `host_name` type of a ServerName (RFC 6066 §3).

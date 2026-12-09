@@ -16,12 +16,15 @@
 #   of a stream carry thread ids and OpenSSL's source paths. They are removed:
 #   the end of every stream becomes one placeholder, whether stack lines were
 #   there or not, so the readable lines before them still compare exactly.
-# - stack-inner: pkeyutl prints the stack between the line that says why a
-#   key did not load and its own `pkeyutl: Error loading key`. The stack and
-#   that closing line become one placeholder at the end of the line before,
-#   on both sides, so the line before still compares exactly and oxi-ssl must
-#   print the closing line too. A replay compares the normalized text
-#   exactly; a placeholder is not a wildcard.
+# - stack-inner: pkeyutl and ec print the stack between the line that says
+#   why a key did not load and their own closing line, `pkeyutl: Error
+#   loading key` and `unable to load Key`. The stack and that closing line
+#   become one placeholder at the end of the line before, on both sides, so
+#   the line before still compares exactly and oxi-ssl must print the
+#   closing line too. ec's closing line goes with its newline and pkeyutl's
+#   without, so each leaves its own trace and neither can stand in for the
+#   other. A replay compares the normalized text exactly; a placeholder is
+#   not a wildcard.
 # - stack-connect: s_client prints the stack of a failed connect before its
 #   `connect:errno=N`. The stack, that line's head, and its number become
 #   one placeholder on both sides, so oxi-ssl must still print the line.
@@ -67,7 +70,7 @@ bodies+=("${base64_lines[@]}")
 line="(?:$(IFS='|'; echo "${bodies[*]}"))"
 rand_regex="\\A(?:$line\\n)*$line\\n?(?:\\[\\.\\.\\])?\\z"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
-stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
+stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*(?:[a-z]+: Error loading key|unable to load Key\n)'
 stack_connect_regex='(?m)^(?:[0-9A-F]+:error:[^\n]*\n)*connect:errno=[0-9]+'
 boundary_regex='----[0-9A-F]{32}'
 

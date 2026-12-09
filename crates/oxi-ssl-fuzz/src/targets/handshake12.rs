@@ -347,6 +347,7 @@ fn build() -> Option<Peers> {
                 .session_store(Arc::new(Sessions))
                 .tls12_session_tickets(tickets)
                 .status_request(true)
+                .max_fragment_length(4096)
                 .key_log(Arc::new(Secrets))
                 .build()
                 .ok()

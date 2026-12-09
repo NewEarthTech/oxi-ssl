@@ -10,13 +10,17 @@
 //! Miller-Rabin; `-checks` is read and ignored, as the oracle documents.
 //!
 //! `-generate` draws a random number of `-bits` bits with its top two bits
-//! set and searches upward from it, by a sieve of the odd primes below
-//! 32,768 and a Fermat test to base 2, for one that passes Miller-Rabin with
-//! the rounds FIPS 186-5 Table B.1 gives a random candidate of its size (4
-//! from 1,536 bits, 5 from 1,024, 64 below); with `-safe`, `(p - 1) / 2`
-//! must pass too. A search that runs past
-//! `-bits` bits starts again from a new number. The number is printed, so
-//! it is public, and every test on it is the variable-time one.
+//! set and searches upward from it, by a sieve of small odd primes and a
+//! Fermat test to base 2, for one that passes Miller-Rabin with the rounds
+//! FIPS 186-5 Table B.1 gives a random candidate of its size (4 from 1,536
+//! bits, 5 from 1,024, 64 below); with `-safe`, `(p - 1) / 2` must pass
+//! too. A search that runs past `-bits` bits starts again from a new
+//! number. The sieve takes the primes below 32,768, and for a safe prime of
+//! more than [`SAFE_SIEVE_FROM`] bits those below 2^22, as `dhparam`'s
+//! search does: a safe candidate is struck out when a sieve prime divides
+//! `p` or `(p - 1) / 2`, so each prime the sieve adds saves about twice the
+//! tests it saves an ordinary one. The number is printed, so it is public,
+//! and every test on it is the variable-time one.
 //!
 //! Not here yet: the provider options.
 
@@ -67,8 +71,16 @@ const LINE_PIECE: usize = 4097;
 /// Sieve primes are the odd primes below this bound; only candidates of
 /// more bits than [`SIEVE_FROM`] are sieved, so no candidate is a sieve
 /// prime itself, nor is half of one.
-const SIEVE_LIMIT: u32 = 1 << 15;
+const SIEVE_LIMIT: usize = 1 << 15;
 const SIEVE_FROM: usize = 17;
+
+/// A safe prime of more than [`SAFE_SIEVE_FROM`] bits is sieved with the
+/// odd primes below this bound, as `dhparam` sieves its candidates
+/// (crates/oxi-ssl-pkey/src/dh/generate.rs). Building the list and taking
+/// a candidate's remainder by each of its primes cost a few tens of
+/// milliseconds, which the tests it saves repay from about 512 bits.
+const SAFE_SIEVE_LIMIT: usize = 1 << 22;
+const SAFE_SIEVE_FROM: usize = 511;
 
 /// How far one search runs from its random start before drawing another.
 const MAX_DELTA: u32 = 1 << 20;
@@ -229,7 +241,12 @@ fn generate(bits: usize, safe: bool, rng: &mut impl Rng) -> Result<Option<Uint>,
     if bits < 2 || (safe && bits < 6 && bits != 3) || bits > MAX_BITS {
         return Ok(None);
     }
-    let primes = sieve_primes();
+    let limit = if safe && bits > SAFE_SIEVE_FROM {
+        SAFE_SIEVE_LIMIT
+    } else {
+        SIEVE_LIMIT
+    };
+    let primes = sieve_primes(limit);
     let len = bits.div_ceil(8);
     let mut bytes = vec![0u8; len];
     loop {
@@ -278,7 +295,7 @@ fn search(
     let sieved = bits > SIEVE_FROM;
     let steps = usize::try_from(u64::from(MAX_DELTA) / step).unwrap_or(0) + 1;
     let composite = if sieved {
-        sieve(start, step, safe, primes, steps)
+        sieve(&base, step, safe, primes, steps)
     } else {
         Vec::new()
     };
@@ -303,13 +320,11 @@ fn search(
 /// `p` is 1 mod the prime. Each prime marks its multiples from the first
 /// `k` it divides, so the sieve costs about `steps` times the sum of the
 /// primes' reciprocals.
-fn sieve(start: &[u8], step: u64, safe: bool, primes: &[u32], steps: usize) -> Vec<bool> {
+fn sieve(start: &Uint, step: u64, safe: bool, primes: &[u32], steps: usize) -> Vec<bool> {
     let mut composite = vec![false; steps];
     for &prime in primes {
         let modulus = u64::from(prime);
-        let rest = start
-            .iter()
-            .fold(0u64, |rest, &byte| (rest * 256 + u64::from(byte)) % modulus);
+        let rest = small_rem(start, prime);
         // The inverse of 2 is (r + 1) / 2, so 4's is its square.
         let half = modulus.div_ceil(2);
         let inverse = if step == 2 {
@@ -381,9 +396,17 @@ fn fermat(n: &Uint) -> Result<bool, Error> {
     ))
 }
 
-/// The odd primes below [`SIEVE_LIMIT`].
-fn sieve_primes() -> Vec<u32> {
-    let limit = SIEVE_LIMIT as usize;
+/// `x mod m`, a 32-bit half of a limb at a time.
+fn small_rem(x: &Uint, m: u32) -> u64 {
+    let m = u64::from(m);
+    x.as_limbs().iter().rev().fold(0, |rem, &limb| {
+        let high = ((rem << 32) | (limb >> 32)) % m;
+        ((high << 32) | (limb & 0xffff_ffff)) % m
+    })
+}
+
+/// The odd primes below `limit`.
+fn sieve_primes(limit: usize) -> Vec<u32> {
     let mut composite = vec![false; limit];
     let mut primes = Vec::new();
     for n in (3..limit).step_by(2) {
@@ -391,7 +414,7 @@ fn sieve_primes() -> Vec<u32> {
             continue;
         }
         primes.push(n as u32);
-        for multiple in (n * n..limit).step_by(2 * n) {
+        for multiple in (n.saturating_mul(n)..limit).step_by(2 * n) {
             if let Some(flag) = composite.get_mut(multiple) {
                 *flag = true;
             }
@@ -406,7 +429,7 @@ mod tests {
     use oxi_ssl::bignum::prime::is_probable_prime_vartime;
     use oxi_ssl::rand::SystemRng;
 
-    use super::{generate, half, sieve_primes, upper_hex};
+    use super::{generate, half, sieve, sieve_primes, small_rem, upper_hex};
     use crate::commands::testing::run;
 
     fn generated(bits: usize, safe: bool) -> Option<Uint> {
@@ -432,7 +455,7 @@ mod tests {
 
     #[test]
     fn generated_safe_primes_are_safe() {
-        for bits in [3, 6, 7, 8, 9, 12, 13, 16, 24, 64, 128, 256] {
+        for bits in [3, 6, 7, 8, 9, 12, 13, 16, 18, 20, 22, 23, 24, 64, 128, 256] {
             for _ in 0..3 {
                 let prime =
                     generated(bits, true).unwrap_or_else(|| panic!("no safe prime of {bits} bits"));
@@ -489,14 +512,44 @@ mod tests {
     }
 
     #[test]
-    fn the_sieve_holds_the_odd_primes_below_32768() {
-        let primes = sieve_primes();
+    fn the_sieve_holds_the_odd_primes_below_its_limit() {
+        let primes = sieve_primes(super::SIEVE_LIMIT);
         assert_eq!(
             (primes.len(), primes.first(), primes.last()),
             (3511, Some(&3), Some(&32749))
         );
+        let primes = sieve_primes(super::SAFE_SIEVE_LIMIT);
+        assert_eq!(
+            (primes.len(), primes.first(), primes.last()),
+            (295_946, Some(&3), Some(&4_194_301))
+        );
         assert_eq!(upper_hex(&Uint::zero(2)), "0");
         assert_eq!(super::byte_hex(&Uint::from_u64(13, 1)), "0D");
         assert_eq!(super::byte_hex(&Uint::from_u64(0xe9b9, 1)), "E9B9");
+    }
+
+    /// The sieve strikes out exactly the candidates that a sieve prime
+    /// divides, or, for a safe prime, whose `(p - 1) / 2` it divides,
+    /// checked one candidate at a time against division.
+    #[test]
+    fn the_sieve_strikes_out_what_a_small_prime_divides() {
+        let primes = sieve_primes(1 << 12);
+        let start = 0xc3a5_9e1d_7b40_2f13_u64 | 3;
+        let wide = Uint::from_be_bytes(&[0xfe; 70]);
+        for (step, safe) in [(2u64, false), (4, true)] {
+            let struck = sieve(&Uint::from_u64(start, 1), step, safe, &primes, 2048);
+            for (k, &struck) in (0u64..).zip(&struck) {
+                let p = u128::from(start) + u128::from(k * step);
+                let divided = primes.iter().any(|&prime| {
+                    let rest = p % u128::from(prime);
+                    rest == 0 || (safe && rest == 1)
+                });
+                assert_eq!(struck, divided, "candidate {k}, step {step}");
+            }
+        }
+        for m in [3u32, 65_521, 4_194_301, u32::MAX] {
+            let expected = wide.rem(&Uint::from_u64(u64::from(m), 1));
+            assert_eq!(small_rem(&wide, m), expected.as_limbs()[0], "{m}");
+        }
     }
 }

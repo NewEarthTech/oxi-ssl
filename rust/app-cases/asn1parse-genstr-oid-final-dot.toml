@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-genstr", "OID:1.2.3.4."]
+status.code = 0
+fs.sandbox = true

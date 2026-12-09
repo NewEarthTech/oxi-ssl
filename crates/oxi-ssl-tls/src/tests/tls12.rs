@@ -376,10 +376,10 @@ fn both_sides_export_the_same_keying_material_and_refuse_a_key_update() {
     let mut ours = [0u8; 40];
     let mut theirs = [0u8; 40];
     client
-        .export_keying_material(b"EXPORTER-test", b"ctx", &mut ours)
+        .export_keying_material(b"EXPORTER-test", Some(b"ctx"), &mut ours)
         .expect("exports");
     server
-        .export_keying_material(b"EXPORTER-test", b"ctx", &mut theirs)
+        .export_keying_material(b"EXPORTER-test", Some(b"ctx"), &mut theirs)
         .expect("exports");
     assert_eq!(ours, theirs);
     assert_eq!(client.update_keys(true), Err(Error::KeyUpdateUnavailable));
