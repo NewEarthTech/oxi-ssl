@@ -6,16 +6,17 @@
 //! with the public exponent 65,537, or 3 with `-3`, and written as PKCS#8,
 //! or with `-traditional` as PKCS#1, encrypted under a cipher option with
 //! PBES2 or the traditional PEM encryption. The oracle's own refusals of
-//! the command line come with or without its usage line, as here.
+//! the command line come with or without its usage line, as here. `-primes`
+//! makes a key of that many primes (RFC 8017, section 3.2) as far as the
+//! size allows (`max_primes`: three from 1,024 bits, four from 4,096, five
+//! from 8,192), and fails like any other generation beyond.
 //!
 //! oxi-ssl prints no progress characters, which the oracle draws at random
 //! under `-verbose`.
 //!
-//! Not here: `-primes` above 2, which needs multi-prime RSA keys (RFC 8017,
-//! section 3.2) that the RSA library does not make; `-verbose`'s progress
-//! characters; ciphers PBES2 or the PEM encryption cannot run here
-//! (`super::key_cipher`); and the provider options other than `-provider
-//! default` and `base`.
+//! Not here: `-verbose`'s progress characters; ciphers PBES2 or the PEM
+//! encryption cannot run here (`super::key_cipher`); and the provider
+//! options other than `-provider default` and `base`.
 
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::pkey::rsa::{F4, RsaPrivateKey};
@@ -222,9 +223,8 @@ fn generate(request: &GenrsaRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             " bits"
         );
     }
-    let key = (request.primes.unwrap_or(2) == 2)
-        .then(|| RsaPrivateKey::generate(bits, exponent, &mut SystemRng).ok())
-        .flatten();
+    let primes = usize::try_from(request.primes.unwrap_or(2)).unwrap_or(0);
+    let key = RsaPrivateKey::generate_multi_prime(bits, primes, exponent, &mut SystemRng).ok();
     let Some(key) = key else {
         say!(io.stderr, "genrsa: Error generating RSA key");
         return Err(1);

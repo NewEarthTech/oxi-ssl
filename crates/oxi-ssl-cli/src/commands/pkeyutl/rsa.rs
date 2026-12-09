@@ -136,6 +136,11 @@ mod tests {
 
     /// The corpus's RSA-2048 key.
     fn key() -> RsaPrivateKey {
+        corpus_key("RSA.der")
+    }
+
+    /// A key of the corpus, by file name.
+    fn corpus_key(name: &str) -> RsaPrivateKey {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..")
@@ -143,8 +148,8 @@ mod tests {
             .join("app-cases")
             .join("files")
             .join("keys")
-            .join("RSA.der");
-        let der = std::fs::read(path).expect("RSA.der");
+            .join(name);
+        let der = std::fs::read(path).expect(name);
         match PrivateKey::from_der(&der).expect("reads") {
             PrivateKey::Rsa(key) => key,
             _ => panic!("not an RSA key"),
@@ -233,14 +238,27 @@ mod tests {
     /// PKCS#1 v1.5 with implicit rejection and without it, and under OAEP.
     #[test]
     fn decryption_takes_as_long_whatever_the_padding_says() {
-        let key = key();
+        padding_costs_no_time(&key());
+    }
+
+    /// The same for a 2048-bit key of three primes, whose private
+    /// operation lifts its result through the third (RFC 8017, section
+    /// 5.1.2).
+    #[test]
+    fn a_three_prime_decryption_takes_as_long_whatever_the_padding_says() {
+        let key = corpus_key("RSA-3P.der");
+        assert_eq!(key.prime_count(), 3);
+        padding_costs_no_time(&key);
+    }
+
+    fn padding_costs_no_time(key: &RsaPrivateKey) {
         let pkcs1: Vec<_> = pkcs1_blocks()
             .into_iter()
-            .map(|(what, em)| (what, raw(&key, &em)))
+            .map(|(what, em)| (what, raw(key, &em)))
             .collect();
-        let oaep: Vec<_> = oaep_blocks(&key)
+        let oaep: Vec<_> = oaep_blocks(key)
             .into_iter()
-            .map(|(what, em)| (what, raw(&key, &em)))
+            .map(|(what, em)| (what, raw(key, &em)))
             .collect();
         let runs = [
             ("implicit", params(&[]), &pkcs1),
@@ -258,7 +276,7 @@ mod tests {
         for (mode, params, ciphertexts) in runs {
             let good = &ciphertexts[0].1;
             for (what, bad) in &ciphertexts[1..] {
-                let (good_time, bad_time) = fastest(&key, &params, good, bad);
+                let (good_time, bad_time) = fastest(key, &params, good, bad);
                 let ratio =
                     good_time.max(bad_time).as_secs_f64() / good_time.min(bad_time).as_secs_f64();
                 eprintln!("{mode}, {what}: good {good_time:?}, bad {bad_time:?}, ratio {ratio:.3}");

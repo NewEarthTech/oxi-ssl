@@ -241,8 +241,10 @@ impl PrivateKey {
     /// An ML-KEM key loaded from its expanded form, without its seed, must
     /// pass a pairwise test, as OpenSSL's import does by default: it
     /// decapsulates an encapsulation of a fresh 32-byte message drawn from
-    /// `rng`. No other key draws from `rng`. An RSA key must pass the RSA
-    /// module's import checks ([`RsaPrivateKey::from_components`]).
+    /// `rng`. No other key draws from `rng`. An RSA key, of two primes or
+    /// more, is read as OpenSSL reads one
+    /// ([`RsaPrivateKey::read_components`]): one whose values do not fit
+    /// together is kept, with its first problem.
     ///
     /// # Errors
     ///
@@ -256,8 +258,8 @@ impl PrivateKey {
     /// EC key whose public key is not its own, an ML-KEM or ML-DSA key whose
     /// seed and expanded key disagree, an ML-KEM key that fails its pairwise
     /// test, or an SLH-DSA key whose PK.root does not match its seeds,
-    /// [`Error::Rsa`] for an RSA key the RSA module refuses, a key with more
-    /// than two primes among them, and [`Error::Rng`] when `rng` fails.
+    /// [`Error::Rsa`] for an RSA key the RSA module cannot hold, and
+    /// [`Error::Rng`] when `rng` fails.
     pub fn from_pkcs8_with(
         info: &PrivateKeyInfo<'_>,
         options: &DecodeOptions,
@@ -746,8 +748,7 @@ impl PrivateKey {
     /// [`Error::UnsupportedVersion`] for a version other than 0 (two primes)
     /// and 1 with more primes, [`Error::InvalidPrivateKey`] for a negative
     /// value or one longer than the modulus allows, refused before any
-    /// arithmetic, and [`Error::Rsa`] for a key the RSA module refuses, a key
-    /// with more than two primes among them.
+    /// arithmetic, and [`Error::Rsa`] for a key the RSA module cannot hold.
     pub fn from_pkcs1_der(der: &[u8]) -> Result<Self, Error> {
         let der = ber_to_der(der, &[], MAX_KEY_DER)?;
         let mut reader = Reader::new(&der);

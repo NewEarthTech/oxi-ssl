@@ -5,6 +5,8 @@
 //! `:`, sixteen to a line indented four spaces, every line but the last of
 //! a component ending in `:` (docs/research/pqc-oracle.md, "Text output").
 
+use std::fmt::Write as _;
+
 use oxi_ssl::asn1::{Reader, Tag};
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{
@@ -23,11 +25,17 @@ const PER_LINE: usize = 16;
 /// One part of a dump: a component, as its label and bytes, a number as
 /// OpenSSL prints one, or a line of its own.
 enum Part<'a> {
-    Bytes(&'static str, &'a [u8]),
+    Bytes(&'a str, &'a [u8]),
     /// A number, big-endian without leading zeros, after a label that
     /// carries its own colon and padding: `label value (0xhex)` when it
     /// fits in 64 bits, else the label alone and the bytes' lines.
     Number(&'static str, &'a [u8]),
+    /// An RSA key's number, big-endian without leading zeros, as the
+    /// oracle prints one: `label:` and the bytes' lines, or, when it fits
+    /// in 64 bits, on the label's line after the gap, `value (0xhex)`, or
+    /// `0`. The gap is a space for `n`, `e`, `d`, and the quintuple, and
+    /// nothing for a further prime's triplet.
+    Rsa(&'a str, &'static str, &'a [u8]),
     Line(String),
 }
 
@@ -49,7 +57,9 @@ impl Components<'_> {
                 .parts
                 .iter()
                 .map(|part| match part {
-                    Part::Bytes(label, bytes) | Part::Number(label, bytes) => {
+                    Part::Bytes(label, bytes)
+                    | Part::Number(label, bytes)
+                    | Part::Rsa(label, _, bytes) => {
                         label.len() + 45 + bytes.len() * 3 + bytes.len().div_ceil(PER_LINE) * 5
                     }
                     Part::Line(line) => line.len() + 1,
@@ -72,6 +82,24 @@ impl Components<'_> {
                             .iter()
                             .fold(0u64, |value, &byte| (value << 8) | u64::from(byte));
                         out.push_str(&format!(" {value} ({value:#x})\n"));
+                        continue;
+                    }
+                    out.push('\n');
+                    bytes
+                }
+                Part::Rsa(label, gap, bytes) => {
+                    out.push_str(label);
+                    out.push(':');
+                    if bytes.len() <= 8 {
+                        let value = bytes
+                            .iter()
+                            .fold(0u64, |value, &byte| (value << 8) | u64::from(byte));
+                        // Written into the wiped buffer, which has room.
+                        let _ = if value == 0 {
+                            writeln!(out, "{gap}0")
+                        } else {
+                            writeln!(out, "{gap}{value} ({value:#x})")
+                        };
                         continue;
                     }
                     out.push('\n');
@@ -157,7 +185,9 @@ fn pss_lines(algorithm: KeyAlgorithm, parameters: Option<&RsaPssParameters>) -> 
     )
 }
 
-/// The dump of an RSA or RSA-PSS private key.
+/// The dump of an RSA or RSA-PSS private key: the quintuple, then each
+/// further prime's triplet as `prime3`, `exponent3`, `coefficient3`, and so
+/// on, as the oracle prints them.
 fn rsa_private_text(
     key: &RsaPrivateKey,
     algorithm: KeyAlgorithm,
@@ -168,18 +198,38 @@ fn rsa_private_text(
     let e = public.e();
     let (d, p, q) = (key.d(), key.p(), key.q());
     let (dp, dq, qinv) = (key.dp(), key.dq(), key.qinv());
+    let others = key.other_primes();
+    let labels: Vec<[String; 3]> = (3..others.len() + 3)
+        .map(|index| {
+            [
+                format!("prime{index}"),
+                format!("exponent{index}"),
+                format!("coefficient{index}"),
+            ]
+        })
+        .collect();
+    let mut parts = vec![
+        Part::Rsa("modulus", " ", minimal(&n)),
+        exponent("publicExponent", &e),
+        Part::Rsa("privateExponent", " ", minimal(&d)),
+        Part::Rsa("prime1", " ", minimal(&p)),
+        Part::Rsa("prime2", " ", minimal(&q)),
+        Part::Rsa("exponent1", " ", minimal(&dp)),
+        Part::Rsa("exponent2", " ", minimal(&dq)),
+        Part::Rsa("coefficient", " ", minimal(&qinv)),
+    ];
+    for (labels, values) in labels.iter().zip(&others) {
+        for (label, value) in labels.iter().zip(values) {
+            parts.push(Part::Rsa(label, "", minimal(value)));
+        }
+    }
     Components {
-        header: format!("Private-Key: ({} bit, 2 primes)", public.bits()),
-        parts: vec![
-            Part::Bytes("modulus", minimal(&n)),
-            exponent("publicExponent", &e),
-            Part::Bytes("privateExponent", minimal(&d)),
-            Part::Bytes("prime1", minimal(&p)),
-            Part::Bytes("prime2", minimal(&q)),
-            Part::Bytes("exponent1", minimal(&dp)),
-            Part::Bytes("exponent2", minimal(&dq)),
-            Part::Bytes("coefficient", minimal(&qinv)),
-        ],
+        header: format!(
+            "Private-Key: ({} bit, {} primes)",
+            public.bits(),
+            key.prime_count()
+        ),
+        parts,
         trailer: pss_lines(algorithm, parameters),
     }
     .render()
@@ -196,7 +246,7 @@ fn rsa_public_text(
     let text = Components {
         header: format!("Public-Key: ({} bit)", key.bits()),
         parts: vec![
-            Part::Bytes("Modulus", minimal(&n)),
+            Part::Rsa("Modulus", " ", minimal(&n)),
             exponent("Exponent", &e),
         ],
         trailer: pss_lines(algorithm, parameters),
@@ -523,6 +573,43 @@ mod tests {
     use oxi_ssl::pkey::slh_dsa::{ParameterSet, SigningKey};
 
     use super::{private_text, public_text};
+
+    /// The oracle's dumps of the textbook key 61 * 53 * 59 with e = 17 and
+    /// of the same key with t_3 = 0: every number fits in 64 bits, so each is
+    /// printed on its label's line, after a space for the quintuple and with
+    /// none for the triplet (docs/research/rsa-multi-prime.md, "Text").
+    #[test]
+    fn a_three_prime_dump_matches_the_oracle() {
+        use oxi_ssl::pkey::rsa::RsaPrivateKey;
+        let dump = |t_3: &[u8]| {
+            let key = RsaPrivateKey::read_components(
+                &[0x02, 0xe9, 0x1b],
+                &[17],
+                &[0x01, 0x23, 0x11],
+                [&[61], &[53], &[53], &[49], &[38]],
+                &[[&[59], &[41], t_3]],
+            );
+            let key = key.map(PrivateKey::from).ok();
+            key.as_ref()
+                .and_then(private_text)
+                .map(|text| text.as_str().to_string())
+        };
+        let expected = "Private-Key: (18 bit, 3 primes)\n\
+            modulus: 190747 (0x2e91b)\n\
+            publicExponent: 17 (0x11)\n\
+            privateExponent: 74513 (0x12311)\n\
+            prime1: 61 (0x3d)\n\
+            prime2: 53 (0x35)\n\
+            exponent1: 53 (0x35)\n\
+            exponent2: 49 (0x31)\n\
+            coefficient: 38 (0x26)\n\
+            prime3:59 (0x3b)\n\
+            exponent3:41 (0x29)\n\
+            coefficient3:54 (0x36)\n";
+        assert_eq!(dump(&[54]).as_deref(), Some(expected));
+        let zero = expected.replace("coefficient3:54 (0x36)", "coefficient3:0");
+        assert_eq!(dump(&[0]).as_deref(), Some(zero.as_str()));
+    }
 
     /// The oracle's dump of the SLH-DSA-SHA2-128s key made from the seed
     /// 00 01 .. 2f (docs/research/pqc-oracle.md, "Key generation from a

@@ -14,7 +14,8 @@
 //! test fails when an entry no longer differs in any case it covers.
 //!
 //! The matrix: every TLS 1.3 group and suite, every TLS 1.2 suite, the
-//! ML-DSA, ECDSA, Ed25519 and RSA certificates, client authentication with
+//! ML-DSA, ECDSA, Ed25519 and RSA certificates (RSA keys of two primes and
+//! of three), client authentication with
 //! the CertificateRequest's lines, ALPN, SNI with `-cert2`, resumption with
 //! `-reconnect` and with session files (each binary's resumed by the
 //! other's client too, and every file read with both `sess_id`s),
@@ -2079,6 +2080,7 @@ fn certificates_client_auth_alpn_and_sni() {
         ("ecdsa_secp256r1_sha256", &["-tls1_3", "-tls1_2"][..]),
         ("ed25519", &["-tls1_3", "-tls1_2"][..]),
         ("rsa_pss_rsae", &["-tls1_3", "-tls1_2"][..]),
+        ("rsa_3prime", &["-tls1_3", "-tls1_2"][..]),
     ] {
         for version in versions {
             let mut server = identity(key);

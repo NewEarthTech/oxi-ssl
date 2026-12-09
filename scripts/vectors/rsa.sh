@@ -43,10 +43,9 @@ for name in signature_2048_sha256 signature_2048_sha512_256 signature_2048_sha3_
     "$out/rsa/wycheproof-${name//_/-}.kat"
 done
 
-# RSA encryption: every two-prime OAEP file (each label hash with MGF1 over
-# SHA-1 and over the same hash, and the misc file's every pair), and the
-# PKCS#1 v1.5 decryption files. The three-prime OAEP files are left out:
-# oxi-ssl refuses keys of more than two primes.
+# RSA encryption: every OAEP file (each label hash with MGF1 over SHA-1 and
+# over the same hash, the misc file's every pair, and the three files of
+# three-prime keys), and the PKCS#1 v1.5 decryption files.
 for name in oaep_2048_sha1_mgf1sha1 oaep_2048_sha224_mgf1sha1 oaep_2048_sha224_mgf1sha224 \
   oaep_2048_sha256_mgf1sha1 oaep_2048_sha256_mgf1sha256 oaep_2048_sha384_mgf1sha1 \
   oaep_2048_sha384_mgf1sha384 oaep_2048_sha512_224_mgf1sha1 oaep_2048_sha512_224_mgf1sha512_224 \
@@ -54,6 +53,8 @@ for name in oaep_2048_sha1_mgf1sha1 oaep_2048_sha224_mgf1sha1 oaep_2048_sha224_m
   oaep_3072_sha256_mgf1sha256 oaep_3072_sha512_256_mgf1sha1 oaep_3072_sha512_256_mgf1sha512_256 \
   oaep_3072_sha512_mgf1sha1 oaep_3072_sha512_mgf1sha512 oaep_4096_sha256_mgf1sha1 \
   oaep_4096_sha256_mgf1sha256 oaep_4096_sha512_mgf1sha1 oaep_4096_sha512_mgf1sha512 oaep_misc \
+  three_primes_oaep_2048_sha1_mgf1sha1 three_primes_oaep_3072_sha224_mgf1sha224 \
+  three_primes_oaep_4096_sha256_mgf1sha256 \
   pkcs1_2048 pkcs1_3072 pkcs1_4096; do
   python3 -I scripts/vectors/rsa-wycheproof2kat.py "rsa_${name}_test" \
     "$out/rsa/wycheproof-${name//_/-}.kat"

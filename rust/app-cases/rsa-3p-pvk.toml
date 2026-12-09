@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["rsa", "-in", "keys/RSA-3P.pem", "-outform", "PVK", "-pvk-none", "-out", "key.pvk"]
+status.code = 0
+fs.sandbox = true

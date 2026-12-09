@@ -436,6 +436,104 @@ mod tests {
         em
     }
 
+    /// A decryption under test, which says whether it gave a message.
+    type Decrypt<'a> = &'a dyn Fn(&[u8]) -> bool;
+
+    /// A ciphertext and what is wrong with its padding.
+    type Case = (&'static str, Vec<u8>);
+
+    /// The fastest of 21 interleaved runs of `decrypt` on the good
+    /// ciphertext and on `bad`, each timed on its own.
+    fn fastest(
+        decrypt: Decrypt<'_>,
+        good: &[u8],
+        bad: &[u8],
+    ) -> (std::time::Duration, std::time::Duration) {
+        let time = |ciphertext: &[u8], best: &mut std::time::Duration| {
+            let start = std::time::Instant::now();
+            core::hint::black_box(decrypt(core::hint::black_box(ciphertext)));
+            *best = (*best).min(start.elapsed());
+        };
+        let (mut fast_good, mut fast_bad) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..21 {
+            time(good, &mut fast_good);
+            time(bad, &mut fast_bad);
+        }
+        (fast_good, fast_bad)
+    }
+
+    /// Every padding failure decrypts in the time a good padding takes
+    /// with a key of three primes, as
+    /// `pkeyutl::rsa::tests::decryption_takes_as_long_whatever_the_padding_says`
+    /// checks two-prime keys through the command: the fastest of 21
+    /// interleaved runs of each, which noise on a busy machine only slows,
+    /// differ by less than a factor of 1.5, under PKCS#1 v1.5 with implicit
+    /// rejection and without it, and under OAEP.
+    #[test]
+    fn a_three_prime_decryption_takes_as_long_whatever_the_padding_says() {
+        let key = RsaPrivateKey::generate_multi_prime(2048, 3, &F4, &mut TestRng(0x3a11))
+            .unwrap_or_else(|err| panic!("{err}"));
+        let good = encoded(256, 221, &[0x41; 32]);
+        let changed = |f: &dyn Fn(&mut Vec<u8>)| {
+            let mut em = good.clone();
+            f(&mut em);
+            raw(&key, &em)
+        };
+        let pkcs1 = [
+            ("good", raw(&key, &good)),
+            ("first byte", changed(&|em| em[0] = 0x01)),
+            ("block type 1", changed(&|em| em[1] = 0x01)),
+            ("no separator", changed(&|em| em[223] = 0x5a)),
+            ("seven bytes of padding", changed(&|em| em[9] = 0x00)),
+        ];
+        let params = crate::rsa::OaepParams::new(oxi_ssl_hash::Algorithm::Sha256);
+        let ciphertext = key
+            .public_key()
+            .encrypt_oaep_with_seed(&params, &[0x41; 32], &[0x17; 32])
+            .unwrap_or_else(|err| panic!("{err}"));
+        let oaep_em = key
+            .sign_raw(&ciphertext, &mut TestRng(1))
+            .unwrap_or_else(|err| panic!("{err}"));
+        let oaep_changed = |f: &dyn Fn(&mut Vec<u8>)| {
+            let mut em = oaep_em.clone();
+            f(&mut em);
+            raw(&key, &em)
+        };
+        let oaep = [
+            ("good", ciphertext.clone()),
+            ("first byte", oaep_changed(&|em| em[0] = 0x01)),
+            ("label hash", oaep_changed(&|em| em[40] ^= 0x01)),
+            ("last byte", oaep_changed(&|em| em[255] ^= 0x01)),
+            ("masked seed", oaep_changed(&|em| em[5] ^= 0x80)),
+        ];
+        let implicit = |c: &[u8]| key.decrypt_pkcs1v15(c, &mut TestRng(2)).is_ok();
+        let explicit = |c: &[u8]| {
+            key.decrypt_pkcs1v15_explicit_rejection(c, &mut TestRng(3))
+                .is_ok()
+        };
+        let oaep_decrypt = |c: &[u8]| key.decrypt_oaep(&params, c, &mut TestRng(4)).is_ok();
+        let runs: [(&str, Decrypt<'_>, &[Case]); 3] = [
+            ("implicit", &implicit, &pkcs1),
+            ("explicit", &explicit, &pkcs1),
+            ("oaep", &oaep_decrypt, &oaep),
+        ];
+        for (mode, decrypt, ciphertexts) in runs {
+            let good = &ciphertexts[0].1;
+            for (what, bad) in &ciphertexts[1..] {
+                let (good_time, bad_time) = fastest(decrypt, good, bad);
+                let ratio =
+                    good_time.max(bad_time).as_secs_f64() / good_time.min(bad_time).as_secs_f64();
+                std::eprintln!(
+                    "{mode}, {what}: good {good_time:?}, bad {bad_time:?}, ratio {ratio:.3}"
+                );
+                assert!(
+                    ratio < 1.5,
+                    "{mode}, {what}: good {good_time:?}, bad {bad_time:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn messages_of_every_length_round_trip_both_ways() {
         let key = key(512);

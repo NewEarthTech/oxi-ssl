@@ -27,6 +27,7 @@ oxi-ssl-pkey/src/dh/fips186.rs	generate_fips186	pkey/dh	the domain parameter see
 oxi-ssl-pkey/src/dh/generate.rs	generate_safe_prime	pkey/dh	the candidates and Miller-Rabin bases of a safe-prime search are drawn in generic bodies; they make public parameters, so no secret reaches the draw
 oxi-ssl-pkey/src/rsa/key.rs	check	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-pkey/src/rsa/key.rs	generate	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
+oxi-ssl-pkey/src/rsa/key.rs	generate_multi_prime	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-pkey/src/rsa/oaep.rs	decrypt_oaep	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-pkey/src/rsa/oaep.rs	encrypt_oaep	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-pkey/src/rsa/pkcs1v15.rs	sign_pkcs1v15	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
