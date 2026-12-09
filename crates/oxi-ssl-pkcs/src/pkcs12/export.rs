@@ -74,11 +74,12 @@ pub struct Export {
     /// The key's certificate, the first in `-in` that matches the key.
     pub certificate: Option<Vec<u8>>,
     /// Other certificates, from `-in`, `-certfile`, or `-chain`, in order.
-    pub ca_certificates: Vec<Vec<u8>>,
+    pub ca_certificates: Vec<CaCertificate>,
     /// The friendly name of the key and its certificate, `-name`.
     pub name: Option<String>,
-    /// The friendly names of the other certificates in order, `-caname`;
-    /// names past the last certificate are not used.
+    /// The friendly names of the other certificates in order, `-caname`,
+    /// each in place of the certificate's own; names past the last
+    /// certificate are not used.
     pub ca_names: Vec<String>,
     /// The Microsoft CSP name of the key, `-CSP`, whose bytes become the
     /// BMPString's characters one for one.
@@ -91,6 +92,31 @@ pub struct Export {
     /// The uses every certificate is trusted for, written as Java's trusted
     /// key usage attribute, `-jdktrust`; empty writes none.
     pub trusted_key_usage: Vec<ObjectIdentifier>,
+}
+
+/// A certificate other than the key's own, with the friendly name and the
+/// local key identifier it came with: a PKCS #12 file read with
+/// `-certfile` gives its certificates theirs, which OpenSSL keeps with each
+/// certificate and writes back. A certificate from PEM or DER has neither.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CaCertificate {
+    /// The certificate's DER.
+    pub der: Vec<u8>,
+    /// The friendly name it came with.
+    pub friendly_name: Option<String>,
+    /// The local key identifier it came with.
+    pub local_key_id: Option<Vec<u8>>,
+}
+
+impl From<Vec<u8>> for CaCertificate {
+    fn from(der: Vec<u8>) -> Self {
+        Self {
+            der,
+            friendly_name: None,
+            local_key_id: None,
+        }
+    }
 }
 
 impl Export {
@@ -130,9 +156,14 @@ impl Export {
             .certificate
             .iter()
             .map(|certificate| (certificate, self.name.as_ref(), local_key_id.as_deref()));
-        for (certificate, name, id) in
-            leaf.chain(ca.map(|(certificate, name)| (certificate, name, None)))
-        {
+        let others = ca.map(|(certificate, name)| {
+            (
+                &certificate.der,
+                name.or(certificate.friendly_name.as_ref()),
+                certificate.local_key_id.as_deref(),
+            )
+        });
+        for (certificate, name, id) in leaf.chain(others) {
             let mut attributes = Attributes::default();
             if let Some(name) = name {
                 attributes.push_friendly_name(name)?;

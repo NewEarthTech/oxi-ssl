@@ -233,3 +233,4 @@
 {"name": "genpkey-dhx-keygen-pcounter-1", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "genpkey-dhx-keygen-properties-x", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "pkeyutl-kdf-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "genrsa-cipher-ecb", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}

@@ -74,7 +74,7 @@ pub use bag::{
     LOCAL_KEY_ID, LOCAL_MACHINE_KEYSET, OtherBag, SafeBag, SecretBag, ShroudedKeyBag,
     TRUSTED_KEY_USAGE, X509_CERTIFICATE, X509_CRL,
 };
-pub use export::{Export, ExportOptions, KeyUsage};
+pub use export::{CaCertificate, Export, ExportOptions, KeyUsage};
 pub use mac::{MacAlgorithm, MacData, MacOptions, MacParameters, Pbmac1Parameters};
 pub use pfx::{Pfx, ResolvedPassword, Safe, SafeContent, SafeContents, write, write_twopass};
 pub use scheme::{Encryption, EncryptionScheme, Pkcs12PbeCipher, Pkcs12PbeParameters};

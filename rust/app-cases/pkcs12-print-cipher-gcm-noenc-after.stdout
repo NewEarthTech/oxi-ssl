@@ -1,0 +1,10 @@
+Bag Attributes
+    friendlyName: P-256 key
+    localKeyID: E0 95 79 B8 53 78 3C 35 58 A7 D2 C1 0D 8C D1 BF FE 9D C4 21 
+Key Attributes: <No Attributes>
+-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg7lT8MNIk3gpo3DAU
+1vGL8koiugvXqlCXah0YBw563VahRANCAASs2XqsG45YZ2M976y68WQsWBfyru3x
+mNp4U9pTGSeMG78T4FHse44c0086nGq+w6QR8rmcT+9oMq9qtSQ+gFrU
+-----END PRIVATE KEY-----
+[..]

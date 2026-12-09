@@ -16,7 +16,7 @@ use oxi_ssl::x509::name::NameFlags;
 use oxi_ssl::x509::{Certificate, NameContext};
 use zeroize::Zeroizing;
 
-use super::{Passwords, Request, SPEC, text};
+use super::{OutputCipher, Passwords, Request, SPEC, text};
 use crate::Io;
 use crate::keys::file::{Access, Input, create_output, open_input, read_secret};
 use crate::keys::pass::{self, Passphrase};
@@ -170,6 +170,9 @@ fn check_mac(
             say!(io.stderr, "Mac verify error: invalid password?");
             Err(Failed)
         }
+        // A PBMAC1 key length outside 20 to 64 bytes, which the oracle
+        // refuses with its error stack alone.
+        Err(Error::InvalidParameters) => Err(Failed),
         Err(error) => {
             say!(io.stderr, "Mac verify error: ", error.to_string());
             Err(Failed)
@@ -356,7 +359,12 @@ impl Walk<'_, '_> {
                 None => Some(pem_passphrase(io).ok_or(Failed)?),
             }
         };
-        let cipher = self.request.cipher.unwrap_or(Pbes2Cipher::Aes256Cbc);
+        let cipher = match self.request.cipher {
+            None => Pbes2Cipher::Aes256Cbc,
+            Some(OutputCipher::Pbes2(cipher)) => cipher,
+            Some(OutputCipher::Unwritable) if passphrase.is_some() => return Err(Failed),
+            Some(OutputCipher::Unwritable) => Pbes2Cipher::Aes256Cbc,
+        };
         let encoding = Encoding {
             der: false,
             traditional: false,

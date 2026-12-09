@@ -1,22 +1,35 @@
 //! The ciphers `enc` runs, the names the oracle takes for them, and the
-//! streaming engines that run them.
+//! engines that run them.
 //!
 //! AES, Camellia, and ARIA run in CBC, ECB, CTR, CFB, CFB8, CFB1, and OFB,
 //! Triple DES with three keys in all but CTR and with two in CBC, ECB, CFB,
 //! and OFB, and ChaCha20 on its own, as the oracle runs each (the modes are
-//! `oxi_ssl::symm`'s). Every engine takes input in pieces of any length and
-//! appends output as the oracle writes it: a block cipher in CBC or ECB every
+//! `oxi_ssl::symm`'s). These engines take input in pieces of any length and
+//! append output as the oracle writes it: a block cipher in CBC or ECB every
 //! whole block as soon as it is known, holding back the last whole block of
 //! a padded decryption until [`Engine::finish`] checks its padding, and the
-//! other modes every byte at once. Nothing an engine holds outlives it
-//! unwiped: the key schedules, chaining blocks, shift registers, and
-//! keystreams live in the library's zeroizing homes, and the ECB pending
-//! block and the copy of the ChaCha20 key the stream keeps for its next
-//! nonce in zeroizing boxes here.
+//! other modes every byte at once.
+//!
+//! AES and Camellia with ciphertext stealing (CS1), AES's key wraps with and
+//! without padding and with the inverse cipher, and Triple DES's key wrap
+//! take whole messages instead. The oracle hands its cipher each read cut
+//! into pieces of at most [`PIECE`] bytes, and these ciphers take a piece
+//! as a message: ciphertext stealing and AES's wraps take the first piece
+//! and refuse the next, and Triple DES's wrap wraps each piece alone under
+//! an IV of its own. A refused piece fails the command after what the
+//! pieces before it gave.
+//!
+//! Nothing an engine holds outlives it unwiped: the key schedules, chaining
+//! blocks, shift registers, and keystreams live in the library's zeroizing
+//! homes, and the ECB pending block and the copy of the ChaCha20 key the
+//! stream keeps for its next nonce in zeroizing boxes here.
 
+use oxi_ssl::hash::{Digest, Sha1};
+use oxi_ssl::rand::{Rng, SystemRng};
 use oxi_ssl::symm::{
-    Aes, Aria, BlockCipher, Camellia, CbcDecryptor, CbcEncryptor, Cfb, Cfb1, Cfb8, ChaCha20, Ctr,
-    DesEde, DesEde3, Ofb, Padding,
+    Aes, AesKw, AesKwp, Aria, BlockCipher, Camellia, CbcDecryptor, CbcEncryptor, Cfb, Cfb1, Cfb8,
+    ChaCha20, Ctr, CtsMode, DesEde, DesEde3, DesEde3Wrap, KW_DEFAULT_IV, KWP_DEFAULT_IV, Ofb,
+    Padding, cbc_cts_decrypt, cbc_cts_encrypt,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -57,6 +70,40 @@ pub enum Mode {
     Ofb,
     /// A stream cipher's own: ChaCha20.
     Stream,
+    /// CBC with ciphertext stealing, CS1 (the addendum to SP 800-38A): each
+    /// piece is a message of its own, and only one piece is taken.
+    Cts,
+    /// Key wrap: AES's of RFC 3394 under its integrity check value, or
+    /// Triple DES's of RFC 3217 under a random IV. Each piece is a key of
+    /// its own; AES takes only one.
+    Wrap,
+    /// AES key wrap with padding (RFC 5649), one piece only.
+    WrapPad,
+    /// AES key wrap with the inverse cipher as its forward function.
+    WrapInv,
+    /// AES key wrap with padding and the inverse cipher.
+    WrapPadInv,
+}
+
+impl Mode {
+    /// Whether `enc` takes the data however it comes: every mode but the key
+    /// wraps, which the oracle refuses on stdin, and on a read that fills
+    /// its buffer, with `Unstreamable cipher mode`.
+    pub const fn streams(self) -> bool {
+        !matches!(
+            self,
+            Self::Wrap | Self::WrapPad | Self::WrapInv | Self::WrapPadInv
+        )
+    }
+
+    /// Whether each piece of the data is a message of its own rather than
+    /// part of one stream: ciphertext stealing and the key wraps.
+    const fn pieces(self) -> bool {
+        matches!(
+            self,
+            Self::Cts | Self::Wrap | Self::WrapPad | Self::WrapInv | Self::WrapPadInv
+        )
+    }
 }
 
 /// A cipher `enc` runs.
@@ -81,17 +128,35 @@ pub struct Cipher {
 /// oracle's order.
 pub const LISTED: &[&str] = &[
     "aes-128-cbc",
+    "aes-128-cfb",
+    "aes-128-cfb1",
+    "aes-128-cfb8",
     "aes-128-ctr",
     "aes-128-ecb",
+    "aes-128-ofb",
     "aes-192-cbc",
+    "aes-192-cfb",
+    "aes-192-cfb1",
+    "aes-192-cfb8",
     "aes-192-ctr",
     "aes-192-ecb",
+    "aes-192-ofb",
     "aes-256-cbc",
+    "aes-256-cfb",
+    "aes-256-cfb1",
+    "aes-256-cfb8",
     "aes-256-ctr",
     "aes-256-ecb",
+    "aes-256-ofb",
     "aes128",
+    "aes128-wrap",
+    "aes128-wrap-pad",
     "aes192",
+    "aes192-wrap",
+    "aes192-wrap-pad",
     "aes256",
+    "aes256-wrap",
+    "aes256-wrap-pad",
     "aria-128-cbc",
     "aria-128-cfb",
     "aria-128-cfb1",
@@ -154,6 +219,14 @@ pub const LISTED: &[&str] = &[
     "des-ede3-ecb",
     "des-ede3-ofb",
     "des3",
+    "des3-wrap",
+    "id-aes128-wrap",
+    "id-aes128-wrap-pad",
+    "id-aes192-wrap",
+    "id-aes192-wrap-pad",
+    "id-aes256-wrap",
+    "id-aes256-wrap-pad",
+    "id-smime-alg-CMS3DESwrap",
 ];
 
 /// Every cipher `enc` runs.
@@ -203,6 +276,225 @@ pub const CIPHERS: &[Cipher] = &[
     block("AES-128-CTR", &["AES-128-CTR"], Family::Aes, 16, Mode::Ctr),
     block("AES-192-CTR", &["AES-192-CTR"], Family::Aes, 24, Mode::Ctr),
     block("AES-256-CTR", &["AES-256-CTR"], Family::Aes, 32, Mode::Ctr),
+    block(
+        "AES-128-CFB",
+        &["AES-128-CFB", "2.16.840.1.101.3.4.1.4"],
+        Family::Aes,
+        16,
+        Mode::Cfb,
+    ),
+    block(
+        "AES-192-CFB",
+        &["AES-192-CFB", "2.16.840.1.101.3.4.1.24"],
+        Family::Aes,
+        24,
+        Mode::Cfb,
+    ),
+    block(
+        "AES-256-CFB",
+        &["AES-256-CFB", "2.16.840.1.101.3.4.1.44"],
+        Family::Aes,
+        32,
+        Mode::Cfb,
+    ),
+    block(
+        "AES-128-CFB1",
+        &["AES-128-CFB1"],
+        Family::Aes,
+        16,
+        Mode::Cfb1,
+    ),
+    block(
+        "AES-192-CFB1",
+        &["AES-192-CFB1"],
+        Family::Aes,
+        24,
+        Mode::Cfb1,
+    ),
+    block(
+        "AES-256-CFB1",
+        &["AES-256-CFB1"],
+        Family::Aes,
+        32,
+        Mode::Cfb1,
+    ),
+    block(
+        "AES-128-CFB8",
+        &["AES-128-CFB8"],
+        Family::Aes,
+        16,
+        Mode::Cfb8,
+    ),
+    block(
+        "AES-192-CFB8",
+        &["AES-192-CFB8"],
+        Family::Aes,
+        24,
+        Mode::Cfb8,
+    ),
+    block(
+        "AES-256-CFB8",
+        &["AES-256-CFB8"],
+        Family::Aes,
+        32,
+        Mode::Cfb8,
+    ),
+    block(
+        "AES-128-OFB",
+        &["AES-128-OFB", "2.16.840.1.101.3.4.1.3"],
+        Family::Aes,
+        16,
+        Mode::Ofb,
+    ),
+    block(
+        "AES-192-OFB",
+        &["AES-192-OFB", "2.16.840.1.101.3.4.1.23"],
+        Family::Aes,
+        24,
+        Mode::Ofb,
+    ),
+    block(
+        "AES-256-OFB",
+        &["AES-256-OFB", "2.16.840.1.101.3.4.1.43"],
+        Family::Aes,
+        32,
+        Mode::Ofb,
+    ),
+    block(
+        "AES-128-CBC-CTS",
+        &["AES-128-CBC-CTS"],
+        Family::Aes,
+        16,
+        Mode::Cts,
+    ),
+    block(
+        "AES-192-CBC-CTS",
+        &["AES-192-CBC-CTS"],
+        Family::Aes,
+        24,
+        Mode::Cts,
+    ),
+    block(
+        "AES-256-CBC-CTS",
+        &["AES-256-CBC-CTS"],
+        Family::Aes,
+        32,
+        Mode::Cts,
+    ),
+    block(
+        "AES-128-WRAP",
+        &[
+            "AES-128-WRAP",
+            "AES128-WRAP",
+            "id-aes128-wrap",
+            "2.16.840.1.101.3.4.1.5",
+        ],
+        Family::Aes,
+        16,
+        Mode::Wrap,
+    ),
+    block(
+        "AES-192-WRAP",
+        &[
+            "AES-192-WRAP",
+            "AES192-WRAP",
+            "id-aes192-wrap",
+            "2.16.840.1.101.3.4.1.25",
+        ],
+        Family::Aes,
+        24,
+        Mode::Wrap,
+    ),
+    block(
+        "AES-256-WRAP",
+        &[
+            "AES-256-WRAP",
+            "AES256-WRAP",
+            "id-aes256-wrap",
+            "2.16.840.1.101.3.4.1.45",
+        ],
+        Family::Aes,
+        32,
+        Mode::Wrap,
+    ),
+    block(
+        "AES-128-WRAP-PAD",
+        &[
+            "AES-128-WRAP-PAD",
+            "AES128-WRAP-PAD",
+            "id-aes128-wrap-pad",
+            "2.16.840.1.101.3.4.1.8",
+        ],
+        Family::Aes,
+        16,
+        Mode::WrapPad,
+    ),
+    block(
+        "AES-192-WRAP-PAD",
+        &[
+            "AES-192-WRAP-PAD",
+            "AES192-WRAP-PAD",
+            "id-aes192-wrap-pad",
+            "2.16.840.1.101.3.4.1.28",
+        ],
+        Family::Aes,
+        24,
+        Mode::WrapPad,
+    ),
+    block(
+        "AES-256-WRAP-PAD",
+        &[
+            "AES-256-WRAP-PAD",
+            "AES256-WRAP-PAD",
+            "id-aes256-wrap-pad",
+            "2.16.840.1.101.3.4.1.48",
+        ],
+        Family::Aes,
+        32,
+        Mode::WrapPad,
+    ),
+    block(
+        "AES-128-WRAP-INV",
+        &["AES-128-WRAP-INV", "AES128-WRAP-INV"],
+        Family::Aes,
+        16,
+        Mode::WrapInv,
+    ),
+    block(
+        "AES-192-WRAP-INV",
+        &["AES-192-WRAP-INV", "AES192-WRAP-INV"],
+        Family::Aes,
+        24,
+        Mode::WrapInv,
+    ),
+    block(
+        "AES-256-WRAP-INV",
+        &["AES-256-WRAP-INV", "AES256-WRAP-INV"],
+        Family::Aes,
+        32,
+        Mode::WrapInv,
+    ),
+    block(
+        "AES-128-WRAP-PAD-INV",
+        &["AES-128-WRAP-PAD-INV", "AES128-WRAP-PAD-INV"],
+        Family::Aes,
+        16,
+        Mode::WrapPadInv,
+    ),
+    block(
+        "AES-192-WRAP-PAD-INV",
+        &["AES-192-WRAP-PAD-INV", "AES192-WRAP-PAD-INV"],
+        Family::Aes,
+        24,
+        Mode::WrapPadInv,
+    ),
+    block(
+        "AES-256-WRAP-PAD-INV",
+        &["AES-256-WRAP-PAD-INV", "AES256-WRAP-PAD-INV"],
+        Family::Aes,
+        32,
+        Mode::WrapPadInv,
+    ),
     Cipher {
         name: "ChaCha20",
         names: &["ChaCha20"],
@@ -518,6 +810,27 @@ pub const CIPHERS: &[Cipher] = &[
         Mode::Ofb,
     ),
     block(
+        "CAMELLIA-128-CBC-CTS",
+        &["CAMELLIA-128-CBC-CTS"],
+        Family::Camellia,
+        16,
+        Mode::Cts,
+    ),
+    block(
+        "CAMELLIA-192-CBC-CTS",
+        &["CAMELLIA-192-CBC-CTS"],
+        Family::Camellia,
+        24,
+        Mode::Cts,
+    ),
+    block(
+        "CAMELLIA-256-CBC-CTS",
+        &["CAMELLIA-256-CBC-CTS"],
+        Family::Camellia,
+        32,
+        Mode::Cts,
+    ),
+    block(
         "DES-EDE3-CBC",
         &["DES-EDE3-CBC", "DES3", "1.2.840.113549.3.7"],
         Family::DesEde3,
@@ -560,6 +873,17 @@ pub const CIPHERS: &[Cipher] = &[
         Mode::Ofb,
     ),
     block(
+        "DES3-WRAP",
+        &[
+            "DES3-WRAP",
+            "id-smime-alg-CMS3DESwrap",
+            "1.2.840.113549.1.9.16.3.6",
+        ],
+        Family::DesEde3,
+        24,
+        Mode::Wrap,
+    ),
+    block(
         "DES-EDE-CBC",
         &["DES-EDE-CBC"],
         Family::DesEde,
@@ -590,7 +914,9 @@ pub const CIPHERS: &[Cipher] = &[
 ];
 
 /// A block cipher's row: its IV is a block, 8 bytes for Triple DES and 16
-/// for the others, except in ECB, which takes none.
+/// for the others, except in ECB and Triple DES's key wrap, which take
+/// none, and in AES's key wraps, whose IV is the integrity check value, 8
+/// bytes, or 4 with padding.
 const fn block(
     name: &'static str,
     names: &'static [&'static str],
@@ -598,15 +924,17 @@ const fn block(
     key_len: usize,
     mode: Mode,
 ) -> Cipher {
-    let block = match family {
-        Family::DesEde3 | Family::DesEde => 8,
+    let iv_len = match (family, mode) {
+        (_, Mode::Ecb) | (Family::DesEde3, Mode::Wrap) => 0,
+        (_, Mode::WrapPad | Mode::WrapPadInv) => 4,
+        (Family::DesEde3 | Family::DesEde, _) | (_, Mode::Wrap | Mode::WrapInv) => 8,
         _ => 16,
     };
     Cipher {
         name,
         names,
         key_len,
-        iv_len: if matches!(mode, Mode::Ecb) { 0 } else { block },
+        iv_len,
         family,
         mode,
     }
@@ -710,17 +1038,36 @@ impl Lookup {
     }
 }
 
+impl Cipher {
+    /// The IV an AES key wrap runs under when `-iv` gives none: its default
+    /// integrity check value, whatever a passphrase derives. Every other
+    /// cipher runs under the IV given or derived, and has no default.
+    pub const fn default_iv(&self) -> Option<&'static [u8]> {
+        match (self.family, self.mode) {
+            (Family::Aes, Mode::Wrap | Mode::WrapInv) => Some(&KW_DEFAULT_IV),
+            (Family::Aes, Mode::WrapPad | Mode::WrapPadInv) => Some(&KWP_DEFAULT_IV),
+            _ => None,
+        }
+    }
+}
+
 /// Why the last block failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BadFinal;
 
-/// A cipher running in one direction.
-pub struct Engine(Box<dyn Run>);
+/// Why a cipher refused a piece of the data: a message too short for
+/// ciphertext stealing or a key the wrap does not take, a wrapping whose
+/// check fails, or a piece after the one a cipher takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused;
+
+/// A cipher running in one direction, in its mode.
+pub struct Engine(Box<dyn Run>, Mode);
 
 /// What every mode does with the data, whatever the cipher under it.
 trait Run {
     /// Runs `input` through, appending what it gives to `out`.
-    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>);
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused>;
 
     /// Ends the run, appending the last block when the mode holds one back.
     fn finish(self: Box<Self>, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal>;
@@ -732,9 +1079,19 @@ impl Engine {
     /// `nopad`. `None` only for a key length the cipher does not take or a
     /// mode it does not run, which no row in the table has.
     pub fn new(cipher: &Cipher, key: &[u8], iv: &[u8], encrypt: bool, nopad: bool) -> Option<Self> {
+        let mode = cipher.mode;
+        if mode.pieces() {
+            let pieces = Pieces {
+                cipher: whole(cipher, key, iv)?,
+                encrypt,
+                again: cipher.family == Family::DesEde3,
+                started: false,
+            };
+            return Some(Self(Box::new(pieces), mode));
+        }
         let padding = if nopad { Padding::None } else { Padding::Pkcs7 };
-        let (mode, run) = (cipher.mode, Direction { encrypt, padding });
-        Some(Self(match cipher.family {
+        let run = Direction { encrypt, padding };
+        let engine: Box<dyn Run> = match cipher.family {
             Family::Aes => run.wide(Aes::new(key).ok()?, mode, iv)?,
             Family::Camellia => run.wide(Camellia::new(key).ok()?, mode, iv)?,
             Family::Aria => run.wide(Aria::new(key).ok()?, mode, iv)?,
@@ -743,13 +1100,31 @@ impl Engine {
             }
             Family::DesEde => run.modes(DesEde::new(key.try_into().ok()?), mode, &iv_block(iv))?,
             Family::ChaCha20 => Box::new(Streaming(ChaChaStream::new(key, iv), encrypt)),
-        }))
+        };
+        Some(Self(engine, mode))
+    }
+
+    /// Whether the engine takes the data however it comes ([`Mode::streams`]).
+    pub fn streams(&self) -> bool {
+        self.1.streams()
+    }
+
+    /// Whether the engine takes each piece of the data as a whole message,
+    /// so that how the data is read changes what it gives.
+    pub fn takes_pieces(&self) -> bool {
+        self.1.pieces()
     }
 
     /// Runs `input` through the cipher, appending what it gives to `out`:
-    /// at most `input.len()` bytes and two blocks more.
-    pub fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
-        self.0.update(input, out);
+    /// at most `input.len()` bytes and two blocks more, or 16 bytes more
+    /// for each piece a key wrap takes.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] when a piece-taking cipher refuses a piece; `out` then
+    /// holds what the pieces before it gave.
+    pub fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
+        self.0.update(input, out)
     }
 
     /// Pads and encrypts, or checks and strips the padding of, the last
@@ -811,13 +1186,160 @@ impl Direction {
             (Mode::Cfb1, _) => Box::new(Streaming(Cfb1::new(cipher, iv), encrypt)),
             (Mode::Ofb, _) => Box::new(Streaming(Ofb::new(cipher, iv), encrypt)),
             (Mode::Ctr | Mode::Stream, _) => return None,
+            (Mode::Cts | Mode::Wrap | Mode::WrapPad | Mode::WrapInv | Mode::WrapPadInv, _) => {
+                return None;
+            }
         })
     }
 }
 
+/// The most bytes the oracle's cipher stream hands its cipher at once: it
+/// cuts every write into pieces this long, and a cipher that takes whole
+/// messages takes each piece as one.
+pub const PIECE: usize = 8192;
+
+/// A cipher that takes whole messages, fed the data a piece at a time:
+/// ciphertext stealing and the key wraps.
+struct Pieces {
+    cipher: Box<dyn Whole>,
+    encrypt: bool,
+    /// Whether a piece after the first is a message of its own, as Triple
+    /// DES's key wrap takes it, rather than refused, as ciphertext stealing
+    /// and AES's key wraps refuse it.
+    again: bool,
+    started: bool,
+}
+
+impl Run for Pieces {
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
+        for piece in input.chunks(PIECE) {
+            if self.started && !self.again {
+                return Err(Refused);
+            }
+            self.started = true;
+            self.cipher.run(piece, self.encrypt, out)?;
+        }
+        Ok(())
+    }
+
+    fn finish(self: Box<Self>, _: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
+        Ok(())
+    }
+}
+
+/// One whole message through a cipher that does not stream.
+trait Whole {
+    /// Encrypts or decrypts `data`, appending the result to `out`.
+    fn run(&self, data: &[u8], encrypt: bool, out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused>;
+}
+
+/// The cipher of a piece-taking row, keyed: `iv` is the CTS IV, or an AES
+/// key wrap's integrity check value. `None` for a row that is not one.
+fn whole(cipher: &Cipher, key: &[u8], iv: &[u8]) -> Option<Box<dyn Whole>> {
+    Some(match (cipher.family, cipher.mode) {
+        (Family::Aes, Mode::Cts) => Box::new(Cts(Aes::new(key).ok()?, iv_block(iv))),
+        (Family::Camellia, Mode::Cts) => Box::new(Cts(Camellia::new(key).ok()?, iv_block(iv))),
+        (Family::Aes, Mode::Wrap) => {
+            Box::new(AesKw::new(Aes::new(key).ok()?).with_iv(&iv_block(iv)))
+        }
+        (Family::Aes, Mode::WrapInv) => {
+            Box::new(AesKw::new_inverse(Aes::new(key).ok()?).with_iv(&iv_block(iv)))
+        }
+        (Family::Aes, Mode::WrapPad) => {
+            Box::new(AesKwp::new(Aes::new(key).ok()?).with_iv(&iv_block(iv)))
+        }
+        (Family::Aes, Mode::WrapPadInv) => {
+            Box::new(AesKwp::new_inverse(Aes::new(key).ok()?).with_iv(&iv_block(iv)))
+        }
+        (Family::DesEde3, Mode::Wrap) => {
+            Box::new(DesEde3Wrap::new(key.try_into().ok()?, sha1_checksum))
+        }
+        _ => return None,
+    })
+}
+
+/// CBC with ciphertext stealing, CS1 as the oracle runs it, under a cipher
+/// and an IV.
+struct Cts<C>(C, [u8; 16]);
+
+impl<C: BlockCipher> Whole for Cts<C> {
+    fn run(&self, data: &[u8], encrypt: bool, out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
+        let start = out.len();
+        out.extend_from_slice(data);
+        let buffer = out.get_mut(start..).unwrap_or_default();
+        let done = if encrypt {
+            cbc_cts_encrypt(&self.0, &self.1, buffer, CtsMode::Cs1)
+        } else {
+            cbc_cts_decrypt(&self.0, &self.1, buffer, CtsMode::Cs1)
+        };
+        if done.is_err() {
+            buffer.zeroize();
+            out.truncate(start);
+        }
+        done.map_err(|_| Refused)
+    }
+}
+
+/// Appends a wrap's or unwrap's result to `out`, the result wiped as it
+/// drops.
+fn append(
+    result: Result<Vec<u8>, oxi_ssl::symm::Error>,
+    out: &mut Zeroizing<Vec<u8>>,
+) -> Result<(), Refused> {
+    let result = Zeroizing::new(result.map_err(|_| Refused)?);
+    out.extend_from_slice(&result);
+    Ok(())
+}
+
+impl<C: BlockCipher> Whole for AesKw<C> {
+    fn run(&self, data: &[u8], encrypt: bool, out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
+        append(
+            if encrypt {
+                self.wrap(data)
+            } else {
+                self.unwrap(data)
+            },
+            out,
+        )
+    }
+}
+
+impl<C: BlockCipher> Whole for AesKwp<C> {
+    fn run(&self, data: &[u8], encrypt: bool, out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
+        append(
+            if encrypt {
+                self.wrap(data)
+            } else {
+                self.unwrap(data)
+            },
+            out,
+        )
+    }
+}
+
+impl Whole for DesEde3Wrap {
+    /// Wraps under a fresh random IV each time, as RFC 3217 asks.
+    fn run(&self, data: &[u8], encrypt: bool, out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
+        if !encrypt {
+            return append(self.unwrap(data), out);
+        }
+        let mut iv = [0u8; 8];
+        SystemRng.fill_bytes(&mut iv).map_err(|_| Refused)?;
+        append(self.wrap(data, &iv), out)
+    }
+}
+
+/// RFC 3217's key checksum: the first 8 bytes of the key's SHA-1.
+fn sha1_checksum(key: &[u8], checksum: &mut [u8; 8]) {
+    let mut digest = Sha1::digest(key);
+    checksum.copy_from_slice(digest.get(..8).unwrap_or(&[0; 8]));
+    digest.zeroize();
+}
+
 impl<C: BlockCipher<N>, const N: usize> Run for CbcEncryptor<C, N> {
-    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
         CbcEncryptor::update(self, input, out);
+        Ok(())
     }
 
     fn finish(self: Box<Self>, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
@@ -826,8 +1348,9 @@ impl<C: BlockCipher<N>, const N: usize> Run for CbcEncryptor<C, N> {
 }
 
 impl<C: BlockCipher<N>, const N: usize> Run for CbcDecryptor<C, N> {
-    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
         CbcDecryptor::update(self, input, out);
+        Ok(())
     }
 
     fn finish(self: Box<Self>, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
@@ -893,11 +1416,12 @@ impl InPlace for ChaChaStream {
 struct Streaming<S>(S, bool);
 
 impl<S: InPlace> Run for Streaming<S> {
-    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
         let start = out.len();
         out.extend_from_slice(input);
         self.0
             .apply(out.get_mut(start..).unwrap_or_default(), self.1);
+        Ok(())
     }
 
     fn finish(self: Box<Self>, _: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
@@ -995,12 +1519,13 @@ impl<C: BlockCipher<N>, const N: usize> Ecb<C, N> {
 }
 
 impl<C: BlockCipher<N>, const N: usize> Run for Ecb<C, N> {
-    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) -> Result<(), Refused> {
         if self.encrypt {
             self.encrypt(input, out);
         } else {
             self.decrypt(input, out);
         }
+        Ok(())
     }
 
     fn finish(mut self: Box<Self>, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
@@ -1111,17 +1636,27 @@ mod tests {
         assert_eq!(name("aria-128-gcm"), "AEAD");
         assert_eq!(name("chacha20-poly1305"), "AEAD");
         assert_eq!(name("aes-128-xts"), "XTS");
-        assert_eq!(name("aes-128-cfb"), "unknown");
+        assert_eq!(name("aes-128-cfb"), "AES-128-CFB");
+        assert_eq!(name("2.16.840.1.101.3.4.1.43"), "AES-256-OFB");
+        assert_eq!(name("aes-192-cbc-cts"), "AES-192-CBC-CTS");
+        assert_eq!(name("Camellia-128-CBC-CTS"), "CAMELLIA-128-CBC-CTS");
+        assert_eq!(name("aes128-wrap"), "AES-128-WRAP");
+        assert_eq!(name("id-aes256-wrap-pad"), "AES-256-WRAP-PAD");
+        assert_eq!(name("2.16.840.1.101.3.4.1.28"), "AES-192-WRAP-PAD");
+        assert_eq!(name("aes192-wrap-inv"), "AES-192-WRAP-INV");
+        assert_eq!(name("id-smime-alg-CMS3DESwrap"), "DES3-WRAP");
+        assert_eq!(name("1.2.840.113549.1.9.16.3.6"), "DES3-WRAP");
+        assert_eq!(name("aria-128-cbc-cts"), "unknown");
         assert_eq!(name("des-ede-cfb8"), "unknown");
         assert_eq!(name("id-aes128-CBC"), "unknown");
     }
 
     #[test]
-    fn only_ecb_runs_without_an_iv() {
+    fn only_ecb_and_triple_des_wrap_run_without_an_iv() {
         for cipher in CIPHERS {
             assert_eq!(
                 cipher.iv_len == 0,
-                cipher.mode == Mode::Ecb,
+                cipher.mode == Mode::Ecb || cipher.name == "DES3-WRAP",
                 "{}",
                 cipher.name
             );
@@ -1136,7 +1671,12 @@ mod tests {
                 "{name}"
             );
         }
-        for cipher in CIPHERS {
+        // The oracle runs ciphertext stealing and the inverse key wraps but
+        // does not list them.
+        for cipher in CIPHERS
+            .iter()
+            .filter(|cipher| cipher.mode != Mode::Cts && !cipher.name.ends_with("-INV"))
+        {
             assert!(
                 LISTED.iter().any(|name| cipher
                     .names
@@ -1156,7 +1696,7 @@ mod tests {
         let mut engine = Engine::new(cipher, &key, &iv, encrypt, false)?;
         let mut out = Zeroizing::new(Vec::new());
         for chunk in data.chunks(if piece == 0 { data.len().max(1) } else { piece }) {
-            engine.update(chunk, &mut out);
+            engine.update(chunk, &mut out).ok()?;
         }
         engine.finish(&mut out).ok()?;
         Some(out.to_vec())
@@ -1183,7 +1723,7 @@ mod tests {
                 let mut out = Zeroizing::new(Vec::new());
                 if let Some(engine) = engine.as_mut() {
                     for chunk in sealed.chunks(if piece == 0 { sealed.len() } else { piece }) {
-                        engine.update(chunk, &mut out);
+                        assert!(engine.update(chunk, &mut out).is_ok());
                     }
                 }
                 assert_eq!(out.len(), block, "{} by {piece}", cipher.name);
@@ -1196,12 +1736,12 @@ mod tests {
         }
     }
 
-    /// Every cipher's engine gives the same bytes however the input is
-    /// split, and decrypts what it encrypts, padding included.
+    /// Every streaming cipher's engine gives the same bytes however the
+    /// input is split, and decrypts what it encrypts, padding included.
     #[test]
     fn every_cipher_streams_and_round_trips() {
         let plain: Vec<u8> = (0..1000u32).map(|i| (i * 7 + 3) as u8).collect();
-        for cipher in CIPHERS {
+        for cipher in CIPHERS.iter().filter(|cipher| !cipher.mode.pieces()) {
             let whole = run(cipher, true, &plain, 0);
             assert!(whole.is_some(), "{}", cipher.name);
             for piece in [1, 7, 16, 33] {
@@ -1227,6 +1767,52 @@ mod tests {
                     cipher.name
                 );
             }
+        }
+    }
+
+    /// A cipher that takes whole messages decrypts what it encrypts, takes
+    /// a piece of 8,192 bytes but no more, and refuses a second piece,
+    /// unless it is Triple DES's key wrap, which wraps each piece alone.
+    #[test]
+    fn whole_message_ciphers_take_one_piece_or_each_alone() {
+        let plain: Vec<u8> = (0..1000u32).map(|i| (i * 7 + 3) as u8).collect();
+        for cipher in CIPHERS.iter().filter(|cipher| cipher.mode.pieces()) {
+            let sealed = run(cipher, true, &plain, 0).unwrap_or_default();
+            assert_ne!(
+                sealed.get(..plain.len()),
+                Some(&plain[..]),
+                "{}",
+                cipher.name
+            );
+            assert_eq!(
+                run(cipher, false, &sealed, 0).as_deref(),
+                Some(&plain[..]),
+                "{}",
+                cipher.name
+            );
+            let triple = cipher.name == "DES3-WRAP";
+            let halves = run(cipher, true, &plain, 504);
+            assert_eq!(halves.is_some(), triple, "{}", cipher.name);
+            let big: Vec<u8> = (0..8200u32).map(|i| i as u8).collect();
+            let mut engine = Engine::new(
+                cipher,
+                &[1; 32][..cipher.key_len],
+                &[2; 16][..cipher.iv_len],
+                true,
+                false,
+            );
+            let mut out = Zeroizing::new(Vec::new());
+            let result = engine
+                .as_mut()
+                .map(|engine| engine.update(&big, &mut out).is_ok());
+            assert_eq!(result, Some(triple), "{}", cipher.name);
+            // The first 8,192 bytes went through as one message either way.
+            let expected = if cipher.name.contains("WRAP") {
+                8192 + 8
+            } else {
+                8192
+            };
+            assert!(out.len() >= expected, "{}", cipher.name);
         }
     }
 }

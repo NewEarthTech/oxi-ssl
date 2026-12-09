@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["enc", "-aes192-wrap-pad", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-in", "1.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "enc-aes192-wrap-pad-1.in"
+binary = true

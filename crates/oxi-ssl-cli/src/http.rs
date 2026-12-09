@@ -1,6 +1,6 @@
 //! HTTP/1.0 as OCSP uses it (RFC 6960 appendix A): the client `ocsp -url`
-//! and `-host` post a request with, and the server `ocsp -port` reads
-//! requests with and answers on.
+//! and `-host` post a request with, over TLS to an `https` responder, and
+//! the server `ocsp -port` reads requests with and answers on.
 //!
 //! What both oracles send and take is the reference
 //! (docs/research/cli-ocsp.md). The server faces any client, so every read
@@ -15,8 +15,12 @@
 //! past those bounds.
 
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use oxi_ssl::tls::{CertificateVerifier, ClientConfig, Stream, UnixTime};
+use oxi_ssl::x509::Certificate;
 
 /// The longest line the server reads, its line end included: one byte less
 /// than both oracles' 2,048, at which they refuse a line.
@@ -130,9 +134,10 @@ pub fn split_host(authority: &str, default: u16) -> Option<(String, u16)> {
 }
 
 /// Where requests go through a proxy, as both oracles take it: the proxy
-/// given (`ocsp -proxy`), else `http_proxy`, else `HTTP_PROXY`; and the
-/// hosts that go direct, given (`ocsp -no_proxy`), else `no_proxy`, else
-/// `NO_PROXY`. An empty variable counts as unset.
+/// given (`ocsp -proxy`), else `http_proxy`, else `HTTP_PROXY` (for an
+/// `https` request, `https_proxy`, else `HTTPS_PROXY`); and the hosts that
+/// go direct, given (`ocsp -no_proxy`), else `no_proxy`, else `NO_PROXY`.
+/// An empty variable counts as unset.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Proxy {
     proxy: Option<String>,
@@ -143,6 +148,16 @@ impl Proxy {
     /// The settings `proxy` and `no_proxy` give, the environment's where
     /// they give none.
     pub fn new(proxy: Option<&[u8]>, no_proxy: Option<&[u8]>) -> Self {
+        Self::with_variables(proxy, no_proxy, ["http_proxy", "HTTP_PROXY"])
+    }
+
+    /// As [`Proxy::new`], for an `https` request: the proxy not given
+    /// comes from `https_proxy`, else `HTTPS_PROXY`.
+    pub fn https(proxy: Option<&[u8]>, no_proxy: Option<&[u8]>) -> Self {
+        Self::with_variables(proxy, no_proxy, ["https_proxy", "HTTPS_PROXY"])
+    }
+
+    fn with_variables(proxy: Option<&[u8]>, no_proxy: Option<&[u8]>, names: [&str; 2]) -> Self {
         let given = |value: &[u8]| String::from_utf8_lossy(value).into_owned();
         let from_env = |names: [&str; 2]| {
             names
@@ -150,9 +165,7 @@ impl Proxy {
                 .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
         };
         Self {
-            proxy: proxy
-                .map(given)
-                .or_else(|| from_env(["http_proxy", "HTTP_PROXY"])),
+            proxy: proxy.map(given).or_else(|| from_env(names)),
             no_proxy: no_proxy
                 .map(given)
                 .or_else(|| from_env(["no_proxy", "NO_PROXY"])),
@@ -269,6 +282,64 @@ impl Post<'_> {
         };
         timed.write_all(&message)?;
         read_response(&mut timed)
+    }
+}
+
+impl Post<'_> {
+    /// Posts `body` over TLS, as both oracles post to an `https`
+    /// responder, and returns the DER of the OCSP response: the request and
+    /// the response as over plain HTTP, after a handshake whose ClientHello
+    /// names the host unless it is an IP address. The responder's
+    /// certificate is not checked, as the oracles do not check it (a
+    /// self-signed certificate long expired is taken), since the response
+    /// carries its own signature, which the command verifies
+    /// (docs/research/cli-ocsp.md, "HTTPS"). Everything ends by `timeout`,
+    /// as over HTTP.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Post::send`], a failed handshake among them;
+    /// [`ClientError::Malformed`] through a proxy, whose `CONNECT` tunnel
+    /// oxi-ssl does not open.
+    pub fn send_tls(&self, body: &[u8]) -> Result<Vec<u8>, ClientError> {
+        if self.proxy.is_some() {
+            return Err(ClientError::Malformed("proxy"));
+        }
+        let message = self.message(body)?;
+        let deadline = self.timeout.map(|timeout| Instant::now() + timeout);
+        let mut tcp = connect(self.host, self.port, deadline)?;
+        let transport = Timed {
+            stream: &mut tcp,
+            deadline,
+        };
+        let mut builder = ClientConfig::builder(Arc::new(Unchecked));
+        if self.host.parse::<IpAddr>().is_err() {
+            builder = builder.server_name(self.host);
+        }
+        let config = builder.build().map_err(|_| ClientError::Io)?;
+        let mut stream = Stream::connect(Arc::new(config), transport)?;
+        stream.write_all(&message)?;
+        stream.flush()?;
+        let der = read_response(&mut stream)?;
+        let _ = stream.close();
+        Ok(der)
+    }
+}
+
+/// The certificate check of the TLS under an `https` OCSP request: none,
+/// as both oracles make none ([`Post::send_tls`]).
+struct Unchecked;
+
+impl CertificateVerifier for Unchecked {
+    fn verify(
+        &self,
+        _: &Certificate,
+        _: &[Certificate],
+        _: &[Option<Vec<u8>>],
+        _: Option<&str>,
+        _: UnixTime,
+    ) -> Result<(), oxi_ssl::tls::Error> {
+        Ok(())
     }
 }
 

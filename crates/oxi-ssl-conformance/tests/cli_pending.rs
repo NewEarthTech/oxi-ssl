@@ -53,12 +53,10 @@ const AGREES: &[(&str, &str)] = &[
     ("req-addext-config-error", STACK_INLINE),
     ("req-addext-config-variable", STACK_INLINE),
     ("s_server-no-ticket", HANDSHAKE),
-    ("ocsp-url-https", REFUSED),
 ];
 
 const STACK_FIRST: &str = "the oracle prints its error stack before its own line, which the corpus normalizers cannot take apart; with the stack dropped, as this test drops it, both print the same line";
 const STACK_INLINE: &str = "the oracle prints its error stack on the same line as its own message, which the corpus normalizers cannot take apart; with the stack cut off, as this test cuts it, both print the same line";
-const REFUSED: &str = "the responder at port 1 refuses the connection before any TLS, so both fail alike; the difference, no TLS in oxi-ssl's ocsp, needs a live https responder";
 const HANDSHAKE: &str = "both servers start; the difference is in the tickets a handshake would carry, which a run with no client does not reach";
 
 /// How long a run goes on before it is stopped and counted as still

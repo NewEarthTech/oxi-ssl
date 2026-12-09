@@ -16,7 +16,8 @@ Writes, under VECTORS_DIR:
   t_camellia.txt from NTT, every record: key, pt, ct.
 - rfc-symm-ciphers/camellia.kat, aria.kat: RFC 3713 and RFC 5794
   Appendix A. camellia-ctr.kat and camellia-ccm.kat: RFC 5528 §4, the
-  Camellia-CTR and Camellia-CCM test vectors.
+  Camellia-CTR and Camellia-CCM test vectors. des3-wrap.kat: RFC 3217
+  §3.4, the Triple-DES key wrap example (cek, kek, icv, iv, result).
 
 Every download is checked against the SHA-256 pinned below; the script stops
 on a mismatch. --cache DIR keeps the downloads.
@@ -44,6 +45,8 @@ SOURCES = {
                     "e83bdeb56937cb26fc4e3cd6c230ddfa971bc27056c5f202d55820af350cd89d"),
     "rfc5528.txt": ("https://www.rfc-editor.org/rfc/rfc5528.txt",
                     "3477959e97dcadfdd78abfd106f3e9bd94dd4a40bdec279b77d84e89e83760b9"),
+    "rfc3217.txt": ("https://www.rfc-editor.org/rfc/rfc3217.txt",
+                    "e188cec693fcdef17b6653e1cf35a9d28d01d52b1207c1ede60480b0231be0ba"),
 }
 
 MODES = {
@@ -233,6 +236,19 @@ def camellia_rfc5528(out, cache):
     print(f"{path}: {count} records")
 
 
+def des3_wrap_rfc3217(out, cache):
+    data, url, digest = fetch("rfc3217.txt", cache)
+    text = data.decode("ascii")
+    section = text[text.index("3.4  Triple-DES Key Wrap Example") : text.index("4  RC2 Key Wrapping")]
+    lines = [f"# source: {url} (sha256 {digest})", "# RFC 3217 §3.4, Triple-DES key wrap", ""]
+    for label in ("CEK", "KEK", "ICV", "IV", "RESULT"):
+        lines.append(f"{label.lower()} = {hex_after(label, section)}")
+    lines.append("")
+    path = out / "rfc-symm-ciphers" / "des3-wrap.kat"
+    path.write_text("\n".join(lines))
+    print(f"{path}: 1 record")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("vectors")
@@ -244,6 +260,7 @@ def main():
     appendix("rfc3713.txt", out, args.cache, "camellia", "Camellia")
     appendix("rfc5794.txt", out, args.cache, "aria", "ARIA")
     camellia_rfc5528(out, args.cache)
+    des3_wrap_rfc3217(out, args.cache)
 
 
 if __name__ == "__main__":

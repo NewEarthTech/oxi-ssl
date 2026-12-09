@@ -52,6 +52,14 @@ The response both oracles take: a status line `HTTP/1.x 200`, reason optional; h
 
 `s_server -status` asks its responder through this client (`net/status.rs`): one POST of a request holding the certificate's SHA-1 CertID alone, with no nonce and no headers but `Host`, under `-status_timeout` (for ever without it, as in both oracles), the response taken by the rules above and then stapled unread; any failure prints the same `Error querying OCSP responder` (docs/research/cli-s-client-server.md, "OCSP stapling").
 
+## HTTPS
+
+An `https` URL posts the same request over TLS, with the same bounds and `-timeout`. 4.1.1 offers TLS 1.3 and 1.2 with its default suites and groups, names the host by SNI unless it is an IP address (3.5.10 names none), and does not check the responder's certificate: an untrusted chain, one `-CAfile` does not reach, and a self-signed certificate long expired all connect and answer, with nothing said, since the OCSP response carries a signature of its own, which the command verifies against `-CAfile` and `-VAfile` as over HTTP. oxi-ssl's client does the same over oxi-ssl-tls (`http::Post::send_tls`). A responder that is not there, a failed handshake, or an answer that breaks the rules above is `Error querying OCSP responder`, exit 1. The proxy of an `https` responder is `-proxy`, else `https_proxy` or `HTTPS_PROXY` (`http_proxy` is not read for it); through it 4.1.1 opens a tunnel, `CONNECT HOST:PORT HTTP/1.0` with `Proxy-Connection: Keep-Alive`, and says `ocsp: HTTP CONNECT failed, reason=403 Forbidden` or `ocsp: HTTP CONNECT timed out` when the proxy refuses or says nothing it reads. oxi-ssl opens no tunnel and says `Error querying OCSP responder` alone (below). `cli_ocsp.rs` (`https_requests_match_the_oracles`) runs both clients against a TLS responder on loopback whose certificate neither trusts, and compares the requests, the SNI and the output.
+
+## Certificate files
+
+Every certificate option (`-issuer`, `-cert`, `-signer`, `-VAfile`, `-verify_other`, `-sign_other`, `-rother`, `-CA`) reads a PKCS #12 file as the oracle's store opens one (`docs/research/cli-pkcs12.md`, "Writing"): with no MAC under the absent password, with a MAC under the empty password if that verifies, else under a password asked for with `Enter pass phrase for PKCS12 import pass phrase:` (`ocsp` has no option that gives it); its certificates in the file's order, the first of them for an option that takes one. `-issuer pkcs12/attrs.p12` takes the certificate of a file with no MAC; `-issuer pkcs12/files/P-256.p12` asks for its password and, with stdin empty, fails with `Could not find or decode issuer certificate from F`.
+
 ## HTTP, the server
 
 - It listens on `0.0.0.0` only, `-port 0` on a port the system picks, and prints `ACCEPT 0.0.0.0:PORT PID=N` on stdout, then `ocsp: waiting for OCSP client connections...` on stderr. A number past 65,535 is taken modulo 65,536. A port in use: `ocsp: error setting accept on port P`, exit 1.
@@ -124,7 +132,8 @@ Both oracles answer K = 0 at once and nothing in 40 s from K = 1, idle or drip. 
 | `-multi N` | N processes, a line on stderr as each ends | N requests read at once, at most 64, on threads; no such lines | std has no fork; threads give the same concurrency, and the cap bounds threads and memory |
 | a CertID under SM3 | answered and built like SHA's | `-index` answers `internalError`, `-sm3` is an unknown digest | `oxi-ssl-hash` has no SM3 |
 | a request of more than 1 MiB or 1,024 CertIDs | answered (1,259,888 bytes, 20,000 CertIDs: a 1.6 MB answer) | malformed | the library's `Limits`: memory per request stays bounded |
-| `-url https://` | TLS to the responder | `Error querying OCSP responder` | TLS in this command waits for the TLS unit (pending) |
+| `-url https://` through a proxy | a `CONNECT` tunnel, with its own refusal lines | `Error querying OCSP responder` | the tunnel is not implemented; seen by hand, not recorded |
+| `-cert` with an `-issuer` that did not issue it | issuerNameHash over the certificate's issuer field | over the issuer certificate's subject | `CertId::for_certificate` hashes the issuer's subject; equal for every pair one issued |
 | `-validity_period 18446744073709551615` | `Can't parse` line, then goes on | no line | the largest `ulong` is a number (pending) |
 | a `-rkey` that is not the signer's, as a server | starts, then fails at the first request | exit 1 before listening | the same refusal, earlier |
 | 3.5.10's wording | `Could not find X`, an EC key's size without its security level, signatures 18 octets to a line | 4.1.1's | the parity target is 4.1 |

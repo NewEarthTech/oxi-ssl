@@ -21,10 +21,14 @@
 //! plaintext live in zeroizing buffers sized before they are filled, so no
 //! copy of them is left in freed memory.
 //!
-//! Not here: the ciphers oxi-ssl does not implement (AES in CFB and OFB,
-//! SM4, key wrap, CTS), the `NULL` cipher, `-debug`, the opaque-key options
-//! (`-skeyopt`, `-skeymgmt`, `-skeyuri`, `-storepass`), and the provider
-//! options.
+//! The key wraps refuse to read stdin, and a read that fills the buffer,
+//! with `Unstreamable cipher mode`, as the oracle does; they and ciphertext
+//! stealing read as the oracle reads, filling the buffer unless the input
+//! ends, since each read is a message to them (`cipher`).
+//!
+//! Not here: the ciphers oxi-ssl does not implement (SM4, the `NULL`
+//! cipher), `-debug`, the opaque-key options (`-skeyopt`, `-skeymgmt`,
+//! `-skeyuri`, `-storepass`), and the provider options.
 
 pub(crate) mod base64;
 pub(super) mod cipher;
@@ -117,6 +121,13 @@ const DEFAULT_BUFSIZE: usize = 8 * 1024;
 /// The most bytes read at a time, whatever `-bufsize` asks: the output
 /// does not depend on it, and a buffer of 2 GiB helps no one.
 const MAX_READ: usize = 64 * 1024;
+
+/// The smallest buffer `-a` reads with: a smaller `-bufsize` grows to it.
+const BASE64_MIN_BUFSIZE: usize = 80;
+
+/// The oracle's refusal of a key wrap on stdin, or on a read that fills
+/// the buffer, since a wrap takes the whole input at once.
+const UNSTREAMABLE: &str = "Unstreamable cipher mode";
 
 /// The PBKDF2 iterations without `-iter`.
 const DEFAULT_ITERATIONS: u32 = 10_000;
@@ -288,6 +299,9 @@ fn encipher(
 ) -> Result<u8, u8> {
     let mut request = parse(command, args, random, io)?;
     request.base64 |= preset.base64;
+    if request.base64 {
+        request.bufsize = request.bufsize.max(BASE64_MIN_BUFSIZE);
+    }
     random.load(io)?;
     let cipher = match request.cipher.or(preset.cipher) {
         None => None,
@@ -306,6 +320,16 @@ fn encipher(
             }
         },
     };
+    if request.verbose {
+        say!(io.stdout, format!("bufsize={}", request.bufsize));
+    }
+    if cipher.is_some_and(|cipher| !cipher.mode.streams())
+        && request.input.is_none()
+        && request.print != Print::KeysOnly
+    {
+        say!(io.stderr, UNSTREAMABLE);
+        return Err(1);
+    }
     let input = open_input(request.input, io).map_err(|_| 1u8)?;
     if request.passphrase.is_none()
         && let Some(source) = request.pass
@@ -319,9 +343,6 @@ fn encipher(
         source: Source::new(input, &request),
         sink: Sink::new(output, &request),
     };
-    if request.verbose {
-        say!(io.stdout, format!("bufsize={}", request.bufsize));
-    }
     let engine = match cipher {
         Some(cipher) => match keys(cipher, md, &mut request, &mut run, io)? {
             Some(engine) => Some(engine),
@@ -552,10 +573,16 @@ fn keys(
         } else {
             iv = parse_hex(hex, cipher.iv_len, "iv", io)?;
         }
-    } else if cipher.iv_len > 0 && request.passphrase.is_none() {
+    } else if cipher.iv_len > 0 && request.passphrase.is_none() && cipher.default_iv().is_none() {
         say!(io.stderr, "iv undefined");
         return Err(1);
     }
+    // An AES key wrap runs under `-iv` or its default, never under what a
+    // passphrase derives, though `-p` prints that.
+    let run_iv = match (request.iv_hex, cipher.default_iv()) {
+        (None, Some(default)) => default,
+        _ => &iv[..],
+    };
     if let Some(hex) = request.key_hex {
         key = parse_hex(hex, cipher.key_len, "key", io)?;
     }
@@ -571,7 +598,14 @@ fn keys(
             }
             (None, false) => None,
         };
-        print_keys(salt.as_deref(), &key, &iv, io);
+        // So with an AES key wrap's IV that nothing set: the oracle prints
+        // whatever its IV buffer holds.
+        let unset = (request.passphrase.is_none() && request.iv_hex.is_none()).then(|| {
+            let mut unset = vec![0u8; iv.len()];
+            let _ = SystemRng.fill_bytes(&mut unset);
+            unset
+        });
+        print_keys(salt.as_deref(), &key, unset.as_deref().unwrap_or(&iv), io);
         if request.print == Print::KeysOnly {
             return Ok(None);
         }
@@ -579,7 +613,7 @@ fn keys(
     Ok(Engine::new(
         cipher,
         &key,
-        &iv,
+        run_iv,
         request.encrypt,
         request.nopad,
     ))
@@ -819,6 +853,32 @@ impl Source {
         }
     }
 
+    /// Reads `size` bytes into `buf`, or as many as the input has left,
+    /// growing `buf` as it fills; the count read. A full buffer moves to a
+    /// new one twice its size, and the old one is wiped as it drops, so no
+    /// copy of the data is left behind.
+    fn fill(&mut self, buf: &mut Zeroizing<Vec<u8>>, size: usize, stdin: &mut dyn Read) -> usize {
+        let mut filled = 0;
+        while filled < size {
+            if filled == buf.len() {
+                let len = size.min(filled.saturating_mul(2).max(MAX_READ));
+                let mut bigger = Zeroizing::new(vec![0u8; len]);
+                bigger
+                    .get_mut(..filled)
+                    .unwrap_or_default()
+                    .copy_from_slice(buf.get(..filled).unwrap_or_default());
+                *buf = bigger;
+            }
+            let end = size.min(buf.len());
+            let n = self.read_exact(buf.get_mut(filled..end).unwrap_or_default(), stdin);
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        filled
+    }
+
     /// Fills `buf` as far as the input goes; the count read.
     fn read_exact(&mut self, buf: &mut [u8], stdin: &mut dyn Read) -> usize {
         let mut filled = 0;
@@ -920,29 +980,54 @@ impl Run<'_> {
         request: &Request<'_>,
         io: &mut Io<'_>,
     ) -> Result<u8, u8> {
-        let size = request.bufsize.min(MAX_READ);
         let mut engine = engine;
-        let mut input = Zeroizing::new(vec![0u8; size]);
-        let mut out = Zeroizing::new(Vec::with_capacity(size + 64));
+        // A cipher that takes whole messages sees each read as the oracle
+        // reads, filling the buffer unless the input ends; a key wrap, which
+        // refuses a read that fills it, reads the whole `-bufsize`.
+        let whole = engine.as_ref().is_some_and(Engine::takes_pieces);
+        let streams = engine.as_ref().is_none_or(Engine::streams);
+        let size = if streams {
+            request.bufsize.min(MAX_READ)
+        } else {
+            request.bufsize
+        };
+        let mut input = Zeroizing::new(vec![0u8; size.min(MAX_READ)]);
+        let mut out = Zeroizing::new(Vec::new());
         let failed = |io: &mut Io<'_>| {
             say!(io.stderr, "error writing output file");
             1u8
         };
         loop {
-            let n = if size == 0 {
-                0
-            } else {
-                self.source.read(&mut input, &mut io.stdin)
+            let n = match size {
+                0 => 0,
+                _ if whole => self.source.fill(&mut input, size, &mut io.stdin),
+                _ => self.source.read(&mut input, &mut io.stdin),
             };
             let Some(data) = input.get(..n).filter(|data| !data.is_empty()) else {
                 break;
             };
-            out.clear();
-            match &mut engine {
-                Some(engine) => engine.update(data, &mut out),
-                None => out.extend_from_slice(data),
+            if !streams && n == request.bufsize {
+                say!(io.stderr, UNSTREAMABLE);
+                return Err(1);
             }
+            // Room for what the engine adds: two blocks of padding, or a
+            // key wrap's 16 bytes for each piece.
+            let room = n + 16 * (n / cipher::PIECE + 2);
+            if out.capacity() < room {
+                out = Zeroizing::new(Vec::with_capacity(room));
+            }
+            out.clear();
+            let refused = match &mut engine {
+                Some(engine) => engine.update(data, &mut out).is_err(),
+                None => {
+                    out.extend_from_slice(data);
+                    false
+                }
+            };
             self.sink.write(&out, io.stdout).map_err(|_| failed(io))?;
+            if refused {
+                return Err(failed(io));
+            }
         }
         out.clear();
         if let Some(engine) = engine

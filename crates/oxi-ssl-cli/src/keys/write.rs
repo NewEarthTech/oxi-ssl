@@ -4,9 +4,9 @@
 //!
 //! Encryption is PBES2 with the oracle's defaults, HMAC-SHA-256, 2,048
 //! PBKDF2 iterations, a fresh 16-byte salt and an IV of the cipher's block,
-//! under AES, Triple DES, Camellia, or ARIA in CBC mode: the ciphers
-//! `oxi-ssl-pkcs` encrypts with. The plaintext key stays in the wiped
-//! buffer it was encoded into.
+//! under AES, Triple DES, Camellia, or ARIA in CBC mode, or AES, Camellia,
+//! or ARIA in ECB mode with no IV: the ciphers `oxi-ssl-pkcs` encrypts
+//! with. The plaintext key stays in the wiped buffer it was encoded into.
 
 use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::pkcs::{EncryptOptions, EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters};
@@ -22,9 +22,11 @@ const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
 /// oxi-ssl encrypts with, as the oracle names them, in any letter case: AES,
 /// Triple DES, Camellia, and ARIA in CBC mode by their names
 /// (`aes-128-cbc`, `des-ede3-cbc`, `camellia-128-cbc`, `aria-128-cbc`) or
-/// their short ones (`aes128`, `des3`, `camellia128`, `aria128`), or by
-/// their dotted object identifiers. Every other name the oracle takes there
-/// is refused (docs/research/cli-keys.md, "Encrypted keys").
+/// their short ones (`aes128`, `des3`, `camellia128`, `aria128`), AES,
+/// Camellia, and ARIA in ECB mode by their names (`aes-256-ecb`), or any
+/// of them by its dotted object identifier. Every other name the oracle
+/// takes there is refused, an authenticated or XTS cipher by its kind
+/// (docs/research/cli-keys.md, "Encrypted keys").
 pub fn cipher(name: &[u8]) -> Option<Pbes2Cipher> {
     let text = std::str::from_utf8(name).ok()?;
     let oid = text.parse::<ObjectIdentifier>().ok();
@@ -153,14 +155,20 @@ mod tests {
             named("1.2.392.200011.61.1.1.1.2"),
             Some(Pbes2Cipher::Camellia128Cbc)
         );
+        assert_eq!(named("aes-256-ecb"), Some(Pbes2Cipher::Aes256Ecb));
+        assert_eq!(
+            named("2.16.840.1.101.3.4.1.1"),
+            Some(Pbes2Cipher::Aes128Ecb)
+        );
+        assert_eq!(named("Camellia-128-ECB"), Some(Pbes2Cipher::Camellia128Ecb));
         for refused in [
             "id-aes256-CBC",
+            "id-aes256-ECB",
             "aes-128",
             "aes_128_cbc",
-            "aes-256-ecb",
             "des-ede3",
             "des",
-            "camellia-128-ecb",
+            "aes-128-cfb",
         ] {
             assert_eq!(named(refused), None, "{refused}");
         }

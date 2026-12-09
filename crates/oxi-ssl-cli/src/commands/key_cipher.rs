@@ -6,12 +6,12 @@
 //! finds out only when it writes the key whether the cipher fits the form:
 //! PKCS#8 needs PBES2, so a cipher with an object identifier, and the
 //! traditional PEM encryption needs an IV, so no ECB. oxi-ssl takes the
-//! names `enc` takes (`super::enc::cipher`), and the AES and Camellia
-//! modes `enc` does not run: AES, ARIA, and Camellia in every mode, Triple
-//! DES, and ChaCha20. PBES2 runs the CBC ones, and the PEM encryption every
-//! one but ECB ([`PemCipher`]). SM4 and the AES key wraps are taken by name
-//! too, so a command that writes no key runs as the oracle does, and fail
-//! when a key is written under them.
+//! names `enc` takes (`super::enc::cipher`), the key wraps and ciphertext
+//! stealing among them, and the modes `enc` does not run that the PEM
+//! encryption does ([`PemCipher`]). PBES2 runs the CBC and ECB ones, and
+//! the PEM encryption every one but ECB. SM4 is taken by name too, so a
+//! command that writes no key runs as the oracle does; it and the key
+//! wraps fail when a key is written under them.
 
 use oxi_ssl::pkcs::{Pbes2Cipher, PemCipher};
 
@@ -74,10 +74,10 @@ pub fn lookup(name: &[u8]) -> Result<KeyCipher, Refusal> {
     }
 }
 
-/// The ciphers the oracle takes here that oxi-ssl writes no key under: SM4,
-/// which oxi-ssl does not implement, and the AES key wraps, under which
-/// the oracle writes PKCS#8 with PBES2 and a traditional key not at all,
-/// or with the wraps with padding, from a salt read past their 4-byte IV.
+/// The ciphers the oracle takes here that `enc` does not run and oxi-ssl
+/// writes no key under: SM4, which oxi-ssl does not implement. The key
+/// wraps, which the oracle writes PKCS#8 under and a traditional key not at
+/// all, are `enc`'s, and fail the same way when a key is written.
 const UNWRITABLE: &[&str] = &[
     "SM4",
     "SM4-CBC",
@@ -90,36 +90,6 @@ const UNWRITABLE: &[&str] = &[
     "1.2.156.10197.1.104.3",
     "1.2.156.10197.1.104.4",
     "1.2.156.10197.1.104.7",
-    "AES128-WRAP",
-    "AES192-WRAP",
-    "AES256-WRAP",
-    "AES-128-WRAP",
-    "AES-192-WRAP",
-    "AES-256-WRAP",
-    "id-aes128-wrap",
-    "id-aes192-wrap",
-    "id-aes256-wrap",
-    "2.16.840.1.101.3.4.1.5",
-    "2.16.840.1.101.3.4.1.25",
-    "2.16.840.1.101.3.4.1.45",
-    "AES128-WRAP-PAD",
-    "AES192-WRAP-PAD",
-    "AES256-WRAP-PAD",
-    "AES-128-WRAP-PAD",
-    "AES-192-WRAP-PAD",
-    "AES-256-WRAP-PAD",
-    "id-aes128-wrap-pad",
-    "id-aes192-wrap-pad",
-    "id-aes256-wrap-pad",
-    "2.16.840.1.101.3.4.1.8",
-    "2.16.840.1.101.3.4.1.28",
-    "2.16.840.1.101.3.4.1.48",
-    "AES-128-WRAP-INV",
-    "AES-192-WRAP-INV",
-    "AES-256-WRAP-INV",
-    "AES-128-WRAP-PAD-INV",
-    "AES-192-WRAP-PAD-INV",
-    "AES-256-WRAP-PAD-INV",
 ];
 
 /// Says `refusal` of the cipher option `name` as `command` does, with the

@@ -81,7 +81,7 @@ const fn variant(name: &'static str, export: &'static [&'static str]) -> Variant
 
 /// The options of `-export`, each written by one side and read by the
 /// other. `CHAIN`, `ROOT` and `INT` stand for the fixtures' CA files.
-const VARIANTS: [Variant; 25] = [
+const VARIANTS: [Variant; 28] = [
     variant("default", &[]),
     Variant {
         name: "legacy",
@@ -123,6 +123,24 @@ const VARIANTS: [Variant; 25] = [
         "-keypbe AES-128 -certpbe AES-192",
         &["-keypbe", "AES-128-CBC", "-certpbe", "AES-192-CBC"],
     ),
+    variant(
+        "-keypbe AES-256-ECB -certpbe AES-128-ECB",
+        &["-keypbe", "aes-256-ecb", "-certpbe", "aes-128-ecb"],
+    ),
+    // Both oracles write PBMAC1 over HMAC-MD5 with a 16-byte key, which
+    // neither verifies: each side reads the other's file as the oracle
+    // reads its own, failing alike, and reads it whole under -nomacver.
+    variant(
+        "-pbmac1_pbkdf2 -macalg md5",
+        &["-pbmac1_pbkdf2", "-macalg", "md5"],
+    ),
+    Variant {
+        name: "-pbmac1_pbkdf2 -macalg md5, read -nomacver",
+        export: &["-pbmac1_pbkdf2", "-macalg", "md5"],
+        export_stdin: "",
+        read: &["-nomacver"],
+        read_stdin: "",
+    },
     variant(
         "-chain",
         &["-chain", "-CAfile", "ROOT", "-untrusted", "INT"],
@@ -414,6 +432,16 @@ fn round_trip(
     );
     if got == want && got.ok() {
         read.agree += 1;
+    } else if got == want {
+        read.limits.push(format!(
+            "{label}: the oracle and oxi-ssl read it alike, neither whole"
+        ));
+    } else if variant.export.contains(&"md5") && !oracle.at_least(4, 1) && !got.ok() && !want.ok() {
+        // 3.5.10 adds `Mac verify error` after the PBMAC1 key length it
+        // refuses; oxi-ssl prints 4.1.1's lines.
+        read.limits.push(format!(
+            "{label}: neither verifies it, in 3.5.10's words and 4.1.1's"
+        ));
     } else if variant.name == "legacy" && !got.ok() {
         read.limits
             .push(format!("{label}: RC2, which oxi-ssl does not read"));

@@ -2,11 +2,13 @@
 //! ACVP AES-KW and AES-KWP sets (the first 6 tests of each group, forward and
 //! inverse cipher, wrap and unwrap, with the unwraps that must fail),
 //! Wycheproof's aes_wrap and aes_kwp files, and the examples of RFC 3394 and
-//! RFC 5649.
+//! RFC 5649; and for Triple-DES key wrap, the example of RFC 3217 under the
+//! real SHA-1 checksum.
 
 #![forbid(unsafe_code)]
 
-use oxi_ssl::symm::{Aes, AesKw, AesKwp, Error};
+use oxi_ssl::hash::{Digest, Sha1};
+use oxi_ssl::symm::{Aes, AesKw, AesKwp, DES3_WRAP_IV, DesEde3, DesEde3Wrap, Error, cbc_decrypt};
 use oxi_ssl_conformance::kat::{self, Record};
 
 fn field(record: &Record, name: &str) -> Vec<u8> {
@@ -178,4 +180,41 @@ fn rfc_5649_examples() {
         assert_eq!(kwp.unwrap(&wrapped).as_ref(), Ok(&key), "{at}");
     }
     assert_eq!(records.len(), 2);
+}
+
+/// RFC 3217's key checksum: SHA-1's first 8 bytes.
+fn sha1_checksum(key: &[u8], checksum: &mut [u8; 8]) {
+    checksum.copy_from_slice(&Sha1::digest(key)[..8]);
+}
+
+/// RFC 3217 section 3.4: the checksum is SHA-1's, the wrap under the
+/// example's IV is its RESULT, and undoing the outer pass gives TEMP2
+/// reversed, IV first.
+#[test]
+fn rfc_3217_example() {
+    let records = kat::load("rfc-symm-ciphers/des3-wrap.kat").unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(records.len(), 1);
+    for record in &records {
+        let kek: [u8; 24] = field(record, "kek").try_into().expect("a 24-byte KEK");
+        let iv: [u8; 8] = field(record, "iv").try_into().expect("an 8-byte IV");
+        let (cek, result) = (field(record, "cek"), field(record, "result"));
+        let mut icv = [0u8; 8];
+        sha1_checksum(&cek, &mut icv);
+        assert_eq!(icv.to_vec(), field(record, "icv"));
+        let wrap = DesEde3Wrap::new(&kek, sha1_checksum);
+        assert_eq!(wrap.wrap(&cek, &iv).as_ref(), Ok(&result));
+        assert_eq!(wrap.unwrap(&result).as_ref(), Ok(&cek));
+        let mut temp2 = cbc_decrypt(
+            DesEde3::new(&kek),
+            &DES3_WRAP_IV,
+            &result,
+            oxi_ssl::symm::Padding::None,
+        )
+        .expect("whole blocks");
+        temp2.reverse();
+        assert_eq!(temp2[..8], iv);
+        let mut tampered = result.clone();
+        tampered[39] ^= 1;
+        assert_eq!(wrap.unwrap(&tampered), Err(Error::AuthenticationFailed));
+    }
 }

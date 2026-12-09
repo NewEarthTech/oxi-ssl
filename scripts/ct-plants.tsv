@@ -133,6 +133,7 @@ K12	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	let mut key = Zeroizing::
 K13	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	cbc(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
 K14	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	before	1	cbc(cipher, iv, passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
 K15	pkcs8	pkcs	oxi-ssl-pkcs/src/traditional.rs	after	1	let mut chain = Zeroizing::new(*iv);	blocks.first().map_or(0, |block| block[0])
+K30	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let block = core::slice::from_mut(block);	block[0][0]
 K16	pkcs8	symm	oxi-ssl-pkcs/src/traditional.rs	after	1	stream(cipher, iv, passphrase, &mut plaintext, Direction::Decrypt);	plaintext.first().copied().unwrap_or(0)
 K17	pkcs8	symm	oxi-ssl-pkcs/src/traditional.rs	before	1	stream(cipher, iv, passphrase, buffer, Direction::Encrypt);	buffer.first().copied().unwrap_or(0)
 K18	scrypt	hash	oxi-ssl-hash/src/scrypt.rs	after	1	let (b, work, v, n) = (&mut **b, &mut **work, &mut **v, params.n);	password.first().copied().unwrap_or(0)
@@ -248,6 +249,9 @@ T3K12	kdf-ciphers	hash	oxi-ssl-hash/src/krb5kdf.rs	after	1	folded ^= folded >> 1
 T3C1	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	after	1	subkeys(cipher, keys, double_be_64);	keys.k1[0]
 T3C2	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	before	2	update(cipher, running, pending_len, data)	data.first().copied().unwrap_or(0)	hits: 2
 T3C3	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	before	2	finish(cipher, keys, running, pending_len, tag);	running.chain[0]	hits: 2
+D3W1	symm-ciphers	symm	oxi-ssl-symm/src/des_wrap.rs	after	1	checksum(cek.as_flattened(), icv);	icv[0]
+D3W2	symm-ciphers	symm	oxi-ssl-symm/src/des_wrap.rs	after	1	let valid = computed.ct_eq(icv);	computed[0]
+D3W3	symm-ciphers	symm	oxi-ssl-symm/src/des_wrap.rs	after	1	s.as_flattened_mut().reverse();	s[0][0]
 ECP1	ec	pkey	oxi-ssl-pkey/src/ec/p256.rs	after	1	let (r3, k) = adc(x[3], c << 32, k);	r3 as u8
 ECP2	ec	pkey	oxi-ssl-pkey/src/ec/p256.rs	after	1	let (r3, b) = sbb(x[3], c << 32, b);	r3 as u8
 ECP3	ec	pkey	oxi-ssl-pkey/src/ec/p256.rs	after	1	let top = u128::from(q) * 0xffff_ffff_0000_0001;	q as u8

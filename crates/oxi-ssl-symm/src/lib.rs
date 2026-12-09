@@ -101,7 +101,8 @@
 //! full-block CFB;
 //! [`cbc_cts_encrypt`] and [`cbc_cts_decrypt`] run CBC with ciphertext
 //! stealing (CS1, CS2, CS3) on one message in place; [`AesKw`] and
-//! [`AesKwp`] wrap keys (SP 800-38F, RFC 3394, RFC 5649); [`AesXts`] encrypts
+//! [`AesKwp`] wrap keys (SP 800-38F, RFC 3394, RFC 5649), and
+//! [`DesEde3Wrap`] wraps them under Triple DES (RFC 3217); [`AesXts`] encrypts
 //! a disk sector's data unit (SP 800-38E); [`Cmac`] is the MAC of SP 800-38B,
 //! and [`Cmac64`] the same over Triple DES's 64-bit blocks.
 //! Every mode `openssl enc` runs matches it byte for byte.
@@ -157,6 +158,7 @@ mod cmac;
 mod ctr;
 mod cts;
 mod des;
+mod des_wrap;
 mod doubling;
 mod gcm;
 mod gcm_siv;
@@ -186,6 +188,7 @@ pub use cmac::{Cmac, Cmac64};
 pub use ctr::Ctr;
 pub use cts::{CtsMode, cbc_cts_decrypt, cbc_cts_encrypt};
 pub use des::{DesEde, DesEde3};
+pub use des_wrap::{DES3_WRAP_IV, DesEde3Wrap, KeyChecksum};
 pub use gcm::{
     Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm, Aria128Gcm, Aria192Gcm, Aria256Gcm, GcmSealer,
 };
