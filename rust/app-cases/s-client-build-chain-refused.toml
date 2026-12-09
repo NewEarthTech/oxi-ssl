@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_client", "-build_chain", "-cert", "x509/ca.pem", "-key", "keys/ED25519.pem", "-no-CAfile", "-no-CApath", "-connect", "127.0.0.1:1"]
+status.code = 1
+fs.sandbox = true
