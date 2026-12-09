@@ -365,16 +365,26 @@ pub(crate) fn encode_certificate_request(
 pub(crate) fn requested_authorities(
     request: &CertificateRequest<'_>,
 ) -> Result<Option<Vec<Vec<u8>>>, Error> {
-    let Some(data) = request
+    request
         .extensions
         .get(crate::extension::CERTIFICATE_AUTHORITIES)
-    else {
-        return Ok(None);
-    };
+        .map(read_authorities_extension)
+        .transpose()
+}
+
+/// The names a `certificate_authorities` extension's data lists (RFC 9846
+/// §4.2.4), in a CertificateRequest or a ClientHello alike: each name 1 to
+/// 2^16 - 1 bytes, the list no longer than its length allows, nothing after
+/// it. An empty list reads as no names.
+///
+/// # Errors
+///
+/// [`Error::DecodeError`] when the data does not parse.
+pub(crate) fn read_authorities_extension(data: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     let mut reader = Reader::new(data);
     let list = Reader::new(reader.vec16(0, 0xffff)?);
     reader.finish()?;
-    crate::extension::read_authorities(list).map(Some)
+    crate::extension::read_authorities(list)
 }
 
 /// EndOfEarlyData (§4.6), which has an empty body.
