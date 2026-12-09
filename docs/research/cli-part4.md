@@ -11,6 +11,7 @@ The code is in `crates/oxi-ssl-cli/src/commands/`: `mac.rs`, `kdf.rs` and `param
 - Octets: the bytes as given, or two hex digits a byte with no separator (`hexkey:01:02` is a parameter error, unlike `dgst -macopt`). A name (`digest`, `cipher`, `mode`) with `hex` before it is a parameter error.
 - Numbers: decimal, or hex after `0x` or `0X` or after a `hex` name, read up to the first character that is not a digit: `size:16x` is 16, `size:010` is 10. A leading space, `+`, an empty value and `0x` alone are errors; `-` is an error for an unsigned parameter and allowed for a signed one (`pkcs5:-1`). A value too wide for its parameter is an error; `iter` is 64 bits wide.
 - `-cipher`, `-digest` and `kdf -mac` become `cipher:`, `digest:` and `mac:` parameters among the `-macopt`s or `-kdfopt`s in the order given, so `-digest SHA256 -macopt digest:SHA1` repeats one and `-digest SHA256 -macopt bogus:1` on SipHash names `digest:SHA256` first. A second `-digest` takes the place of the first with its value. A repeated parameter fails as the algorithm sets it, except HKDF's `info` and TLS1-PRF's `seed`, which join, and a name and its alias (`key` and `secret`, `ukm` and `partyu-info`) count as one. `mac -digest A -digest B` makes the 4.1.1 oracle abort (`free(): double free detected`); oxi-ssl takes the last.
+- `keyfile:F` reads at most 2,048 bytes, 4.1.1's own bound: a longer file, `/dev/zero` among them, is `File F is too long` (`mac-keyfile-2049`, `mac-keyfile-dev-zero`); 3.5.10 has no `keyfile:`.
 
 ## `mac`
 
@@ -46,6 +47,8 @@ The rules that set oxi-ssl apart, each checked by `cipher_lists_agree_under_the_
 
 The steps: the CRL from `-in` or stdin (`Could not open file or uri for loading CRL from F: REASON`, `Could not find or decode CRL from F`, `<stdin>` for stdin), PEM or DER as the bytes are unless `-inform` says, the first `X509 CRL` block of a PEM file; with `-verify` or any of `-CAfile`, `-CApath`, `-CAstore`, the store (`Error loading file F`, `Error loading store URI U`), the issuer's certificate by name (`Error getting CRL issuer certificate`), and `verify OK` or `verify failure` (exit 1) on stderr; `-gendelta` (`Missing CRL signing key`, the key as `private key of CRL signing key`, the other CRL as `other CRL`, `Error creating delta CRL`); `-badsig` flips the low bit of the signature's last octet; the printing options on stdout, whatever `-out` says, in the order of their last occurrence; the output opens; `-text`, then the CRL unless `-noout`, into it.
 
+`-in` and stdin stop at 16 MiB, past which, as in a folder, they hold no CRL, `Could not find or decode CRL from F`: 4.1.1's line for a long file of zeros, which it reads to the end, where it reads `/dev/zero` without end; `-CAfile /dev/zero` is `Error loading file /dev/zero` in both (`crl-cafile-dev-zero`). A file past 16 MiB that starts with a CRL is the difference: 4.1.1 uses it; oxi-ssl refuses it.
+
 - `-hash` and `-hash_old` print the bare value when they are the only printing option, and `issuer name hash=` and `issuer name old hash=` before it when more than one printing option was given, repeats counted.
 - `-crlnumber` prints `0x` and the number's octets in hex (`crlNumber=0x01`), `0x-` and the magnitude's for a negative one, or `<NONE>`; `-nextupdate` prints `NONE` for none.
 - A CRL is written with its TBSCertList as read, so a CRL read in BER (indefinite lengths, a segmented signature) is written with the signed bytes unchanged and the signature algorithm and value in DER, and still verifies; the SHA-1 fingerprint is of what is written.
@@ -64,6 +67,7 @@ Differences:
 - Generation: `dhparam` generates a new random safe prime of `numbits` bits with the generator asked for, as the oracle does, since `docs/research/kdf-mac-gaps.md`; it prints none of the oracle's random progress characters.
 - DH_LOAD: the DH library refuses at load parameters the oracle loads and only `-check` calls invalid (`docs/research/dh-oracle.md`).
 - DSA: no DSA, so `-dsaparam` reads and generates nothing.
+- `-in` and stdin stop at 16 MiB, past which, as in a folder, they hold no parameters, `Error, unable to load parameters`, which is 4.1.1's answer to `/dev/zero` and to a long file of zeros (`dhparam-in-dev-zero`). A file past 16 MiB that starts with parameters is the difference: 4.1.1 uses them; oxi-ssl refuses it (`long_inputs_hold_no_parameters`, which covers `pkeyparam` too).
 
 ## Agreement
 

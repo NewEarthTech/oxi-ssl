@@ -53,6 +53,11 @@ macro_rules! for_width {
 /// SimpleBitPack (Algorithm 16) when `offset` is `None`, or BitPack
 /// (Algorithm 17) with b = `offset`: writes `offset − w_i`, or `w_i`, in
 /// `width` bits each into `out`, which is 32·bits bytes long.
+///
+/// It stays out of line. Where it shared a codegen unit with verification
+/// and inlined into its loop over the rows of w, that loop took 1.25 more
+/// instructions a coefficient.
+#[inline(never)]
 pub(super) fn pack(w: &Poly, offset: Option<i32>, width: Width, out: &mut [u8]) {
     for_width!(width, pack_bits(w, offset, out));
 }

@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["verify", "-untrusted", "verify/int.pem", "verify/leaf.pem"]
+env.add.SSL_CERT_DIR = "nodir"
+env.add.SSL_CERT_FILE = "/dev/zero"
+status.code = 2
+fs.sandbox = true

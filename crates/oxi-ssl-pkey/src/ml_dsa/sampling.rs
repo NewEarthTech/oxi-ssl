@@ -47,19 +47,26 @@ impl<T> Filler<'_, T> {
 
 /// RejNTTPoly (Algorithm 30) of ρ ‖ s ‖ r: a uniform element of T_q, with
 /// coefficients in [0, q), into `a_hat`.
+///
+/// The first squeeze takes four blocks in one call. Their 224 candidates are
+/// fewer than the 256 coefficients, so every polynomial goes on to read a
+/// block at a time.
 fn rej_ntt_poly(rho: &[u8; 32], s: u8, r: u8, a_hat: &mut [u32; N]) {
     let mut xof = Shake128::default();
     xof.update(rho);
     xof.update(&[s, r]);
     let mut reader = xof.reader();
-    let mut block = [0u8; SHAKE128_RATE];
+    let mut blocks = [0u8; 4 * SHAKE128_RATE];
+    let mut len = blocks.len();
     let mut filler = Filler {
         slots: a_hat,
         filled: 0,
     };
     while !filler.is_full() {
-        reader.read(&mut block);
-        for &[b0, b1, b2] in block.as_chunks::<3>().0 {
+        let fresh = &mut blocks[..len];
+        reader.read(fresh);
+        len = SHAKE128_RATE;
+        for &[b0, b1, b2] in fresh.as_chunks::<3>().0 {
             // CoeffFromThreeBytes (Algorithm 14).
             let z = u32::from(b0) | u32::from(b1) << 8 | u32::from(b2 & 0x7f) << 16;
             if z < Q as u32 {
@@ -153,19 +160,30 @@ pub(super) fn expand_mask<const L: usize>(
 
 /// SampleInBall (Algorithm 29): the challenge c, with τ coefficients ±1 and
 /// the rest 0, from the commitment hash c̃.
+///
+/// It squeezes a block at a time, as the other samplers do, rather than
+/// calling the XOF once a byte.
 pub(super) fn sample_in_ball(ctilde: &[u8], tau: usize, c: &mut Poly) {
     let mut xof = Shake256::default();
     xof.update(ctilde);
     let mut reader = xof.reader();
-    let mut sign_bytes = [0u8; 8];
-    reader.read(&mut sign_bytes);
-    let mut signs = u64::from_le_bytes(sign_bytes);
+    let mut block = [0u8; SHAKE256_RATE];
+    reader.read(&mut block);
+    let mut signs = u64::from_le_bytes(block.as_chunks::<8>().0[0]);
+    let mut next = 8;
     c.0 = [0; N];
     for i in N - tau..N {
         let j = loop {
-            let mut byte = [0u8; 1];
-            reader.read(&mut byte);
-            let j = usize::from(byte[0]);
+            let byte = match block.get(next) {
+                Some(&byte) => byte,
+                None => {
+                    reader.read(&mut block);
+                    next = 0;
+                    block[0]
+                }
+            };
+            next += 1;
+            let j = usize::from(byte);
             if j <= i {
                 break j;
             }
@@ -178,13 +196,56 @@ pub(super) fn sample_in_ball(ctilde: &[u8], tau: usize, c: &mut Poly) {
 
 #[cfg(test)]
 mod tests {
-    use super::{mod5, sample_in_ball};
+    use oxi_ssl_hash::{Shake256, Xof, XofReader};
+
+    use super::{N, mod5, sample_in_ball};
     use crate::ml_dsa::poly::Poly;
 
     #[test]
     fn mod5_matches_the_remainder_on_every_half_byte() {
         let first_mismatch = (0..16).find(|&b| mod5(b) != b % 5);
         assert_eq!(first_mismatch, None);
+    }
+
+    /// SampleInBall as Algorithm 29 writes it, one byte read at a time.
+    fn sample_in_ball_bytewise(ctilde: &[u8], tau: usize) -> Poly {
+        let mut xof = Shake256::default();
+        xof.update(ctilde);
+        let mut reader = xof.reader();
+        let mut sign_bytes = [0u8; 8];
+        reader.read(&mut sign_bytes);
+        let mut signs = u64::from_le_bytes(sign_bytes);
+        let mut c = Poly::ZERO;
+        for i in N - tau..N {
+            let mut byte = [0u8];
+            reader.read(&mut byte);
+            while usize::from(byte[0]) > i {
+                reader.read(&mut byte);
+            }
+            let j = usize::from(byte[0]);
+            c.0[i] = c.0[j];
+            c.0[j] = 1 - 2 * (signs & 1) as i32;
+            signs >>= 1;
+        }
+        c
+    }
+
+    /// Every τ of FIPS 204 and larger ones, whose draws run past the first
+    /// block and many more.
+    #[test]
+    fn sample_in_ball_matches_algorithm_29_read_a_byte_at_a_time() {
+        for tau in [39, 49, 60, 128, 200, 256] {
+            for seed in 0u8..8 {
+                let ctilde = [seed; 48];
+                let mut c = Poly::ZERO;
+                sample_in_ball(&ctilde, tau, &mut c);
+                assert_eq!(
+                    c.0,
+                    sample_in_ball_bytewise(&ctilde, tau).0,
+                    "tau {tau}, seed {seed}"
+                );
+            }
+        }
     }
 
     #[test]

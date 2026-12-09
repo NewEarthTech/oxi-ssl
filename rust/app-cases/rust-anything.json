@@ -451,6 +451,9 @@
     "cms-unknown-option": [
       "stderr"
     ],
+    "cms-verify-cafile-dev-zero": [
+      "stderr"
+    ],
     "cms-verify-cafile-missing": [
       "stderr"
     ],
@@ -649,6 +652,9 @@
     "cms-verify-x509-strict-no-akid-without": [
       "stderr"
     ],
+    "crl-cafile-dev-zero": [
+      "stderr"
+    ],
     "crl-gendelta-ed25519": [
       "stderr"
     ],
@@ -710,6 +716,12 @@
       "stderr"
     ],
     "crl2pkcs7-der-in-pem": [
+      "stderr"
+    ],
+    "crl2pkcs7-in-dev-zero": [
+      "stderr"
+    ],
+    "crl2pkcs7-in-folder": [
       "stderr"
     ],
     "crl2pkcs7-in-missing": [
@@ -836,6 +848,12 @@
       "stderr"
     ],
     "dgst-mac-hmac-keyenvhex-bad": [
+      "stderr"
+    ],
+    "dgst-mac-hmac-keyfile-2049": [
+      "stderr"
+    ],
+    "dgst-mac-hmac-keyfile-dev-zero": [
       "stderr"
     ],
     "dgst-mac-hmac-keyfile-missing": [
@@ -1096,7 +1114,16 @@
     "dgst-verify-missing-signature": [
       "stderr"
     ],
+    "dgst-verify-ml-dsa-signature-dev-zero": [
+      "stderr"
+    ],
     "dgst-verify-rsa-blake2b512": [
+      "stderr"
+    ],
+    "dgst-verify-signature-dev-zero": [
+      "stderr"
+    ],
+    "dgst-verify-signature-folder": [
       "stderr"
     ],
     "dgst-verify-without-signature": [
@@ -1268,6 +1295,9 @@
       "stderr"
     ],
     "dhparam-generate-511": [
+      "stderr"
+    ],
+    "dhparam-in-dev-zero": [
       "stderr"
     ],
     "dhparam-in-missing": [
@@ -3172,6 +3202,9 @@
     "mac-unknown-name": [
       "stderr"
     ],
+    "ocsp-cafile-dev-zero": [
+      "stderr"
+    ],
     "ocsp-index-rmd-eddsa": [
       "stderr"
     ],
@@ -3233,6 +3266,18 @@
       "stderr"
     ],
     "ocsp-refuse-url-scheme": [
+      "stderr"
+    ],
+    "ocsp-reqin-dev-zero": [
+      "stderr"
+    ],
+    "ocsp-reqin-folder": [
+      "stderr"
+    ],
+    "ocsp-respin-dev-zero": [
+      "stderr"
+    ],
+    "ocsp-respin-folder": [
       "stderr"
     ],
     "ocsp-verify-anyeku": [
@@ -3472,6 +3517,12 @@
     "pkcs7-cms-label": [
       "stderr"
     ],
+    "pkcs7-in-dev-zero": [
+      "stderr"
+    ],
+    "pkcs7-in-folder": [
+      "stderr"
+    ],
     "pkcs7-in-missing": [
       "stderr"
     ],
@@ -3497,6 +3548,9 @@
       "stderr"
     ],
     "pkcs8-garbage-enc": [
+      "stderr"
+    ],
+    "pkcs8-in-dev-zero": [
       "stderr"
     ],
     "pkcs8-missing": [
@@ -3812,6 +3866,9 @@
       "stderr"
     ],
     "pkeyparam-garbage": [
+      "stderr"
+    ],
+    "pkeyparam-in-dev-zero": [
       "stderr"
     ],
     "pkeyparam-key-file": [
@@ -5570,6 +5627,9 @@
     "verify-cafile-crl-octet-string-issuer": [
       "stderr"
     ],
+    "verify-cafile-dev-zero": [
+      "stderr"
+    ],
     "verify-cafile-empty": [
       "stderr"
     ],
@@ -5586,6 +5646,9 @@
       "stderr"
     ],
     "verify-cafile-without-certificate": [
+      "stderr"
+    ],
+    "verify-castore-dev-zero": [
       "stderr"
     ],
     "verify-castore-missing": [
@@ -5619,6 +5682,15 @@
       "stderr"
     ],
     "verify-xp-issuer-wrong-key": [
+      "stderr"
+    ],
+    "x509-caserial-dev-zero": [
+      "stderr"
+    ],
+    "x509-caserial-empty": [
+      "stderr"
+    ],
+    "x509-caserial-folder": [
       "stderr"
     ],
     "x509-certopt-ext-parse-dumps": [
@@ -14730,6 +14802,39 @@
     "pkcs12-export-certfile-store-pbmac1-key-length-passcerts",
     "pkcs12-store-name-odd-info",
     "pkcs12-store-pbmac1-key-length-minus1",
-    "pkcs12-store-pbmac1-key-length-2-63"
+    "pkcs12-store-pbmac1-key-length-2-63",
+    "verify-cafile-dev-zero",
+    "verify-castore-dev-zero",
+    "verify-ssl-cert-file-dev-zero",
+    "crl-cafile-dev-zero",
+    "cms-verify-cafile-dev-zero",
+    "ocsp-cafile-dev-zero",
+    "x509-req-stdin-empty",
+    "x509-caserial-dev-zero",
+    "x509-caserial-folder",
+    "x509-caserial-empty",
+    "pkcs7-in-dev-zero",
+    "pkcs7-in-folder",
+    "crl2pkcs7-in-dev-zero",
+    "crl2pkcs7-in-folder",
+    "crl2pkcs7-certfile-dev-zero",
+    "crl2pkcs7-certfile-folder",
+    "dhparam-in-dev-zero",
+    "pkeyparam-in-dev-zero",
+    "dgst-mac-hmac-keyfile-dev-zero",
+    "dgst-mac-hmac-keyfile-2048",
+    "dgst-mac-hmac-keyfile-2049",
+    "mac-keyfile-dev-zero",
+    "mac-keyfile-2049",
+    "dgst-verify-signature-dev-zero",
+    "dgst-verify-ml-dsa-signature-dev-zero",
+    "dgst-verify-signature-folder",
+    "ocsp-reqin-dev-zero",
+    "ocsp-reqin-folder",
+    "ocsp-respin-dev-zero",
+    "ocsp-respin-folder",
+    "ocsp-index-dev-zero",
+    "ocsp-index-folder",
+    "pkcs8-in-dev-zero"
   ]
 }
