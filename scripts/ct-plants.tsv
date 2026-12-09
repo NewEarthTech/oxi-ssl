@@ -252,6 +252,9 @@ T3C3	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	before	2	finish(cipher, keys, ru
 D3W1	symm-ciphers	symm	oxi-ssl-symm/src/des_wrap.rs	after	1	checksum(cek.as_flattened(), icv);	icv[0]
 D3W2	symm-ciphers	symm	oxi-ssl-symm/src/des_wrap.rs	after	1	let valid = computed.ct_eq(icv);	computed[0]
 D3W3	symm-ciphers	symm	oxi-ssl-symm/src/des_wrap.rs	after	1	s.as_flattened_mut().reverse();	s[0][0]
+KW1	symm-aes-modes	symm	oxi-ssl-symm/src/kw.rs	after	1	let valid = work[..SEMIBLOCK].ct_eq(iv);	work[0]
+KW2	symm-aes-modes	symm	oxi-ssl-symm/src/kw.rs	after	1	let key_len = u64::from(u32::from_be_bytes(length));	key_len
+KW3	symm-aes-modes	symm	oxi-ssl-symm/src/kw.rs	after	1	let in_padding: Choice = !key_len.ct_gt(&offset);	*byte
 ECP1	ec	pkey	oxi-ssl-pkey/src/ec/p256.rs	after	1	let (r3, k) = adc(x[3], c << 32, k);	r3 as u8
 ECP2	ec	pkey	oxi-ssl-pkey/src/ec/p256.rs	after	1	let (r3, b) = sbb(x[3], c << 32, b);	r3 as u8
 ECP3	ec	pkey	oxi-ssl-pkey/src/ec/p256.rs	after	1	let top = u128::from(q) * 0xffff_ffff_0000_0001;	q as u8
