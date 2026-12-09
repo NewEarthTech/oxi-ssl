@@ -106,6 +106,7 @@ fn answers_are_the_oracle_s() {
             "'x..y' contains '..' or ':'\r\n",
         ),
         (b"GET /x:y..z HTTP/1.0\r\n", "'x' contains '..' or ':'\r\n"),
+        (b"GET /a:b HTTP/1.0\r\n", "'a' contains '..' or ':'\r\n"),
         (
             b"GET //etc/hostname HTTP/1.0\r\n",
             "'/etc/hostname' is an invalid path\r\n",
@@ -171,5 +172,124 @@ fn links_out_of_the_folder_are_not_followed() {
         Some("sub\n".into()),
         "a link that stays inside is followed"
     );
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// The names a Windows path reads with a drive, UNC or verbatim prefix,
+/// or a root, which joined to the folder would replace it, and
+/// `\\host\share` would reach the host over SMB before any check.
+const WINDOWS_NAMES: [&str; 7] = [
+    r"\\host\share\f",
+    r"\\?\UNC\host\share\f",
+    r"\\?\C$\x",
+    r"\\.\pipe\p",
+    r"\x",
+    r"\\host/share/f",
+    r"//host/share/f",
+];
+
+#[test]
+fn a_name_with_a_prefix_or_a_root_is_refused_before_any_file_system_call() {
+    use std::path::Path;
+    for name in WINDOWS_NAMES {
+        // Plain parts where `\` is no separator, a prefix or a root where it is.
+        let plain = !cfg!(windows) && !name.starts_with('/');
+        assert_eq!(super::plain(Path::new(name)), plain, "{name}");
+    }
+    for name in ["a.txt", "./sub/s.txt", "sub/./s.txt", "sub/"] {
+        assert!(super::plain(Path::new(name)), "{name}");
+    }
+    for name in ["sub/../a.txt", "/a.txt"] {
+        assert!(!super::plain(Path::new(name)), "{name}");
+    }
+    let (base, root) = folder("windows");
+    for name in WINDOWS_NAMES
+        .into_iter()
+        .filter(|name| !name.starts_with('/'))
+    {
+        let line = format!("GET /{name} HTTP/1.0\r\n");
+        assert_eq!(
+            refused(&answer(Mode::Www, &root, line.as_bytes(), false)).as_deref(),
+            Some(format!("Error opening '{name}' mode='r'\r\n").as_str()),
+            "{name}"
+        );
+    }
+    for (name, shown) in [(r"C:\x", "C"), ("C:x", "C"), (r"\\?\C:\x", r"\\?\C")] {
+        let line = format!("GET /{name} HTTP/1.0\r\n");
+        assert_eq!(
+            refused(&answer(Mode::Www, &root, line.as_bytes(), false)).as_deref(),
+            Some(format!("'{shown}' contains '..' or ':'\r\n").as_str()),
+            "{name}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_file_opened_is_checked_against_the_one_named() {
+    let (base, _root) = folder("same");
+    let folder = base.join("root");
+    let meta = |name: &str| std::fs::metadata(folder.join(name)).expect("metadata");
+    let file = |name: &str| std::fs::File::open(folder.join(name)).expect("opens");
+    assert!(super::same_file(&meta("a.txt"), &file("a.txt")));
+    assert!(!super::same_file(&meta("a.txt"), &file("b.html")));
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// `answer` for `line`, which must come within 20 seconds: an open that
+/// blocks fails the test rather than hanging it.
+#[cfg(unix)]
+fn answer_in_time(root: Root, line: &'static [u8]) -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(refused(&answer(Mode::Www, &root, line, false)));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(20))
+        .expect("answers without blocking")
+}
+
+#[cfg(unix)]
+fn mkfifo(path: &std::path::Path) {
+    let made = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .expect("runs mkfifo");
+    assert!(made.success(), "mkfifo {}", path.display());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fifo_inside_the_folder_or_behind_a_link_is_not_opened() {
+    let (base, _) = folder("fifo");
+    let folder = base.join("root");
+    mkfifo(&folder.join("fifo"));
+    mkfifo(&base.join("outside"));
+    std::os::unix::fs::symlink("../outside", folder.join("linkfifo")).expect("links");
+    for (line, text) in [
+        (
+            &b"GET /fifo HTTP/1.0\r\n"[..],
+            "Error opening 'fifo' mode='r'\r\n",
+        ),
+        (
+            b"GET /linkfifo HTTP/1.0\r\n",
+            "Error opening 'linkfifo' mode='r'\r\n",
+        ),
+    ] {
+        let root = Root::new(folder.clone()).expect("resolves");
+        assert_eq!(answer_in_time(root, line).as_deref(), Some(text));
+    }
+    // A FIFO swapped in for a checked file opens without blocking, and is
+    // then refused as another file than the one checked.
+    let named = std::fs::metadata(folder.join("a.txt")).expect("metadata");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fifo = folder.join("fifo");
+    std::thread::spawn(move || {
+        let _ = tx.send(super::open(&fifo).map(|file| super::same_file(&named, &file)));
+    });
+    let opened = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("opens without blocking");
+    assert!(matches!(opened, Ok(false)), "{opened:?}");
     let _ = std::fs::remove_dir_all(base);
 }
