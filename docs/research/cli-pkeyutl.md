@@ -44,3 +44,7 @@ The name is looked up as an object, by short name then long name, case significa
 ## DH with the X9.42 KDF
 
 `kdf-type:X942KDF-ASN1` (exactly; the empty value turns the KDF off) derives `kdf-outlen` bytes of RFC 2631's KDF from the shared secret padded to `p`'s length, whatever `pad` says, with `kdf-digest` (no XOF), the key-wrap algorithm `cekalg` (`AES-128-WRAP` and the other names `list -cipher-algorithms` gives, the `id-` names, or the OID; `cek-alg` is refused), and `kdf-ukm` (its text) or `hexkdf-ukm` (hex) as partyAInfo. Every one of them is taken whether or not the KDF is on. A length of 0, or none, writes nothing and succeeds; otherwise a missing digest or an unknown `cekalg` fails with `Key derivation failed`, and so does a length above 2^30 (found by bisection). `kdf-outlen` reads as the other integers, `0x` hex and trailing text taken, a sign or a space refused. X25519 and EC refuse `kdf-type`.
+
+## A deliberate difference
+
+`-derive` and `-kdf` write `-out` for its owner alone (0600), as the key writers and `-decap` do; the oracle writes a shared secret or a derived key at its usual mode, 0644 under umask 022. The corpus compares no file modes, so `derived_secrets_are_written_for_the_owner_alone` in `crates/oxi-ssl-cli/src/commands/pkeyutl.rs` holds this on Unix. `-decrypt` and the other operations keep the oracle's mode.

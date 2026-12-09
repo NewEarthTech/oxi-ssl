@@ -504,7 +504,9 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             Ok(write_output(request, &mut sink, &result, io))
         }
         Op::Derive => {
-            let mut sink = open_sink(request.out, Access::Public, None, io)?;
+            // A shared secret goes to a file only its owner reads, as the
+            // key writers' files do; the oracle's is 0644 under umask 022.
+            let mut sink = open_sink(request.out, Access::Private, None, io)?;
             let agreement = match &params {
                 Params::Agreement(agreement) => Some(agreement),
                 _ => None,
@@ -682,7 +684,8 @@ fn derive_kdf(request: &PkeyutlRequest<'_>, name: &[u8], io: &mut Io<'_>) -> Res
     }
     set_passin_opts(request, io, |name, value| context.set(name, value))?;
     check_sigfile(request, io)?;
-    let mut sink = open_sink(request.out, Access::Public, None, io)?;
+    // A derived key is private, as a shared secret is.
+    let mut sink = open_sink(request.out, Access::Private, None, io)?;
     let Some(derived) = request.kdflen.and_then(|len| context.derive(len)) else {
         let _ = writeln!(io.stderr, "{KDF_FAILED}");
         return Err(1);
@@ -1210,6 +1213,58 @@ mod tests {
                 "A private key is needed for this operation\npkeyutl: Error loading key\n"
             );
         }
+    }
+
+    /// `-derive` and `-kdf` write their output for its owner alone, where
+    /// the oracle writes 0644 under umask 022: a deliberate difference the
+    /// corpus, which compares no modes, cannot hold.
+    #[cfg(unix)]
+    #[test]
+    fn derived_secrets_are_written_for_the_owner_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let keys = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("rust")
+            .join("app-cases")
+            .join("files")
+            .join("keys");
+        let dir = std::env::temp_dir().join(format!("oxi-pkeyutl-derive-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let key = keys.join("X25519.pem").to_string_lossy().into_owned();
+        let peer = keys.join("X25519-peer.pub").to_string_lossy().into_owned();
+        for (name, args) in [
+            (
+                "shared.bin",
+                vec!["pkeyutl", "-derive", "-inkey", &key, "-peerkey", &peer],
+            ),
+            (
+                "okm.bin",
+                vec![
+                    "pkeyutl",
+                    "-kdf",
+                    "HKDF",
+                    "-kdflen",
+                    "16",
+                    "-pkeyopt",
+                    "md:SHA256",
+                    "-pkeyopt",
+                    "key:k",
+                ],
+            ),
+        ] {
+            let out = dir.join(name);
+            let out_arg = out.to_string_lossy().into_owned();
+            let mut args = args;
+            args.extend(["-out", &out_arg]);
+            assert_eq!(run(&args, b"").0, 0, "{name}");
+            let mode = std::fs::metadata(&out)
+                .expect("written")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
