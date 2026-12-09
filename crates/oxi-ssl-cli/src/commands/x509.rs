@@ -15,7 +15,7 @@ use oxi_ssl::asn1::{BitString, DateTime, ObjectIdentifier, Reader, Tag, Writer};
 use oxi_ssl::hash::{Algorithm as Digest, Hasher};
 use oxi_ssl::pkcs::{PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
-use oxi_ssl::x509::name::{NameContext, NameOptions};
+use oxi_ssl::x509::name::{NameContext, NameOptions, object_by_name, object_name};
 use oxi_ssl::x509::{
     AttributeValue, Certificate, CertificateBuilder, CertificateRequest, CertificateRequestBuilder,
     CopyExtensions, Extension, Name, ReferenceIdentity, SerialNumber, SignatureAlgorithm,
@@ -1792,13 +1792,19 @@ fn emails(certificate: &Certificate) -> Vec<Vec<u8>> {
     found
 }
 
-/// `-ext`: the named extensions, in the certificate's order.
+/// `-ext`: the named extensions, in the certificate's order. 4.1.1 takes
+/// short names alone there, as written: a long name or a number names
+/// nothing.
 fn print_ext(request: &Request<'_>, certificate: &Certificate, out: &mut Vec<u8>, io: &mut Io<'_>) {
     let names: Vec<ObjectIdentifier> = request
         .ext
         .unwrap_or_default()
         .split(|&byte| byte == b',')
-        .filter_map(x509v3::object)
+        .filter_map(|name| {
+            let name = std::str::from_utf8(name).ok()?;
+            object_by_name(name)
+                .filter(|oid| object_name(oid).is_some_and(|(short, _)| short == name))
+        })
         .collect();
     let mut printed = false;
     for extension in certificate.extensions() {
@@ -2137,6 +2143,21 @@ mod tests {
         let mut all = vec!["x509"];
         all.extend(owned.iter().map(String::as_str));
         run(&all, b"")
+    }
+
+    #[test]
+    fn ext_takes_short_names_alone() {
+        let found = "X509v3 Subject Alternative Name: \n    DNS:ca.example\n";
+        let none = "No extensions in certificate\n";
+        for (names, out, err) in [
+            ("subjectAltName", found, ""),
+            ("2.5.29.17", "", none),
+            ("X509v3 Subject Alternative Name", "", none),
+            ("bogus,subjectAltName,2.5.29.19", found, ""),
+        ] {
+            let printed = x509(&["-in", "@x509/ca.pem", "-noout", "-ext", names]);
+            assert_eq!(printed, (0, out.to_string(), err.to_string()), "{names}");
+        }
     }
 
     // The corpus's rand normalizer takes a stream of eight or two hex
