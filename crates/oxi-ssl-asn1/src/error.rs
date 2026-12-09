@@ -40,8 +40,8 @@ pub enum Error {
     /// NULL contents are not empty (X.690 8.8).
     InvalidNull,
     /// OBJECT IDENTIFIER contents are empty, end inside a subidentifier, pad a
-    /// subidentifier with a leading 0x80 octet, hold an arc above `u128::MAX`,
-    /// or exceed [`ObjectIdentifier::MAX_LEN`](crate::ObjectIdentifier::MAX_LEN)
+    /// subidentifier with a leading 0x80 octet, or exceed
+    /// [`ObjectIdentifier::MAX_LEN`](crate::ObjectIdentifier::MAX_LEN)
     /// (X.690 8.19).
     InvalidOid,
     /// BIT STRING contents are empty, give more than seven unused bits, give

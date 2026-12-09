@@ -1,5 +1,6 @@
 //! OBJECT IDENTIFIER edge cases: the first-arc rules, arcs at and past
-//! `u128::MAX`, and the DER subidentifier rules of X.690 8.19.
+//! `u128::MAX` up to what [`ObjectIdentifier::MAX_LEN`] holds, and the DER
+//! subidentifier rules of X.690 8.19.
 
 use oxi_ssl_asn1::{Error, ObjectIdentifier, Primitive, Reader};
 
@@ -8,6 +9,35 @@ const U128_MAX_ARC: &str = "2.25.340282366920938463463374607431768211455";
 
 fn parse(text: &str) -> Result<ObjectIdentifier, Error> {
     text.parse()
+}
+
+/// 2^bits - 1 in decimal, by doubling a little-endian digit string.
+fn big_arc(bits: usize) -> String {
+    let mut digits = vec![0u8];
+    for _ in 0..bits {
+        let mut carry = 1;
+        for digit in &mut digits {
+            let value = *digit * 2 + carry;
+            *digit = value % 10;
+            carry = value / 10;
+        }
+        if carry > 0 {
+            digits.push(carry);
+        }
+    }
+    digits
+        .iter()
+        .rev()
+        .map(|digit| char::from(b'0' + digit))
+        .collect()
+}
+
+/// The contents octets of 1.2 and an arc of 2^(7 * septets) - 1.
+fn der_of_big_arc(septets: usize) -> Vec<u8> {
+    let mut contents = vec![0x2a];
+    contents.extend(std::iter::repeat_n(0xff, septets - 1));
+    contents.push(0x7f);
+    contents
 }
 
 mod dotted {
@@ -111,19 +141,79 @@ mod dotted {
     }
 
     #[test]
-    fn arc_above_u128_max_is_invalid() {
+    fn arc_above_u128_max_round_trips_in_19_octets() {
+        let text = "1.2.340282366920938463463374607431768211456";
+        let oid = parse(text);
+        assert_eq!(oid.as_ref().map(ToString::to_string), Ok(text.into()));
+        assert_eq!(oid.map(|o| o.as_bytes().len()), Ok(20));
+    }
+
+    #[test]
+    fn second_arc_past_u128_with_root_2_round_trips() {
+        for text in [
+            "2.340282366920938463463374607431768211375",
+            "2.340282366920938463463374607431768211455",
+            "2.340282366920938463463374607431768211456",
+        ] {
+            assert_eq!(parse(text).map(|o| o.to_string()), Ok(text.into()));
+        }
+    }
+
+    #[test]
+    fn root_2_borrows_across_limbs_to_print_its_second_arc() {
+        for text in ["2.999999999.5", "2.999999999999999999", "2.1000000079"] {
+            assert_eq!(parse(text).map(|o| o.to_string()), Ok(text.into()));
+        }
+    }
+
+    #[test]
+    fn powers_of_ten_print_every_inner_zero() {
+        for zeros in [8, 9, 10, 17, 18, 19, 38, 39, 100, 250] {
+            let text = format!("1.3.1{}.7", "0".repeat(zeros));
+            assert_eq!(parse(&text).map(|o| o.to_string()), Ok(text));
+        }
+    }
+
+    #[test]
+    fn arc_filling_max_len_round_trips_and_one_more_septet_does_not_fit() {
+        let septets = ObjectIdentifier::MAX_LEN - 1;
+        let fits = format!("1.2.{}", big_arc(7 * septets));
+        let over = format!("1.2.{}", big_arc(7 * septets + 1));
+        let oid = parse(&fits);
         assert_eq!(
-            parse("2.25.340282366920938463463374607431768211456"),
+            oid.as_ref().map(|o| o.as_bytes().len()),
+            Ok(ObjectIdentifier::MAX_LEN)
+        );
+        assert_eq!(oid.map(|o| o.to_string()), Ok(fits));
+        assert_eq!(parse(&over), Err(Error::InvalidOid));
+    }
+
+    #[test]
+    fn encode_dotted_runs_past_max_len_into_a_longer_buffer() {
+        let text = format!("1.2.{}", big_arc(7 * 200));
+        let mut out = vec![0; text.len()];
+        let len = ObjectIdentifier::encode_dotted(&text, &mut out);
+        let contents = len.map(|len| out[..len].to_vec());
+        assert_eq!(contents, Ok(der_of_big_arc(200)));
+        let mut short = vec![0; 200];
+        assert_eq!(
+            ObjectIdentifier::encode_dotted(&text, &mut short),
             Err(Error::InvalidOid)
         );
     }
 
     #[test]
-    fn second_arc_that_overflows_with_root_2_is_invalid() {
-        assert_eq!(
-            parse("2.340282366920938463463374607431768211455"),
-            Err(Error::InvalidOid)
-        );
+    fn encode_dotted_never_needs_more_octets_than_characters() {
+        for text in ["0.0", "2.47", "2.48", "2.9", "1.39.0", "2.99999.1"] {
+            let mut out = vec![0; text.len()];
+            let mut roomy = [0; 16];
+            let len = ObjectIdentifier::encode_dotted(text, &mut roomy);
+            assert_eq!(
+                ObjectIdentifier::encode_dotted(text, &mut out),
+                len,
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -182,11 +272,29 @@ mod der {
     }
 
     #[test]
-    fn arc_of_two_to_the_128_is_invalid() {
+    fn arc_of_two_to_the_128_reads_and_prints() {
         let mut contents = vec![0x2a, 0x84];
         contents.extend([0x80; 17]);
         contents.push(0x00);
-        assert_eq!(ObjectIdentifier::decode(&contents), Err(Error::InvalidOid));
+        assert_eq!(
+            ObjectIdentifier::decode(&contents).map(|o| o.to_string()),
+            Ok("1.2.340282366920938463463374607431768211456".into())
+        );
+    }
+
+    #[test]
+    fn an_arc_of_max_len_septets_reads_and_prints_as_text_that_reads_back() {
+        let contents = der_of_big_arc(ObjectIdentifier::MAX_LEN - 1);
+        let oid = ObjectIdentifier::decode(&contents);
+        let again = oid.as_ref().map(|o| parse(&o.to_string()));
+        assert_eq!(again, Ok(oid.clone()));
+        assert_eq!(
+            oid.as_ref().map(ToString::to_string),
+            Ok(format!(
+                "1.2.{}",
+                big_arc(7 * (ObjectIdentifier::MAX_LEN - 1))
+            ))
+        );
     }
 
     #[test]
