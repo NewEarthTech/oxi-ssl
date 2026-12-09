@@ -388,7 +388,6 @@ mod tests {
     use oxi_ssl::cms::{Content, ContentInfo, Limits};
 
     use super::first_message;
-    use crate::commands::testing::run;
 
     /// Input that never ends is read up to 16 MiB, where it was read until
     /// memory ran out: a message is one that does not read, as `/dev/zero`
@@ -396,6 +395,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn endless_input_is_refused() {
+        use crate::commands::testing::run;
+
         let cms = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..")
