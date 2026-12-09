@@ -8,7 +8,12 @@
 # scan counts as secret wherever it is read, so only the shared secret
 # handed to next_stage needs naming. Nothing here may branch on, index
 # by, or divide a secret byte. A TLS 1.2 session's master secret enters
-# its ticket the same way, in Session12::write_body.
+# its ticket the same way, in Session12::write_body. Secret::extract is
+# rooted with its input named, for the early secret's PSK, an external key
+# under SHA-384 among them, whose arm a plant covers; and a stateful
+# ticket's PSK is copied out of the server's session cache in
+# ResumptionPsk::duplicate, the only path a stateful ticket adds, since the
+# ticket itself is a random ID.
 #
 # What the key exchange returns from oxi-ssl-pkey is opaque here: the scan
 # sees an ECDHE or FFDHE public key, or the ML-KEM ciphertext beside its
@@ -29,6 +34,8 @@ public server_share
 public write_public
 declassify ffdhe_agree
 root 6Secret10next_stage:0
+root 6Secret7extract:ikm.0
+root 13ResumptionPsk9duplicate
 root 6Secret13expand_secret
 root 11FinishedKey11verify_data
 root 8KeyShare8complete

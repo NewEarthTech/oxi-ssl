@@ -189,6 +189,8 @@ T14	tls-key-schedule	tls	oxi-ssl-tls/src/group.rs	after	1	if !ffdhe_agree(key, &
 T8	tls-key-schedule	tls	oxi-ssl-tls/src/resumption.rs	after	1	let (name, key) = drawn.split_at(NAME_LEN);	key[0]
 T9	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	mac.finalize_into(&mut tag);	tag.as_ref()[0]
 T15	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	let secret = self.0.derive_empty(label)?;	secret.as_bytes()[0]
+T16	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	hkdf::extract::<oxi_ssl_hash::Sha384>(salt, ikm, prk);	prk[0]
+T17	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	copy.as_mut_bytes().copy_from_slice(self.0.as_bytes());	copy.as_bytes()[0]
 V1	tls-tls12	tls	oxi-ssl-tls/src/tls12/prf.rs	after	1	joined.extend_from_slice(label);	secret.first().copied().unwrap_or(0)
 V2	tls-tls12	tls	oxi-ssl-tls/src/tls12/prf.rs	after	1	let len = 2 * (mac + key + iv);	self.as_bytes()[0]
 V3	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	let length = *core::hint::black_box(length);	length
