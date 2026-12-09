@@ -261,6 +261,11 @@ fn mysql_greetings() {
             &b"\x10\x00\x00\x00\x0aaaaaaaaaaaaaaa"[..],
             &b"MySQL packet too short.\n"[..],
         ),
+        // 20 bytes are too few for 4.1.1; the 21 of the case below are enough.
+        (
+            b"\x10\x00\x00\x00\x0avvvvvvvvvvvvvvv",
+            b"MySQL packet too short.\n",
+        ),
         (
             b"\x20\x00\x00\x00\x0avvvvvvvvvvvvvvvv",
             b"MySQL packet length does not match.\n",
@@ -359,6 +364,16 @@ fn ldap_responses() {
     assert_eq!(
         ldap_result(b"\x30\x81\x08\x02\x01\x01\x78\x03\x0a\x01\x00"),
         Ok(0)
+    );
+    // A message cut short, and an operation that claims more than its
+    // message holds, as 4.1.1 reads them.
+    assert_eq!(
+        ldap_result(b"\x30\x0c\x02\x01\x01\x78\x07\x0a"),
+        Err(&b"Unexpected LDAP response\n"[..])
+    );
+    assert_eq!(
+        ldap_result(b"\x30\x0c\x02\x01\x01\x78\x1e\x0a\x01\x00\x04\x00\x04\x00"),
+        Err(&b"Not ExtendedResponse\n"[..])
     );
     assert_eq!(
         ldap_result(b"\x30\x80\x02\x01\x01\x78\x03\x0a\x01\x00\x00\x00"),

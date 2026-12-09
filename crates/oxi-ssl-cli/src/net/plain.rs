@@ -158,7 +158,7 @@ pub fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{PIECE, Plain, TooMuch, c_str, contains};
+    use super::{Plain, TooMuch, c_str, contains};
 
     /// A stream that gives `reads` one per read and keeps what is written.
     struct Script {
@@ -206,9 +206,10 @@ mod tests {
         let mut script = Script::new(&[&long]);
         let mut plain = Plain::new(&mut script, 1 << 20);
         let first = plain.line().expect("within budget");
-        assert_eq!(first.len(), PIECE);
+        // BIO_gets with a buffer of 16 KiB: 16,383 bytes and its NUL.
+        assert_eq!(first.len(), 16_383);
         let second = plain.line().expect("within budget");
-        assert_eq!(second.len(), 20_006 - PIECE);
+        assert_eq!(second.len(), 20_006 - 16_383);
         assert!(second.ends_with(b"\r\n"));
         assert_eq!(plain.line(), Ok(b"220 ok\r\n".to_vec()));
         assert_eq!(plain.line(), Ok(Vec::new()), "the stream has ended");
