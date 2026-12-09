@@ -8,10 +8,11 @@
 //!   against the message and prints the request.
 //! - `-resign`: one side adds P-256 and P-384 signers to a message RSA
 //!   signed, and the other verifies every signer.
-//! - Content ciphers and recipients: one side encrypts with Camellia in CBC
-//!   and ECB mode and AES in ECB mode, to key transport, key agreement and
-//!   password recipients, and with cofactor ECDH on each curve, and the
-//!   other decrypts.
+//! - Content ciphers and recipients: one side encrypts with Camellia and
+//!   ARIA in CBC and ECB mode and AES in ECB mode, to key transport, key
+//!   agreement, KEK and password recipients, and with cofactor ECDH on each
+//!   curve, and the other decrypts; and the same with `smime` for ARIA to
+//!   key transport.
 //! - RSA-PSS settings: one side signs with each salt length and MGF1
 //!   digest, and the other verifies.
 //! - Malformed receipt requests and receipts, which oxi-ssl builds: both
@@ -393,8 +394,49 @@ fn resigned_messages_verify_on_each_side() {
 }
 
 #[test]
-fn camellia_ecb_and_cofactor_messages_decrypt_on_each_side() {
+fn camellia_aria_ecb_and_cofactor_messages_decrypt_on_each_side() {
     let forms: &[(&str, &[&str], &[&str])] = &[
+        (
+            "aria128-ktri",
+            &["-aria128", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+        (
+            "aria192-kari",
+            &["-aria192", "-recip", "certs/ecdh.pem"],
+            &["-inkey", "keys/ecdh.pem"],
+        ),
+        (
+            "aria256-kek",
+            &[
+                "-aria256",
+                "-secretkey",
+                "000102030405060708090a0b0c0d0e0f",
+                "-secretkeyid",
+                "01",
+            ],
+            &[
+                "-secretkey",
+                "000102030405060708090a0b0c0d0e0f",
+                "-secretkeyid",
+                "01",
+            ],
+        ),
+        (
+            "aria-128-cbc-pwri",
+            &["-aria-128-cbc", "-pwri_password", "fixture"],
+            &["-pwri_password", "fixture"],
+        ),
+        (
+            "aria-256-ecb-ktri",
+            &["-aria-256-ecb", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+        (
+            "aria-192-ecb-pwri",
+            &["-aria-192-ecb", "-pwri_password", "fixture"],
+            &["-pwri_password", "fixture"],
+        ),
         (
             "camellia128-ktri",
             &["-camellia128", "certs/RSA.pem"],
@@ -466,14 +508,31 @@ fn camellia_ecb_and_cofactor_messages_decrypt_on_each_side() {
             &["-inkey", "keys/p521.pem"],
         ),
     ];
-    for oracle in live_oracles("camellia_ecb_and_cofactor_messages_decrypt_on_each_side") {
+    let smime_forms: &[(&str, &[&str], &[&str])] = &[
+        (
+            "aria256-ktri",
+            &["-aria256", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+        (
+            "aria-128-ecb-ktri",
+            &["-aria-128-ecb", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+    ];
+    let runs = forms
+        .iter()
+        .map(|form| ("cms", form))
+        .chain(smime_forms.iter().map(|form| ("smime", form)));
+    for oracle in live_oracles("camellia_aria_ecb_and_cofactor_messages_decrypt_on_each_side") {
         let mut failed = Vec::new();
-        for (label, encrypt, decrypt) in forms {
+        for (command, (label, encrypt, decrypt)) in runs.clone() {
             for (maker, binary) in sides(&oracle) {
-                let name = format!("enc-{}-{label}-{maker}", oracle.version).replace(' ', "-");
+                let name =
+                    format!("enc-{}-{command}-{label}-{maker}", oracle.version).replace(' ', "-");
                 let dir = folder(&name);
                 let mut args = vec![
-                    "cms",
+                    command,
                     "-encrypt",
                     "-in",
                     "content.txt",
@@ -486,7 +545,7 @@ fn camellia_ecb_and_cofactor_messages_decrypt_on_each_side() {
                 let made = run(&binary, &dir, &args);
                 assert_eq!(made.status, Some(0), "{name}: {}", made.stderr);
                 for (reader, other) in sides(&oracle) {
-                    let mut args = vec!["cms", "-decrypt", "-inform", "DER", "-in", "m.der"];
+                    let mut args = vec![command, "-decrypt", "-inform", "DER", "-in", "m.der"];
                     args.extend_from_slice(decrypt);
                     let opened = run(&other, &dir, &args);
                     let content = fs::read(dir.join("content.txt")).expect("content");

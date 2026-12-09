@@ -17,7 +17,10 @@
 #   options/   messages the oracle encrypts or signs at random: Camellia-128
 #              and Camellia-256 in CBC and ECB mode and AES-128 in ECB mode to
 #              RSA, Camellia to P-256, KEK and password recipients and AES in
-#              ECB mode to a password recipient, cofactor ECDH on P-256 and
+#              ECB mode to a password recipient, ARIA-128 and ARIA-256 in CBC
+#              mode and ARIA-192 in ECB mode to RSA, ARIA to P-256, KEK and
+#              password recipients, ARIA-256 in ECB mode to a password
+#              recipient, cofactor ECDH on P-256 and
 #              P-384 under SHA-1, SHA-256 and SHA-384, RSA-PSS signatures
 #              with a 20-byte, the longest, and the digest's salt, and two
 #              signers for -verify_partial: msg.txt signed by ED25519 with
@@ -88,6 +91,13 @@ enc camellia-kari.der -camellia128 -recip certs/ecdh.pem
 enc camellia-kek.der -camellia256 -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
 enc camellia-pwri.der -camellia128 -pwri_password fixture
 enc ecb-pwri.der -aes-128-ecb -pwri_password fixture
+enc aria128.der -aria128 certs/RSA.pem
+enc aria256.der -aria256 certs/RSA.pem
+enc aria192-ecb.der -aria-192-ecb certs/RSA.pem
+enc aria-kari.der -aria192 -recip certs/ecdh.pem
+enc aria-kek.der -aria256 -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
+enc aria-pwri.der -aria128 -pwri_password fixture
+enc aria-ecb-pwri.der -aria-256-ecb -pwri_password fixture
 enc cofactor.der -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
 enc cofactor-sha256.der -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
 enc cofactor-p384.der -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384

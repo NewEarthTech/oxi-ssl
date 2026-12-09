@@ -1529,6 +1529,14 @@
       "digest": "0b52106242539b426cad40450147841c7661b97f249abb3fad1037fc5e4a32ff",
       "wild": []
     },
+    "cms-cmsout-print-aria128": {
+      "digest": "e4bb0008c194822d34695dbfe452f44d9621c9b032bbf5fa6e949844c2723194",
+      "wild": []
+    },
+    "cms-cmsout-print-aria192-ecb": {
+      "digest": "882f83910cd4450f734adcc144837f0f3e1d2021ea99e839a4781e3ebe4c1c1d",
+      "wild": []
+    },
     "cms-cmsout-print-certs": {
       "digest": "203ab1f72e2d8becc737dfdc1cbe2dfa0d45eb1f361b3b1448fed2d746240938",
       "wild": []
@@ -1683,6 +1691,42 @@
     },
     "cms-decrypt-aes128-ecb": {
       "digest": "2ad9db2f62d2fe0baeaecf32e853a2cc26ab64fc640a69478b2021b49d3d4b72",
+      "wild": []
+    },
+    "cms-decrypt-aria-ecb-pwri": {
+      "digest": "241adcd9ec5756dc65d794196ab682e4882a751038008b2e22fe4103d1b5d03d",
+      "wild": []
+    },
+    "cms-decrypt-aria-kari": {
+      "digest": "b3cc6b4167b3b6e68f1ab49cc020b6ff8097b125e6cdc7a8914b01f79c457c2c",
+      "wild": []
+    },
+    "cms-decrypt-aria-kek": {
+      "digest": "c0d3d36c597a7ae9a4c245ee52c4defc41b1d9245c254f3521786d4b5e4d173d",
+      "wild": []
+    },
+    "cms-decrypt-aria-pwri": {
+      "digest": "d4fd53bb6ff34bd64a30d858a1fef4f1618b465a80d26c6ec0de9cb660477332",
+      "wild": []
+    },
+    "cms-decrypt-aria-pwri-wrong": {
+      "digest": "b12b80d5c624b93d6ec5f6f9a34701691dfaded4cc5b6b30464eb03c0bc46c77",
+      "wild": []
+    },
+    "cms-decrypt-aria-secretkey-wrong": {
+      "digest": "922eb7305f9bf518d6200a37090a9616ce93c5ffcfe4b34c0cbfdff9369da759",
+      "wild": []
+    },
+    "cms-decrypt-aria128": {
+      "digest": "9d8c6be95ac40ee6d0588a6842c6defdcc0c8e146680494333a775d4caadd33a",
+      "wild": []
+    },
+    "cms-decrypt-aria192-ecb": {
+      "digest": "df185fae2b2a3082212f8da4ba8e2db5b011b0c7e8c5774b31135c1ee5385bb2",
+      "wild": []
+    },
+    "cms-decrypt-aria256": {
+      "digest": "665d09400a084f39d5f6ffdada473c65e062a35bcbaf6a3e1780aa0d963555a7",
       "wild": []
     },
     "cms-decrypt-camellia-kari": {
@@ -29347,6 +29391,14 @@
     },
     "smime-decrypt": {
       "digest": "d9b317a1044fa7218b48cc81fcd5b4f2280d162860f795d02abba44d70de1d61",
+      "wild": []
+    },
+    "smime-decrypt-aria128": {
+      "digest": "57d5eaead21f610871fba171fcdd4f25df7d56f8e75bfe0cf0ad68a94644f4c5",
+      "wild": []
+    },
+    "smime-decrypt-aria192-ecb": {
+      "digest": "91b4c4dfaed8e1e30aff8ed9bdbcdeaf6fae9eba060fb4ed00188813fed962f7",
       "wild": []
     },
     "smime-decrypt-cms": {

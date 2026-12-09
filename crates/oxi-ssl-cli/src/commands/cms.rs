@@ -518,6 +518,9 @@ fn cipher_named(name: &[u8]) -> Option<ContentCipherChoice> {
         "camellia128" => Some(ContentCipher::Camellia128Cbc),
         "camellia192" => Some(ContentCipher::Camellia192Cbc),
         "camellia256" => Some(ContentCipher::Camellia256Cbc),
+        "aria128" => Some(ContentCipher::Aria128Cbc),
+        "aria192" => Some(ContentCipher::Aria192Cbc),
+        "aria256" => Some(ContentCipher::Aria256Cbc),
         other => ContentCipher::from_name(other),
     };
     if let Some(cipher) = cms {
@@ -558,9 +561,6 @@ fn option<'a>(
     if request.random.take(name, Some(value)) {
         return Ok(());
     }
-    match name {
-        "in" => request.input = Some(value),
-        "out" => request.output = Some(value),
     // smime exits 0 when a provider option fails, as it does on a usage
     // error.
     if Providers::default()
@@ -569,6 +569,9 @@ fn option<'a>(
     {
         return Ok(());
     }
+    match name {
+        "in" => request.input = Some(value),
+        "out" => request.output = Some(value),
         "config" => request.config = Some(value),
         "inform" => request.inform = MailFormat::parse(value).unwrap_or(MailFormat::Smime),
         "outform" => request.outform = MailFormat::parse(value).unwrap_or(MailFormat::Smime),

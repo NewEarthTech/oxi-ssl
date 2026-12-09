@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128.der", "-print"]
+status.code = 0
+fs.sandbox = true

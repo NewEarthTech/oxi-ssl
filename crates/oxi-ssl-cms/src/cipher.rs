@@ -1,7 +1,8 @@
 //! The algorithms that encrypt content and wrap keys in EnvelopedData and
 //! AuthEnvelopedData: AES-CBC and Triple-DES CBC (RFC 3565, RFC 3370),
-//! Camellia-CBC (RFC 3657), AES and Camellia in ECB mode as OpenSSL writes
-//! them, AES-GCM and AES-CCM (RFC 5084), ChaCha20-Poly1305 (RFC 8103), AES key
+//! Camellia-CBC (RFC 3657), ARIA-CBC under its RFC 5794 identifiers, AES,
+//! Camellia and ARIA in ECB mode as OpenSSL writes them, AES-GCM and
+//! AES-CCM (RFC 5084), ChaCha20-Poly1305 (RFC 8103), AES key
 //! wrap with and without padding (RFC 3394, RFC 5649, RFC 3565), and the
 //! password recipient's key wrap (RFC 3211). Each algorithm is one row of a
 //! table; the code around it reads the row.
@@ -18,7 +19,7 @@ use oxi_ssl_asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl_hash::{Digest, Sha1};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
-    Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, BlockCipher, Camellia,
+    Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, Aria, BlockCipher, Camellia,
     CbcEncryptor, ChaCha20Poly1305, ChaCha20Poly1305Sealer, DesEde3, GcmSealer, Padding,
     cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len,
 };
@@ -73,6 +74,19 @@ pub enum ContentCipher {
     Camellia192Ecb,
     /// Camellia-256 in ECB mode.
     Camellia256Ecb,
+    /// ARIA-128 in CBC mode, as OpenSSL writes it: the IV its parameters,
+    /// as for Camellia (RFC 5794 names the identifiers).
+    Aria128Cbc,
+    /// ARIA-192 in CBC mode.
+    Aria192Cbc,
+    /// ARIA-256 in CBC mode.
+    Aria256Cbc,
+    /// ARIA-128 in ECB mode.
+    Aria128Ecb,
+    /// ARIA-192 in ECB mode.
+    Aria192Ecb,
+    /// ARIA-256 in ECB mode.
+    Aria256Ecb,
 }
 
 /// The block cipher under a CBC or ECB content cipher.
@@ -80,6 +94,7 @@ pub enum ContentCipher {
 enum Block {
     Aes,
     Camellia,
+    Aria,
     DesEde3,
 }
 
@@ -87,7 +102,7 @@ impl Block {
     /// The block size in bytes.
     fn size(self) -> usize {
         match self {
-            Self::Aes | Self::Camellia => 16,
+            Self::Aes | Self::Camellia | Self::Aria => 16,
             Self::DesEde3 => 8,
         }
     }
@@ -135,7 +150,7 @@ const fn row(
     }
 }
 
-const ROWS: [Row; 20] = [
+const ROWS: [Row; 26] = [
     row(
         ContentCipher::Aes128Cbc,
         "aes-128-cbc",
@@ -276,6 +291,48 @@ const ROWS: [Row; 20] = [
         32,
         Mode::Ecb(Block::Camellia),
     ),
+    row(
+        ContentCipher::Aria128Cbc,
+        "aria-128-cbc",
+        "1.2.410.200046.1.1.2",
+        16,
+        Mode::Cbc(Block::Aria),
+    ),
+    row(
+        ContentCipher::Aria192Cbc,
+        "aria-192-cbc",
+        "1.2.410.200046.1.1.7",
+        24,
+        Mode::Cbc(Block::Aria),
+    ),
+    row(
+        ContentCipher::Aria256Cbc,
+        "aria-256-cbc",
+        "1.2.410.200046.1.1.12",
+        32,
+        Mode::Cbc(Block::Aria),
+    ),
+    row(
+        ContentCipher::Aria128Ecb,
+        "aria-128-ecb",
+        "1.2.410.200046.1.1.1",
+        16,
+        Mode::Ecb(Block::Aria),
+    ),
+    row(
+        ContentCipher::Aria192Ecb,
+        "aria-192-ecb",
+        "1.2.410.200046.1.1.6",
+        24,
+        Mode::Ecb(Block::Aria),
+    ),
+    row(
+        ContentCipher::Aria256Ecb,
+        "aria-256-ecb",
+        "1.2.410.200046.1.1.11",
+        32,
+        Mode::Ecb(Block::Aria),
+    ),
 ];
 
 /// The AEAD nonce oxi-ssl writes: 12 bytes, as RFC 5084 recommends for GCM
@@ -362,9 +419,18 @@ impl ContentCipher {
         AlgorithmIdentifier::with_parameters(self.oid(), writer.into_vec())
     }
 
-    /// Reads the parameters of `identifier`, this cipher's.
+    /// Reads the parameters of `identifier`, this cipher's. An ECB cipher's
+    /// may be absent, as OpenSSL's PKCS #7 code writes them.
     pub(crate) fn parameters(self, identifier: &AlgorithmIdentifier) -> Result<Parameters, Error> {
-        let der = identifier.parameters().ok_or(Error::InvalidParameters)?;
+        let Some(der) = identifier.parameters() else {
+            return match self.row().mode {
+                Mode::Ecb(_) => Ok(Parameters {
+                    iv: Vec::new(),
+                    tag_len: 0,
+                }),
+                _ => Err(Error::InvalidParameters),
+            };
+        };
         let mut reader = BerReader::new(der, 4);
         let parameters = match self.row().mode {
             Mode::Cbc(block) => {
@@ -440,8 +506,16 @@ impl ContentCipher {
                 let cipher = Camellia::new(key).map_err(|_| Error::InvalidKeyLength)?;
                 Encryptor::Camellia(CbcEncryptor::new(cipher, iv, Padding::Pkcs7))
             }
+            Mode::Cbc(Block::Aria) => {
+                let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+                let cipher = Aria::new(key).map_err(|_| Error::InvalidKeyLength)?;
+                Encryptor::Aria(CbcEncryptor::new(cipher, iv, Padding::Pkcs7))
+            }
             Mode::Ecb(Block::Camellia) => Encryptor::CamelliaEcb(EcbEncryptor::new(
                 Camellia::new(key).map_err(|_| Error::InvalidKeyLength)?,
+            )),
+            Mode::Ecb(Block::Aria) => Encryptor::AriaEcb(EcbEncryptor::new(
+                Aria::new(key).map_err(|_| Error::InvalidKeyLength)?,
             )),
             Mode::Ecb(_) => Encryptor::AesEcb(EcbEncryptor::new(
                 Aes::new(key).map_err(|_| Error::InvalidKeyLength)?,
@@ -495,10 +569,9 @@ impl ContentCipher {
             Mode::Cbc(Block::Camellia) => {
                 camellia_cbc_open(key, iv, ciphertext).map(Zeroizing::new)
             }
+            Mode::Cbc(Block::Aria) => aria_cbc_open(key, iv, ciphertext).map(Zeroizing::new),
             Mode::Cbc(Block::DesEde3) => des_cbc_open(key, iv, ciphertext).map(Zeroizing::new),
-            Mode::Ecb(block) => {
-                ecb_open(block == Block::Camellia, key, ciphertext).map(Zeroizing::new)
-            }
+            Mode::Ecb(block) => ecb_open(block, key, ciphertext).map(Zeroizing::new),
             mode => {
                 let mut buffer = Zeroizing::new(ciphertext.to_vec());
                 aead_open(mode, key, iv, aad, &mut buffer, tag).map(|()| buffer)
@@ -532,9 +605,11 @@ impl ContentCipher {
 pub(crate) enum Encryptor {
     Aes(CbcEncryptor<Aes>),
     Camellia(CbcEncryptor<Camellia>),
+    Aria(CbcEncryptor<Aria>),
     Des(CbcEncryptor<DesEde3, 8>),
     AesEcb(EcbEncryptor<Aes>),
     CamelliaEcb(EcbEncryptor<Camellia>),
+    AriaEcb(EcbEncryptor<Aria>),
     /// GCM, and the tag length the parameters give.
     Gcm {
         sealer: GcmSealer<Aes>,
@@ -567,9 +642,11 @@ impl Encryptor {
         match self {
             Self::Aes(cbc) => cbc.update(plaintext, ciphertext),
             Self::Camellia(cbc) => cbc.update(plaintext, ciphertext),
+            Self::Aria(cbc) => cbc.update(plaintext, ciphertext),
             Self::Des(cbc) => cbc.update(plaintext, ciphertext),
             Self::AesEcb(ecb) => ecb.update(plaintext, ciphertext),
             Self::CamelliaEcb(ecb) => ecb.update(plaintext, ciphertext),
+            Self::AriaEcb(ecb) => ecb.update(plaintext, ciphertext),
             Self::Gcm { sealer, .. } => {
                 return sealed(plaintext, ciphertext, |piece| sealer.update(piece));
             }
@@ -589,9 +666,11 @@ impl Encryptor {
         match self {
             Self::Aes(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
             Self::Camellia(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
+            Self::Aria(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
             Self::Des(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
             Self::AesEcb(ecb) => ecb.finish(ciphertext),
             Self::CamelliaEcb(ecb) => ecb.finish(ciphertext),
+            Self::AriaEcb(ecb) => ecb.finish(ciphertext),
             Self::Gcm { sealer, tag_len } => {
                 return Ok(sealer.finish().as_bytes()[..tag_len].to_vec());
             }
@@ -682,9 +761,11 @@ impl core::fmt::Debug for Encryptor {
         f.write_str(match self {
             Self::Aes(_) => "Encryptor::Aes(..)",
             Self::Camellia(_) => "Encryptor::Camellia(..)",
+            Self::Aria(_) => "Encryptor::Aria(..)",
             Self::Des(_) => "Encryptor::Des(..)",
             Self::AesEcb(_) => "Encryptor::AesEcb(..)",
             Self::CamelliaEcb(_) => "Encryptor::CamelliaEcb(..)",
+            Self::AriaEcb(_) => "Encryptor::AriaEcb(..)",
             Self::Gcm { .. } => "Encryptor::Gcm(..)",
             Self::ChaChaPoly(_) => "Encryptor::ChaChaPoly(..)",
             Self::Ccm { .. } => "Encryptor::Ccm(..)",
@@ -740,18 +821,34 @@ fn camellia_cbc_open(
     unpadded(plain)
 }
 
-/// AES or Camellia, as `camellia` picks, in ECB mode over `ciphertext`,
+/// ARIA-CBC, as [`camellia_cbc_open`]: the key goes to oxi-ssl-symm's ARIA
+/// and its CBC core and nowhere else. Not generic and kept out of line, so
+/// that `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn aria_cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    let Ok(&iv) = <&[u8; 16]>::try_from(iv) else {
+        return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() });
+    };
+    let cipher = Aria::new(key)?;
+    let mut plain = whole_blocks::<16>(ciphertext)?;
+    let mut chain = iv;
+    cbc_decrypt_in_place(&cipher, &mut chain, &mut plain);
+    unpadded(plain)
+}
+
+/// AES, Camellia or ARIA, as `block` picks, in ECB mode over `ciphertext`,
 /// its padding checked as [`cbc_open`] checks it: every block is decrypted
 /// alone, so the key goes to oxi-ssl-symm's block cipher and nowhere else.
 /// Not generic and kept out of line, so that `scripts/ct-scans/cms.scan`
 /// roots it.
 #[inline(never)]
-fn ecb_open(camellia: bool, key: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+fn ecb_open(block: Block, key: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
     let mut plain = whole_blocks::<16>(ciphertext)?;
-    if camellia {
-        Camellia::new(key)?.decrypt_blocks(&mut plain);
-    } else {
-        Aes::new(key)?.decrypt_blocks(&mut plain);
+    match block {
+        Block::Aes => Aes::new(key)?.decrypt_blocks(&mut plain),
+        Block::Camellia => Camellia::new(key)?.decrypt_blocks(&mut plain),
+        Block::Aria => Aria::new(key)?.decrypt_blocks(&mut plain),
+        Block::DesEde3 => return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() }),
     }
     unpadded(plain)
 }
@@ -1193,6 +1290,10 @@ fn cbc_raw(
         Block::Camellia => {
             let camellia = Camellia::new(key).map_err(|_| Error::InvalidKeyLength)?;
             cbc_whole(&camellia, iv, data, decrypt)
+        }
+        Block::Aria => {
+            let aria = Aria::new(key).map_err(|_| Error::InvalidKeyLength)?;
+            cbc_whole(&aria, iv, data, decrypt)
         }
     }
 }
@@ -1670,13 +1771,18 @@ mod tests {
 
     /// ECB content: NIST SP 800-38A's F.1.1 vector (AES-128, ECB) as the
     /// first blocks, the same ciphertext whatever pieces the content comes
-    /// in, its PKCS #7 block last, and back again under AES and Camellia.
+    /// in, its PKCS #7 block last, and back again under AES, Camellia and
+    /// ARIA.
     #[test]
     fn ecb_content_is_each_block_alone_and_comes_back() {
         let key = hex("2b7e151628aed2a6abf7158809cf4f3c");
         let plain = hex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51");
         let expected = hex("3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf");
-        for cipher in [ContentCipher::Aes128Ecb, ContentCipher::Camellia128Ecb] {
+        for cipher in [
+            ContentCipher::Aes128Ecb,
+            ContentCipher::Camellia128Ecb,
+            ContentCipher::Aria128Ecb,
+        ] {
             let parameters = cipher
                 .parameters(&cipher.identifier(&[]))
                 .expect("parameters");
@@ -1709,6 +1815,33 @@ mod tests {
             );
             let with_iv = AlgorithmIdentifier::with_parameters(cipher.oid(), vec![0x04, 1, 0]);
             assert_eq!(cipher.parameters(&with_iv), Err(Error::InvalidParameters));
+            let absent = AlgorithmIdentifier::new(cipher.oid());
+            assert_eq!(cipher.parameters(&absent), Ok(parameters.clone()));
+        }
+    }
+
+    /// ARIA content runs ARIA: RFC 5794 appendix A.1's block under the
+    /// 128-bit key, as the first block of ECB content and, from a zero IV,
+    /// of CBC content.
+    #[test]
+    fn aria_content_runs_rfc_5794s_example() {
+        let key = hex("000102030405060708090a0b0c0d0e0f");
+        let plain = hex("00112233445566778899aabbccddeeff");
+        let expected = hex("d718fbd6ab644c739da95f3be6451778");
+        for (cipher, iv) in [
+            (ContentCipher::Aria128Ecb, &[][..]),
+            (ContentCipher::Aria128Cbc, &[0; 16][..]),
+        ] {
+            let parameters = cipher
+                .parameters(&cipher.identifier(iv))
+                .expect("parameters");
+            let mut out = Vec::new();
+            let mut encryptor = cipher.encryptor(&key, &parameters, b"").expect("encryptor");
+            encryptor.update(&plain, &mut out).expect("update");
+            encryptor.finish(&mut out).expect("finish");
+            assert_eq!(out[..16], expected[..], "{}", cipher.name());
+            let opened = cipher.decrypt(&key, &parameters, b"", &out, b"");
+            assert_eq!(*opened.expect("opens"), plain, "{}", cipher.name());
         }
     }
 

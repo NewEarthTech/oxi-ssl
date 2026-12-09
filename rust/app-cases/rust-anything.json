@@ -289,6 +289,12 @@
     "cms-data-out-not-data": [
       "stderr"
     ],
+    "cms-decrypt-aria-pwri-wrong": [
+      "stderr"
+    ],
+    "cms-decrypt-aria-secretkey-wrong": [
+      "stderr"
+    ],
     "cms-decrypt-cofactor-wrong-key": [
       "stderr"
     ],
@@ -15011,6 +15017,19 @@
     "passwd-help",
     "prime-help",
     "rehash-help",
-    "rehash-h"
+    "rehash-h",
+    "cms-decrypt-aria128",
+    "cms-decrypt-aria256",
+    "cms-decrypt-aria192-ecb",
+    "cms-decrypt-aria-kari",
+    "cms-decrypt-aria-kek",
+    "cms-decrypt-aria-pwri",
+    "cms-decrypt-aria-pwri-wrong",
+    "cms-decrypt-aria-ecb-pwri",
+    "smime-decrypt-aria128",
+    "smime-decrypt-aria192-ecb",
+    "cms-cmsout-print-aria128",
+    "cms-cmsout-print-aria192-ecb",
+    "cms-decrypt-aria-secretkey-wrong"
   ]
 }

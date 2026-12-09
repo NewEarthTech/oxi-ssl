@@ -8600,3 +8600,16 @@
 {"name": "prime-help", "args": ["prime", "-help"]}
 {"name": "rehash-help", "args": ["rehash", "-help"]}
 {"name": "rehash-h", "args": ["rehash", "-h"]}
+{"name": "cms-decrypt-aria128", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria256", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria256.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria192-ecb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria-kari", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-kari.der", "-inkey", "cms/keys/ecdh.pem"]}
+{"name": "cms-decrypt-aria-kek", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-aria-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-pwri.der", "-pwri_password", "fixture"]}
+{"name": "cms-decrypt-aria-pwri-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-pwri.der", "-pwri_password", "wrong"]}
+{"name": "cms-decrypt-aria-ecb-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-ecb-pwri.der", "-pwri_password", "fixture"]}
+{"name": "smime-decrypt-aria128", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-decrypt-aria192-ecb", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-cmsout-print-aria128", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128.der", "-print"]}
+{"name": "cms-cmsout-print-aria192-ecb", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-print"]}
+{"name": "cms-decrypt-aria-secretkey-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0e", "-secretkeyid", "01"]}

@@ -1,0 +1,50 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 0
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        keyEncryptionAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        encryptedKey: 
+          0000 - 9f cc a0 4a f4 6c 63 4b-47 58 47 60 85 9f 3d   ...J.lcKGXG`..=
+          000f - 60 7e 87 da 6f c9 18 1a-f4 4d 14 bf 8f 2a 68   `~..o....M...*h
+          001e - 71 67 e2 b7 57 ac 35 f8-20 82 12 12 8d bb a0   qg..W.5. ......
+          002d - 85 50 a8 56 90 70 b4 7f-de d8 82 a1 77 8f 64   .P.V.p......w.d
+          003c - 53 48 f0 29 75 30 69 c0-5d 95 20 3b f0 29 68   SH.)u0i.]. ;.)h
+          004b - 21 62 0c 5e 35 2b 11 27-6a 20 db d9 ae 0e 0e   !b.^5+.'j .....
+          005a - 78 02 ee bb 1e aa 9f e7-0a 96 1e 35 83 21 26   x..........5.!&
+          0069 - 2f 7b a0 74 9c e8 57 38-cb cc ed 4a ed 7b 44   /{.t..W8...J.{D
+          0078 - ea 9d 30 97 d9 e4 5f cd-fe 97 78 98 73 36 ff   ..0..._...x.s6.
+          0087 - 4a 72 11 69 ad c6 61 09-12 2d 3f 13 7e e1 af   Jr.i..a..-?.~..
+          0096 - c1 ef 79 b5 e4 3a 50 42-58 57 18 04 57 a7 8a   ..y..:PBXW..W..
+          00a5 - ce 4f 15 8b 6d e1 8d 9f-e8 c3 4d 2c 55 73 74   .O..m.....M,Ust
+          00b4 - 4d 71 52 a3 de 26 2a 3f-f9 4d 53 2e 9c f7 4e   MqR..&*?.MS...N
+          00c3 - 35 df 85 70 96 e8 14 bc-76 a7 3f d3 00 6a bb   5..p....v.?..j.
+          00d2 - 14 de 8f cd 86 c9 3c cd-00 f2 f2 9c 78 62 6d   ......<.....xbm
+          00e1 - 4e 70 53 4d 9d 99 a9 83-ea b9 b4 e2 60 b8 52   NpSM........`.R
+          00f0 - cd 4c 50 73 d3 ca 5b b5-ea 42 83 7c 76 a1 95   .LPs..[..B.|v..
+          00ff - 6f                                             o
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aria-128-cbc (1.2.410.200046.1.1.2)
+        parameter: OCTET STRING:
+          0000 - a1 a9 80 43 17 ab 29 1c-67 1f 90 25 2a 9c 50   ...C..).g..%*.P
+          000f - d1                                             .
+      encryptedContent: 
+        0000 - d6 e3 34 c6 78 f6 63 ad-58 7c 0a c7 bc 3e 83   ..4.x.c.X|...>.
+        000f - 65 3a 7d 7e 25 78 52 47-0c d9 ce 0b 86 14 2a   e:}~%xRG......*
+        001e - 43 33 58 8e a6 15 ad 30-6b 12 d0 12 0d 71 d9   C3X....0k....q.
+        002d - 8c f8 2e e1 4c 5d af dc-7c 8d 78 01 5f 5a 07   ....L]..|.x._Z.
+        003c - 05 fb d2 65 85 ad a5 a5-b9 f1 53 21 bb 8e dd   ...e......S!...
+        004b - ff d0 c7 6d 7a                                 ...mz
+    unprotectedAttrs:
+      <ABSENT>
+[..]
