@@ -420,12 +420,14 @@ impl Hkdf {
     }
 
     /// Extract-only gives the pseudorandom key, the hash's length, and
-    /// fails for a shorter `len`.
+    /// fails for a shorter `len`. The other modes give at most 255 hash
+    /// lengths (RFC 5869), checked before the output is allocated.
     fn derive(&self, len: usize) -> Option<Zeroizing<Vec<u8>>> {
         let (digest, key) = (self.digest?, self.key.as_ref()?);
         let out_len = match self.mode {
             HkdfMode::ExtractOnly if len < digest.output_len() => return None,
             HkdfMode::ExtractOnly => digest.output_len(),
+            _ if len > 255 * digest.output_len() => return None,
             _ => len,
         };
         let mut out = Zeroizing::new(vec![0u8; out_len]);
@@ -506,16 +508,21 @@ impl Scrypt {
         Some(())
     }
 
+    /// The oracle bounds the memory alone, 1025 MiB unless `maxmem_bytes`
+    /// says otherwise; the work N r p is the caller's to choose, as the
+    /// `kdf` command takes it. Every limit is checked before the output is
+    /// allocated.
     fn derive(&self, len: usize) -> Option<Zeroizing<Vec<u8>>> {
         let (pass, salt) = (self.pass.as_ref()?, self.salt.as_ref()?);
         let limits = scrypt::Limits {
             max_memory: self
                 .max_memory
                 .unwrap_or(scrypt::Limits::default().max_memory),
-            ..scrypt::Limits::default()
+            max_work: u64::MAX,
         };
-        let mut out = Zeroizing::new(vec![0u8; len]);
         let params = self.params.unwrap_or_default();
+        scrypt::check(&params, &limits, len).ok()?;
+        let mut out = Zeroizing::new(vec![0u8; len]);
         scrypt::derive(pass, salt, &params, &limits, &mut out).ok()?;
         Some(out)
     }
@@ -612,3 +619,37 @@ impl Agreement {
 /// The longest X9.42 output a DH agreement derives, 2^30 bytes: 4.1.1
 /// refuses a longer one with `Key derivation failed` (found by bisection).
 const MAX_X942_OUTLEN: usize = 1 << 30;
+
+#[cfg(test)]
+mod tests {
+    use super::{Context, Lookup, lookup};
+
+    fn context(name: &[u8], settings: &[(&[u8], &[u8])]) -> Context {
+        let Lookup::Found(mut context) = lookup(name) else {
+            panic!("{name:?} has a context");
+        };
+        for (setting, value) in settings {
+            assert_eq!(context.set(setting, value), Some(()), "{setting:?}");
+        }
+        context
+    }
+
+    /// An output no derivation can give fails before it is allocated: an
+    /// allocation of `usize::MAX` bytes would panic, and one of 2 GB took
+    /// 2 GB and two seconds to fail where the oracle took none.
+    #[test]
+    fn an_impossible_output_fails_before_it_is_allocated() {
+        for mode in [&b"EXTRACT_AND_EXPAND"[..], b"EXPAND_ONLY"] {
+            let hkdf = context(b"HKDF", &[(b"md", b"SHA256"), (b"key", b"k"), (b"mode", mode)]);
+            assert!(hkdf.derive(usize::MAX).is_none());
+            assert!(hkdf.derive(255 * 32 + 1).is_none());
+            assert_eq!(hkdf.derive(255 * 32).map(|out| out.len()), Some(255 * 32));
+        }
+        // N = 2^16 with r = 1 breaks RFC 7914's N < 2^(16 r).
+        let scrypt = context(
+            b"scrypt",
+            &[(b"pass", b"p"), (b"salt", b"s"), (b"N", b"65536"), (b"r", b"1")],
+        );
+        assert!(scrypt.derive(isize::MAX as usize + 1).is_none());
+    }
+}
