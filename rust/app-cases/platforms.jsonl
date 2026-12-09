@@ -233,3 +233,11 @@
 {"name": "genpkey-dhx-keygen-pcounter-1", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "genpkey-dhx-keygen-properties-x", "only": "unix", "why": "the output goes to /dev/null, which Windows does not have"}
 {"name": "pkeyutl-kdf-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "genpkey-paramfile-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "genpkey-paramfile-dev-urandom", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "pkeyutl-sigfile-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "pkeyutl-sigfile-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "cms-verify-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "cms-verify-der-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "cms-cmsout-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "smime-verify-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
