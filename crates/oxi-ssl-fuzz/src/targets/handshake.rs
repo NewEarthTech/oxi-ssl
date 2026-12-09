@@ -187,8 +187,12 @@ fn build() -> Option<Peers> {
         .key_log(Arc::new(Secrets))
         .build()
         .ok()?;
+    let authority = identity(5)?.chain().first()?.clone();
     let server = ServerConfig::builder(vec![identity(1)?])
         .groups(&every_group())
+        .server_preference(true)
+        .prioritize_chacha(true)
+        .certificate_authorities(&[authority])
         .record_padding(32, 16)
         .alpn_protocols(&[b"http/1.1"])
         .client_auth(ClientAuth::Optional(verifier))

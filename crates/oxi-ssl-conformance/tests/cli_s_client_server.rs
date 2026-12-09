@@ -3319,7 +3319,91 @@ fn record_settings() {
                 &record_lines(),
             ));
         }
+        // The fragment length again on resumption: by -reconnect in TLS 1.2,
+        // where 4.1.1's own client fails its second TLS 1.3 connection
+        // (`tls_prepare_record_header_default:internal error`), and by a
+        // session file written and read back.
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&["-brief", "-rev", version]));
+        if version == "-tls1_2" {
+            let mut client = trusting("ecdsa_secp256r1_sha256");
+            client.extend(strings(&[
+                "-brief",
+                "-ign_eof",
+                "-maxfraglen",
+                "512",
+                "-reconnect",
+            ]));
+            let mut case = Case::new(
+                "record/maxfraglen-512-reconnect-tls1_2",
+                server.clone(),
+                client,
+                &record_lines(),
+            );
+            case.clients.truncate(1);
+            cases.push(case.with_connections(6));
+        }
+        let pin = if version == "-tls1_3" {
+            ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]
+        } else {
+            ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]
+        };
+        let resumed = |session: &[&str]| {
+            let mut args = trusting("ecdsa_secp256r1_sha256");
+            args.extend(strings(&["-brief", "-ign_eof", "-maxfraglen", "512"]));
+            args.extend(strings(session));
+            args.extend(strings(&pin));
+            args
+        };
+        let mut first = Client::new(
+            resumed(&["-sess_out", "maxfrag-session.pem"]),
+            Some("maxfrag-session.pem"),
+        );
+        first.stdin = record_lines();
+        let mut second = Client::new(resumed(&["-sess_in", "maxfrag-session.pem"]), None);
+        second.stdin = record_lines();
+        cases.push(Case {
+            name: format!("record/maxfraglen-512-sess{version}"),
+            server,
+            clients: vec![first, second],
+            both: true,
+            listening: true,
+        });
     }
+    // 0-RTT data under a fragment length the resumed handshake agrees
+    // again, and the records after it.
+    fs::write(early_file(), b"early data\n").expect("early data file");
+    let early = early_file().to_str().expect("utf-8").to_string();
+    let mut server = identity("ecdsa_secp256r1_sha256");
+    server.extend(strings(&["-brief", "-tls1_3", "-early_data"]));
+    let pin = ["-ciphersuites", "TLS_AES_256_GCM_SHA384"];
+    let mut first = trusting("ecdsa_secp256r1_sha256");
+    first.extend(strings(&["-brief", "-maxfraglen", "512"]));
+    first.extend(strings(&["-sess_out", "maxfrag-early.pem"]));
+    first.extend(strings(&pin));
+    let mut second = trusting("ecdsa_secp256r1_sha256");
+    second.extend(strings(&[
+        "-maxfraglen",
+        "512",
+        "-sess_in",
+        "maxfrag-early.pem",
+    ]));
+    second.extend(strings(&[
+        "-early_data",
+        &early,
+        "-sess_out",
+        "maxfrag-early-2.pem",
+    ]));
+    second.extend(strings(&pin));
+    let mut second = Client::new(second, Some("maxfrag-early-2.pem"));
+    second.stdin = record_lines();
+    cases.push(Case {
+        name: "early/maxfraglen-512".to_string(),
+        server,
+        clients: vec![Client::new(first, Some("maxfrag-early.pem")), second],
+        both: true,
+        listening: true,
+    });
     matrix("record_settings", &cases);
 }
 
@@ -4661,6 +4745,37 @@ fn server_preference_and_the_settings_of_adr_0012() {
         client.extend(strings(&pin));
         cases.push(Case::new(name, server, client, PING));
     }
+    // The server's first group, and its first scheme, are ones the client
+    // does not offer: its order passes over them. In TLS 1.3 the client's
+    // one share is for neither of the server's groups, so a
+    // HelloRetryRequest asks for P-256.
+    for (version, pin) in [
+        ("-tls1_3", ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]),
+        ("-tls1_2", ["-cipher", "ECDHE-RSA-AES256-GCM-SHA384"]),
+    ] {
+        let mut server = identity("rsa_pss_rsae");
+        server.extend(strings(&[
+            "-brief",
+            "-serverpref",
+            "-groups",
+            "P-384:P-256",
+        ]));
+        server.extend(strings(&[
+            "-sigalgs",
+            "rsa_pss_rsae_sha512:rsa_pss_rsae_sha256",
+        ]));
+        server.extend(strings(&pin));
+        let mut client = trusting("rsa_pss_rsae");
+        client.extend(strings(&["-brief", version, "-groups", "X25519:P-256"]));
+        client.extend(strings(&["-sigalgs", "rsa_pss_rsae_sha256"]));
+        client.extend(strings(&pin));
+        cases.push(Case::new(
+            &format!("prefer/server-order-unoffered{version}"),
+            server,
+            client,
+            PING,
+        ));
+    }
     for version in ["-tls1_3", "-tls1_2"] {
         for (order, flags) in [("client", &[][..]), ("server", &["-serverpref"][..])] {
             let mut server = identity("rsa_pss_rsae");
@@ -4843,6 +4958,142 @@ fn server_preference_and_the_settings_of_adr_0012() {
         b"GET / HTTP/1.0\r\n\r\n",
     ));
     matrix("server_preference_and_the_settings_of_adr_0012", &cases);
+}
+
+/// `-strict` as a server against both oracles' TLS 1.2 clients: a P-256
+/// leaf under a brainpoolP256r1, secp256k1 or P-384 authority, which no
+/// server takes from a client of P-256 and X25519 alone (`no shared
+/// cipher`) and every server takes from one that lists the authority's
+/// curve too; 4.1.1's client cannot list secp256k1. The TLS library has
+/// no arithmetic for the first two curves, so the first oracle makes the
+/// chains, and oxi-ssl plays the server alone.
+#[test]
+fn strict_holds_each_authority_to_the_client_s_curves() {
+    let Some(oracle) = oracles().into_iter().next() else {
+        eprintln!(
+            "SKIP strict_holds_each_authority_to_the_client_s_curves: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    };
+    let dir = scratch("strict_chains", &oracle);
+    let mut cases = Vec::new();
+    for (curve, listed) in [
+        ("brainpoolP256r1", Some("P-256:brainpoolP256r1")),
+        ("secp256k1", None),
+        ("P-384", Some("P-256:P-384")),
+    ] {
+        let file = |name: &str| {
+            dir.join(format!("{curve}-{name}"))
+                .to_str()
+                .expect("utf-8 path")
+                .to_string()
+        };
+        let make = |args: &[&str]| {
+            let made = command(&oracle.path)
+                .args(args)
+                .stdin(Stdio::null())
+                .output_in_time()
+                .unwrap_or_else(|err| panic!("{args:?}: {err}"));
+            assert!(
+                made.status.success(),
+                "{args:?}: {}",
+                readable(&made.stderr)
+            );
+        };
+        let paramgen = format!("ec_paramgen_curve:{curve}");
+        make(&[
+            "genpkey",
+            "-algorithm",
+            "EC",
+            "-pkeyopt",
+            &paramgen,
+            "-out",
+            &file("ca.key"),
+        ]);
+        let subject = format!("/CN=CA {curve}");
+        make(&[
+            "req",
+            "-x509",
+            "-new",
+            "-key",
+            &file("ca.key"),
+            "-subj",
+            &subject,
+            "-days",
+            "3650",
+            "-out",
+            &file("ca.pem"),
+        ]);
+        make(&[
+            "genpkey",
+            "-algorithm",
+            "EC",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-out",
+            &file("leaf.key"),
+        ]);
+        make(&[
+            "req",
+            "-new",
+            "-key",
+            &file("leaf.key"),
+            "-subj",
+            "/CN=localhost",
+            "-out",
+            &file("leaf.csr"),
+        ]);
+        make(&[
+            "x509",
+            "-req",
+            "-in",
+            &file("leaf.csr"),
+            "-CA",
+            &file("ca.pem"),
+            "-CAkey",
+            &file("ca.key"),
+            "-set_serial",
+            "2",
+            "-days",
+            "3650",
+            "-sha256",
+            "-out",
+            &file("leaf.pem"),
+        ]);
+        let server = strings(&[
+            "-brief",
+            "-tls1_2",
+            "-strict",
+            "-cert",
+            &file("leaf.pem"),
+            "-key",
+            &file("leaf.key"),
+            "-cert_chain",
+            &file("ca.pem"),
+        ]);
+        for (tag, groups) in [("unlisted", Some("P-256:X25519")), ("listed", listed)] {
+            let Some(groups) = groups else {
+                continue;
+            };
+            let client = strings(&[
+                "-brief",
+                "-tls1_2",
+                "-groups",
+                groups,
+                "-cipher",
+                "ECDHE-ECDSA-AES256-GCM-SHA384",
+            ]);
+            let mut case = Case::new(
+                &format!("strict/{curve}-{tag}"),
+                server.clone(),
+                client,
+                PING,
+            );
+            case.both = false;
+            cases.push(case);
+        }
+    }
+    matrix("strict_holds_each_authority_to_the_client_s_curves", &cases);
 }
 
 /// A server for the STARTTLS cases: what it sends, and what it reads, of
@@ -5435,6 +5686,8 @@ fn www_and_http_serve_their_folder_alone() {
         b"GET /c.php\r\n",
         b"GET /../secret.txt HTTP/1.0\r\n",
         b"GET /x..y:z HTTP/1.0\r\n",
+        b"GET /a:b HTTP/1.0\r\n",
+        b"GET /./sub/c.php HTTP/1.0\r\n",
         b"GET //etc/hosts HTTP/1.0\r\n",
         b"GET /sub HTTP/1.0\r\n",
         b"GET /. HTTP/1.0\r\n",
