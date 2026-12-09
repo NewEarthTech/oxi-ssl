@@ -25,7 +25,6 @@
 //! (docs/research/cli-verify.md).
 
 use std::cell::{Cell, RefCell};
-use std::io::Read;
 use std::time::Instant;
 
 use oxi_ssl::asn1::{Integer, ObjectIdentifier, Reader, Tag};
@@ -40,6 +39,7 @@ use oxi_ssl::x509::{
 use super::usage_error;
 use crate::Io;
 use crate::http::{self, Url};
+use crate::keys::file::read_capped;
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 use crate::verification::{
     self, Lazy, Stop, StoreError, Trust, VALIDATION, Validation, is_pem, join, load_certificates,
@@ -464,16 +464,13 @@ fn first_http_uri(certificate: &Certificate) -> Option<String> {
 
 /// The certificate in a target file, or stdin: the first in PEM text, or
 /// DER bytes; or the oracle's message for a file that does not open or
-/// holds none.
+/// holds none. Stdin past 16 MiB holds none, where the oracle reads
+/// `/dev/zero` for as long as it lasts.
 fn load_target(target: Option<&[u8]>, io: &mut Io<'_>) -> Option<Certificate> {
     const WHAT: &str = "certificate file";
     let bytes = match target {
         Some(name) => read_file(&store_path(name), name, WHAT, io).ok()?,
-        None => {
-            let mut bytes = Vec::new();
-            let _ = io.stdin.read_to_end(&mut bytes);
-            bytes
-        }
+        None => read_capped(&mut io.stdin, 0).unwrap_or_default(),
     };
     let certificate = if is_pem(&bytes) {
         Certificate::from_pem(&bytes)

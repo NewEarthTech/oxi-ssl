@@ -29,7 +29,7 @@ use super::usage_error;
 use crate::Io;
 use crate::certtext::{self, CertOpt, DateFormat, TextOptions};
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, KeySource, create_output};
+use crate::keys::file::{Access, KeySource, create_output, read_capped};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 use crate::verification::{self, StoreError, Trust};
 
@@ -287,11 +287,9 @@ fn load_crl(
         Some(name) => {
             verification::read_file(&crate::opts::path(name), name, what, io).map_err(|_| 1u8)?
         }
-        None => {
-            let mut bytes = Vec::new();
-            std::io::Read::read_to_end(&mut io.stdin, &mut bytes).map_err(|_| 1u8)?;
-            bytes
-        }
+        // Stdin past 16 MiB, or that does not read, holds no CRL, where the
+        // oracle reads `/dev/zero` for as long as it lasts.
+        None => read_capped(&mut io.stdin, 0).unwrap_or_default(),
     };
     let pem = match format {
         Some(FileFormat::Pem) => true,

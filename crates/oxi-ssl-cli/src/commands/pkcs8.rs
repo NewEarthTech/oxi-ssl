@@ -46,10 +46,11 @@ use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, Input, KeySource, create_output, open_input, read_secret};
+use crate::keys::file::{Access, Input, KeySource, create_output, open_input, read_secret_capped};
 use crate::keys::pass::{self, PASSWORDS_FAILURE};
 use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value, integer};
+use crate::stream::MAX_INPUT;
 
 const SPEC: Spec = Spec {
     command: "pkcs8",
@@ -418,11 +419,16 @@ fn convert(request: &Pkcs8Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     write_output(request, &encoded, io)
 }
 
-/// The whole input, in a buffer wiped on drop.
+/// The whole input, in a buffer wiped on drop, up to 16 MiB: longer input
+/// does not read, where the oracle reads `/dev/zero` for as long as it
+/// lasts.
 fn read_all(input: Input, io: &mut Io<'_>) -> Option<Zeroizing<Vec<u8>>> {
     match input {
-        Input::File(mut file) => read_secret(&mut file, 0).ok(),
-        Input::Stdin { .. } => read_secret(&mut io.stdin, 0).ok(),
+        Input::File(file) => {
+            let size = file.metadata().map_or(0, |meta| meta.len());
+            read_secret_capped(file, size, MAX_INPUT).ok()
+        }
+        Input::Stdin { .. } => read_secret_capped(&mut io.stdin, 0, MAX_INPUT).ok(),
     }
 }
 
@@ -619,5 +625,29 @@ mod tests {
             run(&["pkcs8", "-passin", "pass:x"], b"not a key"),
             (1, String::new(), "Error reading key\n".to_string())
         );
+    }
+
+    /// A key file past 16 MiB, and stdin past it, hold no key, as a long
+    /// file of zeros and `/dev/zero` hold none for the oracle; each read
+    /// stops at the bound.
+    #[test]
+    fn long_input_holds_no_key() {
+        use crate::keys::file::flood::{self, TAKEN};
+
+        let refused = (1, String::new(), "Error decrypting key\n".to_string());
+        let key = std::fs::read("../../rust/app-cases/files/keys/ED25519.pem").expect("fixture");
+        let big = flood::oversized("pkcs8", &key);
+        assert_eq!(
+            run(&["pkcs8", "-in", &big.name(), "-nocrypt"], b""),
+            refused
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            run(&["pkcs8", "-in", "/dev/zero", "-nocrypt"], b""),
+            refused
+        );
+        let (code, out, err, taken) = flood::run(&["pkcs8", "-nocrypt"]);
+        assert_eq!((code, out, err), refused);
+        assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
     }
 }

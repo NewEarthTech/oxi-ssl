@@ -45,6 +45,8 @@ const AGREES: &[(&str, &str)] = &[
     ("x509-new-subj-too-long", STACK_FIRST),
     ("x509-new-subj-illegal", STACK_FIRST),
     ("x509-req-ca-der", STACK_FIRST),
+    ("x509-req-in-dev-zero", STACK_FIRST),
+    ("x509-req-in-folder", STACK_FIRST),
     ("req-in-missing", STACK_FIRST),
     ("req-in-dir", STACK_FIRST),
     ("req-in-der-as-pem", STACK_FIRST),

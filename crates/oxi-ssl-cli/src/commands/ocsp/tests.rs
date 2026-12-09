@@ -905,3 +905,44 @@ fn a_client_gives_up_on_a_silent_responder() {
     assert_eq!((code, err.as_str()), (1, "Error querying OCSP responder\n"));
     assert!(started.elapsed() < Duration::from_secs(30));
 }
+
+/// An index past 16 MiB holds no entry, as the oracle finds none in a long
+/// file of zeros or in `/dev/zero`; a request or response file past it, or
+/// that never ends, holds none, as the oracle gives up at its first bytes;
+/// and each read stops at the bound.
+#[test]
+fn long_files_hold_nothing() {
+    use crate::keys::file::flood;
+
+    let index = std::fs::read(fixture("inputs/index.txt")).expect("fixture");
+    let big = flood::oversized("ocsp-index", &index);
+    let mut args = index_args();
+    args[1] = big.name();
+    args.extend([
+        "-reqin".into(),
+        fixture("requests/plain.der"),
+        "-resp_text".into(),
+    ]);
+    let (code, out, err) = ocsp(&strings(&args));
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(
+        out.contains("Cert Status: unknown") && !out.contains("Cert Status: good"),
+        "{out}"
+    );
+    let expected = |what: &str| (1, String::new(), format!("Error reading OCSP {what}\n"));
+    let long = flood::oversized("ocsp-long", b"");
+    assert_eq!(
+        ocsp(&["-reqin", &long.name(), "-req_text"]),
+        expected("request")
+    );
+    assert_eq!(
+        ocsp(&["-respin", &long.name(), "-resp_text", "-noverify"]),
+        expected("response")
+    );
+    #[cfg(unix)]
+    for (option, what) in [("-reqin", "request"), ("-respin", "response")] {
+        let (fifo, writer) = flood::fifo(&format!("ocsp{option}"));
+        assert_eq!(ocsp(&[option, &fifo.name(), "-noverify"]), expected(what));
+        flood::assert_stopped(writer);
+    }
+}

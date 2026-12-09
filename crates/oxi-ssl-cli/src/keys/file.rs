@@ -262,6 +262,112 @@ pub fn read_input(reader: impl Read, size: u64) -> std::io::Result<Zeroizing<Vec
     read_secret(&mut reader.take(MAX_INPUT), hint)
 }
 
+/// Everything `reader` holds when that is at most [`MAX_INPUT`] bytes: a
+/// certificate, request, CRL, message, or parameter file a command takes
+/// whole, which a device such as `/dev/zero` could fill without end.
+/// `size` is the file's length when it is known.
+///
+/// # Errors
+///
+/// [`too_large`] past [`MAX_INPUT`] bytes, and otherwise the first read
+/// error other than an interruption.
+pub fn read_capped(reader: impl Read, size: u64) -> std::io::Result<Vec<u8>> {
+    let hint = usize::try_from(size.min(MAX_INPUT)).unwrap_or(0);
+    let mut bytes = Vec::with_capacity(hint.saturating_add(1));
+    reader.take(MAX_INPUT + 1).read_to_end(&mut bytes)?;
+    within(bytes, MAX_INPUT)
+}
+
+/// The file at `path`, as [`read_capped`] reads it.
+///
+/// # Errors
+///
+/// The error of opening it, and those of [`read_capped`].
+pub fn read_file_capped(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+    let size = file.metadata().map_or(0, |meta| meta.len());
+    read_capped(file, size)
+}
+
+/// The whole of a regular file, which the oracle maps into memory rather
+/// than reads: its length bounds the read, where [`MAX_INPUT`] bounds a
+/// stream's. Anything else, a pipe or a device such as `/dev/zero`, which
+/// may never end, is refused.
+///
+/// # Errors
+///
+/// [`ErrorKind::InvalidInput`] for a file that is not a regular file, and
+/// otherwise the first read error other than an interruption.
+pub fn read_mapped(mut file: std::fs::File) -> std::io::Result<Vec<u8>> {
+    if !file.metadata()?.is_file() {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// The file at `path` as [`read_file_capped`] reads it, except that a
+/// folder and a file past [`MAX_INPUT`] read as empty: neither holds what a
+/// command looks for, as the oracle finds nothing in a folder or in a long
+/// file of zeros it reads to the end, and reads `/dev/zero` without end.
+///
+/// # Errors
+///
+/// The error of opening or reading any other file.
+pub fn read_file_or_empty(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    if path.is_dir() {
+        return Ok(Vec::new());
+    }
+    match read_file_capped(path) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::FileTooLarge | ErrorKind::IsADirectory
+            ) =>
+        {
+            Ok(Vec::new())
+        }
+        read => read,
+    }
+}
+
+/// Everything `reader` holds, in a buffer wiped on drop, when that is at
+/// most `most` bytes, which is [`MAX_INPUT`] unless the oracle reads less:
+/// a key or a key file a command takes whole. `size` is the file's length
+/// when it is known.
+///
+/// # Errors
+///
+/// [`too_large`] past `most` bytes, and otherwise the first read error
+/// other than an interruption.
+pub fn read_secret_capped(
+    reader: impl Read,
+    size: u64,
+    most: u64,
+) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    let hint = usize::try_from(size.min(most)).unwrap_or(0);
+    within(
+        read_secret(&mut reader.take(most.saturating_add(1)), hint)?,
+        most,
+    )
+}
+
+/// `bytes`, or [`too_large`] when they are more than `most`.
+fn within<T: AsRef<[u8]>>(bytes: T, most: u64) -> std::io::Result<T> {
+    if u64::try_from(bytes.as_ref().len()).is_ok_and(|len| len <= most) {
+        Ok(bytes)
+    } else {
+        Err(too_large())
+    }
+}
+
+/// The error of an input longer than a capped read takes, which reads as
+/// C's `strerror(EFBIG)` does on every platform: `File too large`.
+pub fn too_large() -> std::io::Error {
+    std::io::Error::new(ErrorKind::FileTooLarge, "File too large")
+}
+
 /// Everything `reader` holds, in a buffer wiped on drop. `hint` is the
 /// expected length, so a file whose size is known is read without growing.
 /// Every read asks for at least 8 KiB, the size of std's stdin buffer.
@@ -564,9 +670,220 @@ pub fn create_output<'p>(
     }
 }
 
+/// Inputs past the capped reader's bound, for the commands' tests.
+#[cfg(test)]
+pub(crate) mod flood {
+    use std::io::Read;
+    use std::path::PathBuf;
+
+    use crate::stream::MAX_INPUT;
+
+    /// How many bytes a flood gives before it ends: four times the bound,
+    /// so that a read without the bound fails its test, where a stream
+    /// that never ends would run the test out of memory.
+    pub const FLOOD: u64 = 4 * MAX_INPUT;
+
+    /// The most bytes a capped read may take of a flood: the bound, one
+    /// byte that says there is more, and what one read of stdin buffers.
+    pub const TAKEN: u64 = MAX_INPUT + (1 << 16);
+
+    /// [`FLOOD`] zero bytes, counting how many were taken.
+    #[derive(Default)]
+    pub struct Zeros {
+        pub taken: u64,
+    }
+
+    impl Read for Zeros {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let left = usize::try_from(FLOOD - self.taken).unwrap_or(usize::MAX);
+            let n = buf.len().min(left);
+            buf.get_mut(..n).unwrap_or_default().fill(0);
+            self.taken += n as u64;
+            Ok(n)
+        }
+    }
+
+    /// Runs `args` in process with a flood of zeros on stdin, returning the
+    /// exit code, stdout, stderr, and how many bytes stdin gave.
+    pub fn run(args: &[&str]) -> (u8, String, String, u64) {
+        let args: Vec<Vec<u8>> = args.iter().map(|arg| arg.as_bytes().to_vec()).collect();
+        let mut zeros = Zeros::default();
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let code = crate::commands::dispatch(
+            &args,
+            &mut crate::Io {
+                stdin: crate::Stdin::new(&mut zeros),
+                stdout: &mut out,
+                stderr: &mut err,
+            },
+        );
+        (
+            code,
+            String::from_utf8_lossy(&out).into_owned(),
+            String::from_utf8_lossy(&err).into_owned(),
+            zeros.taken,
+        )
+    }
+
+    /// An empty folder of `test`'s own.
+    fn folder(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-flood-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("folder");
+        dir
+    }
+
+    /// A file a test made in a folder of its own, deleted with the folder
+    /// when it is dropped, by a test that fails too.
+    pub struct Made(PathBuf);
+
+    impl Made {
+        /// The file's name, as a command line gives it.
+        pub fn name(&self) -> String {
+            self.0.to_string_lossy().into_owned()
+        }
+    }
+
+    impl std::ops::Deref for Made {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Made {
+        fn drop(&mut self) {
+            if let Some(dir) = self.0.parent() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    }
+
+    /// A file of `bytes` in a folder of `test`'s own.
+    pub fn file(test: &str, bytes: &[u8]) -> Made {
+        let path = folder(test).join("file");
+        std::fs::write(&path, bytes).expect("written");
+        Made(path)
+    }
+
+    /// A file of `text` and then newlines, one byte past [`MAX_INPUT`]: what
+    /// a command reads whole is refused, where the oracle finds `text` in
+    /// it.
+    pub fn oversized(test: &str, text: &[u8]) -> Made {
+        let path = folder(test).join("big");
+        let mut bytes = text.to_vec();
+        bytes.resize(usize::try_from(MAX_INPUT + 1).expect("fits"), b'\n');
+        std::fs::write(&path, bytes).expect("written");
+        Made(path)
+    }
+
+    /// A FIFO that gives [`FLOOD`] zero bytes to the first reader to open
+    /// it, and the thread writing them, which returns how many it wrote
+    /// before the reader closed it. A reader that stops at the bound leaves
+    /// that well under twice [`MAX_INPUT`], the pipe's buffer included.
+    /// `mkfifo` makes it, so this is for Unix.
+    #[cfg(unix)]
+    pub fn fifo(test: &str) -> (Made, std::thread::JoinHandle<u64>) {
+        let path = folder(test).join("fifo");
+        let mut mkfifo = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .spawn()
+            .expect("mkfifo");
+        let made = within_deadline(|| mkfifo.try_wait().ok().flatten());
+        assert!(made.is_some_and(|status| status.success()), "mkfifo");
+        let writing = path.clone();
+        let writer = std::thread::spawn(move || {
+            let Ok(mut fifo) = std::fs::OpenOptions::new().write(true).open(&writing) else {
+                return 0;
+            };
+            let piece = vec![0u8; 1 << 16];
+            let mut written = 0;
+            while written < FLOOD {
+                match std::io::Write::write(&mut fifo, &piece) {
+                    Ok(n) => written += n as u64,
+                    Err(_) => break,
+                }
+            }
+            written
+        });
+        (Made(path), writer)
+    }
+
+    /// Asserts that a read of a [`fifo`] stopped at the bound: the writer
+    /// wrote less than twice [`MAX_INPUT`] before the reader closed it.
+    #[cfg(unix)]
+    pub fn assert_stopped(writer: std::thread::JoinHandle<u64>) {
+        assert!(
+            within_deadline(|| writer.is_finished().then_some(())).is_some(),
+            "the writer ends"
+        );
+        let written = writer.join().unwrap_or_default();
+        assert!(written < 2 * MAX_INPUT, "{written} bytes written");
+    }
+
+    /// What `ready` gives once it gives something, polled for up to a
+    /// minute, which a loaded machine needs.
+    #[cfg(unix)]
+    fn within_deadline<T>(mut ready: impl FnMut() -> Option<T>) -> Option<T> {
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_secs(60) {
+            if let Some(value) = ready() {
+                return Some(value);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::read_secret;
+    use std::io::{ErrorKind, Read};
+
+    use super::flood::{FLOOD, Zeros};
+    use super::{read_capped, read_secret, read_secret_capped};
+    use crate::stream::MAX_INPUT;
+
+    /// Input of exactly the bound reads whole; one byte more is refused as
+    /// `File too large`, after taking one byte past the bound and no more,
+    /// however long the input would go on.
+    #[test]
+    fn the_capped_reader_takes_the_bound_and_one_byte() {
+        let bound = usize::try_from(MAX_INPUT).expect("fits");
+        let exact = vec![7u8; bound];
+        assert_eq!(
+            read_capped(exact.as_slice(), 0).map(|b| b.len()).ok(),
+            Some(bound)
+        );
+        assert_eq!(
+            read_secret_capped(exact.as_slice(), MAX_INPUT, MAX_INPUT)
+                .map(|b| b.len())
+                .ok(),
+            Some(bound)
+        );
+        let mut zeros = Zeros::default();
+        let refused = read_capped(&mut zeros, 0).map(|b| b.len());
+        let error = refused.expect_err("refused");
+        assert_eq!(
+            (error.kind(), error.to_string(), zeros.taken),
+            (
+                ErrorKind::FileTooLarge,
+                "File too large".to_string(),
+                MAX_INPUT + 1
+            )
+        );
+        let mut zeros = Zeros::default();
+        let refused = read_secret_capped(&mut zeros, 0, MAX_INPUT).map(|b| b.len());
+        assert_eq!(
+            (refused.map_err(|e| e.kind()), zeros.taken),
+            (Err(ErrorKind::FileTooLarge), MAX_INPUT + 1)
+        );
+        let mut rest = Vec::new();
+        let left = zeros.take(1).read_to_end(&mut rest).ok();
+        assert_eq!((left, FLOOD > MAX_INPUT + 1), (Some(1), true));
+    }
 
     /// A reader that hands out at most three bytes a call, and keeps the
     /// smallest read it was asked for.
@@ -596,5 +913,31 @@ mod tests {
         };
         let read = read_secret(&mut reader, 0).map(|buf| buf.to_vec());
         assert_eq!((read.ok(), reader.smallest), (Some(data), 8 * 1024));
+    }
+
+    /// A regular file is read whole, however long, as the oracle maps one;
+    /// a folder and a FIFO are refused unread.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_regular_file_is_read_whole() {
+        use super::flood;
+        use super::read_mapped;
+
+        let long = flood::oversized("mapped", b"x");
+        let read = read_mapped(std::fs::File::open(&*long).expect("opens")).map(|b| b.len() as u64);
+        assert_eq!(read.ok(), Some(MAX_INPUT + 1));
+        let folder = long.parent().expect("folder");
+        let refused = read_mapped(std::fs::File::open(folder).expect("opens"));
+        assert_eq!(
+            refused.map_err(|e| e.kind()).err(),
+            Some(ErrorKind::InvalidInput)
+        );
+        let (fifo, writer) = flood::fifo("mapped-fifo");
+        let refused = read_mapped(std::fs::File::open(&*fifo).expect("opens"));
+        assert_eq!(
+            refused.map_err(|e| e.kind()).err(),
+            Some(ErrorKind::InvalidInput)
+        );
+        flood::assert_stopped(writer);
     }
 }

@@ -22,8 +22,6 @@
 //! the provider options other than `-provider default`, `-provider-path`
 //! and `-provparam`.
 
-use std::io::Read;
-
 use oxi_ssl::pkcs::{DecodeOptions, DhParameters, KeyAlgorithm, Pkcs3};
 use oxi_ssl::pkey::dh::{Params, generated_private_bits};
 use oxi_ssl::rand::SystemRng;
@@ -33,7 +31,7 @@ use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, Input, create_output, open_input};
+use crate::keys::file::{Access, Input, create_output, open_input, read_capped};
 use crate::keys::text;
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value, integer};
 
@@ -220,18 +218,22 @@ fn dhparam(request: &DhparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     }
 }
 
-/// The parameters of `-in`, or of stdin, in the `-inform` format.
+/// The parameters of `-in`, or of stdin, in the `-inform` format. Input
+/// past 16 MiB holds none, where the oracle reads `/dev/zero` for as long
+/// as it lasts.
 fn read(request: &DhparamRequest<'_>, io: &mut Io<'_>) -> Result<DhParameters, u8> {
-    let mut bytes = Vec::new();
     let read = match open_input(request.input, io).map_err(|_| 1u8)? {
-        Input::File(mut file) => file.read_to_end(&mut bytes),
-        Input::Stdin { .. } => io.stdin.read_to_end(&mut bytes),
+        Input::File(file) => {
+            let size = file.metadata().map_or(0, |meta| meta.len());
+            read_capped(file, size)
+        }
+        Input::Stdin { .. } => read_capped(&mut io.stdin, 0),
     };
     if request.dsa {
         say!(io.stderr, "Error, unable to load DSA parameters");
         return Err(1);
     }
-    let parameters = read.ok().and_then(|_| {
+    let parameters = read.ok().and_then(|bytes| {
         if request.der_in {
             from_der(&bytes)
         } else {
@@ -393,5 +395,46 @@ mod tests {
                 "Warning, input file missing.pem ignored\nGenerating DSA parameters, 2048 bit long prime\ndhparam: Generating DSA key parameters failed\n"
             )
         );
+    }
+
+    /// `dhparam` and `pkeyparam`: a parameter file past 16 MiB holds none,
+    /// where the oracle reads a long file to its end, finding what this one
+    /// starts with, and gives up at the first bytes of `/dev/zero`; stdin
+    /// past the bound holds none too, and each read stops at the bound.
+    #[test]
+    fn long_inputs_hold_no_parameters() {
+        use crate::keys::file::flood::{self, TAKEN};
+
+        let failed = |line: &str| (1, String::new(), line.to_string());
+        let check = |name: &str| {
+            assert_eq!(
+                run(&["dhparam", "-in", name, "-noout"], b""),
+                failed("Error, unable to load parameters\n")
+            );
+            assert_eq!(
+                run(&["pkeyparam", "-in", name, "-noout"], b""),
+                failed("Error reading parameters\n")
+            );
+        };
+        let text = std::fs::read("../../rust/app-cases/files/keys/DH.params.pem").expect("fixture");
+        let big = flood::oversized("dhparam", &text);
+        check(&big.name());
+        #[cfg(unix)]
+        check("/dev/zero");
+        for (args, err) in [
+            (
+                &["dhparam", "-noout"][..],
+                "Error, unable to load parameters\n",
+            ),
+            (&["pkeyparam", "-noout"], "Error reading parameters\n"),
+        ] {
+            let (code, out, said, taken) = flood::run(args);
+            assert_eq!(
+                (code, out.as_str(), said.as_str()),
+                (1, "", err),
+                "{args:?}"
+            );
+            assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        }
     }
 }

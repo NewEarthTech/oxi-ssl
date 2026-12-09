@@ -10,8 +10,6 @@
 //! message is a SignedData with no content and no signer (RFC 5652
 //! section 5.2), written as PEM or DER.
 
-use std::io::Read as _;
-
 use oxi_ssl::asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl::cms::PKCS7_PEM_LABEL;
 use oxi_ssl::x509::{Certificate, CertificateRevocationList};
@@ -19,7 +17,7 @@ use oxi_ssl::x509::{Certificate, CertificateRevocationList};
 use super::usage_error;
 use crate::Io;
 use crate::commands::strerror;
-use crate::keys::file::{Access, create_output};
+use crate::keys::file::{Access, create_output, read_capped, read_file_or_empty};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Value};
 
 const SPEC: Spec = Spec {
@@ -101,7 +99,8 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
             continue;
         }
         let file = value.unwrap_or_default();
-        let Ok(bytes) = std::fs::read(opts::path(file)) else {
+        // A folder, and a file past 16 MiB, hold no certificate.
+        let Ok(bytes) = read_file_or_empty(&opts::path(file)) else {
             say!(io.stderr, "error opening the file, ", file);
             say!(io.stderr, "error loading certificates");
             return 1;
@@ -133,14 +132,12 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     }
 }
 
+/// The bytes of `-in`, or stdin. A folder, and input past 16 MiB, hold
+/// nothing ([`read_file_or_empty`]).
 fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Option<Vec<u8>> {
     match path {
-        None | Some(b"-") => {
-            let mut bytes = Vec::new();
-            let _ = io.stdin.read_to_end(&mut bytes);
-            Some(bytes)
-        }
-        Some(name) => match std::fs::read(opts::path(name)) {
+        None | Some(b"-") => Some(read_capped(&mut io.stdin, 0).unwrap_or_default()),
+        Some(name) => match read_file_or_empty(&opts::path(name)) {
             Ok(bytes) => Some(bytes),
             Err(error) => {
                 say!(

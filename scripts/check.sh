@@ -22,6 +22,7 @@ for crate in $core; do
   RUSTFLAGS="-D warnings" cargo check -q -p "$crate" --no-default-features --target thumbv7em-none-eabi
 done
 step policy;    ./scripts/policy-gates.sh
+step reads;     ./scripts/capped-reads.py
 step ct;        ./scripts/ct-check.sh
 step docs;      RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps -q
 echo "check: OK"

@@ -138,6 +138,7 @@ Both oracles answer K = 0 at once and nothing in 40 s from K = 1, idle or drip. 
 | `-validity_period 18446744073709551615` | `Can't parse` line, then goes on | no line | the largest `ulong` is a number (pending) |
 | a `-rkey` that is not the signer's, as a server | starts, then fails at the first request | exit 1 before listening | the same refusal, earlier |
 | 3.5.10's wording | `Could not find X`, an EC key's size without its security level, signatures 18 octets to a line | 4.1.1's | the parity target is 4.1 |
+- `-reqin`, `-respin`, `-index` and `-CAfile` stop at 16 MiB, past which, as in a folder, they hold nothing: `Error reading OCSP request` or `response`, an empty index, and `Error loading file F`, 4.1.1's own answers to `/dev/zero`, a folder and a long file of zeros (`ocsp-reqin-dev-zero`, `ocsp-respin-dev-zero`, `ocsp-index-dev-zero`, `ocsp-cafile-dev-zero`, and `-folder` twins). An index past 16 MiB that starts with entries is the difference: 4.1.1 uses them; oxi-ssl answers from an empty index (`long_files_hold_nothing`). Seen, not changed: 4.1.1 reads one DER object from `-reqin` and `-respin` and ignores bytes after it, where oxi-ssl refuses them.
 
 ## Interop
 

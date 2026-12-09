@@ -43,14 +43,14 @@ use super::{hexdump, strerror, usage_error};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{
-    Access, Input, KeySource, Output, create_output, open_input, read_input as read_whole,
+    Access, Input, KeySource, Output, create_output, open_input, read_capped,
+    read_input as read_whole, read_mapped,
 };
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::table::{KeyType, Operation};
 use crate::keys::{split_pkeyopt, text_or_hex};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value, integer};
-use crate::stream::MAX_INPUT;
 
 const SPEC: Spec = Spec {
     command: "pkeyutl",
@@ -976,31 +976,19 @@ fn open_sink<'p>(
     create_output(path, access, command, io).map_err(|_| 1)
 }
 
-/// The signature file, at most [`MAX_INPUT`] bytes: `Can't open signature
-/// file F` when it does not open, and `Error reading signature data` when
-/// it cannot be read, a folder or a longer file included, as the oracle
-/// says for both (it gives up on `/dev/zero` after 36 MB).
+/// The signature file, at most [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes:
+/// `Can't open signature file F` when it does not open, and `Error reading
+/// signature data` when it cannot be read, a folder or a longer file included,
+/// as the oracle says for both (it gives up on `/dev/zero` after 36 MB).
 fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
     let Ok(file) = std::fs::File::open(crate::opts::path(path)) else {
         say!(io.stderr, "Can't open signature file ", path);
         return Err(1);
     };
-    read_capped(file).map_err(|_| {
+    read_capped(file, 0).map_err(|_| {
         let _ = writeln!(io.stderr, "Error reading signature data");
         1
     })
-}
-
-/// Everything `reader` holds, at most [`MAX_INPUT`] bytes. A longer input
-/// fails as one that cannot be read: the oracle reads its input whole for
-/// as long as it lasts, `/dev/zero` until its memory runs out.
-fn read_capped(reader: impl Read) -> std::io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    reader.take(MAX_INPUT + 1).read_to_end(&mut bytes)?;
-    if u64::try_from(bytes.len()).map_or(true, |len| len > MAX_INPUT) {
-        return Err(std::io::ErrorKind::FileTooLarge.into());
-    }
-    Ok(bytes)
 }
 
 /// The digest under `hash` of the whole input, which streams from a file of
@@ -1033,12 +1021,13 @@ fn digest_input(input: Option<Input>, hash: Algorithm, io: &mut Io<'_>) -> Resul
     Ok(digest)
 }
 
-/// The whole input, at most [`MAX_INPUT`] bytes, from a file of any kind or
-/// from stdin, or the line the oracle prints when it cannot be read.
+/// The whole input, at most [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes, from
+/// a file of any kind or from stdin, or the line the oracle prints when it
+/// cannot be read.
 fn read_input(input: Option<Input>, io: &mut Io<'_>) -> Result<Vec<u8>, String> {
     match input {
-        Some(Input::File(file)) => read_capped(file),
-        Some(Input::Stdin { .. }) | None => read_capped(&mut io.stdin),
+        Some(Input::File(file)) => read_capped(file, 0),
+        Some(Input::Stdin { .. }) | None => read_capped(&mut io.stdin, 0),
     }
     .map_err(|_| "Error reading input Data".to_string())
 }
@@ -1049,7 +1038,7 @@ const DIGEST_CHUNK: usize = 64 * 1024;
 /// The whole input of a one-shot signature, or the line the oracle prints
 /// when it cannot map it: stdin, or a file that is not a regular file.
 fn read_oneshot(input: Option<Input>) -> Result<Vec<u8>, String> {
-    let mut file = match input {
+    let file = match input {
         Some(Input::File(file)) => file,
         Some(Input::Stdin { name }) => {
             return Err(format!(
@@ -1058,13 +1047,7 @@ fn read_oneshot(input: Option<Input>) -> Result<Vec<u8>, String> {
         }
         None => return Err(ONESHOT_NOT_A_FILE.to_string()),
     };
-    if !file.metadata().is_ok_and(|meta| meta.is_file()) {
-        return Err(ONESHOT_NOT_A_FILE.to_string());
-    }
-    let mut message = Vec::new();
-    file.read_to_end(&mut message)
-        .map_err(|_| ONESHOT_NOT_A_FILE.to_string())?;
-    Ok(message)
+    read_mapped(file).map_err(|_| ONESHOT_NOT_A_FILE.to_string())
 }
 
 fn sign(
