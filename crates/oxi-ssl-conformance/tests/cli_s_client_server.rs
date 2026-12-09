@@ -6186,12 +6186,20 @@ fn sessions_tickets_and_the_server_cache() {
     ] {
         let mut server = identity("ecdsa_secp256r1_sha256");
         server.extend(strings(&[version, "-no_ticket", "-no_cache"]));
-        cases.push(Case::new(
-            &format!("cache/{name}"),
+        // 3.5.10's TLS 1.3 server still sends its two stateful tickets, so
+        // the client stays for them; 4.1.1's sends none, and the client
+        // waits its start-up time in vain.
+        let one = match version {
+            "-tls1_3" => saving(client(client_extra, pin), "cache-off-session.pem"),
+            _ => Client::new(client(client_extra, pin), None),
+        };
+        cases.push(Case {
+            name: format!("cache/{name}"),
             server,
-            client(client_extra, pin),
-            PING,
-        ));
+            clients: vec![one],
+            both: true,
+            listening: true,
+        });
     }
     // A prefix of 32 bytes leaves one session ID: the next fails with
     // internal_error, and in TLS 1.3 each connection's second ticket does.

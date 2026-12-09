@@ -21,8 +21,8 @@
 //!
 //! What the TLS library does not expose is left out and listed in
 //! docs/research/cli-s-client-server.md: the session block's random
-//! fields, renegotiation, the session cache counters, and stateful
-//! tickets.
+//! fields, renegotiation, and the cache counters other than its sessions,
+//! hits and misses.
 
 use std::sync::Arc;
 use std::time::Duration;
