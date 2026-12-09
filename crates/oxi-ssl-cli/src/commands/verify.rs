@@ -24,7 +24,7 @@
 //! which ADR 0012 places out, and the provider options
 //! (docs/research/cli-verify.md).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Read;
 use std::time::Instant;
 
@@ -275,7 +275,10 @@ fn check(
         .flat_map(|certificate| [certificate.subject(), certificate.issuer()])
         .collect();
     store.include(&names);
-    let download = Download::default();
+    let download = Download {
+        proxy: http::Proxy::new(None, None),
+        ..Download::default()
+    };
     let hook: &dyn Revocation = if request.crl_download {
         &download
     } else {
@@ -330,16 +333,53 @@ fn check(
 
 /// `-crl_download`: the CRL at the first `http://` URI among a
 /// certificate's CRL distribution points, fetched with GET as both oracles
-/// fetch it ([`http::get`]), each URI that gave none recorded for the
+/// fetch it ([`http::fetch`]), each URI that gave none recorded for the
 /// oracle's message; URIs of other schemes and the points after the first
 /// such URI are not tried, as in both oracles
-/// (docs/research/cli-verify.md, "`-crl_download`"). Each certificate is
-/// fetched for once per target, as in both oracles, however often the
-/// library searches for its CRLs.
+/// (docs/research/cli-verify.md, "`-crl_download`").
+///
+/// Both oracles download each certificate's CRL once per target. The
+/// library looks at a certificate's CRLs again when it reports on a path
+/// that failed, so what each download gave is kept per target: a failure,
+/// or the CRL while the CRLs kept hold at most [`KEEP`] bytes of DER. A
+/// CRL past that is dropped once its check ends, and downloaded again if
+/// the library asks for it again, so memory stays flat however many CRLs
+/// a path downloads.
 #[derive(Default)]
 struct Download {
     failed: RefCell<Vec<String>>,
-    fetched: RefCell<Vec<(Vec<u8>, Option<CertificateRevocationList>)>>,
+    /// What each certificate's download gave, by the certificate's DER.
+    outcomes: RefCell<Vec<(Vec<u8>, Outcome)>>,
+    /// The bytes of DER the kept CRLs hold.
+    kept: Cell<usize>,
+    /// The proxy the environment names, as 4.1.1 takes it.
+    proxy: http::Proxy,
+}
+
+/// The most bytes of DER the CRLs [`Download`] keeps for a target may
+/// hold: one CRL of the largest size a download takes.
+const KEEP: usize = http::MAX_CRL;
+
+/// What a certificate's download gave.
+enum Outcome {
+    /// No CRL; the URI has been named for the message, if there was one.
+    Failed,
+    /// A CRL, kept.
+    Kept(Box<CertificateRevocationList>),
+    /// A CRL, not kept for want of room.
+    Dropped,
+}
+
+impl Outcome {
+    /// What to give when the library asks again: the CRL kept or none, or
+    /// `None` when the download must run again.
+    fn again(&self) -> Option<Option<CertificateRevocationList>> {
+        match self {
+            Self::Failed => Some(None),
+            Self::Kept(crl) => Some(Some(CertificateRevocationList::clone(crl))),
+            Self::Dropped => None,
+        }
+    }
 }
 
 impl Revocation for Download {
@@ -353,21 +393,45 @@ impl Revocation for Download {
     }
 
     fn crls(&self, certificate: &Certificate) -> Option<Vec<CertificateRevocationList>> {
-        let der = certificate.to_der();
-        if let Some((_, crl)) = self.fetched.borrow().iter().find(|(seen, _)| seen == der) {
-            return Some(crl.iter().cloned().collect());
-        }
-        let crl = self.fetch(certificate);
-        self.fetched.borrow_mut().push((der.to_vec(), crl.clone()));
+        let key = certificate.to_der();
+        let again = self
+            .outcomes
+            .borrow()
+            .iter()
+            .find(|(seen, _)| seen == key)
+            .map(|(_, outcome)| outcome.again());
+        let crl = match again {
+            Some(Some(given)) => given,
+            Some(None) => self.fetch(certificate),
+            None => self.first(key, certificate),
+        };
         Some(crl.into_iter().collect())
     }
 }
 
 impl Download {
+    /// The first download for a certificate, its outcome kept.
+    fn first(&self, key: &[u8], certificate: &Certificate) -> Option<CertificateRevocationList> {
+        let crl = self.fetch(certificate);
+        let outcome = match &crl {
+            None => Outcome::Failed,
+            Some(crl) if crl.to_der().len() <= KEEP.saturating_sub(self.kept.get()) => {
+                self.kept.set(self.kept.get() + crl.to_der().len());
+                Outcome::Kept(Box::new(crl.clone()))
+            }
+            Some(_) => Outcome::Dropped,
+        };
+        self.outcomes.borrow_mut().push((key.to_vec(), outcome));
+        crl
+    }
+
     fn fetch(&self, certificate: &Certificate) -> Option<CertificateRevocationList> {
         let uri = first_http_uri(certificate)?;
         let crl = Url::parse(uri.as_bytes())
-            .and_then(|url| http::fetch(&url, http::MAX_CRL, Instant::now() + http::CRL_TIME).ok())
+            .and_then(|url| {
+                let deadline = Instant::now() + http::CRL_TIME;
+                http::fetch(&url, http::MAX_CRL, deadline, &self.proxy).ok()
+            })
             .and_then(|der| CertificateRevocationList::from_der(&der).ok());
         if crl.is_none() {
             self.failed.borrow_mut().push(uri);

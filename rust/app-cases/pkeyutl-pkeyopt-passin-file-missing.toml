@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-kdf", "HKDF", "-kdflen", "16", "-pkeyopt", "md:SHA256", "-hexdump", "-pkeyopt_passin", "key:file:missing.txt"]
+status.code = 1
+fs.sandbox = true

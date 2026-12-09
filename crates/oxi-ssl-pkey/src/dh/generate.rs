@@ -45,13 +45,16 @@ const WINDOW: usize = 1 << 16;
 /// The residue class `p` is taken from for each generator: `p = rem mod
 /// add`. For 2, `p = 7 mod 8` makes 2 a quadratic residue; for 3, `p = 11
 /// mod 12`; for 5, `p = 59 mod 60`; each class also keeps 3 and 5 from
-/// dividing `p` or `q`. These are the classes OpenSSL's parameters fall in.
+/// dividing `p` or `q`. Any other generator from 4 up takes 3's class, in
+/// which it need not span the subgroup of order `q`. These are the classes
+/// OpenSSL 4.1.1's parameters fall in (docs/research/genpkey-params.md),
+/// and it refuses a generator below 2.
 fn class(generator: u32) -> Option<(u32, u32)> {
     match generator {
+        0 | 1 => None,
         2 => Some((24, 23)),
-        3 => Some((12, 11)),
         5 => Some((60, 59)),
-        _ => None,
+        _ => Some((12, 11)),
     }
 }
 
@@ -97,13 +100,15 @@ pub fn generated_private_bits(bits: usize) -> u32 {
 
 impl Params {
     /// New PKCS #3 parameters: a random safe prime `p` of exactly `bits`
-    /// bits with the generator `generator`, 2, 3, or 5, and no `q` written.
+    /// bits with the generator `generator`, 2 or more, and no `q` written.
+    /// 2, 3, and 5 span the subgroup of order `(p - 1) / 2`; another may
+    /// not, as in OpenSSL's parameters.
     ///
     /// # Errors
     ///
     /// [`Error::ModulusTooSmall`] or [`Error::ModulusTooLarge`] for a length
     /// outside [`MIN_MODULUS_BITS`] to [`MAX_MODULUS_BITS`];
-    /// [`Error::InvalidGenerator`] for another generator; [`Error::Rng`]
+    /// [`Error::InvalidGenerator`] for a generator below 2; [`Error::Rng`]
     /// when the generator fails.
     pub fn generate_safe_prime(
         bits: usize,
@@ -124,7 +129,7 @@ impl Params {
                 let p = p
                     .to_be_bytes(bits.div_ceil(8))
                     .map_err(|_| Error::InvalidModulus)?;
-                return Params::new(&p, &[generator as u8], None);
+                return Params::new(&p, &generator.to_be_bytes(), None);
             }
         }
     }
@@ -152,7 +157,7 @@ fn draw_start(bits: usize, add: u32, rem: u32, rng: &mut impl Rng) -> Result<Uin
 }
 
 /// `x mod m` for an `m` below 2^32, a 32-bit half of a limb at a time.
-fn small_rem(x: &Uint, m: u32) -> u32 {
+pub(super) fn small_rem(x: &Uint, m: u32) -> u32 {
     let m = u64::from(m);
     let rem = x.as_limbs().iter().rev().fold(0u64, |rem, &limb| {
         let high = ((rem << 32) | (limb >> 32)) % m;
@@ -270,7 +275,7 @@ fn safe_prime(p: &Uint, rng: &mut impl Rng) -> Result<bool, Error> {
 }
 
 /// Whether `2^(n - 1) = 1 mod n`, for an odd `n`.
-fn fermat(n: &Uint) -> Result<bool, Error> {
+pub(super) fn fermat(n: &Uint) -> Result<bool, Error> {
     let modulus = Modulus::new(n).map_err(|_| Error::InvalidModulus)?;
     let power = modulus.pow2_vartime(&minus_one(n));
     Ok(bool::from(power.ct_eq(&modulus.one())))
@@ -343,11 +348,28 @@ mod tests {
             Params::generate_safe_prime(MAX_MODULUS_BITS + 1, 2, &mut rng),
             Err(Error::ModulusTooLarge)
         );
-        for generator in [0, 1, 4, 7] {
+        for generator in [0, 1] {
             assert_eq!(
                 Params::generate_safe_prime(512, generator, &mut rng),
                 Err(Error::InvalidGenerator)
             );
+        }
+    }
+
+    /// A generator other than 2, 3, and 5 takes 3's class, as OpenSSL's
+    /// do, and need not span the subgroup of order `q`.
+    #[test]
+    fn other_generators_take_the_class_of_3() {
+        let mut rng = TestRng(0x7777);
+        for generator in [4, 7, 300] {
+            let params = Params::generate_safe_prime(512, generator, &mut rng).expect("found");
+            let p = Uint::from_be_bytes(&params.p());
+            assert_eq!(small_rem(&p, 12), 11, "g = {generator}");
+            assert_eq!(
+                params.g(),
+                generator.to_be_bytes()[2 + usize::from(generator < 256)..]
+            );
+            assert!(is_probable_prime_vartime(&halve(&minus_one(&p)), &mut rng).expect("rng"));
         }
     }
 

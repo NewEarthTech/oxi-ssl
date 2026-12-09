@@ -1,0 +1,3 @@
+Type of peer public key: EC does not match type of private key: SCRYPT
+pkeyutl: Error setting up peer key
+[..]

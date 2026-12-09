@@ -1,6 +1,7 @@
 //! Finite-field Diffie-Hellman (NIST SP 800-56A Rev. 3, PKCS #3, ANSI
 //! X9.42): the named groups of RFC 7919, RFC 3526, and RFC 5114, safe-prime
-//! parameter generation ([`Params::generate_safe_prime`]), key generation,
+//! parameter generation ([`Params::generate_safe_prime`]), X9.42 parameter
+//! generation by FIPS 186 ([`Params::generate_fips186`]), key generation,
 //! and key agreement with full public-key validation.
 //!
 //! ```
@@ -68,11 +69,13 @@
 //! [`STACK_WORDS`] 64-bit words below the method's frame.
 
 mod constants;
+mod fips186;
 mod generate;
 mod group;
 mod key;
 mod params;
 
+pub use fips186::{Fips186Method, Fips186Params, Fips186Request};
 pub use generate::generated_private_bits;
 pub use group::Group;
 pub use key::{PrivateKey, PublicKey, SecretBytes, SharedSecret};
@@ -157,6 +160,9 @@ pub enum Error {
     /// The random generator gave no candidate in range after many draws,
     /// which a working generator does with negligible probability.
     RandomnessRejected,
+    /// Parameter generation was asked for sizes, a hash, or a generator
+    /// its method does not take, or for a seed that yields no parameters.
+    UnsupportedGeneration,
     /// The random generator failed.
     Rng(oxi_ssl_rand::Error),
 }
@@ -177,6 +183,7 @@ impl core::fmt::Display for Error {
             Self::RandomnessRejected => {
                 f.write_str("random generator gave no DH private key in range")
             }
+            Self::UnsupportedGeneration => f.write_str("unsupported DH parameter generation"),
             Self::Rng(err) => write!(f, "random generator failed: {err}"),
         }
     }

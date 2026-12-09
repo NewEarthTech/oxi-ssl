@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-verifyrecover", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/RSA.md5.sig", "-pkeyopt", "digest:md5", "-hexdump"]
+status.code = 0
+fs.sandbox = true
