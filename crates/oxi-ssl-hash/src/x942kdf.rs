@@ -240,11 +240,16 @@ pub fn derive<D: Digest>(
 /// (scripts/ct-scans/kdfs.scan) sees the lengths as parameters.
 #[inline(never)]
 fn blocks<D: Digest>(secret: &[u8], der: &mut [u8], counter_at: usize, out: &mut [u8]) {
+    // Every block starts with the secret, so it is absorbed once and each
+    // block starts from a copy of that state. Both states wipe themselves
+    // when they drop.
+    let mut after_secret = D::default();
+    after_secret.update(secret);
     let mut hash = D::default();
     let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
     for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
         der[counter_at..counter_at + 4].copy_from_slice(&counter.to_be_bytes());
-        hash.update(secret);
+        hash.clone_from(&after_secret);
         hash.update(der);
         hash.finalize_into(&mut block);
         chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
