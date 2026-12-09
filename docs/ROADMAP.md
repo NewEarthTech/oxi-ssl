@@ -104,7 +104,10 @@ The release audit of 2026-12-07, at 318689d5, listed items 1 to 22, ordered by w
 | 21 | Every fuzz target's CPU hour at the release commit, in one loop | M | open |
 | 22 | Docs: the roadmap's tables and claims, PARITY.md's sans-I/O line, the README's crate list, and `PARITY_TARGET` in a published crate | S | done: `pqc-slice-docs` |
 | 23 | ADR 0012's options outside `s_client` and `s_server`: `-provider default`, `-provider base`, and `-provider-path` accepted, and the other provider options refused, in every command, and `enc -null` | S | open |
-| 24 | AES-CBC-HMAC-SHA1 and -SHA256, which 4.1.1's default provider lists and its `enc` refuses as authenticated ciphers | S | open |
+| 24 | The stitched AES-CBC-HMAC-SHA1 and -SHA256 names (128 and 256 bits) in CMAC and KRB5KDF, as their AES-CBC cipher, and in `list -cipher-algorithms` (ADR 0013); `enc`, `pkey`, and `pkcs8` refuse them already, as 4.1.1 does | S | open |
+| 25 | `-crl_download` in `s_client` and `s_server`, through the downloading `Revocation` that `verify -crl_download` uses (ADR 0013) | S | open |
+| 26 | PBES2 under OFB, CFB, CTR, and the AES key wraps, reading and writing the files 4.1.1 writes (ADR 0013) | S | open |
+| 27 | CMS content under ARIA (ADR 0013) | S | open |
 
 ## How a unit is verified
 

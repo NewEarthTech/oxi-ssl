@@ -1,6 +1,6 @@
 # 0013: Where the pending lines no ADR places go
 
-Status: Proposed (2026-12-09)
+Status: Accepted (2026-12-09)
 
 ## Context
 
@@ -8,7 +8,7 @@ ADR 0012 placed the commands and options outside the tiers that the release audi
 
 ADR 0012's three tests apply: out if insecure, withdrawn, replaced, or OpenSSL's own machinery; after 1.0 if current and useful but large or in need of a dependency ADR 0003 does not admit; in 1.0 if small, common in scripts, and built on libraries oxi-ssl already has.
 
-## Decision (proposed)
+## Decision
 
 ### The four items raised by name
 
@@ -19,16 +19,16 @@ ADR 0012's three tests apply: out if insecure, withdrawn, replaced, or OpenSSL's
    - `mac -cipher NAME CMAC` and `kdf -kdfopt cipher:NAME KRB5KDF` take them and give exactly AES-CBC's output: CMAC `97DD6E5A882CBD564C39AE7D1C5A31AA` under the key `00 01 ... 0f` for AES-128-CBC and both stitched names, and the same KRB5KDF key. oxi-ssl answers `MAC parameter error` and `KDF parameter error`;
    - `speed -evp` times them, and TLS 1.2's CBC suites use them inside the record layer, where the bytes are AES-CBC and HMAC, which oxi-ssl's TLS library writes already.
 
-   Proposed: **in 1.0, as names.** CMAC and KRB5KDF take the four names as their AES-CBC cipher, and `list -cipher-algorithms` lists them. No stitched implementation: no command shows one apart from `speed`, which ADR 0012 places after 1.0. Roadmap row 24 becomes this.
+   Placed: **in 1.0, as names.** CMAC and KRB5KDF take the four names as their AES-CBC cipher, and `list -cipher-algorithms` lists them. No stitched implementation: no command shows one apart from `speed`, which ADR 0012 places after 1.0. Roadmap row 24 becomes this.
 2. **`-security_debug` and `-security_debug_verbose`** of `s_client` and `s_server`. In one handshake between 4.1.1's own client and server, `-security_debug` prints 27 callback lines, each a refusal at the default level 2 of something oxi-ssl does not have: TLS 1.0 (13 lines), TLS 1.1 (11), and the SHA-1 signature schemes (3). `-security_debug_verbose` prints 238, its checks of OpenSSL's own lists. oxi-ssl has no security levels (`ciphers-s-all`).
 
-   Proposed: **out**, as OpenSSL's own machinery: the lines report a policy oxi-ssl does not have. Refused.
+   Placed: **out**, as OpenSSL's own machinery: the lines report a policy oxi-ssl does not have. Refused.
 3. **`s_client -bind`.** Binding a TCP socket to a local address before it connects takes a socket call `std::net` does not offer: `TcpStream` has `connect` and `connect_timeout` only. The crates that offer it, such as socket2, call the operating system through `unsafe` code and are not in ADR 0003's list.
 
-   Proposed: **out while ADR 0003 stands.** Refused, as now.
+   Placed: **out while ADR 0003 stands.** Refused, as now.
 4. **`-crl_download` in `s_client` and `s_server`.** `verify -crl_download` landed (56e13d95, 435f1f98) through `Revocation::crls` in oxi-ssl-x509 and the CLI's `http::fetch`. `s_client` and `s_server` verify their peer through the same CLI verification, and take `-CRL` and `-crl_check` already.
 
-   Proposed: **in 1.0.** It is small and built on what oxi-ssl has: hand the peer verification the downloading `Revocation` that `verify` uses.
+   Placed: **in 1.0.** It is small and built on what oxi-ssl has: hand the peer verification the downloading `Revocation` that `verify` uses.
 
 ### Lines an earlier decision already places
 
@@ -51,13 +51,13 @@ Their reasons should cite it. No new decision is needed.
 | `help`, the command lists of `-help`, `-h`, and `--help`, and the algorithm and cipher lists | 34 | ADR 0012's consequence: lists show what oxi-ssl has |
 | Multi-prime RSA | 1 | in progress |
 
-Proposed with them: the option tables (`CMD -help`, `help CMD`, and `list -options CMD`, 24 lines) join the lists. Each prints the options oxi-ssl has, so it differs from 4.1.1's while any option of the command is out or after 1.0.
+With them, the option tables (`CMD -help`, `help CMD`, and `list -options CMD`, 24 lines) join the lists. Each prints the options oxi-ssl has, so it differs from 4.1.1's while any option of the command is out or after 1.0.
 
 ### `s_client` and `s_server` lines that roadmap row 13 holds open
 
 36 lines: the `-xcert` family (12), the separate chain and verify stores (14), the session cache options (4), `-serverinfo` (2), `-psk_session` with a SHA-384 suite (2), `-requestCAfile`, `-recv_max_early_data`, and stateful TLS 1.3 tickets (1 each). They are in 1.0 under the tiers, and open.
 
-Proposed changes among them:
+Changes among them:
 
 - **Out:** `s_server -ext_cache`. It prints the lookups of an external session cache through a callback API only OpenSSL has.
 - **After 1.0:** `-serverinfo`. It needs a custom-extension interface in the TLS library, and its file format of SERVERINFO blocks is OpenSSL's own.
@@ -77,14 +77,14 @@ oxi-ssl's behavior is chosen and stays. Each reason already gives its ground and
 
 ### Lines no decision places
 
-- **DHKEM** (RFC 9180), the KEM of HPKE: `pkeyutl -encap` on X25519, X448, and EC keys, and the DHKEM rows of `list -kem-algorithms` (4 lines). Proposed: **after 1.0 with HPKE**, tier 4 (ADR 0008).
-- **PBES2 under OFB, CFB, CTR, and the AES key wraps** (`pkcs8-v2-aes-128-ofb`, `rsa-cipher-wrap-write`). enc's modes and the key wraps are in oxi-ssl-symm now, so PBES2 needs only their parameters. Proposed: **in 1.0**, for reading and writing the files 4.1.1 writes.
-- **CMS content under ARIA** (`cms-encrypt-aria`). ARIA-CBC is in oxi-ssl-symm. Proposed: **in 1.0.**
-- **`asn1parse -item` beyond `X509`, `X509_CRL`, and `CMS_ContentInfo`** (`asn1parse-item-unknown`, `asn1parse-item-integer`). The other names are OpenSSL's C type names, one printer each. Proposed: **out**, as OpenSSL's own machinery.
+- **DHKEM** (RFC 9180), the KEM of HPKE: `pkeyutl -encap` on X25519, X448, and EC keys, and the DHKEM rows of `list -kem-algorithms` (4 lines). Placed: **after 1.0 with HPKE**, tier 4 (ADR 0008).
+- **PBES2 under OFB, CFB, CTR, and the AES key wraps** (`pkcs8-v2-aes-128-ofb`, `rsa-cipher-wrap-write`). enc's modes and the key wraps are in oxi-ssl-symm now, so PBES2 needs only their parameters. Placed: **in 1.0**, for reading and writing the files 4.1.1 writes.
+- **CMS content under ARIA** (`cms-encrypt-aria`). ARIA-CBC is in oxi-ssl-symm. Placed: **in 1.0.**
+- **`asn1parse -item` beyond `X509`, `X509_CRL`, and `CMS_ContentInfo`** (`asn1parse-item-unknown`, `asn1parse-item-integer`). The other names are OpenSSL's C type names, one printer each. Placed: **out**, as OpenSSL's own machinery.
 
 ## Consequences
 
-- When this ADR is accepted, each line it places takes a reason naming it, and each line an earlier decision places takes a reason naming that decision.
-- The items placed in 1.0 join `docs/ROADMAP.md`: the stitched cipher names (row 24), `-crl_download` in `s_client` and `s_server`, PBES2 under the other modes and the key wraps, and CMS ARIA content.
+- Each line this ADR places takes a reason naming it, and each line an earlier decision places takes a reason naming that decision.
+- The items placed in 1.0 join `docs/ROADMAP.md`'s punch list: the stitched cipher names (row 24), `-crl_download` in `s_client` and `s_server` (row 25), PBES2 under the other modes and the key wraps (row 26), and CMS ARIA content (row 27).
 - `-security_debug`, `-security_debug_verbose`, `-bind`, `-ext_cache`, and `asn1parse -item`'s other types stay refused, with this ADR as their reason.
 - As with ADR 0008 and ADR 0012, moving an item needs a new ADR.
