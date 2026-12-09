@@ -525,7 +525,12 @@ fn written() -> Vec<Written> {
         }
     }
     for prf in Pbkdf2Prf::all() {
-        for hmac in [Pbkdf2Prf::HMAC_SHA256, prf] {
+        // PBMAC1 over HMAC-MD5 keys it with 16 bytes, which neither oracle
+        // verifies (cli_pkcs12.rs); MD5 stays the PBKDF2 PRF here.
+        for hmac in [Pbkdf2Prf::HMAC_SHA256, prf]
+            .into_iter()
+            .filter(|hmac| hmac.digest() != Algorithm::Md5)
+        {
             let mut options = ExportOptions::openssl();
             options.mac = Some(MacOptions::Pbmac1 {
                 prf,

@@ -155,8 +155,8 @@ fn encrypted_key_files_decrypt_to_the_oracle_plaintext() {
 
 #[test]
 fn schemes_oxi_ssl_lacks_are_refused() {
-    let names = ["aes-128-ofb", "hmacWithMD5"];
-    let read_now = ["pbe-sha1-3des", "scrypt"];
+    let names = ["aes-128-ofb"];
+    let read_now = ["pbe-sha1-3des", "scrypt", "hmacWithMD5"];
     for version in VERSIONS {
         let pass = passphrase(version);
         let dir = root(version).join("refused");

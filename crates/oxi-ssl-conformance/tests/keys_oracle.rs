@@ -3187,8 +3187,8 @@ fn encrypted_keys_round_trip_through_every_oracle() {
             checked += check_encrypted(oracle, &name, &ed25519, &options(index));
         }
         // Every key, the five RSA keys, and ED25519 under each of the
-        // 10 ciphers and 11 PRFs.
-        assert_eq!(checked, (27 + 5 + 10 * 11) * 5, "{}", oracle.version);
+        // 19 ciphers and 12 PRFs.
+        assert_eq!(checked, (27 + 5 + 19 * 12) * 5, "{}", oracle.version);
         eprintln!(
             "{}: {checked} comparisons over keys encrypted by each side",
             oracle.version
