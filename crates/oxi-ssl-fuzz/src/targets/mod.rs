@@ -12,6 +12,7 @@ mod dh;
 mod handshake;
 mod handshake12;
 mod http_response;
+mod key_formats;
 mod keys;
 mod mime;
 mod ocsp;
@@ -605,6 +606,71 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 30_000,
         run: utils::passwd,
+    },
+    Target {
+        name: "asn1parse-oid",
+        about: "asn1parse's -oid file reader, the input up to its first NUL, and the names it adds, printed in the BER after it",
+        format: Format::Args,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/asn1parse-oid/*"],
+        generate: utils::asn1parse_oid_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 14,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: utils::asn1parse_oid,
+    },
+    Target {
+        name: "rehash",
+        about: "rehash's reading of a folder entry: the input up to its first NUL as a link's name, the rest as a file that must hold one certificate or CRL in PEM",
+        format: Format::Pem,
+        seeds: &[
+            "rust/app-cases/files/verify/*.pem",
+            "rust/app-cases/files/verify/crl/*/*/*.pem",
+            "crates/oxi-ssl-fuzz/corpus/rehash/*",
+        ],
+        generate: utils::rehash_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 14,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: utils::rehash,
+    },
+    Target {
+        name: "ms-blob",
+        about: "Microsoft's PRIVATEKEYBLOB, PUBLICKEYBLOB, and PVK files, written back and read again, and read by rsa and pkey",
+        format: Format::Der,
+        seeds: &[
+            "rust/app-cases/files/keys/RSA.msblob",
+            "rust/app-cases/files/keys/RSA.pub.msblob",
+            "rust/app-cases/files/keys/RSA.pvk",
+            "crates/oxi-ssl-fuzz/corpus/ms-blob/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 14,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: key_formats::ms_blob,
+    },
+    Target {
+        name: "traditional-pem",
+        about: "the traditional PEM encryption: Proc-Type and DEK-Info headers, the decryption under the fixtures' passphrase, and the key inside, through the library and pkey, ec, and rsa",
+        format: Format::Pem,
+        seeds: &[
+            "rust/app-cases/files/keys/P-256.trad.*.pem",
+            "rust/app-cases/files/keys/RSA.trad.*.pem",
+            "crates/oxi-ssl-fuzz/corpus/traditional-pem/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 14,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: key_formats::traditional_pem,
     },
     Target {
         name: "saved-session",

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["ec", "-in", "k.pem", "-passin", "pass:secret", "-noout"]
+status.code = 0
+fs.sandbox = true
+fs.base = "ec-trad-dek-name-spaces.in"

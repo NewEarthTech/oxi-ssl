@@ -30,6 +30,11 @@ pkcs	DhParameters (PKCS #3, X9.42)	crates/oxi-ssl-pkcs/src/dh_der.rs	DhParameter
 pkcs	PKCS #12 PFX	crates/oxi-ssl-pkcs/src/pkcs12/pfx.rs	Pfx>::from_der	files
 pkcs	PKCS #12 bags	crates/oxi-ssl-pkcs/src/pkcs12/bag.rs	from_der	files
 pkcs	ML key format lists	crates/oxi-ssl-pkcs/src/ml.rs	MlKeyFormat>::parse_list	-provparam values
+pkcs	MSBLOB PRIVATEKEYBLOB	crates/oxi-ssl-pkcs/src/ms_blob.rs	PrivateKey>::from_msblob	key files
+pkcs	MSBLOB PUBLICKEYBLOB	crates/oxi-ssl-pkcs/src/ms_blob.rs	PublicKey>::from_msblob	key files
+pkcs	PVK files	crates/oxi-ssl-pkcs/src/ms_blob.rs	PrivateKey>::from_pvk	key files
+pkcs	traditional PEM headers (Proc-Type, DEK-Info)	crates/oxi-ssl-pkcs/src/traditional.rs	DekInfo>::parse	key files
+pkcs	traditional PEM decryption and the key inside	crates/oxi-ssl-pkcs/src/key.rs	PrivateKey>::from_encrypted_traditional_block	key files
 pkey	ML-KEM encapsulation key	crates/oxi-ssl-pkey/src/ml_kem/mod.rs	EncapsulationKey>::from_bytes	peers' key shares, keys
 pkey	ML-DSA public key	crates/oxi-ssl-pkey/src/ml_dsa/mod.rs	from_bytes	certificates, keys
 pkey	SLH-DSA public key	crates/oxi-ssl-pkey/src/slh_dsa/mod.rs	from_bytes	certificates, keys
@@ -102,6 +107,10 @@ cli	lines and reads before TLS (STARTTLS, a proxy's answer)	crates/oxi-ssl-cli/s
 cli	s_client -starttls dialogues	crates/oxi-ssl-cli/src/net/starttls.rs	starttls::	servers before TLS
 cli	s_client -proxy's CONNECT answer	crates/oxi-ssl-cli/src/net/proxy.rs	proxy::	proxies
 cli	s_server -WWW and -HTTP requests	crates/oxi-ssl-cli/src/net/files.rs	files::answer	clients
+cli	asn1parse -oid files	crates/oxi-ssl-cli/src/commands/asn1parse.rs	OidTable>::load	files
+cli	asn1parse -oid identifiers	crates/oxi-ssl-cli/src/commands/asn1parse.rs	asn1parse::parse_dotted	files
+cli	rehash link names	crates/oxi-ssl-cli/src/commands/rehash.rs	rehash::link_name	folder listings
+cli	rehash certificate and CRL files	crates/oxi-ssl-cli/src/commands/rehash.rs	rehash::read_object	files in a folder
 names	digest names	crates/oxi-ssl-hash/src/algorithm.rs	Algorithm>::from_name	command lines
 names	MAC and KDF names	crates/oxi-ssl-hash/src/registry.rs	from_name	command lines
 names	PBES2 cipher and PRF names	crates/oxi-ssl-pkcs/src/encrypted.rs	from_name	command lines

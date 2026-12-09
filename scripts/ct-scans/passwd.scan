@@ -1,0 +1,18 @@
+# passwd's crypt schemes (oxi-ssl-cli, commands/passwd/crypt.rs): MD5-crypt
+# with its Apache and AIX variants, and SHA-256 and SHA-512 crypt, each
+# rooted at a body that is not generic, kept out of line, with the
+# password secret: the password and every digest computed from it. The
+# salt and the rounds are public, printed in the output, and so is the
+# password's length, which the schemes' timing shows. SHA-crypt's step 20
+# repeats the salt 16 + A[0] times, A[0] a byte of a digest of the
+# password, so every count is digested and the one wanted chosen through
+# subtle. The digests run through Md5, Sha256 and Sha512's update and
+# finalize_into, which hash.scan roots, and whose public counters are read
+# through public_counter.
+package oxi-ssl-cli
+scope oxi-ssl-cli/src/commands/passwd/crypt.rs
+strict-calls
+declassify public_counter
+root 5crypt9md5_crypt:password.0
+root 5crypt12sha256_crypt:password.0
+root 5crypt12sha512_crypt:password.0

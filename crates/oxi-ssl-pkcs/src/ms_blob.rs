@@ -195,9 +195,9 @@ impl PrivateKey {
     /// # Errors
     ///
     /// [`Error::UnknownAlgorithm`] for a blob that is not an RSA
-    /// PRIVATEKEYBLOB, [`Error::InvalidPrivateKey`] for one that ends early
-    /// or carries bytes after the key, and [`Error::Rsa`] for a key the RSA
-    /// module refuses.
+    /// PRIVATEKEYBLOB, [`Error::InvalidPrivateKey`] for one that ends early,
+    /// and [`Error::Rsa`] for a key the RSA module refuses. Bytes after the
+    /// key are ignored, as OpenSSL ignores them.
     pub fn from_msblob(blob: &[u8]) -> Result<Self, Error> {
         let header = Header::read(blob)?;
         if header.kind != PRIVATE_BLOB {
@@ -212,9 +212,6 @@ impl PrivateKey {
         let dq = take_be(&mut rest, half)?;
         let qinv = take_be(&mut rest, half)?;
         let d = take_be(&mut rest, len)?;
-        if !rest.is_empty() {
-            return Err(Error::InvalidPrivateKey);
-        }
         let key = RsaPrivateKey::from_components(
             &n,
             &header.exponent.to_be_bytes(),
@@ -260,8 +257,9 @@ impl PrivateKey {
     /// [`Error::UnknownAlgorithm`] for a file that is not PVK,
     /// [`Error::UnsupportedEncryption`] for an encrypted one, whose RC4 key
     /// OpenSSL 4.1 derives only with its legacy provider,
-    /// [`Error::InvalidPrivateKey`] for one whose lengths do not fit, and the
-    /// errors of [`PrivateKey::from_msblob`].
+    /// [`Error::InvalidPrivateKey`] for one with a salt or shorter than its
+    /// blob length says, and the errors of [`PrivateKey::from_msblob`].
+    /// Bytes after the blob are ignored, as OpenSSL ignores them.
     pub fn from_pvk(pvk: &[u8]) -> Result<Self, Error> {
         let header = pvk.get(..PVK_HEADER_LEN).ok_or(Error::UnknownAlgorithm)?;
         if le32(&header[..4]) != PVK_MAGIC || le32(&header[4..8]) != 0 {
@@ -272,11 +270,14 @@ impl PrivateKey {
         }
         let salt = usize::try_from(le32(&header[16..20])).map_err(|_| Error::InvalidPrivateKey)?;
         let blob = usize::try_from(le32(&header[20..24])).map_err(|_| Error::InvalidPrivateKey)?;
-        let rest = &pvk[PVK_HEADER_LEN..];
-        if salt != 0 || rest.len() != blob {
+        if salt != 0 {
             return Err(Error::InvalidPrivateKey);
         }
-        Self::from_msblob(rest)
+        let blob = pvk
+            .get(PVK_HEADER_LEN..)
+            .and_then(|rest| rest.get(..blob))
+            .ok_or(Error::InvalidPrivateKey)?;
+        Self::from_msblob(blob)
     }
 
     /// An `rsaEncryption` key in an unencrypted PVK file, as `openssl rsa
@@ -338,6 +339,37 @@ mod tests {
         );
         assert_eq!(
             PrivateKey::from_msblob(&blob[..blob.len() - 1]).err(),
+            Some(Error::InvalidPrivateKey)
+        );
+    }
+
+    /// Bytes after a blob, or after a PVK file's blob, are ignored, as
+    /// OpenSSL ignores them; a PVK file with a salt, or shorter than its
+    /// blob length says, is refused.
+    #[test]
+    fn trailing_bytes_are_ignored_and_a_salt_refused() {
+        let key = key();
+        let mut blob = key.to_msblob().expect("writes").to_vec();
+        blob.extend_from_slice(&[0, 1, 2]);
+        assert_eq!(
+            PrivateKey::from_msblob(&blob).map(|read| read.public_key()),
+            Ok(key.public_key())
+        );
+        let pvk = key.to_pvk().expect("writes").to_vec();
+        let mut longer = pvk.clone();
+        longer.extend_from_slice(&[0, 1, 2]);
+        assert_eq!(
+            PrivateKey::from_pvk(&longer).map(|read| read.public_key()),
+            Ok(key.public_key())
+        );
+        let mut salted = longer.clone();
+        salted[16] = 16;
+        assert_eq!(
+            PrivateKey::from_pvk(&salted).err(),
+            Some(Error::InvalidPrivateKey)
+        );
+        assert_eq!(
+            PrivateKey::from_pvk(&pvk[..pvk.len() - 1]).err(),
             Some(Error::InvalidPrivateKey)
         );
     }

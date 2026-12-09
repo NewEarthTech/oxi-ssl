@@ -19,8 +19,6 @@
 //! which ADR 0012 puts out, the curves beyond the three, after 1.0, and the
 //! provider options other than `-provider default` and `base`.
 
-use std::io::Read;
-
 use oxi_ssl::pkcs::{EcParameters, PointFormat, PrivateKey};
 use oxi_ssl::pkey::ec::{self, Curve};
 use oxi_ssl::rand::SystemRng;
@@ -32,7 +30,7 @@ use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, create_output};
+use crate::keys::file::{Access, create_output, read_input};
 use crate::keys::text;
 use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -276,17 +274,19 @@ fn ecparam(request: &EcparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
 }
 
 /// The curve the parameters of `-in`, or of stdin, name, in the `-inform`
-/// format, or `Err` after the oracle's message.
+/// format, or `Err` after the oracle's message. At most 16 MiB is read,
+/// where the oracle reads `/dev/zero` as PEM for as long as it lasts.
 fn read(request: &EcparamRequest<'_>, io: &mut Io<'_>) -> Result<Curve, u8> {
-    let mut bytes = Vec::new();
     let read = match request.input {
-        Some(path) => std::fs::File::open(crate::opts::path(path))
-            .and_then(|mut file| file.read_to_end(&mut bytes))
-            .is_ok(),
-        None => io.stdin.read_to_end(&mut bytes).is_ok(),
+        Some(path) => std::fs::File::open(crate::opts::path(path)).and_then(|file| {
+            let size = file.metadata().map_or(0, |metadata| metadata.len());
+            read_input(file, size)
+        }),
+        None => read_input(&mut io.stdin, 0),
     };
     let parameters = read
-        .then(|| {
+        .ok()
+        .map(|bytes| {
             if request.der_in {
                 EcParameters::from_der(&bytes)
             } else {
@@ -316,6 +316,27 @@ mod tests {
             run(&["ecparam", "-name", "p-256", "-noout"], b""),
             (1, String::new(), "unable to generate key\n".to_string())
         );
+    }
+
+    /// An endless input is read to the 16 MiB bound and refused, where the
+    /// oracle reads `/dev/zero` as PEM for as long as it lasts.
+    #[cfg(unix)]
+    #[test]
+    fn an_endless_input_is_read_to_a_bound() {
+        for args in [
+            &["ecparam", "-in", "/dev/zero", "-noout"][..],
+            &["ecparam", "-inform", "DER", "-in", "/dev/zero", "-noout"],
+        ] {
+            assert_eq!(
+                run(args, b""),
+                (
+                    1,
+                    String::new(),
+                    "Unable to load parameters from /dev/zero\n".to_string()
+                ),
+                "{args:?}"
+            );
+        }
     }
 
     #[test]

@@ -324,7 +324,7 @@ impl DekInfo {
     /// with `4,ENCRYPTED`, the second `DEK-Info:` with a cipher name, a
     /// comma, and the IV in hex, upper or lower case, of which the first
     /// two digits per IV byte are read. Spaces and tabs may follow each
-    /// colon, and further headers are ignored.
+    /// colon and the cipher name, and further headers are ignored.
     ///
     /// # Errors
     ///
@@ -346,7 +346,7 @@ impl DekInfo {
         }
         let dek = field(headers.get(1), "DEK-Info")?;
         let (name, hex) = dek.split_once(',').ok_or(Error::InvalidParameters)?;
-        let cipher = PemCipher::from_name(name)
+        let cipher = PemCipher::from_name(name.trim_end_matches([' ', '\t']))
             .filter(|cipher| cipher.is_readable())
             .ok_or(Error::UnsupportedEncryption)?;
         let digits = hex

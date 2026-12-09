@@ -6,6 +6,13 @@
 //! reader, not oxi-ssl-asn1's DER reader, reads what it prints, so it needs
 //! a target of its own.
 //!
+//! `asn1parse-oid` reads the input up to its first NUL as an `-oid` file
+//! and prints the rest as BER with the names it added.
+//!
+//! `rehash` reads the input up to its first NUL as a name in a folder, as
+//! a link's name, and the rest as a file's text, which must hold one
+//! certificate or CRL in PEM.
+//!
 //! `passwd` reads a salt and password lines: the input up to its first NUL
 //! is the salt, the rest standard input, of which the first eight lines
 //! are hashed with each scheme. A salt that names SHA-crypt's rounds,
@@ -41,7 +48,9 @@ const SCHEMES: [&str; 5] = ["-1", "-apr1", "-aixmd5", "-5", "-6"];
 /// The most password lines one input hashes.
 const MAX_LINES: usize = 8;
 
-fn run_command(args: &[&str], mut stdin: &[u8]) {
+/// Runs one command in process, `stdin` its standard input, and drops
+/// what it writes.
+pub(crate) fn run_command(args: &[&str], mut stdin: &[u8]) {
     let args: Vec<Vec<u8>> = args.iter().map(|arg| arg.as_bytes().to_vec()).collect();
     let _ = oxi_ssl_cli::commands::dispatch(
         &args,
@@ -59,6 +68,85 @@ pub(crate) fn asn1parse(input: &[u8]) -> Outcome {
     }
     Outcome::Accepted
 }
+
+/// The input cut at its first NUL, or all of it second when it has none.
+fn split_at_nul(input: &[u8]) -> (&[u8], &[u8]) {
+    match input.iter().position(|&byte| byte == 0) {
+        Some(nul) => (&input[..nul], &input[nul + 1..]),
+        None => (&[][..], input),
+    }
+}
+
+pub(crate) fn asn1parse_oid(input: &[u8]) -> Outcome {
+    let (oids, data) = split_at_nul(input);
+    let _ = oxi_ssl_cli::commands::print_with_oids(oids, data);
+    Outcome::Accepted
+}
+
+/// `-oid` files whose names show up in the BER after them.
+pub(crate) fn asn1parse_oid_seeds() -> Vec<Vec<u8>> {
+    let object = |contents: &[u8]| [&[0x06, contents.len() as u8][..], contents].concat();
+    let sequence = |items: &[u8]| [&[0x30, items.len() as u8][..], items].concat();
+    let data = sequence(
+        &[
+            object(&[0x2a, 3, 4]),
+            object(&[0x88, 0x37, 1]),
+            object(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1]),
+        ]
+        .concat(),
+    );
+    [
+        &b"1.2.3.4 sn ln\n2.999.1\tshort\tlong name\n"[..],
+        b"1.2.03.4. a b\n1.2.3.5 a c\n",
+        b"1.2.3.4\n2.999.1 x\n",
+        b"0.39 x y\n2.999 z w\n# end\n1.2.3.4 q r\n",
+    ]
+    .iter()
+    .map(|oids| [*oids, &[0], &data].concat())
+    .collect()
+}
+
+pub(crate) fn rehash(input: &[u8]) -> Outcome {
+    let (name, text) = split_at_nul(input);
+    match oxi_ssl_cli::commands::read_entry(name, text) {
+        (None, None) => Outcome::Rejected,
+        _ => Outcome::Accepted,
+    }
+}
+
+/// Link names of each kind, each before a certificate.
+pub(crate) fn rehash_seeds() -> Vec<Vec<u8>> {
+    [
+        &b"c974488b.0"[..],
+        b"ABCDEF01.r3",
+        b"00000001.-1",
+        b"00000001.123456789012",
+        b"00000002.",
+        b"0000000g.0",
+        b"x.pem",
+    ]
+    .iter()
+    .map(|name| [*name, &[0], CERTIFICATE].concat())
+    .collect()
+}
+
+/// A certificate in PEM, with a private key block of each label the
+/// filter checks before it.
+const CERTIFICATE: &[u8] = b"-----BEGIN RSA PRIVATE KEY-----\n\
+Proc-Type: 4,ENCRYPTED\n\
+DEK-Info: AES-128-CBC,00000000000000000000000000000000\n\
+\n\
+AAAA\n\
+-----END RSA PRIVATE KEY-----\n\
+-----BEGIN CERTIFICATE-----\n\
+MIIBTDCB/6ADAgECAgEBMAUGAytlcDAuMQswCQYDVQQGEwJVUzEQMA4GA1UECgwH\n\
+b3hpLXNzbDENMAsGA1UEAwwEcm9vdDAeFw0yNjAxMDEwMDAwMDBaFw0zNjAxMDEw\n\
+MDAwMDBaMC4xCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ0wCwYDVQQD\n\
+DARyb290MCowBQYDK2VwAyEAd3bocLkzVPKgskwj8qNsxOgOIjIYwbl5Jv3QGDlq\n\
+K5ujQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQW\n\
+BBSQez8s2vM9R5o0tf6qkmSqtfWFLDAFBgMrZXADQQAFkPCeKHiPeEbDXvi2uZBl\n\
+8HQuTF04oROj8nXxaQYKeQ2NlbBDyEGhfjDT11B7yfeu6dusEwDvEpxi9gynWSUH\n\
+-----END CERTIFICATE-----\n";
 
 pub(crate) fn passwd(input: &[u8]) -> Outcome {
     let (salt, lines) = match input.iter().position(|&byte| byte == 0) {

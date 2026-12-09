@@ -275,3 +275,6 @@ CF3	x448	pkey	oxi-ssl-pkey/src/curve448/field.rs	after	1	let top = r[7] >> 56;	t
 CF4	ed448	pkey	oxi-ssl-pkey/src/curve448/field.rs	before	1	Self(carry_wide(self.0.map(|limb| u128::from(limb) * k)))	self.0[0] as u8
 CF5	ed448	pkey	oxi-ssl-pkey/src/curve448/field.rs	after	1	sum += product(x[i], y[c - i]);	x[i] as u8
 CF6	ed448	pkey	oxi-ssl-pkey/src/curve448/field.rs	after	1	let low = [a[0], a[1], a[2], a[3]];	a[0] as u8
+W1	passwd	cli	oxi-ssl-cli/src/commands/passwd/crypt.rs	after	1	state.finalize_into(&mut alternate);	alternate[0]
+W2	passwd	cli	oxi-ssl-cli/src/commands/passwd/crypt.rs	after	1	state.finalize_into(&mut a);	a.as_ref().first().copied().unwrap_or(0)
+W3	passwd	cli	oxi-ssl-cli/src/commands/passwd/crypt.rs	after	1	let s = ds.as_ref().get(..salt.len()).unwrap_or_default();	s.first().copied().unwrap_or(0)

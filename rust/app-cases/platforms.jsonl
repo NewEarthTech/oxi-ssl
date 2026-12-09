@@ -101,10 +101,14 @@
 {"name": "rehash-ssl-cert-dir-empty", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
 {"name": "rehash-ssl-cert-dir-ignored", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
 {"name": "rehash-dashdash", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-link-name-is-folder", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-link-names-are-folders", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-folder-named-pem", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
 {"name": "pkey-passin-file-dev-zero", "only": "unix", "why": "the passphrase file is /dev/zero, which Windows does not have"}
 {"name": "rsa-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "rsa-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "ec-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "ec-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "ecparam-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "ecparam-genkey-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "ecparam-genkey-noout-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
@@ -158,3 +162,5 @@
 {"name": "genrsa-provparam", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "genrsa-provparam-bad", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "pkey-traditional-cipher-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "asn1parse-oid-endless", "only": "unix", "why": "it reads the device /dev/zero, which Windows lacks"}
+{"name": "cms-verify-receipt-endless", "only": "unix", "why": "it reads the device /dev/zero, which Windows lacks"}

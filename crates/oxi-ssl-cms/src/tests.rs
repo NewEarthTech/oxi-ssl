@@ -286,7 +286,9 @@ fn resigning_copies_the_digest_and_keeps_the_signers_there() {
     let before = signed.signer_infos()[0].clone();
     let (certificate, key) = signer(4, "added");
     let added = Signer::new(&certificate, &key).expect("signer");
-    let resigned = signed.resign_deterministic(&added, true).expect("resigns");
+    let resigned = signed
+        .resign_deterministic(&added, true, None, &[])
+        .expect("resigns");
     let resigned = resigned.signed_data().expect("SignedData");
     assert_eq!(resigned.signer_infos().len(), 2);
     assert!(
@@ -306,7 +308,9 @@ fn resigning_copies_the_digest_and_keeps_the_signers_there() {
     verify.certificates = &both;
     assert_eq!(resigned.verify(&TrustStore::new(), &verify).err(), None);
     // Without its certificate the message names a signer it does not carry.
-    let bare = signed.resign_deterministic(&added, false).expect("resigns");
+    let bare = signed
+        .resign_deterministic(&added, false, None, &[])
+        .expect("resigns");
     assert!(
         !bare
             .signed_data()
@@ -317,7 +321,7 @@ fn resigning_copies_the_digest_and_keeps_the_signers_there() {
     // A signer without attributes gets an empty signature and needs no
     // matching digest; one under another digest finds none to copy.
     let unsigned = signed
-        .resign_deterministic(&added.clone().no_attributes(), true)
+        .resign_deterministic(&added.clone().no_attributes(), true, None, &[])
         .expect("resigns");
     let unsigned = unsigned.signed_data().expect("SignedData");
     assert!(
@@ -331,12 +335,79 @@ fn resigning_copies_the_digest_and_keeps_the_signers_there() {
     let p256_certificate = certificate_for(&p256, "p256", 5);
     let other_digest = Signer::new(&p256_certificate, &p256).expect("signer");
     assert_eq!(
-        signed.resign_deterministic(&other_digest, true).err(),
+        signed
+            .resign_deterministic(&other_digest, true, None, &[])
+            .err(),
         Some(Error::NoMatchingDigest)
     );
     assert_eq!(
         signed
-            .resign_deterministic(&other_digest.digest(Digest::Sha512), true)
+            .resign_deterministic(&other_digest.digest(Digest::Sha512), true, None, &[])
+            .err(),
+        None
+    );
+}
+
+/// A resigner copies only a digest a valid signer signed, and only one that
+/// is the content's when the content is at hand; OpenSSL copies it
+/// unchecked (docs/research/cli-cms.md, "-resign").
+#[test]
+fn resigning_copies_only_a_vouched_digest() {
+    let (certificate, key) = signer(4, "added");
+    let added = Signer::new(&certificate, &key).expect("signer");
+    // The source signer's signature, the last bytes of the message, broken.
+    let mut tampered = original(b"hello\n", None).to_ber().to_vec();
+    if let Some(last) = tampered.last_mut() {
+        *last ^= 1;
+    }
+    let tampered = ContentInfo::from_ber(&tampered).expect("parses");
+    assert_eq!(
+        tampered
+            .signed_data()
+            .expect("SignedData")
+            .resign_deterministic(&added, true, None, &[])
+            .err(),
+        Some(Error::SignatureFailure { signer: 0 })
+    );
+    // Detached, the content given must be the one signed.
+    let (source, source_key) = signer(2, "original");
+    let detached = SignedDataBuilder::new(b"hello\n")
+        .signer(Signer::new(&source, &source_key).expect("signer"))
+        .sign_deterministic()
+        .expect("signs");
+    let detached = detached.signed_data().expect("SignedData");
+    assert_eq!(
+        detached
+            .resign_deterministic(&added, true, Some(b"other\n"), &[])
+            .err(),
+        Some(Error::ContentVerify {
+            signer: 0,
+            cause: crate::ContentFailure::Mismatch
+        })
+    );
+    for content in [Some(&b"hello\n"[..]), None] {
+        assert_eq!(
+            detached
+                .resign_deterministic(&added, true, content, &[])
+                .err(),
+            None
+        );
+    }
+    // The source signer's certificate must be found, in the message or
+    // among the certificates given.
+    let bare = SignedDataBuilder::new(b"hello\n")
+        .attached()
+        .no_signer_certificates()
+        .signer(Signer::new(&source, &source_key).expect("signer"))
+        .sign_deterministic()
+        .expect("signs");
+    let bare = bare.signed_data().expect("SignedData");
+    assert_eq!(
+        bare.resign_deterministic(&added, true, None, &[]).err(),
+        Some(Error::SignerCertificateNotFound { signer: 0 })
+    );
+    assert_eq!(
+        bare.resign_deterministic(&added, true, None, core::slice::from_ref(&source))
             .err(),
         None
     );
@@ -599,6 +670,43 @@ fn an_originator_certificate_takes_the_place_of_the_message_key() {
         decrypt(Some(&originator)),
         Ok(b"secret\n".to_vec()),
         "the same key, from a certificate"
+    );
+    // The user keying material goes into the key derivation with the
+    // originator's certificate too.
+    let with_ukm = EnvelopedDataBuilder::new(b"secret\n")
+        .recipient(Recipient::certificate(&certificate).ukm(b"user keying material"))
+        .build(&mut Counter(1))
+        .expect("encrypts");
+    let crate::Content::EnvelopedData(enveloped) = with_ukm.content() else {
+        panic!("EnvelopedData");
+    };
+    let RecipientInfo::KeyAgreement(kari) = &enveloped.recipient_infos()[0] else {
+        panic!("key agreement");
+    };
+    assert_eq!(kari.ukm.as_deref(), Some(&b"user keying material"[..]));
+    let point = kari.originator.public_key().expect("originator key");
+    let ephemeral = PublicKey::Ec {
+        key: ec::PublicKey::from_sec1(ec::Curve::P256, point).expect("point"),
+        point_format: PointFormat::Uncompressed,
+    };
+    let ukm_originator = self::certificate(&ephemeral, "originator", 12);
+    let options = DecryptOptions {
+        originator: Some(&ukm_originator),
+        ..DecryptOptions::default()
+    };
+    assert_eq!(
+        with_ukm
+            .decrypt(
+                &DecryptionKey::PrivateKey {
+                    key: &key,
+                    certificate: None,
+                },
+                &options,
+                &mut Counter(0),
+            )
+            .map(|content| content.to_vec()),
+        Ok(b"secret\n".to_vec()),
+        "with user keying material"
     );
     assert_eq!(
         decrypt(Some(&certificate)),
