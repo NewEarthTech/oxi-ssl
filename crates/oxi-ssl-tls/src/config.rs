@@ -1847,6 +1847,14 @@ impl ServerConfig {
         self.ticket_keys.is_some() && !self.stateful_tickets
     }
 
+    /// How many sessions the server keeps in its session cache, to resume
+    /// by session ID or stateful ticket, as OpenSSL's
+    /// `SSL_CTX_sess_number` counts them for `s_server`'s `items in the
+    /// session cache`; 0 without a cache.
+    pub fn session_cache_len(&self) -> usize {
+        self.session_cache().map_or(0, SessionCache::len)
+    }
+
     /// The first bytes of every session ID and stateful ticket.
     pub(crate) fn session_id_prefix(&self) -> &[u8] {
         &self.session_id_prefix

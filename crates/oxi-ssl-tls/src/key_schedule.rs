@@ -150,12 +150,18 @@ impl Secret {
     }
 
     /// HKDF-Extract(salt, ikm), written in place. An empty salt is the
-    /// "0" of §7.1: HMAC pads it to a hash length of zeros.
+    /// "0" of §7.1: HMAC pads it to a hash length of zeros. It is not
+    /// inlined, so `scripts/ct-check.sh` scans it as a root with `ikm`
+    /// named: the PSK of the early secret, an external key under SHA-384
+    /// among them, and each later stage's input.
+    #[inline(never)]
     fn extract(suite: CipherSuite, salt: &[u8], ikm: &[u8]) -> Self {
         let mut secret = Self::zeroed(suite);
         match &mut secret.bytes {
             SecretBytes::Sha256(prk) => hkdf::extract::<oxi_ssl_hash::Sha256>(salt, ikm, prk),
-            SecretBytes::Sha384(prk) => hkdf::extract::<oxi_ssl_hash::Sha384>(salt, ikm, prk),
+            SecretBytes::Sha384(prk) => {
+                hkdf::extract::<oxi_ssl_hash::Sha384>(salt, ikm, prk);
+            }
         }
         secret
     }
@@ -591,8 +597,11 @@ impl ResumptionPsk {
     }
 
     /// A copy in a new allocation of its own, as a server's session cache
-    /// hands out the session a stateful ticket names.
+    /// hands out the session a stateful ticket names. It is not inlined,
+    /// so `scripts/ct-check.sh` scans it as a root
+    /// (`scripts/ct-scans/tls-key-schedule.scan`).
     #[cfg(feature = "std")]
+    #[inline(never)]
     pub(crate) fn duplicate(&self) -> Self {
         let mut copy = Secret::zeroed(self.0.suite);
         copy.as_mut_bytes().copy_from_slice(self.0.as_bytes());

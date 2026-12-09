@@ -690,6 +690,9 @@ pub(crate) trait SessionCache: Send + Sync {
 
     /// Drops the session under `id`, if one is kept.
     fn remove(&self, id: &[u8; SESSION_ID_LEN]);
+
+    /// How many sessions are kept, valid or not.
+    fn len(&self) -> usize;
 }
 
 /// Where a server's TLS 1.3 tickets come from.
@@ -759,11 +762,6 @@ impl MemorySessionCache {
             inner: std::sync::Mutex::new(Sessions::default()),
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.inner.lock().map_or(0, |sessions| sessions.by_id.len())
-    }
 }
 
 #[cfg(feature = "std")]
@@ -810,6 +808,10 @@ impl SessionCache for MemorySessionCache {
         {
             sessions.order.retain(|kept| kept != id);
         }
+    }
+
+    fn len(&self) -> usize {
+        self.inner.lock().map_or(0, |sessions| sessions.by_id.len())
     }
 }
 

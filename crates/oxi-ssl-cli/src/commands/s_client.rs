@@ -69,7 +69,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 111] = [
+const HEAD: [Entry; 112] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -153,6 +153,11 @@ const HEAD: [Entry; 111] = [
     ),
     Entry::opt("psk_identity", Value::Str, "PSK identity"),
     Entry::opt("psk", Value::Str, "PSK in hex (without 0x)"),
+    Entry::opt(
+        "psk_session",
+        Value::InFile,
+        "File to read PSK SSL session from",
+    ),
     Entry::opt(
         "name",
         Value::Str,
@@ -408,7 +413,7 @@ const TAIL: [Entry; 9] = [
     Entry::Param("host:port", "Where to connect; same as -connect option"),
 ];
 
-const ENTRIES: [Entry; 146] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 147] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -464,6 +469,8 @@ struct Request<'a> {
     reconnect: bool,
     sess_out: Option<&'a [u8]>,
     sess_in: Option<&'a [u8]>,
+    /// `-psk_session`: a session file whose key TLS 1.3 offers.
+    psk_session: Option<&'a [u8]>,
     early_data: Option<&'a [u8]>,
     crlf: bool,
     brief: bool,
@@ -566,6 +573,7 @@ fn parse<'a>(
         reconnect: false,
         sess_out: None,
         sess_in: None,
+        psk_session: None,
         early_data: None,
         crlf: false,
         brief: false,
@@ -725,6 +733,7 @@ fn option<'a>(
         "reconnect" => request.reconnect = true,
         "sess_out" => request.sess_out = Some(value),
         "sess_in" => request.sess_in = Some(value),
+        "psk_session" => request.psk_session = Some(value),
         "early_data" => request.early_data = Some(value),
         "crlf" => request.crlf = true,
         "quiet" => request.quiet = true,
@@ -772,6 +781,12 @@ struct Setup {
     /// The verify result of the last connection's chain, which the
     /// sessions it gives carry, as the oracle's do.
     verify_result: std::sync::atomic::AtomicU64,
+    /// The certificate of `-psk_session`'s session, which the oracle
+    /// prints as the server's when the server takes the session's key.
+    psk_peer: Option<Certificate>,
+    /// That session's verify result, which the sessions a handshake on its
+    /// key gives carry, as the oracle's do.
+    psk_verify_result: u64,
 }
 
 /// Writes out the `-msg` lines waiting for stdout, before anything the
@@ -897,6 +912,16 @@ fn prepare(
         say!(io.stderr, line);
         Stop(1)
     })?;
+    let psk_session = match request.psk_session {
+        Some(name) => {
+            let now = u64::try_from(crate::verification::now()).unwrap_or(0);
+            Some(session::psk_session(name, now).map_err(|line| {
+                say!(io.stderr, line);
+                Stop(1)
+            })?)
+        }
+        None => None,
+    };
     let alpn = match request.tls.alpn {
         Some(value) => Some(names::alpn(value).ok_or_else(|| {
             say!(io.stderr, "Error parsing -alpn argument");
@@ -992,6 +1017,13 @@ fn prepare(
     if let Some(psk) = psk {
         builder = builder.psk(psk);
     }
+    let identity = request.tls.psk_identity.unwrap_or(b"Client_identity");
+    if let Some(psk) = psk_session
+        .as_ref()
+        .and_then(|session| session.external_psk(identity))
+    {
+        builder = builder.tls13_psk(psk);
+    }
     if let (Some(key), false) = (client_key, chain.is_empty()) {
         let certified = CertifiedKey::new(chain, key).map_err(|_| {
             say!(io.stderr, "error setting certificate");
@@ -1015,6 +1047,8 @@ fn prepare(
         sessions,
         msg,
         verify_result: std::sync::atomic::AtomicU64::new(0),
+        psk_verify_result: psk_session.as_ref().map_or(0, Session::verify_result),
+        psk_peer: psk_session.and_then(|session| session.peer().cloned()),
     })
 }
 
@@ -1259,6 +1293,7 @@ fn unstarted_summary(
     let verdict = Verdict::default();
     let summary = Summary {
         verdict: &verdict,
+        psk_peer: None,
         first: true,
         session: None,
         unstarted: true,
@@ -1299,10 +1334,13 @@ fn connection(
     let result = link.handshake(&mut connection);
     drain(setup, io);
     let verdict = setup.checker.take();
-    setup.verify_result.store(
-        verdict.failure.map_or(0, |failure| u64::from(failure.code)),
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    let verify_result = match psk_peer(setup, &connection) {
+        Some(_) => setup.psk_verify_result,
+        None => verdict.failure.map_or(0, |failure| u64::from(failure.code)),
+    };
+    setup
+        .verify_result
+        .store(verify_result, std::sync::atomic::Ordering::Relaxed);
     // The oracle says so of a name it left out, not of one `-noservername`
     // asked it to leave out.
     if connection.server_extensions_read() && setup.sni.is_none() && !request.noservername {
@@ -1313,6 +1351,7 @@ fn connection(
     }
     let summary = Summary {
         verdict: &verdict,
+        psk_peer: psk_peer(setup, &connection),
         first: id == 0,
         session: arrived(request, setup, io).pop(),
         unstarted: false,
@@ -1334,7 +1373,7 @@ fn connection(
     }
     match output {
         Output::Full => full_summary(request, &connection, counts, &summary, io),
-        Output::Brief => brief_summary(request, &connection, &verdict, io),
+        Output::Brief => brief_summary(request, &connection, &summary, io),
         Output::Quiet => {}
     }
     if !last {
@@ -1354,6 +1393,9 @@ fn connection(
 /// What the full summary prints besides the connection's own values.
 struct Summary<'a> {
     verdict: &'a Verdict,
+    /// The certificate of `-psk_session`'s session, when the handshake ran
+    /// on its key: the oracle prints it as the server's.
+    psk_peer: Option<&'a Certificate>,
     /// Whether this is the first connection, which prints the whole
     /// summary; `-reconnect`'s others print the short form.
     first: bool,
@@ -1368,9 +1410,10 @@ struct Summary<'a> {
 fn brief_summary(
     request: &Request<'_>,
     connection: &Connection,
-    verdict: &Verdict,
+    summary: &Summary<'_>,
     io: &mut Io<'_>,
 ) {
+    let verdict = summary.verdict;
     let flags = request.names.flags();
     say!(io.stderr, "CONNECTION ESTABLISHED");
     let version = connection
@@ -1393,7 +1436,10 @@ fn brief_summary(
         say!(io.stderr, "Own signature type: ", scheme.name());
     }
     let resumed = connection.is_resumed();
-    match connection.peer_certificates().first() {
+    let peer = summary
+        .psk_peer
+        .map_or(connection.peer_certificates(), core::slice::from_ref);
+    match peer.first() {
         Some(leaf) => {
             say!(
                 io.stderr,
@@ -1456,6 +1502,16 @@ fn suite_name(connection: &Connection) -> &'static str {
         .unwrap_or("(NONE)")
 }
 
+/// The certificate of `-psk_session`'s session when `connection` resumed
+/// TLS 1.3 on an external key, which only that session gives a
+/// certificate.
+fn psk_peer<'a>(setup: &'a Setup, connection: &Connection) -> Option<&'a Certificate> {
+    let external = connection.is_resumed()
+        && connection.psk_identity().is_some()
+        && connection.protocol_version() == Some(ProtocolVersion::Tls13);
+    setup.psk_peer.as_ref().filter(|_| external)
+}
+
 /// The full summary, on stdout; after `-reconnect`'s first connection, the
 /// short form the oracle prints for the others.
 fn full_summary(
@@ -1468,7 +1524,9 @@ fn full_summary(
     let (verdict, first) = (summary.verdict, summary.first);
     let flags = request.names.flags();
     let settings = request.tls.settings().ok();
-    let peer = connection.peer_certificates();
+    let peer = summary
+        .psk_peer
+        .map_or(connection.peer_certificates(), core::slice::from_ref);
     let connected = connection.is_connected();
     let version = connection.protocol_version().unwrap_or(
         if !summary.unstarted

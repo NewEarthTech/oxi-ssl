@@ -492,7 +492,12 @@ impl WaitClientHello {
         let server = handshake.server_handshake_traffic_secret(&hash)?;
         let client = handshake.client_handshake_traffic_secret(&hash)?;
         cx.log("SERVER_HANDSHAKE_TRAFFIC_SECRET", server.as_bytes());
-        cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client.as_bytes());
+        // Under 0-RTT data the client's handshake secret is logged when
+        // its EndOfEarlyData brings the key into use, as OpenSSL's server
+        // logs it, so a handshake that fails in the 0-RTT data logs none.
+        if !early_accepted {
+            cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client.as_bytes());
+        }
         cx.out.set_keys(&server)?;
         // The client's limit holds every protected record from here on
         // (RFC 8449 §4), and the server answers with its own.
@@ -1179,6 +1184,10 @@ impl WaitEndOfEarlyData {
             return Err(Error::DecodeError);
         }
         self.finish.transcript.add(encoded);
+        cx.log(
+            "CLIENT_HANDSHAKE_TRAFFIC_SECRET",
+            self.client_handshake.as_bytes(),
+        );
         cx.read_key = Some(self.client_handshake.traffic_keys()?);
         cx.read_limit = self.read_limit;
         cx.read_fragment_limit = self.read_fragment_limit;

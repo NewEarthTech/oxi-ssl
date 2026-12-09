@@ -409,6 +409,71 @@ const DIFFERENCES: &[Difference] = &[
         Some(&[Mask::Line(">>> TLS 1.2 Handshake CertificateRequest")]),
         CERTIFICATE_REQUEST,
     ),
+    differs(
+        "cache/no-cache-tls1_2-no-ticket",
+        Role::Client,
+        Part::Stdout,
+        Some(&[Mask::Line("    Master-Key:")]),
+        UNSAVED_MASTER_KEY,
+    ),
+    // The session lines: the library's ClientHello is another size, and
+    // the server's full output prints no PEM session and its own shared
+    // lists.
+    differs("cache/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs(
+        "recv-early/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
+    differs(
+        "psk-session/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
+    differs(
+        "cache/*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
+            Mask::Line("-----END SSL SESSION PARAMETERS-----"),
+        ]),
+        SERVER_SESSION,
+    ),
+    differs(
+        "cache/*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Line("Shared Signature Algorithms:"),
+            Mask::Line("Shared groups:"),
+        ]),
+        SHARED_LISTS,
+    ),
+    differs(
+        "psk-session/*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
+            Mask::Line("-----END SSL SESSION PARAMETERS-----"),
+        ]),
+        SERVER_SESSION,
+    ),
+    differs(
+        "psk-session/*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Line("Shared Signature Algorithms:"),
+            Mask::Line("Shared groups:"),
+        ]),
+        SHARED_LISTS,
+    ),
 ];
 /// A TLS 1.3 server that requires a certificate refuses the client after
 /// the client's handshake has ended; the oracle's client reads that alert
@@ -455,6 +520,10 @@ const SHARED_REQUESTED: &str = "the library signs with fewer schemes";
 /// a ticket, and TLS 1.2's master key not at all, and the full output
 /// without `-www` prints no PEM session where the oracle's does.
 const SERVER_SESSION: &str = "the library keeps the server's session inside";
+/// A TLS 1.2 session the server gave no ID and no ticket: the oracle's
+/// client prints its master key in the summary, and the TLS library hands
+/// its client no master secret of a session it cannot resume.
+const UNSAVED_MASTER_KEY: &str = "the library keeps an unsaved session's master key inside";
 /// The server's full output, `Shared Signature Algorithms:` and `Shared
 /// groups:`: the client's offer against what the library signs with and
 /// takes, which leaves out the SHA-224, DSA, Brainpool and SM2 schemes and
@@ -6021,4 +6090,322 @@ fn unix_domain_sockets() {
         assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
         let _ = fs::remove_file(&path);
     }
+}
+
+/// A TLS 1.3 session of `suite`, written now by `oracle`'s client from
+/// its server, for `-psk_session`, whose server passes over a session past
+/// its timeout of two hours.
+fn fresh_session(oracle: &Path, suite: &str) -> String {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_s_client_server-psk-sessions");
+    fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+    let mut server = identity("ecdsa_secp256r1_sha256");
+    server.push("-tls1_3".into());
+    let case = Case {
+        name: format!("fresh-{suite}"),
+        server,
+        clients: vec![saving(strings(&["-ciphersuites", suite]), "fresh.pem")],
+        both: true,
+        listening: true,
+    };
+    let ran = run(&case, oracle, oracle, oracle, &dir, "oracle");
+    let file = ran
+        .sessions
+        .first()
+        .unwrap_or_else(|| panic!("no session of {suite}"));
+    file.to_str().expect("utf-8 path").to_string()
+}
+
+/// A client that writes its last session to `file` and stays until it
+/// has, so that it prints the tickets that arrive.
+fn saving(mut args: Vec<String>, file: &'static str) -> Client {
+    args.extend(strings(&["-sess_out", file]));
+    Client::new(args, Some(file))
+}
+
+/// The session lines part A left: `-no_ticket`'s stateful TLS 1.3 tickets
+/// and its TLS 1.2 session IDs, resumed twice; the server cache's
+/// `-no_cache`, `-id_prefix` and `-context`; `-recv_max_early_data` apart
+/// from `-max_early_data`, taken and skipped; and `-psk_session`, a
+/// session file as the TLS 1.3 key under its suite's hash, beside and
+/// without a certificate, of the wrong hash, beside `-psk`, and under
+/// another identity.
+#[test]
+fn sessions_tickets_and_the_server_cache() {
+    let Some(oracle) = oracles().into_iter().next() else {
+        eprintln!("SKIP sessions_tickets_and_the_server_cache: no `openssl` oracle");
+        return;
+    };
+    let mut cases = Vec::new();
+    let pin13 = ["-ciphersuites", "TLS_AES_256_GCM_SHA384"];
+    let pin12 = ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"];
+    let client = |extra: &[&str], pin: &[&str]| {
+        let mut args = trusting("ecdsa_secp256r1_sha256");
+        args.extend(strings(extra));
+        args.extend(strings(pin));
+        args
+    };
+    for (version, pin) in [("-tls1_3", &pin13), ("-tls1_2", &pin12)] {
+        for (name, extra) in [
+            ("no-ticket", &["-no_ticket"][..]),
+            ("no-cache", &["-no_cache"][..]),
+            ("id-prefix", &["-no_ticket", "-id_prefix", "abc"][..]),
+        ] {
+            let mut server = identity("ecdsa_secp256r1_sha256");
+            server.push(version.into());
+            server.extend(strings(extra));
+            // A TLS 1.3 client stays for the tickets that follow; a resumed
+            // TLS 1.2 session gives no new one to write.
+            let again = client(&["-sess_in", "cache-session.pem"], pin);
+            let later = |file| match version {
+                "-tls1_3" => saving(again.clone(), file),
+                _ => Client::new(again.clone(), None),
+            };
+            cases.push(Case {
+                name: format!("cache/{name}{version}"),
+                server,
+                clients: vec![
+                    saving(client(&[], pin), "cache-session.pem"),
+                    later("cache-session-2.pem"),
+                    later("cache-session-3.pem"),
+                ],
+                both: true,
+                listening: true,
+            });
+        }
+    }
+    // A cache that is off: TLS 1.3 sends no ticket under `-no_ticket`,
+    // and TLS 1.2 no session ID to a client that takes no ticket.
+    for (name, version, client_extra, pin) in [
+        ("no-ticket-no-cache-tls1_3", "-tls1_3", &[][..], &pin13),
+        (
+            "no-cache-tls1_2-no-ticket",
+            "-tls1_2",
+            &["-no_ticket"][..],
+            &pin12,
+        ),
+    ] {
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&[version, "-no_ticket", "-no_cache"]));
+        cases.push(Case::new(
+            &format!("cache/{name}"),
+            server,
+            client(client_extra, pin),
+            PING,
+        ));
+    }
+    // A prefix of 32 bytes leaves one session ID: the next fails with
+    // internal_error, and in TLS 1.3 each connection's second ticket does.
+    for (version, pin) in [("-tls1_2", &pin12), ("-tls1_3", &pin13)] {
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&[
+            version,
+            "-no_ticket",
+            "-id_prefix",
+            "0123456789abcdef0123456789abcdef",
+        ]));
+        // A TLS 1.3 client stays for the ticket and the alert after it.
+        let one = match version {
+            "-tls1_3" => saving(client(&[], pin), "prefix-session.pem"),
+            _ => Client::new(client(&[], pin), None),
+        };
+        cases.push(Case {
+            name: format!("cache/id-prefix-32{version}"),
+            server,
+            clients: vec![one.clone(), one],
+            both: true,
+            listening: true,
+        });
+    }
+    // The session ID context: on the `-www` page, and one over 32 bytes,
+    // which fails each connection before a byte of TLS.
+    let mut server = identity("ecdsa_secp256r1_sha256");
+    server.extend(strings(&[
+        "-www",
+        "-tls1_3",
+        "-num_tickets",
+        "0",
+        "-context",
+        "abc",
+    ]));
+    // The page describes the client's offer, so oxi-ssl plays the server
+    // alone.
+    let mut case = Case::new(
+        "cache/context-www",
+        server,
+        client(&["-ign_eof"], &pin13),
+        HTTP_REQUEST,
+    );
+    case.both = false;
+    cases.push(case);
+    for (name, extra) in [
+        ("context-too-long", &[][..]),
+        ("context-too-long-www", &["-www"][..]),
+    ] {
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&["-context", "0123456789abcdef0123456789abcdefX"]));
+        server.extend(strings(extra));
+        cases.push(Case::new(
+            &format!("cache/{name}"),
+            server,
+            client(&[], &pin13),
+            PING,
+        ));
+    }
+    // -recv_max_early_data apart from -max_early_data: 11 bytes taken over
+    // a limit of 5 and within one of 11; refused and skipped within the
+    // limit and its allowance, and over a limit of 0; allowed by tickets
+    // that the server refuses without -early_data; and a stateful ticket,
+    // which a server that takes 0-RTT data resumes once.
+    fs::write(early_file(), b"early data\n").expect("early data file");
+    let early = early_file().to_str().expect("utf-8").to_string();
+    // (name, server options, whether the resumed handshake ends early, so
+    // that no ticket follows, and whether a third client replays it).
+    for (name, extra, ends, replay) in [
+        (
+            "taken-over",
+            &["-early_data", "-recv_max_early_data", "5"][..],
+            true,
+            false,
+        ),
+        (
+            "taken-within",
+            &["-early_data", "-recv_max_early_data", "11"][..],
+            false,
+            false,
+        ),
+        (
+            "refused-skipped",
+            &["-max_early_data", "16384", "-recv_max_early_data", "5"][..],
+            false,
+            false,
+        ),
+        (
+            "refused-over",
+            &["-max_early_data", "16384", "-recv_max_early_data", "0"][..],
+            true,
+            false,
+        ),
+        ("advertised", &["-max_early_data", "100"][..], false, false),
+        (
+            "stateful-once",
+            &["-early_data", "-no_ticket"][..],
+            false,
+            true,
+        ),
+    ] {
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&["-brief", "-tls1_3"]));
+        server.extend(strings(extra));
+        let resumed = client(
+            &["-sess_in", "early-session.pem", "-early_data", &early],
+            &pin13,
+        );
+        let second = match ends {
+            true => Client::new(resumed.clone(), None),
+            false => saving(resumed.clone(), "early-session-2.pem"),
+        };
+        let mut clients = vec![saving(client(&[], &pin13), "early-session.pem"), second];
+        if replay {
+            clients.push(saving(resumed, "early-session-3.pem"));
+        }
+        cases.push(Case {
+            name: format!("recv-early/{name}"),
+            server,
+            clients,
+            both: true,
+            listening: true,
+        });
+    }
+    // -psk_session: a session of TLS_AES_256_GCM_SHA384 as the TLS 1.3
+    // key, without and beside a certificate; one of a SHA-256 suite, which
+    // a server without a certificate refuses under the client's first
+    // suite and takes under a SHA-256 one, and one with a certificate
+    // passes over; beside -psk, whose SHA-256 suites come first; under
+    // another identity; and -psk alone under SHA-384, which a server
+    // without a certificate prefers against and then refuses.
+    // Each client offers the SHA-384 suite first, as the oracle's does, and
+    // the SHA-256 one after it.
+    let tls13 = fresh_session(&oracle.path, "TLS_AES_256_GCM_SHA384");
+    let psk13 = fresh_session(&oracle.path, "TLS_AES_128_GCM_SHA256");
+    let order = [
+        "-ciphersuites",
+        "TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256",
+    ];
+    let session = |file: &str| strings(&["-psk_session", file]);
+    let offering = |file: &str| {
+        let mut args = session(file);
+        args.extend(strings(&order));
+        args
+    };
+    let nocert = |extra: &[String]| {
+        let mut server = strings(&["-nocert"]);
+        server.extend(extra.iter().cloned());
+        server
+    };
+    let certified = |extra: &[String]| {
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(extra.iter().cloned());
+        server
+    };
+    let with = |mut args: Vec<String>, extra: &[&str]| {
+        args.extend(strings(extra));
+        args
+    };
+    for (name, server, client) in [
+        (
+            "sha256-nocert-refused",
+            nocert(&session(&psk13)),
+            offering(&psk13),
+        ),
+        (
+            "beside-psk",
+            nocert(&with(session(&tls13), &["-psk", PSK])),
+            offering(&tls13),
+        ),
+        (
+            "other-identity",
+            nocert(&with(session(&tls13), &["-psk_identity", "someone"])),
+            offering(&tls13),
+        ),
+        (
+            "psk-sha384-nocert",
+            nocert(&strings(&["-tls1_3", "-psk", PSK])),
+            strings(&["-psk", PSK, "-ciphersuites", "TLS_AES_256_GCM_SHA384"]),
+        ),
+    ] {
+        cases.push(Case::new(
+            &format!("psk-session/{name}"),
+            server,
+            client,
+            PING,
+        ));
+    }
+    // A handshake that completes is followed by the server's tickets, which
+    // its client stays for.
+    for (name, server, client) in [
+        ("sha384-nocert", nocert(&session(&tls13)), offering(&tls13)),
+        ("sha384", certified(&session(&tls13)), offering(&tls13)),
+        (
+            "sha256-nocert",
+            nocert(&session(&psk13)),
+            with(
+                session(&psk13),
+                &["-ciphersuites", "TLS_AES_128_GCM_SHA256"],
+            ),
+        ),
+        (
+            "sha256-passed-over",
+            certified(&session(&psk13)),
+            offering(&psk13),
+        ),
+    ] {
+        cases.push(Case {
+            name: format!("psk-session/{name}"),
+            server,
+            clients: vec![saving(client, "psk-session-out.pem")],
+            both: true,
+            listening: true,
+        });
+    }
+    matrix("sessions_tickets_and_the_server_cache", &cases);
 }
