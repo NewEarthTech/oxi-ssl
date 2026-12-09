@@ -206,6 +206,9 @@ pub enum ClientError {
     Io,
     /// The response is not an HTTP 200 carrying one DER OCSP response.
     Malformed(&'static str),
+    /// The server's first bytes over TLS start no TLS record, as from a
+    /// server that speaks plain HTTP.
+    NotTls,
 }
 
 impl From<io::Error> for ClientError {
@@ -298,9 +301,10 @@ impl Post<'_> {
     ///
     /// # Errors
     ///
-    /// As for [`Post::send`], a failed handshake among them;
-    /// [`ClientError::Malformed`] through a proxy, whose `CONNECT` tunnel
-    /// oxi-ssl does not open.
+    /// As for [`Post::send`], a failed handshake among them, which is
+    /// [`ClientError::NotTls`] when the server's first bytes start no TLS
+    /// record; [`ClientError::Malformed`] through a proxy, whose `CONNECT`
+    /// tunnel oxi-ssl does not open.
     pub fn send_tls(&self, body: &[u8]) -> Result<Vec<u8>, ClientError> {
         if self.proxy.is_some() {
             return Err(ClientError::Malformed("proxy"));
@@ -317,7 +321,16 @@ impl Post<'_> {
             builder = builder.server_name(self.host);
         }
         let config = builder.build().map_err(|_| ClientError::Io)?;
-        let mut stream = Stream::connect(Arc::new(config), transport)?;
+        let mut stream =
+            Stream::connect(Arc::new(config), transport).map_err(|error| {
+                match error
+                    .get_ref()
+                    .and_then(|inner| inner.downcast_ref::<oxi_ssl::tls::Error>())
+                {
+                    Some(oxi_ssl::tls::Error::NotTls) => ClientError::NotTls,
+                    _ => ClientError::Io,
+                }
+            })?;
         stream.write_all(&message)?;
         stream.flush()?;
         let der = read_response(&mut stream)?;
