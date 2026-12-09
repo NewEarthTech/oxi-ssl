@@ -149,6 +149,7 @@ pub fn suite_name(code: u16) -> Option<&'static str> {
 pub fn offered_suite_name(code: u16) -> Option<&'static str> {
     match code {
         0x00ff => Some("TLS_EMPTY_RENEGOTIATION_INFO_SCSV"),
+        0x5600 => Some("TLS_FALLBACK_SCSV"),
         _ => suite_name(code),
     }
 }
@@ -179,6 +180,38 @@ pub fn sigalg_name(code: u16) -> Option<&'static str> {
 /// A group's name as the oracle prints it, if it has one.
 pub fn group_name(code: u16) -> Option<&'static str> {
     NamedGroup::from_code(code).map(NamedGroup::name)
+}
+
+/// A client's list as the oracle prints it, joined with `:`: each code
+/// point by name, and one with no name, such as a GREASE value (RFC 8701),
+/// as `0x5A5A` for a suite or a scheme and as `NID N` for a group, with N
+/// the code point above 2^24, as OpenSSL numbers a group it does not know.
+pub fn listed(codes: &[u16], kind: Listed) -> String {
+    let name = match kind {
+        Listed::Suites => offered_suite_name,
+        Listed::Sigalgs => sigalg_name,
+        Listed::Groups => group_name,
+    };
+    codes
+        .iter()
+        .map(|&code| match (name(code), kind) {
+            (Some(name), _) => name.to_string(),
+            (None, Listed::Groups) => format!("NID {}", 0x0100_0000 | u32::from(code)),
+            (None, _) => format!("0x{code:04X}"),
+        })
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// What a list [`listed`] prints holds.
+#[derive(Clone, Copy, Debug)]
+pub enum Listed {
+    /// Cipher suites.
+    Suites,
+    /// Signature schemes.
+    Sigalgs,
+    /// Groups.
+    Groups,
 }
 
 /// A list of code points by name, joined with `:`, those with no name

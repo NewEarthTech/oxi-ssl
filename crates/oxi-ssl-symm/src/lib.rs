@@ -182,7 +182,7 @@ pub use cbc::{
 };
 pub use ccm::{Aes128Ccm, Aes192Ccm, Aes256Ccm, AesCcm, Aria128Ccm, Aria192Ccm, Aria256Ccm};
 pub use cfb::{Cfb, Cfb1, Cfb8, Cfb64, Cfb128};
-pub use chacha20::{ChaCha20, chacha20_block};
+pub use chacha20::{ChaCha20, chacha20_block, chacha20_xor};
 pub use chacha20poly1305::{ChaCha20Poly1305, ChaCha20Poly1305Sealer};
 pub use cmac::{Cmac, Cmac64};
 pub use ctr::Ctr;

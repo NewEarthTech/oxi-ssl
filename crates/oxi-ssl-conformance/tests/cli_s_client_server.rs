@@ -23,7 +23,10 @@
 //! refused handshakes, a failed connect, a mebibyte each way through
 //! `-rev`, the server's full output with and without `-www`, and `-msg`
 //! on both sides of TLS 1.3 and TLS 1.2 handshakes, a HelloRetryRequest,
-//! resumption, client authentication, and an alert.
+//! resumption, client authentication, and an alert; and the options the
+//! TLS library carries for them: keying material export, the record
+//! settings, GREASE and the fallback SCSV, a server's second certificate,
+//! and its answer to a name it does not know.
 //!
 //! One process pair runs at a time, each server on a loopback port of its
 //! own; a client that finds the port not yet open is started again, for
@@ -292,6 +295,47 @@ const DIFFERENCES: &[Difference] = &[
         SHARED_LISTS,
     ),
     differs(
+        "keymatexport/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
+    differs(
+        "keymatexport/*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
+            Mask::Line("-----END SSL SESSION PARAMETERS-----"),
+        ]),
+        SERVER_SESSION,
+    ),
+    differs(
+        "keymatexport/*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Line("Shared Signature Algorithms:"),
+            Mask::Line("Shared groups:"),
+        ]),
+        SHARED_LISTS,
+    ),
+    differs(
+        "keymatexport/empty-label-tls1_3",
+        Role::Client,
+        Part::Stdout,
+        Some(&[Mask::Line("    Keying material:"), Mask::Line("    Error")]),
+        EMPTY_LABEL,
+    ),
+    differs(
+        "keymatexport/empty-label-tls1_3",
+        Role::Server,
+        Part::Stdout,
+        Some(&[Mask::Line("    Keying material:"), Mask::Line("    Error")]),
+        EMPTY_LABEL,
+    ),
+    differs(
         "early/replayed",
         Role::Server,
         Part::Stderr,
@@ -446,6 +490,11 @@ const SHARED_LISTS: &str = "the library signs with and takes fewer schemes and g
 /// resumes it again and refuses only a replayed ClientHello (its strike
 /// register keeps the ClientHello's random).
 const ONE_USE_TICKETS: &str = "the library's server resumes a ticket more than once";
+/// `-keymatexport ''` in TLS 1.3: RFC 9846 §7.1 holds an HkdfLabel's label
+/// to 7 to 255 bytes, `tls13 ` and at least one more, so the library's
+/// exporter refuses an empty label and the commands print `Error` where
+/// the keying material goes, as OpenSSL derives it from a 6-byte label.
+const EMPTY_LABEL: &str = "the library's TLS 1.3 exporter refuses an empty label";
 
 /// `-msg`: the TLS library seals the TLS 1.3 handshake messages queued
 /// under one key into as few records as fit (the server's
@@ -497,6 +546,8 @@ enum Part {
     Page,
     Tickets,
     Keylog,
+    /// Whether the two sides' `-keymatexport` lines agree.
+    Exported,
     SessId,
     Msg,
     Mirror,
@@ -1122,12 +1173,55 @@ fn split_stdout(bytes: &[u8]) -> (String, String, String, String) {
 
 /// A line with its random value masked: a session ID, a master secret or
 /// resumption PSK, a start time, a ticket dump line, a port.
+/// Whether `value` is a GREASE value (RFC 8701 §2): `0x?A?A`, both
+/// nibbles the same.
+fn is_grease(value: u32) -> bool {
+    value & 0x0f0f == 0x0a0a && value >> 12 == (value >> 4) & 0x0f
+}
+
+/// `text` with the GREASE values a server prints of a `-grease` client's
+/// lists, which each connection draws anew, as `<GREASE>`: `0x5A5A` for a
+/// suite or a scheme, and `NID 16841466` (2^24 above the code point) for a
+/// group.
+fn without_grease(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let hex = rest
+            .strip_prefix("0x")
+            .and_then(|tail| tail.get(..4))
+            .and_then(|digits| u32::from_str_radix(digits, 16).ok())
+            .filter(|&value| is_grease(value));
+        if hex.is_some() {
+            out.push_str("<GREASE>");
+            rest = &rest[6..];
+            continue;
+        }
+        if let Some(tail) = rest.strip_prefix("NID ") {
+            let digits = tail.len() - tail.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            if tail[..digits]
+                .parse::<u32>()
+                .is_ok_and(|nid| nid >> 24 == 1 && is_grease(nid & 0xffff))
+            {
+                out.push_str("<GREASE>");
+                rest = &tail[digits..];
+                continue;
+            }
+        }
+        let next = rest.chars().next().map_or(1, char::len_utf8);
+        out.push_str(&rest[..next]);
+        rest = &rest[next..];
+    }
+    out
+}
+
 fn mask(line: &str) -> String {
     for label in [
         "    Session-ID: ",
         "    Master-Key: ",
         "    Resumption PSK: ",
         "    Start Time: ",
+        "    Keying material: ",
     ] {
         if let Some(value) = line.strip_prefix(label)
             && !value.is_empty()
@@ -1415,7 +1509,7 @@ impl Tally {
     /// notes each entry whose lines differ.
     fn check(&mut self, pairing: Pairing<'_>, part: Part, ours: &str, theirs: &str) {
         let Pairing { case, role, oracle } = pairing;
-        let (mut ours, mut theirs) = (ours.to_string(), theirs.to_string());
+        let (mut ours, mut theirs) = (without_grease(ours), without_grease(theirs));
         for (index, entry) in DIFFERENCES.iter().enumerate() {
             if !entry.covers(case, role, part, oracle) {
                 continue;
@@ -1517,6 +1611,22 @@ impl Tally {
             )
         };
         self.check(pairing, Part::Keylog, &mismatch, "");
+        // The two sides export the same keying material, which `mask`
+        // hides from the other parts, as it differs from run to run.
+        let exported = |bytes: &[u8]| -> Vec<String> {
+            readable(bytes)
+                .lines()
+                .filter(|line| line.starts_with("    Keying material: "))
+                .map(str::to_string)
+                .collect()
+        };
+        let (client, server) = (exported(&ours.client_out), exported(&ours.server_out));
+        let mismatch = if client.is_empty() || server.is_empty() || client == server {
+            String::new()
+        } else {
+            format!("client {client:?}, server {server:?}\n")
+        };
+        self.check(pairing, Part::Exported, &mismatch, "");
         if case.shows_msg() {
             let side = |run: &Run| match role {
                 Role::Client => msg_text(&split_msg(&run.client_out).1),
@@ -3029,6 +3139,216 @@ fn a_mebibyte_each_way() {
     matrix("a_mebibyte_each_way", &cases);
 }
 
+/// Lines for the record settings to cut: short ones and one of 10,000
+/// bytes, then `CLOSE`.
+fn record_lines() -> Vec<u8> {
+    let mut data = Vec::new();
+    for n in 0..100 {
+        data.extend(format!("record line {n:03}, which -rev sends back reversed\n").bytes());
+    }
+    data.extend((0..10_000u32).map(|n| b"0123456789abcdef"[(n % 16) as usize]));
+    data.extend(b"\nCLOSE\n");
+    data
+}
+
+/// `-dcert` and `-dkey`: a second certificate beside `-cert`, which the
+/// client's signature algorithms choose between, in their order, whichever
+/// of the two comes first, in both versions; and `-dcert_chain`.
+#[test]
+fn second_certificate() {
+    let mut cases = Vec::new();
+    let ec = "ecdsa_secp256r1_sha256";
+    for version in ["-tls1_3", "-tls1_2"] {
+        for (first, second) in [(ec, "ed25519"), ("ed25519", ec)] {
+            for (name, sigalgs) in [
+                ("default", &[][..]),
+                (
+                    "ed25519-first",
+                    &["-sigalgs", "ed25519:ecdsa_secp256r1_sha256"],
+                ),
+                (
+                    "ecdsa-first",
+                    &["-sigalgs", "ecdsa_secp256r1_sha256:ed25519"],
+                ),
+            ] {
+                let mut server = identity(first);
+                server.extend(strings(&["-brief", version, "-dcert"]));
+                server.extend([
+                    fixture(&format!("self/{second}.pem")),
+                    "-dkey".into(),
+                    fixture(&format!("self/{second}.key")),
+                ]);
+                let mut client = strings(&["-brief"]);
+                client.extend(strings(sigalgs));
+                cases.push(Case::new(
+                    &format!("dcert/{first}-then-{second}-{name}{version}"),
+                    server,
+                    client,
+                    PING,
+                ));
+            }
+        }
+    }
+    // A chain for the second certificate, which the client verifies.
+    let mut server = identity("ed25519");
+    server.extend(strings(&["-brief", "-tls1_3", "-dcert"]));
+    server.extend([
+        fixture("chain/leaf.pem"),
+        "-dkey".into(),
+        fixture("chain/leaf.key"),
+        "-dcert_chain".into(),
+        fixture("chain/intermediate.pem"),
+    ]);
+    let mut client = strings(&["-brief", "-sigalgs", "mldsa44"]);
+    client.extend(strings(&["-verify_return_error", "-CAfile"]));
+    client.push(fixture("chain/root.pem"));
+    cases.push(Case::new("dcert/chain", server, client, PING));
+    matrix("second_certificate", &cases);
+}
+
+/// `-servername` with a second certificate, and `-servername_fatal`: a
+/// client that names another server is served the first certificate,
+/// after a warning `unrecognized_name` in TLS 1.2 (none in TLS 1.3), or
+/// refused with a fatal one; one that names the server, or none, is served
+/// as before.
+#[test]
+fn servername_mismatch() {
+    let mut cases = Vec::new();
+    for version in ["-tls1_3", "-tls1_2"] {
+        for fatal in [false, true] {
+            for (name, client_name) in [
+                ("other", &["-servername", "other.example"][..]),
+                ("same", &["-servername", "LOCALHOST"]),
+                ("none", &["-noservername"]),
+            ] {
+                let mut server = identity("ecdsa_secp256r1_sha256");
+                server.extend(strings(&["-brief", version, "-servername", "localhost"]));
+                server.extend([
+                    "-cert2".into(),
+                    fixture("self/ed25519.pem"),
+                    "-key2".into(),
+                    fixture("self/ed25519.key"),
+                ]);
+                if fatal {
+                    server.push("-servername_fatal".into());
+                }
+                let mut client = strings(&["-brief"]);
+                client.extend(strings(client_name));
+                let tag = if fatal { "fatal" } else { "warning" };
+                cases.push(Case::new(
+                    &format!("servername/{tag}-{name}{version}"),
+                    server,
+                    client,
+                    PING,
+                ));
+            }
+        }
+    }
+    matrix("servername_mismatch", &cases);
+}
+
+/// `-grease` (RFC 8701): the oracle's server and oxi-ssl's pass a greasing
+/// client's values over, and print them as the oracle does (masked, as
+/// each connection draws its own); and `-fallback_scsv` (RFC 7507), which
+/// a server of TLS 1.3 refuses from a client of TLS 1.2 alone with
+/// `inappropriate_fallback`, and a server of TLS 1.2 takes. 3.5.10 has no
+/// `-grease`, so only the fallback cases run against it.
+#[test]
+fn grease_and_fallback_scsv() {
+    let mut cases = Vec::new();
+    for (version, pin) in [
+        ("-tls1_3", ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]),
+        ("-tls1_2", ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]),
+    ] {
+        for output in [&["-brief"][..], &[]] {
+            let mut server = identity("ecdsa_secp256r1_sha256");
+            server.extend(strings(&[version]));
+            server.extend(strings(output));
+            let mut client = trusting("ecdsa_secp256r1_sha256");
+            client.extend(strings(&["-brief", "-grease"]));
+            client.extend(strings(&pin));
+            // The full output's cases share the server-output cases'
+            // differences.
+            let name = if output.is_empty() {
+                format!("server-output-grease{version}")
+            } else {
+                format!("grease{version}")
+            };
+            cases.push(Case::new(&name, server, client, PING));
+        }
+    }
+    // 3.5.10's client has no -grease.
+    matrix_since("grease_and_fallback_scsv", &cases, Some((4, 0)));
+    let mut cases = Vec::new();
+    for (name, server_version) in [("refused", None), ("taken", Some("-tls1_2"))] {
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&["-brief"]));
+        server.extend(server_version.map(String::from));
+        let mut client = trusting("ecdsa_secp256r1_sha256");
+        client.extend(strings(&["-brief", "-tls1_2", "-fallback_scsv"]));
+        cases.push(Case::new(
+            &format!("fallback-scsv/{name}"),
+            server,
+            client,
+            PING,
+        ));
+    }
+    matrix("grease_and_fallback_scsv", &cases);
+}
+
+/// `-maxfraglen` (RFC 6066 §4), `-max_send_frag`, `-record_padding` (TLS
+/// 1.3 alone pads), and the pipeline and buffer options, which change
+/// nothing since OpenSSL 4.0 dropped pipelining, on both sides of each
+/// version, with data cut into many records each way through `-rev`. The
+/// records' sizes are the TLS library's tests' to check; these check that
+/// each side takes what the other sends under each setting.
+#[test]
+fn record_settings() {
+    let mut cases = Vec::new();
+    for version in ["-tls1_3", "-tls1_2"] {
+        for (name, server_more, client_more) in [
+            ("maxfraglen-512", &[][..], &["-maxfraglen", "512"][..]),
+            ("maxfraglen-4096", &[], &["-maxfraglen", "4096"]),
+            (
+                "max_send_frag",
+                &["-max_send_frag", "512"],
+                &["-max_send_frag", "700"],
+            ),
+            (
+                "padding",
+                &["-record_padding", "512,100"],
+                &["-record_padding", "1000"],
+            ),
+            (
+                "pipelines",
+                &[
+                    "-split_send_frag",
+                    "1000",
+                    "-max_pipelines",
+                    "4",
+                    "-read_buf",
+                    "100000",
+                ],
+                &["-split_send_frag", "512", "-max_pipelines", "32"],
+            ),
+        ] {
+            let mut server = identity("ecdsa_secp256r1_sha256");
+            server.extend(strings(&["-brief", "-rev", version]));
+            server.extend(strings(server_more));
+            let mut client = trusting("ecdsa_secp256r1_sha256");
+            client.extend(strings(&["-brief", "-ign_eof"]));
+            client.extend(strings(client_more));
+            cases.push(Case::new(
+                &format!("record/{name}{version}"),
+                server,
+                client,
+                &record_lines(),
+            ));
+        }
+    }
+    matrix("record_settings", &cases);
+}
+
 #[test]
 fn full_output() {
     let mut cases = Vec::new();
@@ -3080,6 +3400,53 @@ fn full_output() {
         ));
     }
     matrix("full_output", &cases);
+}
+
+/// `-keymatexport` and `-keymatexportlen` on both sides of a full output:
+/// the RFC 5705 exporter in TLS 1.2, with no context as the oracle passes
+/// none, and RFC 9846's in TLS 1.3, each side's block compared with the
+/// oracle's and the two sides' keying material with each other; the
+/// default length; an output longer than TLS 1.3's HKDF gives and a label
+/// RFC 5705 reserves, for which neither prints the material; and an
+/// empty label.
+#[test]
+fn keying_material_export() {
+    let mut cases = Vec::new();
+    let both = |label: &str, len: Option<&str>| -> Vec<String> {
+        let mut args = strings(&["-keymatexport", label]);
+        if let Some(len) = len {
+            args.extend(strings(&["-keymatexportlen", len]));
+        }
+        args
+    };
+    for (version, pin) in [
+        ("-tls1_3", ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]),
+        ("-tls1_2", ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]),
+    ] {
+        let tag = version.trim_start_matches('-');
+        for (name, label, len) in [
+            ("label", "EXPERIMENTAL-oxi", Some("48")),
+            ("default-length", "EXPERIMENTAL-oxi", None),
+            ("too-long", "EXPERIMENTAL-oxi", Some("12241")),
+            ("reserved", "client finished", Some("16")),
+            ("empty-label", "", None),
+        ] {
+            let mut server = identity("ecdsa_secp256r1_sha256");
+            server.extend(strings(&[version, "-num_tickets", "0"]));
+            server.extend(strings(&pin));
+            server.extend(both(label, len));
+            let mut client = trusting("ecdsa_secp256r1_sha256");
+            client.extend(strings(&pin));
+            client.extend(both(label, len));
+            cases.push(Case::new(
+                &format!("keymatexport/{name}-{tag}"),
+                server,
+                client,
+                PING,
+            ));
+        }
+    }
+    matrix("keying_material_export", &cases);
 }
 
 // --- OCSP stapling --------------------------------------------------------

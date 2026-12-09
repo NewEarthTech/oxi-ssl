@@ -53,23 +53,10 @@ const AGREES: &[(&str, &str)] = &[
     ("req-addext-config-error", STACK_INLINE),
     ("req-addext-config-variable", STACK_INLINE),
     ("s_server-no-ticket", HANDSHAKE),
-    ("ec-der-inform-pem-file", STACK_BETWEEN),
-    ("ec-folder", STACK_BETWEEN),
-    ("ec-bad-inform", STACK_BETWEEN),
-    ("ec-trad-badpad", STACK_BETWEEN),
-    ("ec-trad-short", STACK_BETWEEN),
-    ("ec-trad-badiv", STACK_BETWEEN),
-    ("ec-trad-bogus", STACK_BETWEEN),
-    ("ec-trad-noproc", STACK_BETWEEN),
-    ("ec-trad-plain", STACK_BETWEEN),
-    ("ec-trad-wrong-pass", STACK_BETWEEN),
-    ("ec-trad-wrong-pass-ctr", STACK_BETWEEN),
-    ("ec-p8-md5des", STACK_BETWEEN),
 ];
 
 const STACK_FIRST: &str = "the oracle prints its error stack before its own line, which the corpus normalizers cannot take apart; with the stack dropped, as this test drops it, both print the same line";
 const STACK_INLINE: &str = "the oracle prints its error stack on the same line as its own message, which the corpus normalizers cannot take apart; with the stack cut off, as this test cuts it, both print the same line";
-const STACK_BETWEEN: &str = "the oracle prints its error stack between the line that says why the key did not load and its own `unable to load Key`, which the corpus normalizers cannot take apart; with the stack dropped, as this test drops it, both print the same lines, and the pkey-trad-* cases record the same refusals with the stack at the end";
 const HANDSHAKE: &str = "both servers start; the difference is in the tickets a handshake would carry, which a run with no client does not reach";
 
 /// How long a run goes on before it is stopped and counted as still

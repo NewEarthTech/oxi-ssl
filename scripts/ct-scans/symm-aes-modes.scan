@@ -8,7 +8,11 @@
 # roots at the cores and names their secret parameters. The AES round keys
 # sit behind the cipher's heap pointer, which the scan counts as secret
 # wherever it is read; CMAC's subkeys and running state, OCB's L table, the
-# shift registers, and the plaintext are named. The concrete Aead impls of
+# shift registers, and the plaintext are named, and so is the cipher (#0)
+# of the stream cores (CTR, CFB, OFB, CTS): the traditional PEM encryption
+# hands them a cipher keyed from a passphrase (pkcs8.scan), and each mode
+# passes its position, counter or IV to its core by value, so a caller's
+# scan holds them public apart from the cipher. The concrete Aead impls of
 # CCM, OCB, and GCM-SIV and every key-taking constructor are rooted too, so
 # the plumbing between them and the cores is scanned. Nonces, IVs, tweaks,
 # lengths, and the direction flags are public.
@@ -38,16 +42,16 @@ root 3cbc18cbc_decrypt_blocks:cipher.0,chain,blocks.0
 root 3cbc18cbc_encrypt_update:#3
 root 3cbc18cbc_decrypt_update:cipher.0,held
 root 3cbc18pkcs7_unpadded_len:plaintext.0
-root 3ctr9ctr_apply:keystream,data.0
-root 3cfb14cfb128_encrypt:register,data.0
-root 3cfb14cfb128_decrypt:register,data.0
-root 3cfb12cfb8_encrypt:register,data.0
-root 3cfb12cfb8_decrypt:register,data.0
-root 3cfb12cfb1_encrypt:register,data.0
-root 3cfb12cfb1_decrypt:register,data.0
-root 3ofb9ofb_apply:keystream,data.0
-root 3cts11cts_encrypt:buffer.0
-root 3cts11cts_decrypt:buffer.0
+root 3ctr9ctr_apply:cipher.0,keystream,data.0
+root 3cfb14cfb128_encrypt:cipher.0,register,data.0
+root 3cfb14cfb128_decrypt:cipher.0,register,data.0
+root 3cfb12cfb8_encrypt:cipher.0,register,data.0
+root 3cfb12cfb8_decrypt:cipher.0,register,data.0
+root 3cfb12cfb1_encrypt:cipher.0,register,data.0
+root 3cfb12cfb1_decrypt:cipher.0,register,data.0
+root 3ofb9ofb_apply:cipher.0,keystream,data.0
+root 3cts11cts_encrypt:cipher.0,iv,buffer.0
+root 3cts11cts_decrypt:cipher.0,iv,buffer.0
 root 2kw15wrap_semiblocks:s.0
 root 2kw9kw_unwrap:work.0
 root 2kw8kwp_wrap:s.0

@@ -557,6 +557,9 @@ impl ExporterSecret {
     ///
     /// [`Error::InvalidLabel`] for an empty label or one over 249 bytes,
     /// and [`Error::OutputTooLong`] for an output over 255 hash lengths.
+    ///
+    /// It is not inlined, so `scripts/ct-check.sh` scans it as a root.
+    #[inline(never)]
     pub fn export(&self, label: &[u8], context: &[u8], out: &mut [u8]) -> Result<(), Error> {
         let secret = self.0.derive_empty(label)?;
         let context = TranscriptHash::of(self.0.suite.suite_hash(), context);

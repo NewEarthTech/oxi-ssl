@@ -215,3 +215,129 @@ fn a_named_set_must_be_well_formed() {
         "no certificate at all"
     );
 }
+
+/// The first record a server sends a client of `versions` that names
+/// `name`, under the unknown-name policy `policy`, and whether the
+/// handshake then completes.
+fn first_record(
+    versions: &[crate::ProtocolVersion],
+    name: Option<&str>,
+    policy: crate::UnknownName,
+) -> ((u8, Vec<u8>), Result<(), Error>) {
+    // ECDSA keys on both sides of the name, so TLS 1.2 runs either way.
+    let (mut certificates, [_, _, default_ec]) = keys();
+    let (more, [_, _, named_ec]) = keys();
+    certificates.extend(more);
+    let mut client = ClientConfig::builder(Arc::new(TrustAny(certificates)))
+        .protocol_versions(versions)
+        .tls12_cipher_suites(&[crate::Tls12CipherSuite::EcdheEcdsaAes128GcmSha256]);
+    if let Some(name) = name {
+        client = client.server_name(name);
+    }
+    let server = ServerConfig::builder(alloc::vec![default_ec])
+        .certificates_for_name("alpha.example", alloc::vec![named_ec])
+        .unknown_name(policy);
+    let pair = super::Pair {
+        client: Arc::new(client.build().expect("client config")),
+        server: Arc::new(server.build().expect("server config")),
+        client_log: Arc::default(),
+        server_log: Arc::default(),
+    };
+    let (mut client, mut server, _) = connect(pair, 910);
+    let received = server.receive(&client.take_output(), NOW);
+    let answer = server.take_output();
+    let first = super::refusals::records(&answer)
+        .into_iter()
+        .next()
+        .expect("a record");
+    let ended = received.and_then(|()| {
+        client.receive(&answer, NOW)?;
+        pump(&mut client, &mut server)?;
+        if client.is_connected() {
+            Ok(())
+        } else {
+            Err(Error::HandshakeIncomplete)
+        }
+    });
+    (first, ended)
+}
+
+#[test]
+fn an_unknown_name_is_served_warned_of_in_tls12_or_refused_as_set() {
+    use crate::ProtocolVersion::{Tls12, Tls13};
+    use crate::UnknownName::{Refuse, Serve, Warn};
+    let warning = (21u8, alloc::vec![1, 112]);
+    let fatal = (21u8, alloc::vec![2, 112]);
+    // TLS 1.2 warns before its ServerHello and goes on.
+    let (first, ended) = first_record(&[Tls12], Some("beta.example"), Warn);
+    assert_eq!((first, ended), (warning, Ok(())));
+    // TLS 1.3 has no warnings.
+    let (first, ended) = first_record(&[Tls13], Some("beta.example"), Warn);
+    assert_eq!((first.0, ended), (22, Ok(())));
+    for versions in [&[Tls12][..], &[Tls13]] {
+        let (first, ended) = first_record(versions, Some("beta.example"), Refuse);
+        assert_eq!(
+            (first, ended),
+            (fatal.clone(), Err(Error::UnrecognizedName))
+        );
+        // No name, or a name the server knows, is never warned of.
+        for policy in [Warn, Refuse] {
+            for name in [None, Some("ALPHA.example")] {
+                let (first, ended) = first_record(versions, name, policy);
+                assert_eq!((first.0, ended), (22, Ok(())), "{name:?} {policy:?}");
+            }
+        }
+        let (first, ended) = first_record(versions, Some("beta.example"), Serve);
+        assert_eq!((first.0, ended), (22, Ok(())));
+    }
+}
+
+/// Two certificates, an ECDSA one and an Ed25519 one, in `order`; the
+/// client's schemes in `client`; returns the scheme the server signed with.
+fn signed_with(
+    versions: &[crate::ProtocolVersion],
+    ed25519_first: bool,
+    client: &[SignatureScheme],
+) -> SignatureScheme {
+    let make = |key: oxi_ssl_pkcs::PrivateKey, serial| {
+        let certificate = self_signed(&key, serial);
+        (
+            certificate.clone(),
+            CertifiedKey::new(alloc::vec![certificate], key).expect("pair"),
+        )
+    };
+    let (ec_cert, ec) = make(p256_key(84), 84);
+    let (ed_cert, ed) = make(super::ed25519_key(85), 85);
+    let set = if ed25519_first {
+        alloc::vec![ed, ec]
+    } else {
+        alloc::vec![ec, ed]
+    };
+    let client = ClientConfig::builder(Arc::new(TrustAny(alloc::vec![ec_cert, ed_cert])))
+        .protocol_versions(versions)
+        .signature_schemes(client)
+        .build()
+        .expect("client config");
+    let pair = super::Pair {
+        client: Arc::new(client),
+        server: Arc::new(ServerConfig::builder(set).build().expect("server config")),
+        client_log: Arc::default(),
+        server_log: Arc::default(),
+    };
+    let (mut client, mut server, _) = connect(pair, 920);
+    pump(&mut client, &mut server).expect("handshake");
+    server.signature_scheme().expect("signed")
+}
+
+#[test]
+fn the_client_s_scheme_order_picks_among_a_server_s_certificates() {
+    use crate::ProtocolVersion::{Tls12, Tls13};
+    use SignatureScheme::{EcdsaSecp256r1Sha256 as Ec, Ed25519 as Ed};
+    for versions in [&[Tls13][..], &[Tls12]] {
+        for ed25519_first in [false, true] {
+            assert_eq!(signed_with(versions, ed25519_first, &[Ed, Ec]), Ed);
+            assert_eq!(signed_with(versions, ed25519_first, &[Ec, Ed]), Ec);
+            assert_eq!(signed_with(versions, ed25519_first, &[Ed]), Ed);
+        }
+    }
+}

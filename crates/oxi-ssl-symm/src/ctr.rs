@@ -55,34 +55,36 @@ impl<C: BlockCipher> Ctr<C> {
             keystream,
             available,
         } = self;
-        ctr_apply(cipher, counter, keystream, available, data);
+        (*counter, *available) = ctr_apply(cipher, *counter, keystream, *available, data);
     }
 }
 
 /// XOR the keystream into `data` from the state of a [`Ctr`]: the next
 /// `counter`, and the last `available` bytes of `keystream` not used yet.
-/// Out of line and non-generic, so it is in the library's code whatever
-/// cipher a caller picks.
+/// Returns the new counter and count. Out of line and non-generic, so it is
+/// in the library's code whatever cipher a caller picks; the counter and
+/// the count go by value, so the constant-time scan of a caller holds them
+/// public apart from the cipher beside them.
 #[inline(never)]
 fn ctr_apply(
     cipher: &dyn BlockCipher,
-    counter: &mut u128,
+    mut counter: u128,
     keystream: &mut [[u8; BLOCK_SIZE]; BATCH],
-    available: &mut usize,
+    mut available: usize,
     data: &mut [u8],
-) {
+) -> (u128, usize) {
     let mut done = 0;
     loop {
-        let used = (*available).min(data.len() - done);
-        let start = BATCH * BLOCK_SIZE - *available;
+        let used = available.min(data.len() - done);
+        let start = BATCH * BLOCK_SIZE - available;
         let stream = &keystream.as_flattened()[start..start + used];
         for (byte, key) in data[done..done + used].iter_mut().zip(stream) {
             *byte ^= key;
         }
-        *available -= used;
+        available -= used;
         done += used;
         if done == data.len() {
-            return;
+            return (counter, available);
         }
         // Generate only the blocks this call needs, at the end of the
         // buffer, so `available` counts back from the end.
@@ -90,10 +92,10 @@ fn ctr_apply(
         let blocks = &mut keystream[BATCH - count..];
         for block in blocks.iter_mut() {
             *block = counter.to_be_bytes();
-            *counter = counter.wrapping_add(1);
+            counter = counter.wrapping_add(1);
         }
         cipher.encrypt_blocks(blocks);
-        *available = count * BLOCK_SIZE;
+        available = count * BLOCK_SIZE;
     }
 }
 

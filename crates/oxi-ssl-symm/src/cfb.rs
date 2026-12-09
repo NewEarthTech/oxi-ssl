@@ -80,7 +80,7 @@ impl<const N: usize, C: BlockCipher<N>> Cfb<C, N> {
             used,
         } = self;
         let at = *used;
-        *used = wiping_stack::<STACK_WORDS, _>(|| C::cfb_encrypt(cipher, register, at, data));
+        *used = wiping_stack::<STACK_WORDS, _>(move || C::cfb_encrypt(cipher, register, at, data));
     }
 
     /// Decrypt the next `data.len()` bytes of the stream in place.
@@ -91,7 +91,7 @@ impl<const N: usize, C: BlockCipher<N>> Cfb<C, N> {
             used,
         } = self;
         let at = *used;
-        *used = wiping_stack::<STACK_WORDS, _>(|| C::cfb_decrypt(cipher, register, at, data));
+        *used = wiping_stack::<STACK_WORDS, _>(move || C::cfb_decrypt(cipher, register, at, data));
     }
 }
 

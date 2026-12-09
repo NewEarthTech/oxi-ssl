@@ -147,9 +147,11 @@ pub fn derive(
         .map_err(|_| Error::MemoryLimit)?;
     b.resize(128 * params.r as usize * p, 0);
     let mut work = zeroed(2 * words)?;
-    wiping_stack::<KDF_STACK_WORDS, _>(|| {
-        stretch(password, salt, &mut b, &mut work, &mut v, params.n, out)
-    })
+    // The closure takes the slices and N by value, so the constant-time scan
+    // of a caller (scripts/ct-scans/pkcs8.scan) reads their lengths as the
+    // public values they are.
+    let (b, work, v, n) = (&mut **b, &mut **work, &mut **v, params.n);
+    wiping_stack::<KDF_STACK_WORDS, _>(move || stretch(password, salt, b, work, v, n, out))
 }
 
 /// The body of [`derive()`] on buffers allocated and checked: B from
