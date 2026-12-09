@@ -321,17 +321,21 @@ fn m(a: u64, b: u64) -> u128 {
 }
 
 /// Carries 128-bit limb sums below 2^115 into limbs below 2^52. Every
-/// carry is below 2^64, so it moves as a 64-bit value; only 19 times the
-/// carry out of the top limb, below 2^69, needs 128 bits, and adding it to
-/// the low limb carries less than 2^19 into the next.
+/// carry is below 2^64, so it moves as a 64-bit value, put together from
+/// the two 64-bit halves of its sum: written as `(sum >> 51) as u64`, the
+/// carry stays 128 bits wide in the code LLVM emits wherever inlining lets
+/// it prove the sum small, which made the X25519 ladder 5% slower. Only 19
+/// times the carry out of the top limb, below 2^69, needs 128 bits, and
+/// adding it to the low limb carries less than 2^19 into the next.
 #[inline(always)]
 fn carry_wide(c: [u128; 5]) -> [u64; 5] {
     let mut out = [0u64; 5];
     let mut carry = 0u64;
     for (limb, column) in out.iter_mut().zip(c) {
-        let sum = column + u128::from(carry);
-        *limb = sum as u64 & MASK;
-        carry = (sum >> 51) as u64;
+        let (low, overflow) = (column as u64).overflowing_add(carry);
+        let high = (column >> 64) as u64 + u64::from(overflow);
+        *limb = low & MASK;
+        carry = (low >> 51) | (high << 13);
     }
     let low = u128::from(out[0]) + u128::from(carry) * 19;
     out[0] = low as u64 & MASK;
