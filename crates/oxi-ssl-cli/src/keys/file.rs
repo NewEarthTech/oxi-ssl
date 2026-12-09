@@ -843,7 +843,7 @@ mod tests {
     use std::io::{ErrorKind, Read};
 
     use super::flood::{FLOOD, Zeros};
-    use super::{read_capped, read_mapped, read_secret, read_secret_capped};
+    use super::{read_capped, read_secret, read_secret_capped};
     use crate::stream::MAX_INPUT;
 
     /// Input of exactly the bound reads whole; one byte more is refused as
@@ -921,6 +921,7 @@ mod tests {
     #[test]
     fn only_a_regular_file_is_read_whole() {
         use super::flood;
+        use super::read_mapped;
 
         let long = flood::oversized("mapped", b"x");
         let read = read_mapped(std::fs::File::open(&*long).expect("opens")).map(|b| b.len() as u64);
