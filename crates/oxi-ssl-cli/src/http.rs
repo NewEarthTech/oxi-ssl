@@ -8,8 +8,11 @@
 //! BER element of at most [`MAX_REQUEST`] bytes, headers are read one line
 //! at a time and dropped, and the whole request must arrive before a
 //! deadline. The client reads lines of at most [`MAX_RESPONSE_LINE`] bytes
-//! and a response of at most [`MAX_RESPONSE`]. Nothing a peer sends makes
-//! memory grow past those bounds.
+//! and a response of at most [`MAX_RESPONSE`]. `verify -crl_download`'s
+//! GET ([`fetch`]) reads a status line and at most [`MAX_ANSWER_HEADERS`]
+//! header lines of at most [`MAX_ANSWER_LINE`] bytes each, and a CRL of
+//! at most the size it is given. Nothing a peer sends makes memory grow
+//! past those bounds.
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -124,6 +127,60 @@ pub fn split_host(authority: &str, default: u16) -> Option<(String, u16)> {
         Some(_) => return None,
     };
     Some((host.to_string(), port))
+}
+
+/// Where requests go through a proxy, as both oracles take it: the proxy
+/// given (`ocsp -proxy`), else `http_proxy`, else `HTTP_PROXY`; and the
+/// hosts that go direct, given (`ocsp -no_proxy`), else `no_proxy`, else
+/// `NO_PROXY`. An empty variable counts as unset.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Proxy {
+    proxy: Option<String>,
+    no_proxy: Option<String>,
+}
+
+impl Proxy {
+    /// The settings `proxy` and `no_proxy` give, the environment's where
+    /// they give none.
+    pub fn new(proxy: Option<&[u8]>, no_proxy: Option<&[u8]>) -> Self {
+        let given = |value: &[u8]| String::from_utf8_lossy(value).into_owned();
+        let from_env = |names: [&str; 2]| {
+            names
+                .iter()
+                .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        };
+        Self {
+            proxy: proxy
+                .map(given)
+                .or_else(|| from_env(["http_proxy", "HTTP_PROXY"])),
+            no_proxy: no_proxy
+                .map(given)
+                .or_else(|| from_env(["no_proxy", "NO_PROXY"])),
+        }
+    }
+
+    /// The proxy's host and port for a request to `host` (an IPv6
+    /// address without brackets): none without a proxy, or when the
+    /// direct list names `host` exactly, case and all, among names parted
+    /// by commas, spaces or tabs. The proxy's scheme, user information
+    /// and path are dropped, and its port is 80 unless given, 443 for
+    /// `https://`; both oracles speak plain HTTP to it either way.
+    pub fn for_host(&self, host: &str) -> Option<(String, u16)> {
+        let proxy = self.proxy.as_deref()?;
+        if self.no_proxy.as_deref().is_some_and(|list| {
+            list.split([',', ' ', '\t'])
+                .any(|entry| !entry.is_empty() && entry == host)
+        }) {
+            return None;
+        }
+        let (tls, rest) = match proxy.split_once("://") {
+            Some((scheme, rest)) => (scheme == "https", rest),
+            None => (false, proxy),
+        };
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let authority = authority.rsplit('@').next().unwrap_or_default();
+        split_host(authority, if tls { 443 } else { 80 })
+    }
 }
 
 /// Why a request got no response.
@@ -590,6 +647,13 @@ pub fn read_response(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
 /// The most DER `verify -crl_download` takes in a CRL, as
 /// X509_CRL_load_http(3) gives it for both oracles: 32 MiB.
 pub const MAX_CRL: usize = 32 << 20;
+/// The longest status or header line of an answer to [`fetch`]'s GET,
+/// its line end included, as both oracles: they refuse one of 1,024
+/// bytes. The OCSP client reads lines of up to [`MAX_RESPONSE_LINE`].
+pub const MAX_ANSWER_LINE: usize = 1023;
+/// The most header lines an answer to [`fetch`]'s GET may have, as both
+/// oracles: they refuse the 255th. The OCSP client counts none.
+pub const MAX_ANSWER_HEADERS: usize = 254;
 /// How many redirections a CRL download follows, as both oracles: the
 /// fiftieth fails it.
 pub const MAX_REDIRECTS: usize = 49;
@@ -603,21 +667,31 @@ pub const CRL_TIME: Duration = Duration::from_secs(30);
 /// header of the host alone; a `200` answer whose `Content-Type`, if any,
 /// is not `text/...` and whose `Content-Length`, if any, matches the one
 /// DER element that follows, of at most `max` bytes; a `301` or `302`
-/// followed to the `http://` URL its `Location` names, at most
-/// [`MAX_REDIRECTS`] times. Everything ends by `deadline`.
+/// followed to the URL its first `Location` that is not empty names, read
+/// as `-url` is, or to the path it names on the same host and port when it
+/// starts with `/`, at most [`MAX_REDIRECTS`] times. A request whose host
+/// `proxy` sends through a proxy goes there, naming the URL in full, as
+/// 4.1.1 sends it. Everything ends by `deadline`.
 ///
 /// # Errors
 ///
 /// [`ClientError`] when no connection opens, an exchange fails or runs
 /// past `deadline`, or an answer breaks those rules.
-pub fn fetch(url: &Url, max: usize, deadline: Instant) -> Result<Vec<u8>, ClientError> {
+pub fn fetch(
+    url: &Url,
+    max: usize,
+    deadline: Instant,
+    proxy: &Proxy,
+) -> Result<Vec<u8>, ClientError> {
     let mut url = url.clone();
     for _ in 0..=MAX_REDIRECTS {
         if url.tls {
             return Err(ClientError::Malformed("scheme"));
         }
-        let head = get_head(&url)?;
-        let mut stream = connect(&url.host, url.port, Some(deadline))?;
+        let route = proxy.for_host(&url.host);
+        let head = get_head(&url, route.is_some())?;
+        let (host, port) = route.unwrap_or_else(|| (url.host.clone(), url.port));
+        let mut stream = connect(&host, port, Some(deadline))?;
         let mut timed = Timed {
             stream: &mut stream,
             deadline: Some(deadline),
@@ -625,25 +699,33 @@ pub fn fetch(url: &Url, max: usize, deadline: Instant) -> Result<Vec<u8>, Client
         timed.write_all(&head)?;
         match read_answer(&mut timed, max)? {
             Answer::Body(der) => return Ok(der),
-            Answer::Moved(location) => {
-                url = Url::parse(&location).ok_or(ClientError::Malformed("location"))?;
-                if !location.starts_with(b"http://") && !location.starts_with(b"https://") {
-                    return Err(ClientError::Malformed("location"));
-                }
-            }
+            Answer::Moved(location) => url = moved(url, location)?,
         }
     }
     Err(ClientError::Malformed("redirections"))
 }
 
-/// The head of [`fetch`]'s GET for `url`: `GET PATH HTTP/1.0` and a
-/// `Host` header of the host alone.
+/// Where a redirection from `url` to `location` leads, as both oracles
+/// follow it: a path that starts with `/`, taken as it is, on the same
+/// host and port, or else a URL read as [`Url::parse`] reads `-url`, so
+/// `host:port/path` without a scheme is an `http` one.
+fn moved(url: Url, location: Vec<u8>) -> Result<Url, ClientError> {
+    if location.starts_with(b"/") {
+        let path = String::from_utf8(location).map_err(|_| ClientError::Malformed("location"))?;
+        return Ok(Url { path, ..url });
+    }
+    Url::parse(&location).ok_or(ClientError::Malformed("location"))
+}
+
+/// The head of [`fetch`]'s GET for `url`: `GET PATH HTTP/1.0`, or
+/// through a proxy `GET http://HOST:PORT/PATH HTTP/1.0`, and a `Host`
+/// header of the host alone.
 ///
 /// # Errors
 ///
 /// [`ClientError::Malformed`] when the path or host holds a CR, LF or NUL.
-pub fn get_head(url: &Url) -> Result<Vec<u8>, ClientError> {
-    let mut head = Head::request("GET", &url.host, url.port, &url.path, false)?;
+pub fn get_head(url: &Url, proxied: bool) -> Result<Vec<u8>, ClientError> {
+    let mut head = Head::request("GET", &url.host, url.port, &url.path, proxied)?;
     head.header(b"Host", url.host_header().as_bytes())?;
     Ok(head.end())
 }
@@ -658,7 +740,9 @@ pub enum Answer {
 }
 
 /// Reads one answer to a GET under [`fetch`]'s rules: the DER of a `200`,
-/// or the `Location` of a `301` or `302`.
+/// or the first `Location` of a `301` or `302` that is not empty, after a status line and at most
+/// [`MAX_ANSWER_HEADERS`] header lines of at most [`MAX_ANSWER_LINE`]
+/// bytes each.
 ///
 /// # Errors
 ///
@@ -666,7 +750,7 @@ pub enum Answer {
 /// [`ClientError::Io`] for a failed or timed-out read.
 pub fn read_answer(stream: &mut impl Read, max: usize) -> Result<Answer, ClientError> {
     let mut lines = Lines::new(stream);
-    let Line::Text(status) = lines.line(MAX_RESPONSE_LINE)? else {
+    let Line::Text(status) = lines.line(MAX_ANSWER_LINE)? else {
         return Err(ClientError::Malformed("status line"));
     };
     // Both oracles read the status line up to a CR or NUL in it.
@@ -682,9 +766,12 @@ pub fn read_answer(stream: &mut impl Read, max: usize) -> Result<Answer, ClientE
     }
     let mut length: Option<usize> = None;
     let mut location = None;
-    loop {
-        let line = match lines.line(MAX_RESPONSE_LINE)? {
+    for count in 0.. {
+        let line = match lines.line(MAX_ANSWER_LINE)? {
             Line::Text(line) if line.is_empty() => break,
+            Line::Text(_) if count == MAX_ANSWER_HEADERS => {
+                return Err(ClientError::Malformed("header lines"));
+            }
             Line::Text(line) => line,
             Line::TooLong(_) | Line::End(_) => return Err(ClientError::Malformed("header line")),
         };
@@ -705,13 +792,13 @@ pub fn read_answer(stream: &mut impl Read, max: usize) -> Result<Answer, ClientE
                 return Err(ClientError::Malformed("content length"));
             }
             length = given;
-        } else if name.eq_ignore_ascii_case(b"location") {
+        } else if name.eq_ignore_ascii_case(b"location") && location.is_none() && !value.is_empty()
+        {
             location = Some(value.to_vec());
         }
     }
     if code != b"200" {
         return location
-            .filter(|location: &Vec<u8>| !location.is_empty())
             .map(Answer::Moved)
             .ok_or(ClientError::Malformed("location"));
     }
@@ -978,7 +1065,7 @@ mod tests {
     fn no_request_carries_a_cr_lf_or_nul() {
         let url = Url::parse(b"http://a:8/p").expect("parses");
         assert_eq!(
-            super::get_head(&url).as_deref(),
+            super::get_head(&url, false).as_deref(),
             Ok(&b"GET /p HTTP/1.0\r\nHost: a\r\n\r\n"[..])
         );
         for text in [
@@ -990,7 +1077,7 @@ mod tests {
         ] {
             let url = Url::parse(text).expect("parses");
             assert_eq!(
-                super::get_head(&url),
+                super::get_head(&url, true),
                 Err(ClientError::Malformed("request")),
                 "{text:?}"
             );
@@ -1048,6 +1135,15 @@ mod tests {
             moved(b"Location: http://a/b\0\r\nLocation: http://a/c\r\n"),
             to(b"http://a/c")
         );
+        // The first that is not empty, as both oracles follow it.
+        assert_eq!(
+            moved(b"Location: http://a/b\r\nLocation: http://a/c\r\n"),
+            to(b"http://a/b")
+        );
+        assert_eq!(
+            moved(b"Location: \t\r\nLocation: http://a/c\r\n"),
+            to(b"http://a/c")
+        );
         let body = |headers: &[u8]| {
             let answer = [b"HTTP/1.0 200 O\0K\r\n", headers, b"\r\n", ELEMENT].concat();
             super::read_answer(&mut answer.as_slice(), 100)
@@ -1056,6 +1152,84 @@ mod tests {
         assert_eq!(body(b"Content-Length: 5\r6\r\n"), der);
         assert_eq!(body(b"Content-Length: 6\0junk\r\n"), der);
         assert!(body(b"Content-Length: 5junk\r\n").is_err());
+    }
+
+    /// Both oracles take an answer's status and header lines of 1,023
+    /// bytes, their line ends included, and 254 header lines; they refuse
+    /// a line of 1,024 and the 255th header line.
+    #[test]
+    fn answer_lines_stop_at_the_oracles_limits() {
+        let answer = |status: usize, header: usize, count: usize| {
+            let status = [
+                b"HTTP/1.0 200 ".as_slice(),
+                &vec![b'O'; status - 15],
+                b"\r\n",
+            ]
+            .concat();
+            let header = [b"X: ".as_slice(), &vec![b'a'; header - 5], b"\r\n"].concat();
+            let bytes = [
+                status,
+                header.repeat(count),
+                b"\r\n".to_vec(),
+                ELEMENT.to_vec(),
+            ]
+            .concat();
+            super::read_answer(&mut bytes.as_slice(), 100).is_ok()
+        };
+        assert!(answer(1023, 1023, 1));
+        assert!(!answer(1024, 1023, 1));
+        assert!(!answer(1023, 1024, 1));
+        assert!(answer(20, 20, 254));
+        assert!(!answer(20, 20, 255));
+    }
+
+    /// Both oracles follow a path that starts with `/` on the same host
+    /// and port, `//` included, and take it as it is; anything else they
+    /// read as `-url`, a scheme-less `host:port/path` as `http`.
+    #[test]
+    fn a_redirection_to_a_path_stays_on_the_host() {
+        let from = Url::parse(b"http://a:8/x").expect("parses");
+        let to = |location: &[u8]| {
+            super::moved(from.clone(), location.to_vec())
+                .ok()
+                .map(|url| (url.tls, url.host, url.port, url.path))
+        };
+        let it = |tls, host: &str, port, path: &str| {
+            Some((tls, host.to_string(), port, path.to_string()))
+        };
+        assert_eq!(to(b"/r?q#f"), it(false, "a", 8, "/r?q#f"));
+        assert_eq!(to(b"//b:9/r"), it(false, "a", 8, "//b:9/r"));
+        assert_eq!(to(b"http://b:9/r"), it(false, "b", 9, "/r"));
+        assert_eq!(to(b"https://b/r"), it(true, "b", 443, "/r"));
+        assert_eq!(to(b"b:9/r"), it(false, "b", 9, "/r"));
+        assert_eq!(to(b"r"), it(false, "r", 80, "/"));
+        for refused in [&b"HTTP://b/r"[..], b"ftp://b/r", b"b:x/r"] {
+            assert_eq!(to(refused), None, "{refused:?}");
+        }
+    }
+
+    /// Both oracles take `http_proxy` before `HTTP_PROXY` and go direct
+    /// to a host `no_proxy` names exactly, case and all.
+    #[test]
+    fn a_proxy_serves_every_host_the_direct_list_leaves_out() {
+        let proxy = |proxy: &str, no_proxy: Option<&str>, host: &str| {
+            super::Proxy::new(Some(proxy.as_bytes()), no_proxy.map(str::as_bytes)).for_host(host)
+        };
+        let at = |host: &str, port| Some((host.to_string(), port));
+        assert_eq!(proxy("http://u:p@p:8/x", None, "a"), at("p", 8));
+        assert_eq!(proxy("p", None, "a"), at("p", 80));
+        assert_eq!(proxy("https://p", None, "a"), at("p", 443));
+        assert_eq!(proxy("p", Some("b, a"), "a"), None);
+        assert_eq!(proxy("p", Some("b\ta"), "a"), None);
+        assert_eq!(proxy("p", Some("::1"), "::1"), None);
+        for missed in ["A", ".a", "a:80", "*", "b"] {
+            assert_eq!(proxy("p", Some(missed), "a"), at("p", 80), "{missed}");
+        }
+        let url = Url::parse(b"http://a/p").expect("parses");
+        assert_eq!(
+            super::get_head(&url, true).as_deref(),
+            Ok(&b"GET http://a:80/p HTTP/1.0\r\nHost: a\r\n\r\n"[..])
+        );
     }
 
     fn received(bytes: &[u8]) -> Received {

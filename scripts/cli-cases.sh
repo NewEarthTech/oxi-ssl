@@ -1131,9 +1131,17 @@ PEM
     "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nauthorityKeyIdentifier=keyid\n$SAN" $NB $NA
   issue strict-empty-san leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
     "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n$IDS\nsubjectAltName=DER:3000" $NB $NA
+  issue strict-empty-san-trailing leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n$IDS\nsubjectAltName=DER:30000500" $NB $NA
   issue strict-ca-no-ku leaf '/C=US/O=oxi-ssl/CN=leaf' int int "basicConstraints=critical,CA:TRUE\n$IDS\n$SAN" $NB $NA
   issue strict-akid-serial leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
     "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=DER:3003820102\n$SAN" $NB $NA
+  # A serial number, or an issuer (CN=zzz), alone that int does not have:
+  # both oracles find no issuer (20), with or without -x509_strict.
+  issue strict-akid-serial-other leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=DER:3003820103\n$SAN" $NB $NA
+  issue strict-akid-issuer-other leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=DER:3014a112a410300e310c300a06035504030c037a7a7a\n$SAN" $NB $NA
   # Every check at once but the CA marks, in the order 4.1.1 reports them.
   issue strict-many leaf / int int \
     "basicConstraints=critical,CA:TRUE,pathlen:0\nauthorityKeyIdentifier=DER:3000\nsubjectAltName=DER:3000" $NB $NA

@@ -400,7 +400,9 @@ pub fn object_name(oid: &ObjectIdentifier) -> Option<(&'static str, &'static str
 /// up for `-subj`, configuration files and `ASN1:OID:`: a short name
 /// first, then a long name, matched with case significant, so `CN` and
 /// `commonName` name 2.5.4.3 and `cn` names nothing. No name in 4.1.1's
-/// table is one object's short name and another's long name.
+/// table is one object's short name and another's long name. Last come
+/// the other names 4.1.1 lists for an object that prints under its own,
+/// as `identified-organization` for 1.3 (`ORG`).
 ///
 /// ```
 /// use oxi_ssl_x509::name::{attribute, object_by_name};
@@ -408,13 +410,24 @@ pub fn object_name(oid: &ObjectIdentifier) -> Option<(&'static str, &'static str
 /// assert_eq!(object_by_name("CN"), Some(attribute::COMMON_NAME));
 /// assert_eq!(object_by_name("commonName"), Some(attribute::COMMON_NAME));
 /// assert_eq!(object_by_name("cn"), None);
+/// assert_eq!(object_by_name("identified-organization"), object_by_name("ORG"));
+/// assert_eq!(
+///     object_by_name("dstu4145be").map(|oid| oid.to_string()).as_deref(),
+///     Some("1.2.804.2.1.1.1.1.3.1.1.1.1")
+/// );
 /// ```
 pub fn object_by_name(name: &str) -> Option<ObjectIdentifier> {
     let contents = objects::OBJECTS
         .iter()
         .find(|(_, short, _)| *short == name)
         .or_else(|| objects::OBJECTS.iter().find(|(_, _, long)| *long == name))
-        .map(|&(contents, _, _)| contents)?;
+        .map(|&(contents, _, _)| contents)
+        .or_else(|| {
+            objects::ALIASES
+                .iter()
+                .find(|(alias, _)| *alias == name)
+                .map(|&(_, contents)| contents)
+        })?;
     <ObjectIdentifier as oxi_ssl_asn1::Primitive>::decode(contents).ok()
 }
 

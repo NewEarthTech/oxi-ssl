@@ -27357,6 +27357,14 @@
       "digest": "2558cb2a728c4ebd5a955b25dd0d2f14becdcf12d027685adb4be73faa19ba3b",
       "wild": []
     },
+    "verify-akid-issuer-other": {
+      "digest": "d25dc1e04a81018ca90aad78988b2067473cb54fe8ef53dcaf94a857a2252902",
+      "wild": []
+    },
+    "verify-akid-serial-other": {
+      "digest": "577ae2e0d1d3c9389c75063c5099b674130391e5718147222d789570522aa0d2",
+      "wild": []
+    },
     "verify-all-expired": {
       "digest": "a0d9a19e9aab61689260a2fdf4a28b3a5012174d19debdc1099f68e7098a9111",
       "wild": []
@@ -28209,6 +28217,14 @@
       "digest": "d21ad1a275577c27a21bbe3cac45badcc2011849457db074b43e103823e8d529",
       "wild": []
     },
+    "verify-policy-by-alias": {
+      "digest": "275266b2a072c985854005c7e9cd436647f21618ed77b44945e6fbdd3785b24b",
+      "wild": []
+    },
+    "verify-policy-by-alias-print": {
+      "digest": "7ec5a4c1b098291e4d4610d69f14fe3abd8ea0cd10c7839af37e7df99ef64c8b",
+      "wild": []
+    },
     "verify-policy-by-attribute-name": {
       "digest": "e4bbb5d113e61d1bf0b65fb98f519bf5e3b08f1150929b79436ce7ff57f3117d",
       "wild": []
@@ -28223,6 +28239,14 @@
     },
     "verify-policy-by-name-print": {
       "digest": "bba9ad80c195841adc8392b38cbc7bc4a7021ba801e959e18d23cde10b24967f",
+      "wild": []
+    },
+    "verify-policy-dstu4145be": {
+      "digest": "6ae21456991c3ba6e342747ac1e46d586f8ae51bb0f2784761c5719877c13cdb",
+      "wild": []
+    },
+    "verify-policy-dstu4145be-long": {
+      "digest": "fb998224f372542e0e63fc7d0f446fefee05e37e3de62239afe2a646025dfda4",
       "wild": []
     },
     "verify-policy-inhibit-any": {
@@ -28541,8 +28565,16 @@
       "digest": "d3845936d77728a5b2e24ff2e91a23078a4bc9963e503d52b74f065e9cfb8b3d",
       "wild": []
     },
+    "verify-x509-strict-akid-issuer-other": {
+      "digest": "c859377ec4ff62dfda09bdac9cd93994695e00b8ec7f3c1ca140fe797736ebdb",
+      "wild": []
+    },
     "verify-x509-strict-akid-serial": {
       "digest": "65eb3895fad15098551dd49c705f2dbe484c69ab87e0fb7f92492c4462fd9c0c",
+      "wild": []
+    },
+    "verify-x509-strict-akid-serial-other": {
+      "digest": "2a22fef54d31c34b52b9eb63d09a56f7036916651d7f9f14af487f178ff2bf7e",
       "wild": []
     },
     "verify-x509-strict-ca-no-ku": {
@@ -28591,6 +28623,10 @@
     },
     "verify-x509-strict-empty-san": {
       "digest": "bdb57d29fd9ef10cf9750d5f1077dd411e2f5839508e80faf245cf56f9b0f991",
+      "wild": []
+    },
+    "verify-x509-strict-empty-san-trailing": {
+      "digest": "7aa999118f64f28b1a0a5a8a04d0592cd125a8e7fbd0c6c82f5f51d6480788a9",
       "wild": []
     },
     "verify-x509-strict-goes-on-past-85": {

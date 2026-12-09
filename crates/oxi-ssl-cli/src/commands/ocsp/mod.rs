@@ -44,7 +44,7 @@ use self::index::{Index, Lookup};
 use super::usage_error;
 use crate::Io;
 use crate::certtext::{self, DateFormat, TextOptions};
-use crate::http::{Post, Url, split_host};
+use crate::http::{Post, Proxy, Url, split_host};
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, KeySource, Output, Reported, create_output};
 use crate::keys::pass;
@@ -685,7 +685,7 @@ impl<'a> Settings<'a> {
         } else {
             return Ok(None);
         };
-        let proxy = self.proxy_for(&host);
+        let proxy = Proxy::new(self.proxy, self.no_proxy).for_host(&host);
         Ok(Some(Exchange {
             host,
             port,
@@ -695,37 +695,6 @@ impl<'a> Settings<'a> {
             proxy,
             timeout: self.timeout.map(Duration::from_secs),
         }))
-    }
-
-    /// The proxy for `host`: `-proxy`, else `http_proxy` or `HTTP_PROXY`,
-    /// unless `-no_proxy` (else `no_proxy` or `NO_PROXY`) lists the host.
-    fn proxy_for(&self, host: &str) -> Option<(String, u16)> {
-        let from_env = |names: [&str; 2]| {
-            names
-                .iter()
-                .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
-        };
-        let proxy = match self.proxy {
-            Some(value) => String::from_utf8_lossy(value).into_owned(),
-            None => from_env(["http_proxy", "HTTP_PROXY"])?,
-        };
-        let excluded = match self.no_proxy {
-            Some(value) => Some(String::from_utf8_lossy(value).into_owned()),
-            None => from_env(["no_proxy", "NO_PROXY"]),
-        };
-        if excluded.is_some_and(|list| {
-            list.split([',', ' ', '\t'])
-                .any(|entry| !entry.is_empty() && entry.eq_ignore_ascii_case(host))
-        }) {
-            return None;
-        }
-        let (tls, rest) = match proxy.split_once("://") {
-            Some((scheme, rest)) => (scheme == "https", rest),
-            None => (false, proxy.as_str()),
-        };
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-        let authority = authority.rsplit('@').next().unwrap_or_default();
-        split_host(authority, if tls { 443 } else { 80 })
     }
 
     /// The status lines for each CertID asked about, as both oracles print

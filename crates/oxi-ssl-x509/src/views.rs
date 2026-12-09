@@ -280,10 +280,22 @@ pub struct AuthorityKeyIdentifier {
     pub authority_cert_serial_number: Option<SerialNumber>,
 }
 
-impl ExtensionValue for AuthorityKeyIdentifier {
-    const OID: ObjectIdentifier = id_ce("2.5.29.35");
+impl AuthorityKeyIdentifier {
+    /// The fields of the extension value `value` as given, an issuer or a
+    /// serial number alone included, which [`ExtensionValue::decode`]
+    /// refuses: both oracles still match issuers against such fields.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] when `value` does not decode.
+    pub(crate) fn read_unpaired(value: &[u8]) -> Result<Self, Error> {
+        let mut reader = Reader::new(&[]).encapsulated(value)?;
+        let fields = Self::fields(&mut reader)?;
+        reader.finish()?;
+        Ok(fields)
+    }
 
-    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+    fn fields(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut fields = reader.read_sequence()?;
         let key_identifier = fields
             .read_optional_implicit::<OctetString>(0)?
@@ -296,14 +308,23 @@ impl ExtensionValue for AuthorityKeyIdentifier {
             .read_optional_implicit(2)?
             .map(SerialNumber::from_integer);
         fields.finish()?;
-        if authority_cert_issuer.is_some() != authority_cert_serial_number.is_some() {
-            return Err(Error::InvalidValue);
-        }
         Ok(Self {
             key_identifier,
             authority_cert_issuer,
             authority_cert_serial_number,
         })
+    }
+}
+
+impl ExtensionValue for AuthorityKeyIdentifier {
+    const OID: ObjectIdentifier = id_ce("2.5.29.35");
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+        let fields = Self::fields(reader)?;
+        if fields.authority_cert_issuer.is_some() != fields.authority_cert_serial_number.is_some() {
+            return Err(Error::InvalidValue);
+        }
+        Ok(fields)
     }
 
     fn encode(&self, writer: &mut Writer) {

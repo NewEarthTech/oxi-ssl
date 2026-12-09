@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 20 at 0 depth lookup: unable to get local issuer certificate
+error verify/strict-akid-serial-other.pem: verification failed
+[..]
