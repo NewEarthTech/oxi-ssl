@@ -16,6 +16,7 @@ use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{KeySource, Reported};
 use crate::keys::pass;
 use crate::opts;
+use crate::stream::MAX_INPUT;
 use crate::verification::{is_pem, read_file};
 
 /// What the operation loaded before it runs.
@@ -64,10 +65,11 @@ pub fn certificates(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Cert
 }
 
 /// The first certificate on stdin, named `what` in the message, as the
-/// oracle reads a certificate file it was given no name for.
+/// oracle reads a certificate file it was given no name for: up to
+/// [`MAX_INPUT`] bytes, which no certificate comes near.
 pub fn stdin_certificate(what: &str, io: &mut Io<'_>) -> Result<Certificate, Loaded> {
     let mut bytes = Vec::new();
-    let _ = io.stdin.read_to_end(&mut bytes);
+    let _ = (&mut io.stdin).take(MAX_INPUT).read_to_end(&mut bytes);
     let mut found = certificates_in(&bytes);
     if found.is_empty() {
         say!(
@@ -160,15 +162,36 @@ pub fn signing_key(
     private_key(request, file, io)
 }
 
-/// The bytes of `-in`, or stdin.
+/// The bytes of `-in`, or stdin, as [`read_whole`] reads them; one longer
+/// than it reads is refused: `Can't open "F" for reading, File too large`.
 pub fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
-    match path {
+    read_message_input(path, io)?.ok_or_else(|| {
+        let name = path.filter(|name| *name != b"-").unwrap_or(b"stdin");
+        say!(
+            io.stderr,
+            "Can't open \"",
+            name,
+            "\" for reading, File too large"
+        );
+        Stop(2)
+    })
+}
+
+/// The bytes of `-in`, or stdin, as [`read_whole`] reads them, or `None`
+/// for one longer than it reads, which a caller reports as a message that
+/// does not read. A read error ends stdin, as it ends the oracle's.
+pub fn read_message_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Option<Vec<u8>>, Stop> {
+    let name = match path {
         None | Some(b"-") => {
             let mut bytes = Vec::new();
-            let _ = io.stdin.read_to_end(&mut bytes);
-            Ok(bytes)
+            let _ = (&mut io.stdin).take(MAX_INPUT + 1).read_to_end(&mut bytes);
+            return Ok(within_limit(bytes));
         }
-        Some(name) => std::fs::read(opts::path(name)).map_err(|error| {
+        Some(name) => name,
+    };
+    std::fs::File::open(opts::path(name))
+        .and_then(read_whole)
+        .map_err(|error| {
             say!(
                 io.stderr,
                 "Can't open \"",
@@ -177,8 +200,28 @@ pub fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, Stop>
                 strerror(&error)
             );
             Stop(2)
-        }),
+        })
+}
+
+/// Everything `file` holds: a regular file whole, as its length bounds it,
+/// and anything else, a pipe or a device such as `/dev/zero`, which may
+/// never end, up to [`MAX_INPUT`] bytes, or `None` past that, where the
+/// oracle reads on for as long as the input lasts.
+fn read_whole(mut file: std::fs::File) -> std::io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    if file.metadata()?.is_file() {
+        file.read_to_end(&mut bytes)?;
+        return Ok(Some(bytes));
     }
+    file.take(MAX_INPUT + 1).read_to_end(&mut bytes)?;
+    Ok(within_limit(bytes))
+}
+
+/// `bytes`, or `None` when they are more than [`MAX_INPUT`].
+fn within_limit(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    u64::try_from(bytes.len())
+        .is_ok_and(|len| len <= MAX_INPUT)
+        .then_some(bytes)
 }
 
 /// The input, open for reading in pieces, and what the first read gave.
@@ -233,12 +276,16 @@ pub fn open_input<'r>(path: Option<&'r [u8]>, io: &mut Io<'_>) -> Result<Input<'
     Ok(Input { file, first, name })
 }
 
-/// `-content`'s bytes.
+/// `-content`'s bytes, as [`read_whole`] reads them: one that does not
+/// read, or is longer than it reads, gives `Can't read content file F`.
 pub fn content_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
-    std::fs::read(opts::path(file)).map_err(|_| {
-        say!(io.stderr, "Can't read content file ", file);
-        Stop(2)
-    })
+    match std::fs::File::open(opts::path(file)).and_then(read_whole) {
+        Ok(Some(bytes)) => Ok(bytes),
+        _ => {
+            say!(io.stderr, "Can't read content file ", file);
+            Err(Stop(2))
+        }
+    }
 }
 
 /// The message the first element of `bytes` holds: the oracle reads one
@@ -341,6 +388,63 @@ mod tests {
     use oxi_ssl::cms::{Content, ContentInfo, Limits};
 
     use super::first_message;
+    use crate::commands::testing::run;
+
+    /// Input that never ends is read up to 16 MiB, where it was read until
+    /// memory ran out: a message is one that does not read, as `/dev/zero`
+    /// is to the oracle, and content and data to sign are refused.
+    #[cfg(unix)]
+    #[test]
+    fn endless_input_is_refused() {
+        let cms = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("rust")
+            .join("app-cases")
+            .join("files")
+            .join("cms");
+        let detached = cms.join("sign").join("ED25519").join("detached.der");
+        let detached = detached.to_string_lossy();
+        let refused = |args: &[&str]| {
+            let (code, out, err) = run(args, b"");
+            (code, out.is_empty(), err)
+        };
+        for (flavor, line) in [
+            ("cms", "Error reading SMIME Content Info\n"),
+            ("smime", "Error reading S/MIME message\n"),
+        ] {
+            assert_eq!(
+                refused(&[flavor, "-verify", "-noverify", "-in", "/dev/zero"]),
+                (2, true, line.to_string())
+            );
+            assert_eq!(
+                refused(&[
+                    flavor,
+                    "-verify",
+                    "-noverify",
+                    "-inform",
+                    "DER",
+                    "-in",
+                    &detached,
+                    "-content",
+                    "/dev/zero"
+                ]),
+                (
+                    2,
+                    true,
+                    "Can't read content file /dev/zero\n".to_string()
+                )
+            );
+        }
+        assert_eq!(
+            refused(&["cms", "-data_create", "-in", "/dev/zero"]),
+            (
+                2,
+                true,
+                "Can't open \"/dev/zero\" for reading, File too large\n".to_string()
+            )
+        );
+    }
 
     #[test]
     fn a_message_past_the_library_default_length_reads() {
