@@ -1191,7 +1191,9 @@ fn the_legacy_password_form_opens_alike() {
 }
 
 /// PBMAC1 with a key length OpenSSL 4.1 refuses, below 20 or above 64
-/// bytes, is refused by oxi-ssl too; 20 and 64 read in both.
+/// bytes, is refused by oxi-ssl too; 20 and 64 read in both. The writer
+/// derives no key past 64 bytes, so the file of 65 is the file of 64 with
+/// its key length edited.
 #[test]
 fn pbmac1_key_lengths_match_the_oracles() {
     use oxi_ssl::pkcs::pkcs12::{MacParameters, Pbmac1Parameters};
@@ -1202,19 +1204,37 @@ fn pbmac1_key_lengths_match_the_oracles() {
         encryption: None,
         bags: vec![SafeBag::new(BagValue::Key(KeyBag::from_key(&key)))],
     }];
-    for key_len in [16, 19, 20, 64, 65] {
-        let mac = MacParameters {
-            algorithm: MacAlgorithm::Pbmac1(Pbmac1Parameters {
-                salt: vec![7; 16],
-                iterations: nz(2048),
-                key_len,
-                prf: Pbkdf2Prf::HMAC_SHA256,
-                hmac: Pbkdf2Prf::HMAC_SHA256,
-            }),
+    let mac = |key_len| MacParameters {
+        algorithm: MacAlgorithm::Pbmac1(Pbmac1Parameters {
             salt: vec![7; 16],
             iterations: nz(2048),
+            key_len,
+            prf: Pbkdf2Prf::HMAC_SHA256,
+            hmac: Pbkdf2Prf::HMAC_SHA256,
+        }),
+        salt: vec![7; 16],
+        iterations: nz(2048),
+    };
+    assert_eq!(
+        pkcs12::write(&safes, Some(&mac(65)), Some(PASSWORD)),
+        Err(Error::InvalidParameters)
+    );
+    for key_len in [16, 19, 20, 64, 65] {
+        let der = if key_len == 65 {
+            let der = pkcs12::write(&safes, Some(&mac(64)), Some(PASSWORD)).expect("writes");
+            // The PBKDF2 parameters' iteration count, 2048, then the key
+            // length, 64.
+            let field = [0x02, 0x02, 0x08, 0x00, 0x02, 0x01, 0x40];
+            let at = der
+                .windows(field.len())
+                .position(|window| window == field)
+                .expect("the key length");
+            let mut edited = der.clone();
+            edited[at + field.len() - 1] = 0x41;
+            edited
+        } else {
+            pkcs12::write(&safes, Some(&mac(key_len)), Some(PASSWORD)).expect("writes")
         };
-        let der = pkcs12::write(&safes, Some(&mac), Some(PASSWORD)).expect("writes");
         let ours = Pfx::from_der(&der, &Limits::default())
             .and_then(|pfx| pfx.decrypt_all(PASSWORD).map(|_| ()));
         let readable = (20..=64).contains(&key_len);
