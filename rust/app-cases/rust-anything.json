@@ -1384,6 +1384,9 @@
     "ecparam-writerand": [
       "stderr"
     ],
+    "enc-aes-128-cbc-cts-big-a": [
+      "file out.b64"
+    ],
     "enc-aes-128-cbc-d-s": [
       "stderr"
     ],
@@ -1418,6 +1421,12 @@
       "stderr"
     ],
     "enc-aes-256-ecb-raw-nopad-17": [
+      "stderr"
+    ],
+    "enc-aes128-wrap-big-bufsize": [
+      "stderr"
+    ],
+    "enc-aes128-wrap-short": [
       "stderr"
     ],
     "enc-aria-128-cbc-legacy-s": [
@@ -1510,6 +1519,9 @@
     "enc-cmd-aes-128-cbc-md-bogus-k": [
       "stderr"
     ],
+    "enc-cmd-aes-128-cfb": [
+      "stderr"
+    ],
     "enc-cmd-aes-128-ctr-d-k-00010203": [
       "stderr"
     ],
@@ -1537,6 +1549,12 @@
     "enc-d-aes-128-ecb-block-and-a-byte": [
       "stderr"
     ],
+    "enc-d-aes128-wrap-short": [
+      "stderr"
+    ],
+    "enc-d-aes128-wrap-wrong-key": [
+      "stderr"
+    ],
     "enc-d-badpad": [
       "stderr"
     ],
@@ -1547,6 +1565,12 @@
       "stderr"
     ],
     "enc-d-des-ede3-ecb-block-and-bytes": [
+      "stderr"
+    ],
+    "enc-d-des3-wrap-16": [
+      "stderr"
+    ],
+    "enc-d-des3-wrap-wrong-key": [
       "stderr"
     ],
     "enc-d-empty-key": [
@@ -1618,6 +1642,9 @@
     "enc-des-ede3-raw-a": [
       "stdout"
     ],
+    "enc-des3-wrap-short": [
+      "stderr"
+    ],
     "enc-in-folder": [
       "stderr"
     ],
@@ -1640,6 +1667,9 @@
       "stderr"
     ],
     "enc-md-unknown-no-cipher": [
+      "stderr"
+    ],
+    "enc-nopad-base64-bad-encrypt": [
       "stderr"
     ],
     "enc-out-folder": [
@@ -1717,7 +1747,16 @@
     "enc-src-prompt-one-line": [
       "stderr"
     ],
+    "enc-tier3-aes128-wrap": [
+      "stderr"
+    ],
+    "enc-tier3-des3-wrap": [
+      "stderr"
+    ],
     "enc-unknown-cipher": [
+      "stderr"
+    ],
+    "enc-v-in-missing": [
       "stderr"
     ],
     "genpkey-bad-hex-seed": [
@@ -2734,6 +2773,12 @@
     "ocsp-index-wrong-key": [
       "stderr"
     ],
+    "ocsp-issuer-pkcs12-nocerts": [
+      "stderr"
+    ],
+    "ocsp-issuer-pkcs12-password": [
+      "stderr"
+    ],
     "ocsp-refuse-cafile-missing": [
       "stderr"
     ],
@@ -2827,6 +2872,15 @@
     "pkcs12-export-certfile-not-certificates": [
       "stderr"
     ],
+    "pkcs12-export-certfile-pkcs12-nomac": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-pkcs12-prompt": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-pkcs12-wrong": [
+      "stderr"
+    ],
     "pkcs12-export-chain-before-certfile": [
       "stderr"
     ],
@@ -2876,6 +2930,21 @@
       "stderr"
     ],
     "pkcs12-legacy-password-nomacver": [
+      "stderr"
+    ],
+    "pkcs12-print-cipher-aes-gcm": [
+      "stderr"
+    ],
+    "pkcs12-print-cipher-cbc-nodes-before": [
+      "stderr"
+    ],
+    "pkcs12-print-cipher-gcm-noenc-before": [
+      "stderr"
+    ],
+    "pkcs12-print-cipher-wrap": [
+      "stderr"
+    ],
+    "pkcs12-print-cipher-xts": [
       "stderr"
     ],
     "pkcs12-propquery-other-nomacver": [
@@ -2936,6 +3005,12 @@
       "stderr"
     ],
     "pkcs12-read-pem": [
+      "stderr"
+    ],
+    "pkcs12-read-rfc9579-a-6": [
+      "stderr"
+    ],
+    "pkcs12-read-rfc9579-a-6-quiet": [
       "stderr"
     ],
     "pkcs12-read-truncated": [
@@ -12485,6 +12560,121 @@
     "s-server-option-read-buf",
     "s-server-option-split-send-frag",
     "s-server-option-max-send-frag",
-    "s-server-option-record-padding"
+    "s-server-option-record-padding",
+    "enc-tier3-aes-128-cfb",
+    "enc-tier3-aes-128-cfb8",
+    "enc-tier3-aes-192-cfb1",
+    "enc-cmd-aes-128-cfb",
+    "enc-tier3-aes-256-ofb",
+    "enc-tier3-aes-128-cbc-cts",
+    "enc-tier3-aes128-wrap",
+    "enc-tier3-aes256-wrap-pad",
+    "enc-tier3-des3-wrap",
+    "enc-nopad-base64-bad-encrypt",
+    "enc-aes-128-cfb-raw-a",
+    "enc-aes-128-cfb1-raw-a",
+    "enc-aes-128-cfb8-raw-a",
+    "enc-aes-128-ofb-raw-a",
+    "enc-aes-192-cfb-raw-a",
+    "enc-aes-192-cfb1-raw-a",
+    "enc-aes-192-cfb8-raw-a",
+    "enc-aes-192-ofb-raw-a",
+    "enc-aes-256-cfb-raw-a",
+    "enc-aes-256-cfb1-raw-a",
+    "enc-aes-256-cfb8-raw-a",
+    "enc-aes-256-ofb-raw-a",
+    "enc-aes-128-cfb-raw-d",
+    "enc-aes-128-cfb1-raw-d",
+    "enc-aes-128-cfb8-raw-d",
+    "enc-aes-128-ofb-raw-d",
+    "enc-aes-256-cfb-oid",
+    "enc-aes-192-ofb-oid",
+    "enc-aes-128-cfb-legacy-s",
+    "enc-aes-256-ofb-pbkdf2-p",
+    "enc-aes-128-cbc-cts-17",
+    "enc-aes-192-cbc-cts-block",
+    "enc-aes-256-cbc-cts-short",
+    "enc-aes-128-cbc-cts-empty",
+    "enc-aes-128-cbc-cts-noiv",
+    "enc-aes-128-cbc-cts-nopad",
+    "enc-camellia-128-cbc-cts-text",
+    "enc-camellia-256-cbc-cts-bytes",
+    "enc-aes-128-cbc-cts-second-piece",
+    "enc-aes-128-cbc-cts-big",
+    "enc-aes-128-cbc-cts-big-a",
+    "enc-aes-128-cbc-cts-stdin",
+    "enc-aes-128-cbc-cts-k",
+    "enc-d-aes-128-cbc-cts",
+    "enc-d-aes-128-cbc-cts-short",
+    "enc-aes128-wrap-16",
+    "enc-aes192-wrap-iv",
+    "enc-id-aes256-wrap-bytes",
+    "enc-aes128-wrap-oid",
+    "enc-aes128-wrap-short",
+    "enc-aes128-wrap-pad-17",
+    "enc-aes192-wrap-pad-1",
+    "enc-aes256-wrap-pad-iv",
+    "enc-aes128-wrap-inv-16",
+    "enc-aes256-wrap-pad-inv-17",
+    "enc-aes128-wrap-a",
+    "enc-aes128-wrap-v",
+    "enc-aes128-wrap-empty",
+    "enc-aes128-wrap-stdin",
+    "enc-aes128-wrap-stdin-v",
+    "enc-aes128-wrap-stdin-in-dash",
+    "enc-aes128-wrap-stdin-p",
+    "enc-aes128-wrap-stdin-bad-key",
+    "enc-aes128-wrap-bufsize-full",
+    "enc-aes128-wrap-bufsize-room",
+    "enc-aes128-wrap-bufsize-0",
+    "enc-aes128-wrap-big",
+    "enc-aes128-wrap-big-bufsize",
+    "enc-aes128-wrap-k",
+    "enc-aes128-wrap-k-p",
+    "enc-aes128-wrap-pad-k-p",
+    "enc-d-aes128-wrap",
+    "enc-d-aes128-wrap-wrong-key",
+    "enc-d-aes128-wrap-short",
+    "enc-d-aes256-wrap-pad",
+    "enc-des3-wrap-iv-p",
+    "enc-des3-wrap-stdin",
+    "enc-des3-wrap-short",
+    "enc-d-des3-wrap",
+    "enc-d-des3-wrap-oid",
+    "enc-d-des3-wrap-wrong-key",
+    "enc-d-des3-wrap-16",
+    "enc-a-bufsize-small-v",
+    "enc-v-in-missing",
+    "pkcs12-read-rfc9579-a-6",
+    "pkcs12-read-rfc9579-a-6-nomacver",
+    "pkcs12-read-rfc9579-a-6-quiet",
+    "pkcs12-print-cipher-aes-gcm",
+    "pkcs12-print-cipher-xts",
+    "pkcs12-print-cipher-wrap",
+    "pkcs12-print-cipher-gcm-noenc-after",
+    "pkcs12-print-cipher-gcm-noenc-before",
+    "pkcs12-print-cipher-cbc-nodes-before",
+    "pkcs12-export-cipher-gcm-warning",
+    "pkcs12-export-certfile-pkcs12",
+    "pkcs12-export-certfile-pkcs12-other-key",
+    "pkcs12-export-certfile-pkcs12-caname",
+    "pkcs12-export-certfile-pkcs12-nokeys",
+    "pkcs12-export-certfile-pkcs12-attrs",
+    "pkcs12-export-certfile-pkcs12-bags",
+    "pkcs12-export-certfile-pkcs12-empty-password",
+    "pkcs12-export-certfile-pkcs12-wrong",
+    "pkcs12-export-certfile-pkcs12-prompt",
+    "pkcs12-export-certfile-pkcs12-nomac",
+    "pkcs12-export-certfile-pkcs12-nocerts",
+    "pkey-cipher-aes-ecb",
+    "pkey-cipher-aead",
+    "pkey-cipher-xts",
+    "pkey-cipher-ocb",
+    "pkey-cipher-camellia-ecb",
+    "ocsp-issuer-pkcs12",
+    "ocsp-issuer-pkcs12-empty-password",
+    "ocsp-issuer-pkcs12-password",
+    "ocsp-issuer-pkcs12-nocerts",
+    "genrsa-cipher-ecb"
   ]
 }
