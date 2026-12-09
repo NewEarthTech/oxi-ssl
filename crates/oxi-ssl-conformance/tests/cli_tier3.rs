@@ -50,7 +50,6 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-kdf-kbkdf-r-8-long", KBKDF_BLOCKS),
     ("pending-kdf-kbkdf-cmac-r-8-long", KBKDF_BLOCKS),
     ("pending-kdf-krb5kdf-*", KRB5_MODES),
-    ("pending-kdf-propquery", PROPERTIES),
     ("pending-dhparam-bad-*", DH_LOAD),
     ("pending-dhparam-dsaparam-generate", DSA),
     ("pending-ciphers-list-*", SUITES),
@@ -183,11 +182,10 @@ const BER_FIXTURES: &[(&str, &str)] = &[
 
 const SM3: &str = "oxi-ssl has no SM3";
 const DOUBLE_FREE: &str = "the oracle aborts on a repeated -digest (free(): double free detected); oxi-ssl takes the last";
-const PROVIDERS: &str = "provider options other than default and base are not implemented";
+const PROVIDERS: &str = "the legacy provider is tier 4 (ADR 0008), and ADR 0012 refuses every provider but default and base";
 const KBKDF_BLOCKS: &str =
     "NIST SP 800-108 Rev. 1 section 4 allows at most 2^r - 1 blocks; the oracle derives more";
 const KRB5_MODES: &str = "oxi-ssl's KRB5KDF runs over CBC and ECB, as RFC 3961 defines it; the oracle also runs other modes and ChaCha20";
-const PROPERTIES: &str = "the properties parameter is not matched against providers";
 const DH_LOAD: &str = "the DH library refuses at load parameters the oracle loads and only -check calls invalid (docs/research/dh-oracle.md)";
 const DSA: &str = "oxi-ssl has no DSA";
 const SUITES: &str = "oxi-ssl lists only the suites its TLS library runs: no ARIA, Camellia, DSS, anonymous, SRP or NULL suites";
