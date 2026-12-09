@@ -1958,6 +1958,30 @@ mod tests {
         }
     }
 
+    /// The fourth prime lifts over the product of the three before it: a
+    /// key of four small primes signs as `d` does, as made and as read back
+    /// from its parts. 61 * 53 * 59 * 67 = 12,780,049, and d = 17^-1 mod
+    /// 60 * 52 * 58 * 66 = 3,512,753.
+    #[test]
+    fn a_four_prime_key_lifts_over_every_prime_before_the_last() {
+        let primes = [61, 53, 59, 67].map(|value| Uint::from_u64(value, 1));
+        let key = RsaPrivateKey::from_generated_primes(&primes, &Uint::from_u64(17, 1), 24)
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(key.prime_count(), 4);
+        assert_eq!(key.d().as_slice(), [0x35, 0x99, 0xb1]);
+        let read = FileParts::of(&key)
+            .read()
+            .unwrap_or_else(|err| panic!("{err}"));
+        for (m, s) in [
+            ([0x00, 0x00, 0x02], [0xa3, 0x73, 0x94]),
+            ([0x5a, 0x17, 0x01], [0x32, 0x9a, 0xe0]),
+            ([0xc2, 0x00, 0x10], [0x2c, 0x2d, 0x41]),
+        ] {
+            assert_eq!(key.sign_raw(&m, &mut rng()), Ok(s.to_vec()));
+            assert_eq!(read.sign_raw(&m, &mut rng()), Ok(s.to_vec()));
+        }
+    }
+
     /// OpenSSL's multi-prime generator reduces d modulo the product of
     /// every r_i - 1, never modulo lambda(n), whatever the size and e.
     #[test]
