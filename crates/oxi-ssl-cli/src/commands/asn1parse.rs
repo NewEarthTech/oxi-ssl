@@ -26,7 +26,7 @@
 
 mod ber;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::cms::{ContentInfo, ITEMS, print_item};
@@ -208,16 +208,21 @@ fn inform(value: &[u8]) -> Result<Inform, ParseError> {
 fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     let mut names = OidTable::default();
     if let Some(file) = request.oid {
-        let text = std::fs::read(opts::path(file)).map_err(|error| {
-            say!(
-                io.stderr,
-                "Can't open \"",
-                file,
-                "\" for reading, ",
-                strerror(&error)
-            );
-            1u8
-        })?;
+        let text = std::fs::File::open(opts::path(file))
+            .and_then(|file| {
+                let size = file.metadata().map_or(0, |metadata| metadata.len());
+                read_input(file, size)
+            })
+            .map_err(|error| {
+                say!(
+                    io.stderr,
+                    "Can't open \"",
+                    file,
+                    "\" for reading, ",
+                    strerror(&error)
+                );
+                1u8
+            })?;
         names.load(&text);
     }
     let input = match request.input {
@@ -279,6 +284,17 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     let ok = ber::print(section, request.indent, request.dump, &names, &mut lines);
     let _ = io.stdout.write_all(&lines);
     Ok(if ok { 0 } else { 1 })
+}
+
+/// The lines `asn1parse -inform DER -i -oid FILE` prints for `data`, where
+/// `oids` is the file's text: the `-oid` reader and the names it adds, for
+/// the fuzz target.
+pub fn print_with_oids(oids: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut names = OidTable::default();
+    names.load(oids);
+    let mut lines = Vec::new();
+    ber::print(data, true, Dump::Off, &names, &mut lines);
+    lines
 }
 
 /// The data `-genstr` and `-genconf` describe.
@@ -423,10 +439,13 @@ fn item_text(name: &[u8], der: &[u8], io: &mut Io<'_>) -> Result<u8, u8> {
 /// The short and long name `-oid` gives an object, either left out.
 type AddedNames = (Option<Vec<u8>>, Option<Vec<u8>>);
 
-/// The objects `-oid` adds, by contents octets.
+/// The objects `-oid` adds, by contents octets, and the short and long
+/// names they add, each looked up at once.
 #[derive(Default)]
 struct OidTable {
     added: HashMap<Vec<u8>, AddedNames>,
+    short_names: HashSet<Vec<u8>>,
+    long_names: HashSet<Vec<u8>>,
 }
 
 /// The longest line the oracle's `-oid` reader takes at a time, its
@@ -490,11 +509,12 @@ impl OidTable {
                 .and_then(object_by_name)
                 .and_then(|oid| object_name(&oid))
                 .is_some_and(|(s, l)| (if long { l } else { s }).as_bytes() == name);
-            builtin
-                || self
-                    .added
-                    .values()
-                    .any(|(s, l)| (if long { l } else { s }).as_deref() == Some(name))
+            let added = if long {
+                &self.long_names
+            } else {
+                &self.short_names
+            };
+            builtin || added.contains(name)
         };
         let exists = ber::identifier(&contents).is_some_and(|oid| object_name(&oid).is_some())
             || self.added.contains_key(&contents);
@@ -504,6 +524,8 @@ impl OidTable {
         {
             return false;
         }
+        self.short_names.extend(short.clone());
+        self.long_names.extend(long.clone());
         self.added.insert(contents, (short, long));
         true
     }

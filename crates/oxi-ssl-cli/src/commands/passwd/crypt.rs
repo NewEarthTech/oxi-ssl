@@ -94,10 +94,10 @@ pub fn crypt(scheme: Scheme, password: &[u8], salt: &[u8]) -> Option<Vec<u8>> {
             out.extend_from_slice(salt.salt);
             out.push(b'$');
             if scheme == Scheme::Sha256 {
-                let digest = sha_crypt::<Sha256>(password, salt.salt, salt.rounds);
+                let digest = sha256_crypt(password, salt.salt, salt.rounds);
                 encode(digest.as_ref(), &SHA256_ORDER, 3, &mut out);
             } else {
-                let digest = sha_crypt::<Sha512>(password, salt.salt, salt.rounds);
+                let digest = sha512_crypt(password, salt.salt, salt.rounds);
                 encode(digest.as_ref(), &SHA512_ORDER, 2, &mut out);
             }
             Some(out)
@@ -263,7 +263,9 @@ fn encode(digest: &[u8], order: &[[usize; 3]], last: usize, out: &mut Vec<u8>) {
 }
 
 /// MD5-crypt's digest of `password` under `salt`, with `magic` hashed in
-/// as the scheme names it.
+/// as the scheme names it. Kept out of line as a root of the
+/// constant-time scan (scripts/ct-scans/passwd.scan).
+#[inline(never)]
 fn md5_crypt(magic: &[u8], password: &[u8], salt: &[u8]) -> Zeroizing<[u8; 16]> {
     let mut alternate = Zeroizing::new([0u8; 16]);
     let mut state = Md5::default();
@@ -316,6 +318,28 @@ fn md5_crypt(magic: &[u8], password: &[u8], salt: &[u8]) -> Zeroizing<[u8; 16]> 
         state.finalize_into(&mut digest);
     }
     digest
+}
+
+/// SHA-256 crypt's digest: [`sha_crypt`] in a body that is not generic, out
+/// of line, so the constant-time scan can root it
+/// (scripts/ct-scans/passwd.scan).
+#[inline(never)]
+fn sha256_crypt(
+    password: &[u8],
+    salt: &[u8],
+    rounds: u64,
+) -> Zeroizing<<Sha256 as Digest>::Output> {
+    sha_crypt::<Sha256>(password, salt, rounds)
+}
+
+/// SHA-512 crypt's digest, as [`sha256_crypt`] is SHA-256's.
+#[inline(never)]
+fn sha512_crypt(
+    password: &[u8],
+    salt: &[u8],
+    rounds: u64,
+) -> Zeroizing<<Sha512 as Digest>::Output> {
+    sha_crypt::<Sha512>(password, salt, rounds)
 }
 
 /// SHA-crypt's digest of `password` under `salt` after `rounds` rounds, by

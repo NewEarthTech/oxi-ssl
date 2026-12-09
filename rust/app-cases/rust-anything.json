@@ -577,6 +577,9 @@
     "cms-verify-receipt-ed25519": [
       "stderr"
     ],
+    "cms-verify-receipt-endless": [
+      "stderr"
+    ],
     "cms-verify-receipt-enveloped": [
       "stderr"
     ],
@@ -12073,7 +12076,6 @@
     "asn1parse-der-empty",
     "asn1parse-inform-der",
     "asn1parse-inform-d",
-    "asn1parse-inform-der-6981",
     "asn1parse-inform-pem",
     "asn1parse-inform-p",
     "asn1parse-inform-b",
@@ -12485,6 +12487,18 @@
     "s-server-option-read-buf",
     "s-server-option-split-send-frag",
     "s-server-option-max-send-frag",
-    "s-server-option-record-padding"
+    "s-server-option-record-padding",
+    "cms-verify-receipt-endless",
+    "rsa-msblob-trailing",
+    "rsa-pvk-trailing",
+    "rsa-pvk-salt",
+    "ec-trad-dek-name-spaces",
+    "asn1parse-inform-mixed-case",
+    "rehash-link-name-is-folder",
+    "rehash-link-names-are-folders",
+    "rehash-folder-named-pem",
+    "asn1parse-object-586",
+    "asn1parse-object-587",
+    "asn1parse-oid-endless"
   ]
 }

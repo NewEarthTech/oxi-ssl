@@ -23,6 +23,12 @@ use super::super::hexdump;
 /// How deep constructed elements nest before the walk stops.
 pub const MAX_DEPTH: usize = 128;
 
+/// The longest OBJECT the oracle prints as an identifier, in contents
+/// octets; a longer valid one prints as `:<INVALID>` and a hex dump of its
+/// contents. The bound also keeps the decimal arcs, whose cost grows with
+/// the square of an arc's length, cheap.
+const MAX_OBJECT_TEXT: usize = 586;
+
 /// The class of a tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
@@ -351,6 +357,10 @@ impl Walk<'_> {
                 } else {
                     self.dumped(value);
                 }
+            }
+            6 if valid_oid(value) && value.len() > MAX_OBJECT_TEXT => {
+                self.out.extend_from_slice(b":<INVALID>");
+                self.text(hexdump(value, 0).as_bytes());
             }
             6 => {
                 let text = if valid_oid(value) {
