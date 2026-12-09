@@ -117,6 +117,7 @@ pub struct Pbmac1Parameters {
     /// The PBKDF2 key length, which RFC 9579 makes the parameters state: 0
     /// when they leave it out. OpenSSL 4.1 writes the HMAC's output length,
     /// 16 bytes for MD5 among them, and verifies only from 20 to 64 bytes.
+    /// oxi-ssl derives no key of 0 or more than 64 bytes.
     pub key_len: usize,
     /// The PBKDF2 pseudorandom function.
     pub prf: Pbkdf2Prf,
@@ -184,8 +185,11 @@ impl MacParameters {
     /// The MAC of `data` under `password`: appendix B's key from the
     /// BMPString password, or PBKDF2's from the password's bytes, an absent
     /// password giving the empty string. The key lives in a wiped buffer.
-    /// Kept out of line so that a constant-time scan can start at it; the
-    /// hashes run through their generic code, which the scan follows.
+    /// A PBMAC1 key length of 0 or above 64 bytes is refused before the key
+    /// is allocated, so a length read from a file bounds every derivation,
+    /// a written file's among them. Kept out of line so that a
+    /// constant-time scan can start at it; the hashes run through their
+    /// generic code, which the scan follows.
     #[inline(never)]
     pub(crate) fn compute(&self, password: Option<&[u8]>, data: &[u8]) -> Result<Vec<u8>, Error> {
         let mut out = vec![0u8; self.mac_len()];
@@ -205,7 +209,7 @@ impl MacParameters {
                 with_mac_digest!(*digest, D => hmac::<D>(&key, data, &mut out))?;
             }
             MacAlgorithm::Pbmac1(parameters) => {
-                if parameters.key_len == 0 {
+                if !(1..=MAX_PBMAC1_KEY_LEN).contains(&parameters.key_len) {
                     return Err(Error::InvalidParameters);
                 }
                 let mut key = Zeroizing::new(vec![0u8; parameters.key_len]);

@@ -171,7 +171,8 @@ impl Pfx {
     /// (public-key integrity mode signs it), and the MacData's errors:
     /// [`Error::UnsupportedMac`] for a digest or scheme oxi-ssl lacks, and
     /// [`Error::InvalidParameters`] for an iteration count of 0 or above 2^31
-    /// − 1, or PBMAC1 without a key length from 20 to 64 bytes.
+    /// − 1. A PBMAC1 key length is checked where a key is derived: verifying
+    /// takes 20 to 64 bytes, and writing 1 to 64.
     pub fn from_der(der: &[u8], limits: &Limits) -> Result<Self, Error> {
         if der.len() > limits.max_size {
             return Err(Error::TooLarge);
@@ -616,8 +617,9 @@ fn scheme_of(algorithm: &[u8]) -> Result<EncryptionScheme, Error> {
 ///
 /// # Errors
 ///
-/// [`Error::InvalidParameters`] for an iteration count above 2^31 − 1 and
-/// [`Error::UnsupportedMac`] for a MAC digest the MAC does not run over.
+/// [`Error::InvalidParameters`] for an iteration count above 2^31 − 1 or a
+/// PBMAC1 key length of 0 or above 64 bytes, and [`Error::UnsupportedMac`]
+/// for a MAC digest the MAC does not run over.
 pub fn write(
     safes: &[SafeContents],
     mac: Option<&MacParameters>,

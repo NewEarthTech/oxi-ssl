@@ -381,6 +381,40 @@ fn every_bound_holds_before_its_work() {
     );
 }
 
+/// A file read with a PBMAC1 key length far past 64 bytes, 2^31 bytes or
+/// HMAC-MD5's 0x02020080, and written back with its own MAC parameters is
+/// refused before the key is allocated or derived: the pkcs12 fuzz
+/// target's inputs, which aborted on the allocation and ran past its
+/// deadline.
+#[test]
+fn a_read_pbmac1_key_length_bounds_the_writer() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("oxi-ssl-fuzz")
+        .join("corpus")
+        .join("pkcs12");
+    for (name, key_len) in [
+        ("pbmac1-key-length-2gib", 1 << 31),
+        ("pbmac1-key-length-32mib-md5", 0x0202_0080),
+    ] {
+        let pfx = Pfx::from_der(&read(&corpus.join(name)), &Limits::default()).expect(name);
+        let parameters = &pfx.mac_data().expect("a MAC").parameters;
+        let MacAlgorithm::Pbmac1(pbmac1) = &parameters.algorithm else {
+            panic!("{name}: PBMAC1")
+        };
+        assert_eq!(pbmac1.key_len, key_len, "{name}");
+        let safes: Vec<SafeContents> = pfx
+            .safes()
+            .expect("safes")
+            .iter()
+            .map(|safe| safe.contents(None).expect("contents"))
+            .collect();
+        let (result, took) = timed(|| pkcs12::write(&safes, Some(parameters), Some(b"pw")));
+        assert_eq!(result, Err(Error::InvalidParameters), "{name}");
+        assert!(took < Duration::from_secs(1), "{name}: {took:?}");
+    }
+}
+
 /// The longest a file can make the default limits run: two derivations at
 /// 500,000 iterations each under the slowest PRF, PBKDF2 over HMAC-SHA3-224
 /// (`pkcs12_robustness -- --ignored --nocapture`).
