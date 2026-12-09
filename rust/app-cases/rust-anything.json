@@ -5360,6 +5360,9 @@
     "verify-xp-issuer-wrong-key": [
       "stderr"
     ],
+    "x509-certopt-ext-parse-dumps": [
+      "stderr"
+    ],
     "x509-certopt-ext-parse-errors": [
       "stderr"
     ],
@@ -13168,6 +13171,9 @@
     "asn1parse-oid-trailing-dot",
     "asn1parse-oid-letter-after",
     "asn1parse-oid-leading-space",
+    "asn1parse-oid-empty-arc",
+    "asn1parse-oid-arc-2-128",
+    "asn1parse-oid-two-empty-arcs",
     "asn1parse-oid-missing",
     "asn1parse-item-x509",
     "asn1parse-item-x509-der",
@@ -13396,6 +13402,16 @@
     "x509-certopt-ext-parse",
     "x509-certopt-ext-parse-values",
     "x509-certopt-ext-parse-errors",
+    "x509-certopt-ext-parse-dumps",
+    "x509-ext-number-arc-2-128-text",
+    "x509-ext-number-arc-2-128-der",
+    "x509-ext-eku-arc-2-128",
+    "x509-ext-policy-arc-2-128",
+    "x509-ext-by-number",
+    "x509-ext-by-long-name",
+    "x509-ext-names-and-numbers",
+    "x509-text-reads-arc-2-128",
+    "x509-text-reads-arc-2-128-ext-parse",
     "req-reqopt-ext-parse",
     "verify-x509-strict-top-needs-no-akid",
     "verify-x509-strict-crl-sign-no-subject",
@@ -13427,6 +13443,9 @@
     "asn1parse-genstr-oid-one-arc-dot",
     "asn1parse-genstr-oid-second-arc-040",
     "asn1parse-genstr-oid-tab",
+    "asn1parse-genstr-oid-arc-2-128",
+    "asn1parse-genstr-oid-root-2-past-u128",
+    "asn1parse-genstr-oid-arc-79-digits",
     "ec-der-inform-pem-file",
     "ec-folder",
     "ec-bad-inform",
