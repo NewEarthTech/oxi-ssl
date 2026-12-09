@@ -1,0 +1,6 @@
+    0:d=0  hl=2 l=  20 cons: SEQUENCE          
+    2:d=1  hl=2 l=   3 prim: OBJECT            :My Long Name
+    7:d=1  hl=2 l=   3 prim: OBJECT            :My Long Name
+   12:d=1  hl=2 l=   3 prim: OBJECT            :other
+   17:d=1  hl=2 l=   3 prim: OBJECT            :commonName
+[..]

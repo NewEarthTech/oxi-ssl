@@ -8371,3 +8371,14 @@
 {"name": "list-cipher-aes-256-cbc-hmac-sha1", "args": ["list", "-cipher-algorithms", "-select", "AES-256-CBC-HMAC-SHA1"]}
 {"name": "list-cipher-aes-256-cbc-hmac-sha256", "args": ["list", "-cipher-algorithms", "-select", "AES-256-CBC-HMAC-SHA256"]}
 {"name": "list-cipher-aes-256-cbc-hmac-sha1-lower", "args": ["list", "-cipher-algorithms", "-select", "aes-256-cbc-hmac-sha1"]}
+{"name": "asn1parse-oid-name-in-genstr", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:myShort"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-long-name-in-genstr", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:My Long Name"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-name-in-genstr-case", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:myshort"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-name-in-genstr-object-explicit", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "EXPLICIT:0,OBJECT:myShort"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-name-in-genconf", "args": ["asn1parse", "-oid", "o.txt", "-genconf", "g.cnf"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n1.2.3.5 other\n", "g.cnf": "asn1=SEQUENCE:s\n[s]\na=OID:myShort\nb=OID:My Long Name\nc=OID:other\nd=OID:commonName\n"}}
+{"name": "asn1parse-oid-name-after-bad-line", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:myShort"], "files": {"o.txt": "bad line\n1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-name-short-before-long", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:x"], "files": {"o.txt": "1.2.3.5 y x\n1.2.3.4 x Foo\n"}}
+{"name": "asn1parse-oid-name-added-short-before-builtin-long", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:commonName"], "files": {"o.txt": "1.2.3.4 commonName bar\n"}}
+{"name": "asn1parse-oid-name-builtin-short-before-added-long", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:CN"], "files": {"o.txt": "1.2.3.4 foo CN\n"}}
+{"name": "asn1parse-oid-name-before-number", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:1.2.3.9"], "files": {"o.txt": "1.2.3.4 1.2.3.9 Long\n"}}
+{"name": "asn1parse-oid-long-name-before-number", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:2.5.4.3"], "files": {"o.txt": "1.2.3.4 a 2.5.4.3\n"}}

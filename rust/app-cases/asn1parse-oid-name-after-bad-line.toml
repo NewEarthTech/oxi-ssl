@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["asn1parse", "-oid", "o.txt", "-genstr", "OID:myShort"]
+status.code = 1
+fs.sandbox = true
+fs.base = "asn1parse-oid-name-after-bad-line.in"

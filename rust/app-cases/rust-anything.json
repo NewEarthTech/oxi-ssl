@@ -169,6 +169,12 @@
     "asn1parse-oid-missing": [
       "stderr"
     ],
+    "asn1parse-oid-name-after-bad-line": [
+      "stderr"
+    ],
+    "asn1parse-oid-name-in-genstr-case": [
+      "stderr"
+    ],
     "asn1parse-out-missing-folder": [
       "stderr"
     ],
@@ -14647,6 +14653,17 @@
     "list-cipher-aes-128-cbc-hmac-sha256",
     "list-cipher-aes-256-cbc-hmac-sha1",
     "list-cipher-aes-256-cbc-hmac-sha256",
-    "list-cipher-aes-256-cbc-hmac-sha1-lower"
+    "list-cipher-aes-256-cbc-hmac-sha1-lower",
+    "asn1parse-oid-name-in-genstr",
+    "asn1parse-oid-long-name-in-genstr",
+    "asn1parse-oid-name-in-genstr-case",
+    "asn1parse-oid-name-in-genstr-object-explicit",
+    "asn1parse-oid-name-in-genconf",
+    "asn1parse-oid-name-after-bad-line",
+    "asn1parse-oid-name-short-before-long",
+    "asn1parse-oid-name-added-short-before-builtin-long",
+    "asn1parse-oid-name-builtin-short-before-added-long",
+    "asn1parse-oid-name-before-number",
+    "asn1parse-oid-long-name-before-number"
   ]
 }

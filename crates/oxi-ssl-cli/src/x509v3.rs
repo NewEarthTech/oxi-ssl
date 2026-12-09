@@ -1264,14 +1264,22 @@ fn tls_feature(input: &Input<'_>, _: &mut Build<'_>) -> Result<Option<Vec<u8>>> 
 /// [`ExtError::Check`] for a string the generator refuses, or when the
 /// budget runs out.
 fn generate(config: &Config, text: &[u8], budget: &Cell<usize>) -> Result<Vec<u8>> {
-    generate_at(config, text, 0, budget)
+    generate_at(config, &object, text, 0, budget)
 }
 
+/// How the generator reads the text of an `OID` value: [`object`] for an
+/// extension, and for `asn1parse` with `-oid` the names its file adds too.
+pub(crate) type Objects<'a> = &'a dyn Fn(&[u8]) -> Option<ObjectIdentifier>;
+
 /// One value of the ASN.1 generator under the work bound of a section's
-/// `ASN1:` values, as `asn1parse -genstr` and `-genconf` give it. `None`
-/// for a string the generator refuses.
-pub(crate) fn generate_value(config: &Config, text: &[u8]) -> Option<Vec<u8>> {
-    generate(config, text, &Cell::new(MAX_GENERATED)).ok()
+/// `ASN1:` values, as `asn1parse -genstr` and `-genconf` give it, its
+/// objects read by `objects`. `None` for a string the generator refuses.
+pub(crate) fn generate_value(
+    config: &Config,
+    objects: Objects<'_>,
+    text: &[u8],
+) -> Option<Vec<u8>> {
+    generate_at(config, objects, text, 0, &Cell::new(MAX_GENERATED)).ok()
 }
 
 /// Nested SEQUENCE and SET sections go at most this deep.
@@ -1309,6 +1317,7 @@ enum Wrap {
 
 fn generate_at(
     config: &Config,
+    objects: Objects<'_>,
     text: &[u8],
     depth: usize,
     budget: &Cell<usize>,
@@ -1359,7 +1368,7 @@ fn generate_at(
                     Some(colon) => (&typed[..colon], Some(&typed[colon + 1..])),
                     None => (trim(typed), None),
                 };
-                let mut der = primitive(config, word, value, format, depth, budget)?;
+                let mut der = primitive(config, objects, word, value, format, depth, budget)?;
                 if let Some(tag) = implicit_tag {
                     der = retag(&der, tag)?;
                 }
@@ -1428,6 +1437,7 @@ fn retag(der: &[u8], tag: Tag) -> Result<Vec<u8>> {
 
 fn primitive(
     config: &Config,
+    objects: Objects<'_>,
     word: &[u8],
     value: Option<&[u8]>,
     format: Format,
@@ -1478,7 +1488,7 @@ fn primitive(
         },
         b"INT" | b"INTEGER" => Ok(element(Tag::INTEGER, &integer(need()?)?)),
         b"ENUM" | b"ENUMERATED" => Ok(element(Tag::ENUMERATED, &integer(need()?)?)),
-        b"OID" | b"OBJECT" => Ok(oid_der(&object(need()?).ok_or(ExtError::Check)?)),
+        b"OID" | b"OBJECT" => Ok(oid_der(&objects(need()?).ok_or(ExtError::Check)?)),
         b"UTC" | b"UTCTIME" => {
             let time = need().ok().filter(|time| is_time(time, 2));
             Ok(element(Tag::UTC_TIME, time.ok_or(ExtError::Check)?))
@@ -1541,7 +1551,7 @@ fn primitive(
             if let Some(name) = value {
                 let section = section_values(config, name)?;
                 for (_, line) in section.values() {
-                    items.push(generate_at(config, line, depth + 1, budget)?);
+                    items.push(generate_at(config, objects, line, depth + 1, budget)?);
                 }
             }
             if upper == b"SET" {

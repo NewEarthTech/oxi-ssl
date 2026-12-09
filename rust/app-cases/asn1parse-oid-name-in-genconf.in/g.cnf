@@ -1,0 +1,6 @@
+asn1=SEQUENCE:s
+[s]
+a=OID:myShort
+b=OID:My Long Name
+c=OID:other
+d=OID:commonName
