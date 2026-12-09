@@ -267,13 +267,15 @@ fn more_zero_rtt_data_than_the_server_takes_is_unexpected_message() {
 }
 
 #[test]
-fn refused_zero_rtt_data_past_the_skip_budget_is_bad_record_mac() {
+fn refused_zero_rtt_data_past_the_skip_budget_is_unexpected_message() {
+    // A server that takes no 0-RTT data skips 16,384 bytes and 104 more,
+    // each record counted without its tag, as OpenSSL's does.
     let pair = with_server(early_pair(40_000, |c| c, |s| s), |s| s);
     let (mut client, mut server) = session(&pair, 560);
     assert_eq!(client.send_early_data(&[1; 40_000]), Ok(40_000));
     assert_eq!(
         server.receive(&client.take_output(), NOW),
-        Err(Error::BadRecordMac)
+        Err(Error::TooMuchEarlyData)
     );
 }
 
@@ -603,4 +605,63 @@ fn the_agreed_max_fragment_length_holds_the_client_s_records_after_zero_rtt() {
             assert_eq!(result, Ok(()), "{len} bytes");
         }
     }
+}
+
+/// One resumption of `pair` whose client sends `len` bytes of 0-RTT data:
+/// what the server's first receive gives and, when the handshake goes on,
+/// whether it took the data.
+fn send_early(pair: &Pair, seed: u64, len: usize) -> Result<EarlyData, Error> {
+    let (mut client, mut server) = session(pair, seed);
+    assert_eq!(client.send_early_data(&alloc::vec![9; len]), Ok(len));
+    server.receive(&client.take_output(), NOW)?;
+    pump(&mut client, &mut server)?;
+    Ok(server.early_data())
+}
+
+#[test]
+fn recv_max_early_data_caps_the_data_taken_apart_from_what_tickets_allow() {
+    // The tickets allow 16,384 bytes; this server takes 10, as `s_server
+    // -recv_max_early_data 10` does, and ends the 11th byte with
+    // unexpected_message.
+    let pair = early_pair(16_384, |c| c, |s| s.recv_max_early_data(10));
+    let (mut client, _) = session(&pair, 1200);
+    let ticket_allows = client.send_early_data(&[1; 16_384]);
+    assert_eq!(ticket_allows, Ok(16_384), "the ticket's allowance");
+    assert_eq!(send_early(&pair, 1210, 10), Ok(EarlyData::Accepted));
+    assert_eq!(send_early(&pair, 1220, 11), Err(Error::TooMuchEarlyData));
+}
+
+#[test]
+fn recv_max_early_data_caps_the_data_a_refusing_server_skips() {
+    // A server that refuses 0-RTT data skips its records less their tags,
+    // up to the limit and 104 bytes more: 108 bytes of data in one record
+    // under a limit of 5, and not 109, as OpenSSL 4.1.1's server skips
+    // them; a limit of 0 skips none.
+    let refusing = |recv: u32| {
+        early_pair(
+            16_384,
+            |c| c,
+            move |s| s.accept_early_data(false).recv_max_early_data(recv),
+        )
+    };
+    let pair = refusing(5);
+    assert_eq!(send_early(&pair, 1230, 108), Ok(EarlyData::Rejected));
+    assert_eq!(send_early(&pair, 1240, 109), Err(Error::TooMuchEarlyData));
+    let pair = refusing(0);
+    assert_eq!(send_early(&pair, 1250, 1), Err(Error::TooMuchEarlyData));
+}
+
+#[test]
+fn a_server_that_refuses_early_data_still_allows_it_in_its_tickets() {
+    // As `s_server -max_early_data 100` without `-early_data`: the
+    // tickets allow 100 bytes, and the server refuses them.
+    let (pair, store) = resumable(
+        |c| c.early_data(true),
+        |s| s.max_early_data(100).accept_early_data(false),
+    );
+    run(&pair, 1260);
+    let ticket = store.take(None).expect("a ticket");
+    assert_eq!(ticket.max_early_data(), 100);
+    store.put(None, ticket);
+    assert_eq!(send_early(&pair, 1270, 100), Ok(EarlyData::Rejected));
 }

@@ -44,7 +44,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::alert::{Alert, AlertDescription};
 use crate::codec::{CodeSet, U16List, Writer};
-use crate::config::{CertifiedKey, ClientAuth};
+use crate::config::{CertifiedKey, ClientAuth, ExternalPsk};
 use crate::connection::{Context, Phase};
 use crate::extension::{
     self, ALPN, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET, Extensions,
@@ -54,7 +54,7 @@ use crate::extension::{
 };
 use crate::group::KeyShare;
 use crate::message::{CertificateVerify, ClientHello, encode, encode_finished, kind};
-use crate::resumption::{SESSION_ID_LEN, Session12};
+use crate::resumption::{Cached, SESSION_ID_LEN, Session12, new_session_id};
 use crate::tls12::client::{is_tls12_group, keys_for, master_secret_of};
 use crate::tls12::dhe;
 use crate::tls12::key_exchange::{Premaster, decrypt_premaster, psk_premaster};
@@ -168,7 +168,7 @@ impl<'h> ClientOffer<'h> {
         };
         let ticket = extensions
             .get(SESSION_TICKET)
-            .filter(|_| config.ticket_openers().is_some());
+            .filter(|_| config.tls12_tickets());
         let status_request = extensions
             .get(STATUS_REQUEST)
             .map(read_status_request)
@@ -254,7 +254,11 @@ fn find_session(
         Some(session) => Some(session),
         None if !hello.session_id.is_empty() => config
             .session_cache()
-            .and_then(|cache| cache.get(hello.session_id, cx.now)),
+            .and_then(|cache| cache.get(hello.session_id, cx.now))
+            .and_then(|cached| match cached {
+                Cached::Tls12(session) => Some(session),
+                Cached::Tls13(_) => None,
+            }),
         None => None,
     };
     let Some(session) = found else {
@@ -510,10 +514,8 @@ fn full_handshake(
         Issue::None
     } else if offer.ticket.is_some() && config.ticket_keys().is_some() {
         Issue::Ticket
-    } else if config.session_cache().is_some() {
-        let mut id = [0u8; SESSION_ID_LEN];
-        cx.rng.fill_bytes(&mut id).map_err(|_| Error::Random)?;
-        Issue::Cache(id)
+    } else if let Some(cache) = config.session_cache() {
+        Issue::Cache(new_session_id(config.session_id_prefix(), cache, cx.rng)?)
     } else {
         Issue::None
     };
@@ -1238,14 +1240,14 @@ fn pre_shared_key(
     cx: &mut Context<'_>,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let identity = identity.ok_or(Error::DecodeError)?;
-    let key = psk_or_stand_in(&core.config, identity, cx.rng)?;
+    let key = psk_or_stand_in(&core.config, core.config.psk_for(identity), cx.rng)?;
     cx.session.psk_identity = Some(identity.to_vec());
     Ok(key)
 }
 
-/// The configured key under `identity`, or a random stand-in for an
-/// identity the server does not have, drawn either way and as long as the
-/// first configured key. The pre-master secret is then as long whether the
+/// The key `found` under the client's identity, or a random stand-in for
+/// an identity the server does not have, drawn either way and as long as
+/// the first configured key. The pre-master secret is then as long whether the
 /// identity exists or not, and so is the PRF's work over it: a stand-in of
 /// another length changes the blocks HMAC hashes, and with them the time
 /// the server takes to answer. Several configured keys of different
@@ -1256,12 +1258,12 @@ fn pre_shared_key(
 /// [`Error::Random`] when `rng` fails.
 pub(crate) fn psk_or_stand_in(
     config: &ServerConfig,
-    identity: &[u8],
+    found: Option<&ExternalPsk>,
     rng: &mut dyn Rng,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let mut key = Zeroizing::new(alloc::vec![0u8; config.stand_in_psk_len()]);
     rng.fill_bytes(&mut key).map_err(|_| Error::Random)?;
-    if let Some(psk) = config.psk_for(identity) {
+    if let Some(psk) = found {
         key.zeroize();
         key.clear();
         key.extend_from_slice(psk.key());
@@ -1369,7 +1371,8 @@ fn keep_session(core: &mut Core, master: &MasterSecret, cx: &mut Context<'_>) ->
         }
         Issue::Cache(id) => {
             if let Some(cache) = core.config.session_cache() {
-                cache.put(id, session);
+                cache.put(id, Cached::Tls12(session));
+                cx.session.cached_id = Some(id);
             }
             Ok(())
         }

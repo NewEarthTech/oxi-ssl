@@ -236,6 +236,12 @@ pub enum Error {
     /// TLS 1.2 session without the extended master secret. Local; ends no
     /// connection.
     InvalidSession,
+    /// A server could not make a session ID, or a stateful ticket, that its
+    /// session cache does not already hold: its session ID prefix leaves
+    /// too few values free, as a prefix of 32 bytes leaves one
+    /// ([`ServerConfigBuilder::session_id_prefix`](crate::ServerConfigBuilder::session_id_prefix)).
+    /// Sends `internal_error`, as OpenSSL does.
+    SessionIdUnavailable,
     /// A peer's finite-field public value is not in `[2, p - 2]`, or not
     /// in the subgroup of order `q` (SP 800-56A Rev. 3, section
     /// 5.6.2.3.1). Sends `handshake_failure`, as RFC 7919 §3 and §4 say.
@@ -314,7 +320,7 @@ impl Error {
             | Self::ExtendedMasterSecretRequired
             | Self::InvalidDhPublicKey => AlertDescription::HandshakeFailure,
             Self::InsufficientSecurity => AlertDescription::InsufficientSecurity,
-            Self::InvalidSession => AlertDescription::InternalError,
+            Self::InvalidSession | Self::SessionIdUnavailable => AlertDescription::InternalError,
         }
     }
 }
@@ -395,6 +401,7 @@ impl core::fmt::Display for Error {
             }
             Self::InsufficientSecurity => "server's DH group is not one the client takes",
             Self::InvalidSession => "session file this client cannot resume",
+            Self::SessionIdUnavailable => "no session ID free of the session cache's",
             Self::InvalidDhPublicKey => "peer's DH public value out of range or subgroup",
         })
     }
@@ -488,10 +495,11 @@ mod tests {
             (Error::InsufficientSecurity, A::InsufficientSecurity),
             (Error::InvalidDhPublicKey, A::HandshakeFailure),
             (Error::InvalidSession, A::InternalError),
+            (Error::SessionIdUnavailable, A::InternalError),
         ];
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 70, "a row per variant");
+        assert_eq!(table.len(), 71, "a row per variant");
     }
 }

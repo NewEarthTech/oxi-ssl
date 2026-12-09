@@ -589,6 +589,15 @@ impl ResumptionPsk {
     pub(crate) fn from_bytes(suite: CipherSuite, bytes: &[u8]) -> Result<Self, Error> {
         Secret::from_bytes(suite, bytes).map(Self)
     }
+
+    /// A copy in a new allocation of its own, as a server's session cache
+    /// hands out the session a stateful ticket names.
+    #[cfg(feature = "std")]
+    pub(crate) fn duplicate(&self) -> Self {
+        let mut copy = Secret::zeroed(self.0.suite);
+        copy.as_mut_bytes().copy_from_slice(self.0.as_bytes());
+        Self(copy)
+    }
 }
 
 impl BinderKey {

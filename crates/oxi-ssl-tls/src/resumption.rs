@@ -1,8 +1,12 @@
 //! Session resumption (RFC 9846 §2.2, §4.7.1) and 0-RTT anti-replay (§8).
 //!
-//! A server's tickets are stateless: each one seals the ticket's PSK and
-//! the session's parameters with AES-256-GCM under a [`TicketKey`] the
-//! server holds, and the server keeps no record of the tickets it issued.
+//! A server's tickets are stateless by default: each one seals the
+//! ticket's PSK and the session's parameters with AES-256-GCM under a
+//! [`TicketKey`] the server holds, and the server keeps no record of the
+//! tickets it issued. A server of stateful tickets keeps each ticket's
+//! session in its session cache instead, under a random 32-byte ID that is
+//! all the ticket holds, as OpenSSL's are under `SSL_OP_NO_TICKET`
+//! (SSL_CTX_set_options(3)).
 //! A client keeps each ticket it receives as a [`Ticket`] in a
 //! [`SessionStore`] the caller can see, and takes one out to resume.
 //!
@@ -269,8 +273,8 @@ fn additional_data(head: &[u8]) -> [u8; NAME_LEN + HEADER_LEN] {
     aad
 }
 
-/// What a server's ticket holds: the ticket's PSK and what the session
-/// that issued it agreed.
+/// What a server's ticket holds, sealed or in its session cache: the
+/// ticket's PSK and what the session that issued it agreed.
 pub(crate) struct SessionState {
     pub(crate) suite: CipherSuite,
     pub(crate) psk: ResumptionPsk,
@@ -293,6 +297,29 @@ pub(crate) struct SessionState {
 const FIXED_LEN: usize = 8 + 4 + 4 + 4;
 
 impl SessionState {
+    /// A copy, with the PSK in a new home of its own.
+    #[cfg(feature = "std")]
+    fn duplicate(&self) -> Self {
+        Self {
+            suite: self.suite,
+            psk: self.psk.duplicate(),
+            issued: self.issued,
+            lifetime: self.lifetime,
+            age_add: self.age_add,
+            max_early_data: self.max_early_data,
+            group: self.group,
+            alpn: self.alpn.clone(),
+            client_chain: self.client_chain.clone(),
+        }
+    }
+
+    /// Whether the ticket may still be used at `now`, allowing for a clock
+    /// that runs behind the one that issued it by up to
+    /// [`TICKET_AGE_TOLERANCE`].
+    pub(crate) fn is_valid_at(&self, now: UnixTime) -> bool {
+        valid_at(self.issued, self.lifetime, now)
+    }
+
     /// The ticket: this state sealed under `keys`' current key. Its
     /// plaintext is the PSK, the fixed fields, and the session's public
     /// parameters, which [`SessionState::public_parameters`] encodes
@@ -482,9 +509,7 @@ impl Session12 {
     /// clock that runs behind the one that made it by up to
     /// [`TICKET_AGE_TOLERANCE`].
     pub(crate) fn is_valid_at(&self, now: UnixTime) -> bool {
-        let issued = self.issued.0;
-        issued <= now.0.saturating_add(TICKET_AGE_TOLERANCE)
-            && now.0.saturating_sub(issued) <= u64::from(self.lifetime)
+        valid_at(self.issued, self.lifetime, now)
     }
 
     /// The ticket (RFC 5077 §4): this session sealed under `keys`' current
@@ -616,19 +641,98 @@ impl Session12 {
     }
 }
 
-/// Where a server keeps the TLS 1.2 sessions it resumes by session ID
-/// (RFC 5246 §7.4.1.2).
+/// Whether a session made at `issued` for `lifetime` seconds may still be
+/// resumed at `now`, allowing for a clock that runs behind the one that
+/// made it by up to [`TICKET_AGE_TOLERANCE`].
+fn valid_at(issued: UnixTime, lifetime: u32, now: UnixTime) -> bool {
+    issued.0 <= now.0.saturating_add(TICKET_AGE_TOLERANCE)
+        && now.0.saturating_sub(issued.0) <= u64::from(lifetime)
+}
+
+/// A session a server keeps under an ID: a TLS 1.2 session it resumes by
+/// session ID (RFC 5246 §7.4.1.2), or a TLS 1.3 one a stateful ticket
+/// names. A TLS 1.2 session ID, which the ServerHello sends in the clear,
+/// never opens a TLS 1.3 session, nor a ticket a TLS 1.2 one.
+pub(crate) enum Cached {
+    Tls12(Session12),
+    Tls13(SessionState),
+}
+
+#[cfg(feature = "std")]
+impl Cached {
+    fn is_valid_at(&self, now: UnixTime) -> bool {
+        match self {
+            Self::Tls12(session) => session.is_valid_at(now),
+            Self::Tls13(state) => state.is_valid_at(now),
+        }
+    }
+
+    fn duplicate(&self) -> Self {
+        match self {
+            Self::Tls12(session) => Self::Tls12(session.duplicate()),
+            Self::Tls13(state) => Self::Tls13(state.duplicate()),
+        }
+    }
+}
+
+/// Where a server keeps the sessions it resumes by ID: TLS 1.2 sessions
+/// by session ID, and TLS 1.3 ones by stateful ticket.
 pub(crate) trait SessionCache: Send + Sync {
     /// Keeps `session` under `id`.
-    fn put(&self, id: [u8; SESSION_ID_LEN], session: Session12);
+    fn put(&self, id: [u8; SESSION_ID_LEN], session: Cached);
 
     /// A copy of the session under `id`, if it is kept and still valid at
     /// `now`.
-    fn get(&self, id: &[u8], now: UnixTime) -> Option<Session12>;
+    fn get(&self, id: &[u8], now: UnixTime) -> Option<Cached>;
+
+    /// Whether a session is kept under `id`, valid or not.
+    fn contains(&self, id: &[u8; SESSION_ID_LEN]) -> bool;
+
+    /// Drops the session under `id`, if one is kept.
+    fn remove(&self, id: &[u8; SESSION_ID_LEN]);
 }
 
-/// The length of the session IDs a server makes.
+/// Where a server's TLS 1.3 tickets come from.
+pub(crate) enum TicketIssuer<'a> {
+    /// Each ticket seals its session under the current ticket key.
+    Sealed(&'a TicketKeys),
+    /// Each ticket is the ID its session is kept under in the cache.
+    Stateful(&'a dyn SessionCache),
+}
+
+/// The length of the session IDs a server makes, and of its stateful
+/// tickets.
 pub(crate) const SESSION_ID_LEN: usize = 32;
+
+/// How many IDs a server draws before it gives up on one its cache does
+/// not hold.
+const SESSION_ID_TRIES: usize = 10;
+
+/// A new session ID, or stateful ticket: `prefix`, at most its first 32
+/// bytes, then bytes from `rng`, drawn again while `cache` holds the ID,
+/// as OpenSSL's `s_server -id_prefix` makes them.
+///
+/// # Errors
+///
+/// [`Error::Random`] when `rng` fails, and [`Error::SessionIdUnavailable`]
+/// when every draw is held, as for a prefix of 32 bytes once one session
+/// is kept.
+pub(crate) fn new_session_id(
+    prefix: &[u8],
+    cache: &dyn SessionCache,
+    rng: &mut dyn Rng,
+) -> Result<[u8; SESSION_ID_LEN], Error> {
+    for _ in 0..SESSION_ID_TRIES {
+        let mut id = [0u8; SESSION_ID_LEN];
+        rng.fill_bytes(&mut id).map_err(|_| Error::Random)?;
+        let fixed = prefix.len().min(SESSION_ID_LEN);
+        id[..fixed].copy_from_slice(&prefix[..fixed]);
+        if !cache.contains(&id) {
+            return Ok(id);
+        }
+    }
+    Err(Error::SessionIdUnavailable)
+}
 
 /// A [`SessionCache`] in memory of at most `capacity` sessions: a new
 /// session pushes out the oldest when it is full, and a session found
@@ -642,7 +746,7 @@ pub(crate) struct MemorySessionCache {
 #[cfg(feature = "std")]
 #[derive(Default)]
 struct Sessions {
-    by_id: std::collections::HashMap<[u8; SESSION_ID_LEN], Session12>,
+    by_id: std::collections::HashMap<[u8; SESSION_ID_LEN], Cached>,
     /// The IDs in the order their sessions came, oldest first.
     order: alloc::collections::VecDeque<[u8; SESSION_ID_LEN]>,
 }
@@ -664,7 +768,7 @@ impl MemorySessionCache {
 
 #[cfg(feature = "std")]
 impl SessionCache for MemorySessionCache {
-    fn put(&self, id: [u8; SESSION_ID_LEN], session: Session12) {
+    fn put(&self, id: [u8; SESSION_ID_LEN], session: Cached) {
         let Ok(mut sessions) = self.inner.lock() else {
             return;
         };
@@ -682,7 +786,7 @@ impl SessionCache for MemorySessionCache {
         }
     }
 
-    fn get(&self, id: &[u8], now: UnixTime) -> Option<Session12> {
+    fn get(&self, id: &[u8], now: UnixTime) -> Option<Cached> {
         let id: [u8; SESSION_ID_LEN] = id.try_into().ok()?;
         let mut sessions = self.inner.lock().ok()?;
         let valid = sessions.by_id.get(&id)?.is_valid_at(now);
@@ -691,7 +795,21 @@ impl SessionCache for MemorySessionCache {
             sessions.order.retain(|kept| *kept != id);
             return None;
         }
-        sessions.by_id.get(&id).map(Session12::duplicate)
+        sessions.by_id.get(&id).map(Cached::duplicate)
+    }
+
+    fn contains(&self, id: &[u8; SESSION_ID_LEN]) -> bool {
+        self.inner
+            .lock()
+            .is_ok_and(|sessions| sessions.by_id.contains_key(id))
+    }
+
+    fn remove(&self, id: &[u8; SESSION_ID_LEN]) {
+        if let Ok(mut sessions) = self.inner.lock()
+            && sessions.by_id.remove(id).is_some()
+        {
+            sessions.order.retain(|kept| kept != id);
+        }
     }
 }
 
