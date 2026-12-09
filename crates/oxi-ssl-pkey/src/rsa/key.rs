@@ -2244,9 +2244,12 @@ mod tests {
             (
                 "d + lcm(p - 1, q - 1)",
                 |parts: &mut FileParts| {
-                    let [p1, q1, r1] =
-                        [&parts.quintuple[0], &parts.quintuple[1], &parts.others[0][0]]
-                            .map(|prime| minus_one(&Uint::from_be_bytes(prime)));
+                    let [p1, q1, r1] = [
+                        &parts.quintuple[0],
+                        &parts.quintuple[1],
+                        &parts.others[0][0],
+                    ]
+                    .map(|prime| minus_one(&Uint::from_be_bytes(prime)));
                     let mut d = Uint::from_be_bytes(&parts.d);
                     d.add_assign(&p1.lcm(&q1));
                     let d_3 = d.rem(&r1).to_be_bytes(parts.others[0][1].len());
