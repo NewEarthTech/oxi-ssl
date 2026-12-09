@@ -1,2 +1,2 @@
-GET /msg.txt HTTP/1.0
+GET /keys/msg.txt HTTP/1.0
 

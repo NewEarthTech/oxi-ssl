@@ -109,7 +109,10 @@ pub(crate) const WWW_FILES: [(&str, &str); 2] = [
 
 /// The input's lines, cut as `-WWW` cuts them, until one asks for a file,
 /// which is answered from the folder the target runs in, under `-WWW`
-/// and under `-HTTP`.
+/// and under `-HTTP`. In the sandbox, which holds [`WWW_FILES`] under
+/// `keys/`, an input is accepted when a file is served, always from inside
+/// the folder; elsewhere, as in the seed tests, when its answers keep the
+/// rules, since that folder holds no files of the target's.
 pub(crate) fn www_request(input: &[u8]) -> Outcome {
     let Ok(root) = std::env::current_dir().and_then(Root::new) else {
         return Outcome::Rejected;
@@ -130,7 +133,11 @@ pub(crate) fn www_request(input: &[u8]) -> Outcome {
     let Some(line) = asked else {
         return Outcome::Rejected;
     };
-    let mut outcome = Outcome::Rejected;
+    let mut outcome = if crate::sandbox::inside() {
+        Outcome::Rejected
+    } else {
+        Outcome::Accepted
+    };
     for mode in [Mode::Www, Mode::Http] {
         match files::answer(mode, &root, line, false) {
             Answer::File { name, .. } => {
@@ -242,14 +249,15 @@ pub(crate) fn proxy_seeds() -> Vec<Vec<u8>> {
 /// Requests for the target's files and requests each answer refuses.
 pub(crate) fn www_seeds() -> Vec<Vec<u8>> {
     [
-        &b"GET /msg.txt HTTP/1.0\r\n\r\n"[..],
-        b"\r\nGET /garbage.pem x\r\n",
-        b"GET /../msg.txt HTTP/1.0\r\n",
+        &b"GET /keys/msg.txt HTTP/1.0\r\n\r\n"[..],
+        b"\r\nGET /keys/garbage.pem x\r\n",
+        b"GET /keys/../keys/msg.txt HTTP/1.0\r\n",
+        b"GET /keys/ HTTP/1.0\r\n",
         b"GET /x..y:z HTTP/1.0\r\n",
         b"GET //etc/hostname HTTP/1.0\r\n",
         b"GET /. HTTP/1.0\r\n",
         b"GET /stats HTTP/1.0\r\n",
-        b"GET /msg.txt\r\n",
+        b"GET /keys/msg.txt\r\n",
         b"POST /msg.txt HTTP/1.0\r\nGET /a\0b HTTP/1.0\r\n",
     ]
     .iter()
