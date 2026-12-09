@@ -3628,14 +3628,17 @@ impl StapleFiles {
     }
 }
 
+/// A POST's request line and body.
+type Post = (String, Vec<u8>);
+
 /// An HTTP responder for the `-status` cases that answers every request
 /// with one response, or, `silent`, reads nothing and answers nothing,
 /// keeping each connection open, until dropped. It keeps the requests'
-/// bodies.
+/// request lines and bodies.
 struct Responder {
     port: u16,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    requests: std::sync::Arc<Mutex<Vec<Vec<u8>>>>,
+    requests: std::sync::Arc<Mutex<Vec<Post>>>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -3661,8 +3664,8 @@ impl Responder {
                 };
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-                if let Some(body) = read_post(&mut stream) {
-                    kept.lock().expect("lock").push(body);
+                if let Some(request) = read_post(&mut stream) {
+                    kept.lock().expect("lock").push(request);
                 }
                 let head = format!(
                     "HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\nContent-Length: {}\r\n\r\n",
@@ -3684,7 +3687,7 @@ impl Responder {
         format!("http://127.0.0.1:{}/ocsp", self.port)
     }
 
-    fn requests(&self) -> Vec<Vec<u8>> {
+    fn requests(&self) -> Vec<Post> {
         self.requests.lock().expect("lock").clone()
     }
 }
@@ -3698,8 +3701,9 @@ impl Drop for Responder {
     }
 }
 
-/// The body of one HTTP POST, by its `Content-Length`.
-fn read_post(stream: &mut TcpStream) -> Option<Vec<u8>> {
+/// The request line and body of one HTTP POST, the body by its
+/// `Content-Length`.
+fn read_post(stream: &mut TcpStream) -> Option<Post> {
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -3708,8 +3712,10 @@ fn read_post(stream: &mut TcpStream) -> Option<Vec<u8>> {
         }
         head.push(byte[0]);
     }
-    let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+    let head = String::from_utf8_lossy(&head);
+    let line = head.lines().next().unwrap_or_default().to_string();
     let length: usize = head
+        .to_ascii_lowercase()
         .lines()
         .find_map(|line| line.strip_prefix("content-length:"))?
         .trim()
@@ -3717,7 +3723,7 @@ fn read_post(stream: &mut TcpStream) -> Option<Vec<u8>> {
         .ok()?;
     let mut body = vec![0; length.min(1 << 20)];
     stream.read_exact(&mut body).ok()?;
-    Some(body)
+    Some((line, body))
 }
 
 /// The suite each version's stapling cases pin, as `full_output` pins
@@ -3784,8 +3790,10 @@ fn ocsp_stapling() {
     let files = StapleFiles::make(&dir);
     let file = |name: &str| vec!["-status_file".to_string(), files.path(name)];
     let good = fs::read(files.path("good.der")).expect("good.der");
-    let responder = Responder::start(Some(good));
+    let responder = Responder::start(Some(good.clone()));
     let silent = Responder::start(None);
+    // A proxy, which answers as the responder it is asked to reach would.
+    let proxy = Responder::start(Some(good));
     let mut cases = Vec::new();
     for version in ["-tls1_3", "-tls1_2"] {
         // What the client prints of each response, stapled from a file.
@@ -3898,6 +3906,58 @@ fn ocsp_stapling() {
                 PING,
             ));
         }
+        // -proxy: a responder no resolver knows, reached through the proxy;
+        // and -no_proxy, which names the responder's host, past a proxy that
+        // does not listen.
+        let proxy_at = format!("127.0.0.1:{}", proxy.port);
+        let user_proxy = format!("http://user:pass@{proxy_at}/path?query");
+        for (name, options) in [
+            (
+                "fetch-proxy",
+                vec![
+                    "-status_verbose",
+                    "-status_url",
+                    "http://ocsp.invalid/ocsp",
+                    "-proxy",
+                    &proxy_at,
+                    "-CAfile",
+                    &ca,
+                ],
+            ),
+            (
+                "fetch-proxy-url",
+                vec![
+                    "-status_verbose",
+                    "-status_url",
+                    "http://ocsp.invalid:8080/ocsp",
+                    "-proxy",
+                    &user_proxy,
+                    "-CAfile",
+                    &ca,
+                ],
+            ),
+            (
+                "fetch-no-proxy",
+                vec![
+                    "-status_verbose",
+                    "-status_url",
+                    &url,
+                    "-proxy",
+                    "127.0.0.1:1",
+                    "-no_proxy",
+                    "example.com,127.0.0.1",
+                    "-CAfile",
+                    &ca,
+                ],
+            ),
+        ] {
+            cases.push(Case::new(
+                &format!("staple/{name}{version}"),
+                staple_server(version, &strings(&options)),
+                staple_client(version, &["-status"]),
+                PING,
+            ));
+        }
         for (name, certificate) in [("fetch-aia", "aia.pem"), ("fetch-aia-ftp", "aia-ftp.pem")] {
             let mut aia = vec![
                 "-cert".to_string(),
@@ -3926,6 +3986,23 @@ fn ocsp_stapling() {
     assert!(
         requests.iter().all(|request| *request == requests[0]),
         "the servers' requests differ"
+    );
+    // Through a proxy the request line names the responder in full, the
+    // port too, whatever the proxy's URL holds beside its host and port.
+    let proxied = proxy.requests();
+    let (mut lines, bodies): (Vec<String>, Vec<Vec<u8>>) = proxied.into_iter().unzip();
+    assert!(
+        bodies.iter().all(|body| *body == requests[0].1),
+        "the proxied requests differ"
+    );
+    lines.sort();
+    lines.dedup();
+    assert_eq!(
+        lines,
+        [
+            "POST http://ocsp.invalid:80/ocsp HTTP/1.0",
+            "POST http://ocsp.invalid:8080/ocsp HTTP/1.0",
+        ]
     );
 }
 

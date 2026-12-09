@@ -7432,6 +7432,8 @@
 {"name": "s_server-option-http_server_binmode", "args": ["s_server", "-http_server_binmode", "-WWW", "-cert", "nonexistent.pem"]}
 {"name": "s_server-option-no_ca_names", "args": ["s_server", "-no_ca_names", "-cert", "nonexistent.pem"]}
 {"name": "s_server-option-no_dhe", "args": ["s_server", "-no_dhe", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-proxy", "args": ["s_server", "-proxy", "x", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-no_proxy", "args": ["s_server", "-no_proxy", "x", "-cert", "nonexistent.pem"]}
 {"name": "s_server-option-rand", "args": ["s_server", "-rand", "x", "-nocert"]}
 {"name": "s_server-option-writerand", "args": ["s_server", "-writerand", "nodir/w.bin", "-cert", "nonexistent.pem"]}
 {"name": "s_server-option-bugs", "args": ["s_server", "-bugs", "-cert", "nonexistent.pem"]}

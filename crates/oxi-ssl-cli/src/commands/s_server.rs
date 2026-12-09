@@ -67,7 +67,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 124] = [
+const HEAD: [Entry; 127] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -249,6 +249,17 @@ const HEAD: [Entry; 124] = [
         "Status request responder timeout",
     ),
     Entry::opt("status_url", Value::Str, "Status request fallback URL"),
+    Entry::opt(
+        "proxy",
+        Value::Str,
+        "[http[s]://]host[:port][/path] of HTTP(S) proxy to use; path is ignored",
+    ),
+    Entry::opt(
+        "no_proxy",
+        Value::Str,
+        "List of addresses of servers not to use HTTP(S) proxy for",
+    ),
+    Entry::Note("Default from environment variable 'no_proxy', else 'NO_PROXY', else none"),
     Entry::opt(
         "status_file",
         Value::InFile,
@@ -453,7 +464,7 @@ const TAIL: [Entry; 4] = [
     ),
 ];
 
-const ENTRIES: [Entry; 154] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 157] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -539,6 +550,9 @@ struct StatusOptions<'a> {
     timeout: Option<i64>,
     url: Option<crate::http::Url>,
     files: Vec<&'a [u8]>,
+    /// `-proxy` and `-no_proxy`, which alone do not turn stapling on.
+    proxy: Option<&'a [u8]>,
+    no_proxy: Option<&'a [u8]>,
 }
 
 impl Request<'_> {
@@ -831,6 +845,8 @@ fn option<'a>(
                 Stop(1)
             })?);
         }
+        "proxy" => request.status.proxy = Some(value),
+        "no_proxy" => request.status.no_proxy = Some(value),
         "status_file" => {
             request.status.on = true;
             request.status.files.push(value);
@@ -1041,6 +1057,8 @@ fn prepare(
                     .status
                     .timeout
                     .map(|seconds| Duration::from_secs(u64::try_from(seconds).unwrap_or(0))),
+                proxy: request.status.proxy.map(<[u8]>::to_vec),
+                no_proxy: request.status.no_proxy.map(<[u8]>::to_vec),
             }
         } else {
             Source::Files(

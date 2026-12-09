@@ -24345,6 +24345,10 @@
       "digest": "6139cd150f7e15df8902a1719fe9a6fac19271b1f29d9053e15655e445caf744",
       "wild": []
     },
+    "s-server-option-no-proxy": {
+      "digest": "45ac9309b9c649b2f5fc01258605ce3275d2548ad2fe9c185c9b1b6e41093ed0",
+      "wild": []
+    },
     "s-server-option-no-renegotiation": {
       "digest": "92e8164609678b80bde86fd678220d1971cb9c41341ae8a87ebaf69f9e545cae",
       "wild": []
@@ -24379,6 +24383,10 @@
     },
     "s-server-option-provider-path": {
       "digest": "3e1bb419f4612c25042722d780782774c406511b6acefea73d9a7193fa02c745",
+      "wild": []
+    },
+    "s-server-option-proxy": {
+      "digest": "148f89a1fb8481ac5a46be7385d661f865a7c9728777aa4126b1d7d8a2818bf8",
       "wild": []
     },
     "s-server-option-rand": {

@@ -100,6 +100,45 @@ fn bracketed(host: &str) -> String {
     }
 }
 
+/// The proxy an HTTP request to `host` goes through, as both oracles pick
+/// it: `proxy` (`-proxy`), else the environment's `http_proxy` or
+/// `HTTP_PROXY`, unless `no_proxy` (`-no_proxy`, else `no_proxy` or
+/// `NO_PROXY`) lists the host. A scheme, user information, path, query
+/// and fragment in the proxy's URL are passed over; its port defaults to
+/// 80, or 443 for `https://`.
+pub fn proxy_for(
+    proxy: Option<&[u8]>,
+    no_proxy: Option<&[u8]>,
+    host: &str,
+) -> Option<(String, u16)> {
+    let from_env = |names: [&str; 2]| {
+        names
+            .iter()
+            .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+    };
+    let proxy = match proxy {
+        Some(value) => String::from_utf8_lossy(value).into_owned(),
+        None => from_env(["http_proxy", "HTTP_PROXY"])?,
+    };
+    let excluded = match no_proxy {
+        Some(value) => Some(String::from_utf8_lossy(value).into_owned()),
+        None => from_env(["no_proxy", "NO_PROXY"]),
+    };
+    if excluded.is_some_and(|list| {
+        list.split([',', ' ', '\t'])
+            .any(|entry| !entry.is_empty() && entry.eq_ignore_ascii_case(host))
+    }) {
+        return None;
+    }
+    let (tls, rest) = match proxy.split_once("://") {
+        Some((scheme, rest)) => (scheme == "https", rest),
+        None => (false, proxy.as_str()),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let authority = authority.rsplit('@').next().unwrap_or_default();
+    split_host(authority, if tls { 443 } else { 80 })
+}
+
 /// `host[:port]` or `[v6][:port]`, with `default` for a port left out; an
 /// empty port, one that is not decimal digits, or one past 65,535 is
 /// refused.
@@ -938,9 +977,44 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        ClientError, Line, Lines, MAX_LINE, MAX_RESPONSE_LINE, Received, Url, read_request_from,
-        read_response,
+        ClientError, Line, Lines, MAX_LINE, MAX_RESPONSE_LINE, Received, Url, proxy_for,
+        read_request_from, read_response,
     };
+
+    /// With both lists given, the environment is not read.
+    #[test]
+    fn the_proxy_is_its_host_and_port_unless_the_host_is_listed() {
+        let at = |host: &str, port| Some((host.to_string(), port));
+        let pick = |proxy: &[u8], hosts: &[u8], host| proxy_for(Some(proxy), Some(hosts), host);
+        assert_eq!(pick(b"proxy:3128", b"", "ocsp.example"), at("proxy", 3128));
+        assert_eq!(
+            pick(
+                b"http://user:pass@proxy/path?query#part",
+                b"",
+                "ocsp.example"
+            ),
+            at("proxy", 80)
+        );
+        assert_eq!(
+            pick(b"https://proxy", b"", "ocsp.example"),
+            at("proxy", 443)
+        );
+        assert_eq!(pick(b"[::1]:8080", b"", "ocsp.example"), at("::1", 8080));
+        assert_eq!(pick(b"proxy:", b"", "ocsp.example"), None);
+        assert_eq!(
+            pick(b"proxy", b"a.example, OCSP.example", "ocsp.example"),
+            None
+        );
+        assert_eq!(
+            pick(b"proxy", b"a.example\tocsp.example", "ocsp.example"),
+            None
+        );
+        assert_eq!(
+            pick(b"proxy", b"example,ocsp", "ocsp.example"),
+            at("proxy", 80),
+            "a listed host matches whole"
+        );
+    }
 
     fn url(text: &str) -> Option<(bool, String, u16, String)> {
         Url::parse(text.as_bytes()).map(|url| (url.tls, url.host, url.port, url.path))
