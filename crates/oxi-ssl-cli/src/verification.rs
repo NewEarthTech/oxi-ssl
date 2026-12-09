@@ -26,6 +26,7 @@ use oxi_ssl::x509::{
 use crate::Io;
 use crate::commands::strerror;
 use crate::http::{self, Url};
+use crate::keys::file::{read_file_capped, read_file_or_empty};
 use crate::opts::{self, Entry, Value};
 
 /// The validation options, in the order every command's `-help` lists
@@ -382,31 +383,33 @@ pub fn store_path(name: &[u8]) -> Cow<'_, Path> {
 
 /// The bytes of `path`, or the oracle's message for a file that does not
 /// open, naming `what` it holds: a reason after the name, except for a
-/// file it may not read. A folder reads as empty, holding nothing.
+/// file it may not read. A folder reads as empty, holding nothing, and so
+/// does a file past 16 MiB, which the oracle reads to its end, finding
+/// nothing in a file of zeros, and reads without end from `/dev/zero`.
 ///
 /// # Errors
 ///
 /// [`Stop`] after the message.
 pub fn read_file(path: &Path, name: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
-    if path.is_dir() {
-        return Ok(Vec::new());
+    match read_file_or_empty(path) {
+        Ok(bytes) => Ok(bytes),
+        Err(error) => {
+            let reason = if error.kind() == ErrorKind::PermissionDenied {
+                String::new()
+            } else {
+                format!(": {}", strerror(&error))
+            };
+            say!(
+                io.stderr,
+                "Could not open file or uri for loading ",
+                what,
+                " from ",
+                name,
+                reason
+            );
+            Err(Stop(1))
+        }
     }
-    std::fs::read(path).map_err(|error| {
-        let reason = if error.kind() == ErrorKind::PermissionDenied {
-            String::new()
-        } else {
-            format!(": {}", strerror(&error))
-        };
-        say!(
-            io.stderr,
-            "Could not open file or uri for loading ",
-            what,
-            " from ",
-            name,
-            reason
-        );
-        Stop(1)
-    })
 }
 
 /// Every certificate in PEM text, or the one certificate DER bytes hold;
@@ -575,8 +578,9 @@ impl<'a> Trust<'a> {
         match self.ca_file {
             Some(name) => {
                 // The file loads when it holds a certificate or a CRL,
-                // which a store of its own counts.
-                let bytes = std::fs::read(opts::path(name)).unwrap_or_default();
+                // which a store of its own counts; one past 16 MiB holds
+                // neither, as the oracle finds `/dev/zero` at once.
+                let bytes = read_file_capped(&opts::path(name)).unwrap_or_default();
                 let mut probe = TrustStore::new();
                 let certificates = probe.add_ca_file_contents(&bytes).unwrap_or(0);
                 if certificates + probe.crls().count() == 0 {
@@ -585,7 +589,7 @@ impl<'a> Trust<'a> {
                 let _ = held.add_ca_file_contents(&bytes);
             }
             None if !self.no_ca_file => {
-                if let Some(bytes) = default_file().and_then(|path| std::fs::read(path).ok()) {
+                if let Some(bytes) = default_file().and_then(|path| read_file_capped(&path).ok()) {
                     let _ = held.add_ca_file_contents(&bytes);
                 }
             }
@@ -601,7 +605,9 @@ impl<'a> Trust<'a> {
             if path.is_dir() {
                 folders.push(path.into_owned());
             } else {
-                let Ok(bytes) = std::fs::read(&path) else {
+                // A file past 16 MiB holds nothing the store takes, as the
+                // oracle's store finds nothing in `/dev/zero`.
+                let Ok(bytes) = read_file_or_empty(&path) else {
                     return Err(StoreError::CaStore(name));
                 };
                 let _ = held.add_ca_file_contents(&bytes);
@@ -1204,5 +1210,84 @@ mod tests {
         assert_eq!(names.first().map(String::as_str), Some("General options"));
         assert_eq!(names.get(1).map(String::as_str), Some("policy"));
         assert_eq!(names.last().map(String::as_str), Some("no_check_time"));
+    }
+
+    /// Certificate and CRL files past 16 MiB, and stdin past it, hold
+    /// nothing, where the oracle reads a long file to its end, finding the
+    /// certificates this one starts with, and reads `/dev/zero` without
+    /// end; a store finds nothing in them, as the oracle's finds nothing in
+    /// `/dev/zero`. Each read stops at the bound.
+    #[test]
+    fn long_certificate_files_hold_nothing() {
+        use crate::commands::testing::run;
+        use crate::keys::file::flood::{self, TAKEN};
+
+        const FILES: &str = "../../rust/app-cases/files/verify";
+        let root = format!("{FILES}/root.pem");
+        let int = format!("{FILES}/int.pem");
+        let leaf = format!("{FILES}/leaf.pem");
+        let chain: Vec<u8> = [&root, &int]
+            .iter()
+            .flat_map(|path| std::fs::read(path).expect("fixture"))
+            .collect();
+        let crl = std::fs::read(format!("{FILES}/crl/root-and-crl.pem")).expect("fixture");
+        let unfound = format!(
+            "C=US, O=oxi-ssl, CN=int\nerror 20 at 1 depth lookup: unable to get local issuer certificate\nerror {leaf}: verification failed\n"
+        );
+        // Each named file read as the chain, then as the CRL.
+        let check = |chain: &str, crl: &str| {
+            let runs = [
+                (
+                    vec!["verify", "-CAfile", chain, "-untrusted", &int, &leaf],
+                    1,
+                    format!("Error loading file {chain}\n"),
+                ),
+                (
+                    vec!["verify", "-CAstore", chain, "-untrusted", &int, &leaf],
+                    2,
+                    unfound.clone(),
+                ),
+                (
+                    vec!["verify", "-CAfile", &root, "-untrusted", chain, &leaf],
+                    1,
+                    format!("Could not find or decode untrusted certificates from {chain}\n"),
+                ),
+                (
+                    vec!["verify", "-CAfile", &root, chain],
+                    2,
+                    format!("Could not find or decode certificate file from {chain}\n"),
+                ),
+                (
+                    vec!["crl", "-in", crl, "-noout"],
+                    1,
+                    format!("Could not find or decode CRL from {crl}\n"),
+                ),
+            ];
+            for (args, code, err) in runs {
+                let (got, _, said) = run(&args, b"");
+                assert_eq!((got, said), (code, err), "{args:?}");
+            }
+        };
+        let big_chain = flood::oversized("verification-chain", &chain);
+        let big_crl = flood::oversized("verification-crl", &crl);
+        check(&big_chain.name(), &big_crl.name());
+        #[cfg(unix)]
+        check("/dev/zero", "/dev/zero");
+        for (args, code, err) in [
+            (
+                &["verify", "-CAfile", &root][..],
+                2,
+                "Could not find or decode certificate file from <stdin>\n",
+            ),
+            (
+                &["crl", "-noout"],
+                1,
+                "Could not find or decode CRL from <stdin>\n",
+            ),
+        ] {
+            let (got, _, said, taken) = flood::run(args);
+            assert_eq!((got, said.as_str()), (code, err), "{args:?}");
+            assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        }
     }
 }

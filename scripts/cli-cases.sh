@@ -943,7 +943,10 @@ PEM
 #   ED25519.p8-sha512.pem, P-256.p8-md5des.pem: encrypted PKCS#8 under
 #   PBE-SHA1-3DES, PBE-SHA1-2DES (1,000 iterations), scrypt (N 1024),
 #   PBES2 with ARIA-192-CBC, HMAC-SHA-512 and an 8-byte salt, and the legacy
-#   provider's PBE-MD5-DES, each under `secret`, kept as made once.
+#   provider's PBE-MD5-DES, each under `secret`, kept as made once;
+#   ED25519.p8-ecb-noparams.pem, PBES2 over AES-128-ECB under `secret`
+#   with the encryptionScheme's empty OCTET STRING taken out by hand,
+#   which both oracles read as no IV.
 key_command_fixtures() {
   local cipher iv key set
   for cipher in aes-128-cbc aes-192-cbc aes-256-cbc aes-128-ctr aes-192-ofb aes-256-cfb \
@@ -1056,6 +1059,14 @@ tNoWvBDTGaU4rOmXu39hZFF+B8AoGjYwqjpk5c7g9QSD6EwnTopT0qzvbHLq3bcX
 Stg4jQoVtiN35bulChIA0TKubthvf9TIlyS/j5hNxeGuzoA=
 -----END ENCRYPTED PRIVATE KEY-----
 PEM
+  cat >ED25519.p8-ecb-noparams.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIGRME0GCSqGSIb3DQEFDTBAMDEGCSqGSIb3DQEFDDAkBBAyxmo2cXdebV9wF3Cs
+MT2lAgIIADAMBggqhkiG9w0CCQUAMAsGCWCGSAFlAwQBAQRAXfAJBUN+4E19anCX
+GONfSEqladXeBE2uWVsMzTJ+ww8V86SrB0qmg81+kcV1ngiTP5k6HCOGqOVV25gl
+ycfRyQ==
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
 }
 
 # trad_encrypt DER TYPE CIPHER FILE: DER, the key of TYPE (EC or RSA), under
@@ -1123,6 +1134,11 @@ ber_fixtures() {
 #   base64, broken into lines and on one line; aes-128-cbc.badpad, a block
 #   whose padding is wrong under the key and IV; aes-128-cbc.short, 15
 #   bytes; nomagic.bin, 16 bytes that do not start with `Salted__`.
+# - kw8184.b64 and kw8176.b64: the first 8,184 and 8,176 bytes of big.bin
+#   wrapped under id-aes128-wrap and the key 00 01 ... 0f, in base64, the
+#   second without padding, for the key wraps' unstreamable reads;
+#   kw8176-dash.b64, the second, a `-` that ends the base64, and 3,000
+#   bytes after it.
 enc_fixtures() {
   local dir=$1 cipher key iv salt=0102030405060708 len
   mkdir -p "$dir"
@@ -1155,6 +1171,15 @@ enc_fixtures() {
   "$oracle" enc -a -in aes-128-cbc.big -out aes-128-cbc.big.b64
   "$oracle" enc -a -A -in aes-128-cbc.big -out aes-128-cbc.big.b64A
   "$oracle" enc -aes-128-ecb -K "$(hexseq 16)" -nopad -in 16.bin -out aes-128-cbc.badpad
+  head -c 8184 big.bin >kw8184.key
+  "$oracle" enc -id-aes128-wrap -K "$(hexseq 16)" -in kw8184.key -out kw8184.wrap
+  "$oracle" enc -a -in kw8184.wrap -out kw8184.b64
+  rm kw8184.key kw8184.wrap
+  head -c 8176 big.bin >kw8176.key
+  "$oracle" enc -id-aes128-wrap -K "$(hexseq 16)" -in kw8176.key -out kw8176.wrap
+  "$oracle" enc -a -in kw8176.wrap -out kw8176.b64
+  rm kw8176.key kw8176.wrap
+  { cat kw8176.b64; printf -- '-\n'; head -c 3000 /dev/zero | tr '\0' j; } >kw8176-dash.b64
   head -c 15 aes-128-cbc.raw >aes-128-cbc.short
   cp 16.bin nomagic.bin
   cd - >/dev/null
@@ -1552,6 +1577,18 @@ cms_fixtures() {
 #   scripts/pkcs12-fixtures.sh made once with the oracle (their passphrase
 #   is `oxi-ssl fixture passphrase`, and cases.tsv there names each file's
 #   options and password); rfc9579/: RFC 9579's appendix A files.
+# - store/: files of ca/root.pem made once with the oracle for the
+#   -certfile store and kept as written (docs/research/cli-pkcs12.md):
+#   sm4-key.p12 (the key under SM4-CBC, the MAC under ""), twopass-key.p12
+#   and twopass-mac.p12 (-twopass: the MAC under "" and the key under x, and
+#   the other way round), nomac-key.p12 (no MAC, the key under x),
+#   iter-260000.p12 (-nokeys, the MAC and safe at 260,000 iterations under
+#   secret), nomac-3des-empty.p12 (no MAC, the safe under PBE-SHA1-3DES and
+#   ""), name-odd.p12 and name-surrogate.p12 (-caname ab, no MAC or
+#   encryption, the name's BMPString edited to 00 61 00 62 00 and to
+#   00 61 d8 00 00 62), and pbmac1-key-length-minus1.p12 and
+#   pbmac1-key-length-2-63.p12 (-pbmac1_pbkdf2 under x, the key length
+#   edited to -1 and to 2^63).
 # - twopass.p12 (the MAC under mac1, the rest under enc1), keyonly.p12
 #   (certificates in the clear, the key shrouded under `right`),
 #   legacy-password.p12 (under `cafÃ©`, the legacy form of `café`) and
@@ -1571,7 +1608,7 @@ pkcs12_fixtures() {
   mkdir -p "$dir/rfc9579" "$dir/ca"
   cp -R "$src/keys" "$dir/"
   cp "$src/ca/"*.pem "$dir/ca/"
-  for sub in files passwords legacy unsupported; do
+  for sub in files passwords legacy unsupported store; do
     mkdir -p "$dir/$sub"
     cp "$src/$sub/"*.p12 "$dir/$sub/"
   done

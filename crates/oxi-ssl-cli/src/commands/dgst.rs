@@ -31,9 +31,10 @@ use zeroize::Zeroizing;
 
 mod sign;
 
+use super::params::KEY_FILE_MAX;
 use super::random::{self, RandomState};
 use super::{hex_pair, strerror, usage_error};
-use crate::keys::file::{Access, Output, create_output};
+use crate::keys::file::{Access, Output, create_output, read_secret_capped};
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
 use crate::{Io, Stdin};
@@ -475,17 +476,19 @@ fn env(name: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
     }
 }
 
-/// `-macopt keyfile:path`: the whole file is the key.
+/// `-macopt keyfile:path`: the whole file is the key, of at most
+/// [`KEY_FILE_MAX`] bytes.
 fn key_file(path: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
-    let mut file =
+    let file =
         std::fs::File::open(opts::path(path)).map_err(|_| [b"Can't open file ", path].concat())?;
-    // Sized up front, so growing the buffer leaves no copy of the key behind.
     let len = file.metadata().map_or(0, |meta| meta.len());
-    let mut key = Zeroizing::new(Vec::with_capacity(
-        usize::try_from(len).unwrap_or(0).saturating_add(1),
-    ));
-    file.read_to_end(&mut key)
-        .map_err(|_| [b"Can't read file ", path].concat())?;
+    let key = read_secret_capped(file, len, KEY_FILE_MAX).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::FileTooLarge {
+            [b"File ", path, b" is too long"].concat()
+        } else {
+            [b"Can't read file ", path].concat()
+        }
+    })?;
     if key.is_empty() {
         return Err([b"File ", path, b" is empty"].concat());
     }
@@ -1031,5 +1034,44 @@ mod tests {
                 Some(1024)
             )
         );
+    }
+
+    /// `dgst` and `mac`: a key file of 2,048 bytes is read, and a longer
+    /// one, `/dev/zero` among them, is refused as 4.1.1 refuses it, `File F
+    /// is too long`.
+    #[test]
+    fn key_files_past_2048_bytes_are_too_long() {
+        use crate::keys::file::flood;
+
+        let longest = flood::file("keyfile-2048", &[b'k'; 2048]);
+        let long = flood::file("keyfile-2049", &[b'k'; 2049]);
+        let msg = "../../rust/app-cases/files/keys/msg.txt";
+        let mac = |file: &str| {
+            let key = format!("keyfile:{file}");
+            [
+                run(
+                    &["dgst", "-sha256", "-mac", "HMAC", "-macopt", &key, msg],
+                    b"",
+                ),
+                run(
+                    &[
+                        "mac", "-digest", "SHA256", "-macopt", &key, "-in", msg, "HMAC",
+                    ],
+                    b"",
+                ),
+            ]
+        };
+        for (code, out, err) in mac(&longest.name()) {
+            assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        }
+        let too_long = |file: &str| {
+            for (code, out, err) in mac(file) {
+                assert_eq!((code, out.as_str()), (1, ""), "{err}");
+                assert_eq!(err, format!("File {file} is too long\n"));
+            }
+        };
+        too_long(&long.name());
+        #[cfg(unix)]
+        too_long("/dev/zero");
     }
 }

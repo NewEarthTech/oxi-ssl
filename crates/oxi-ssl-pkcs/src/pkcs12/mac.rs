@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use oxi_ssl_asn1::{Null, ObjectIdentifier, OctetString, Reader, Tag, Writer};
+use oxi_ssl_asn1::{Integer, Null, ObjectIdentifier, OctetString, Reader, Tag, Writer};
 use oxi_ssl_hash::{Algorithm, Digest, Hmac, pbkdf2};
 use oxi_ssl_rand::Rng;
 use subtle::{Choice, ConstantTimeEq};
@@ -114,11 +114,12 @@ pub struct Pbmac1Parameters {
     pub salt: Vec<u8>,
     /// The PBKDF2 iteration count.
     pub iterations: NonZeroU32,
-    /// The PBKDF2 key length, which RFC 9579 makes the parameters state: 0
-    /// when they leave it out. OpenSSL 4.1 writes the HMAC's output length,
-    /// 16 bytes for MD5 among them, and verifies only from 20 to 64 bytes.
-    /// oxi-ssl derives no key of 0 or more than 64 bytes.
-    pub key_len: usize,
+    /// The PBKDF2 key length, which RFC 9579 makes the parameters state,
+    /// as OpenSSL 4.1 reads it: 0 when they leave it out, and -1 for a
+    /// value that does not fit 64 bits. OpenSSL writes the HMAC's output
+    /// length, 16 bytes for MD5 among them, and verifies only from 20 to 64
+    /// bytes. oxi-ssl derives no key of 0 or more than 64 bytes.
+    pub key_len: i64,
     /// The PBKDF2 pseudorandom function.
     pub prf: Pbkdf2Prf,
     /// The HMAC of the message authentication scheme.
@@ -209,10 +210,11 @@ impl MacParameters {
                 with_mac_digest!(*digest, D => hmac::<D>(&key, data, &mut out))?;
             }
             MacAlgorithm::Pbmac1(parameters) => {
-                if !(1..=MAX_PBMAC1_KEY_LEN).contains(&parameters.key_len) {
-                    return Err(Error::InvalidParameters);
-                }
-                let mut key = Zeroizing::new(vec![0u8; parameters.key_len]);
+                let key_len = usize::try_from(parameters.key_len)
+                    .ok()
+                    .filter(|len| (1..=MAX_PBMAC1_KEY_LEN).contains(len))
+                    .ok_or(Error::InvalidParameters)?;
+                let mut key = Zeroizing::new(vec![0u8; key_len]);
                 with_mac_digest!(parameters.prf.digest(), D => pbkdf2::derive::<D>(
                     password.unwrap_or_default(),
                     &parameters.salt,
@@ -245,7 +247,7 @@ impl MacParameters {
                                 w.sequence(|w| {
                                     w.write(&OctetString::new(&parameters.salt));
                                     w.write(&u64::from(parameters.iterations.get()));
-                                    w.write(&(parameters.key_len as u64));
+                                    write_i64(w, parameters.key_len);
                                     if parameters.prf != Pbkdf2Prf::HMAC_SHA1 {
                                         w.sequence(|w| {
                                             w.write(&parameters.prf.oid());
@@ -274,6 +276,33 @@ impl MacParameters {
 /// The PBMAC1 key lengths OpenSSL 4.1 verifies a MAC under.
 const MIN_PBMAC1_KEY_LEN: usize = 20;
 const MAX_PBMAC1_KEY_LEN: usize = 64;
+
+/// An INTEGER as OpenSSL reads one into a C `long`: its value when it
+/// fits 64 bits, else -1.
+fn integer_i64(integer: &Integer<'_>) -> i64 {
+    let bytes = integer.as_bytes();
+    if bytes.len() > 8 {
+        return -1;
+    }
+    let fill = if integer.is_negative() { 0xff } else { 0 };
+    let mut wide = [fill; 8];
+    wide[8 - bytes.len()..].copy_from_slice(bytes);
+    i64::from_be_bytes(wide)
+}
+
+/// Writes `value` as an INTEGER: its shortest two's-complement bytes.
+fn write_i64(writer: &mut Writer, value: i64) {
+    let bytes = value.to_be_bytes();
+    let start = (0..7)
+        .find(|&i| {
+            let (byte, next) = (bytes[i], bytes[i + 1]);
+            !(byte == 0 && next < 0x80 || byte == 0xff && next >= 0x80)
+        })
+        .unwrap_or(7);
+    if let Ok(integer) = Integer::new(&bytes[start..]) {
+        writer.write(&integer);
+    }
+}
 
 /// An iteration count read as OpenSSL reads one: 1 to 2^31 − 1.
 fn iteration_count(count: u64) -> Result<NonZeroU32, Error> {
@@ -334,7 +363,8 @@ impl MacData {
     /// given at all.
     pub(crate) fn verify(&self, password: Option<&[u8]>, data: &[u8]) -> Result<Choice, Error> {
         if let MacAlgorithm::Pbmac1(parameters) = &self.parameters.algorithm
-            && !(MIN_PBMAC1_KEY_LEN..=MAX_PBMAC1_KEY_LEN).contains(&parameters.key_len)
+            && !usize::try_from(parameters.key_len)
+                .is_ok_and(|len| (MIN_PBMAC1_KEY_LEN..=MAX_PBMAC1_KEY_LEN).contains(&len))
         {
             return Err(Error::InvalidParameters);
         }
@@ -373,15 +403,12 @@ fn decode_pbmac1(algorithm: &AlgorithmIdentifier<'_>) -> Result<Pbmac1Parameters
             .map_err(|_| Error::InvalidParameters)?,
     )?;
     // RFC 9579, section 5: the key length must be given. OpenSSL 4.1 reads
-    // a file without it, and prints it as 0, but verifies none
-    // ([`MacData::verify`]).
-    let key_len = match kdf_fields
-        .read_optional::<u64>()
+    // a file without it, and prints it as 0, and one past 64 bits as -1,
+    // but verifies neither ([`MacData::verify`]).
+    let key_len = kdf_fields
+        .read_optional::<Integer<'_>>()
         .map_err(|_| Error::InvalidParameters)?
-    {
-        Some(len) => usize::try_from(len).map_err(|_| Error::InvalidParameters)?,
-        None => 0,
-    };
+        .map_or(0, |len| integer_i64(&len));
     let prf = if kdf_fields.is_empty() {
         Pbkdf2Prf::HMAC_SHA1
     } else {
@@ -485,7 +512,8 @@ impl MacOptions {
             Self::Pbmac1 { prf, hmac, .. } => MacAlgorithm::Pbmac1(Pbmac1Parameters {
                 salt: salt.clone(),
                 iterations,
-                key_len: hmac.digest().output_len(),
+                key_len: i64::try_from(hmac.digest().output_len())
+                    .map_err(|_| Error::UnsupportedMac)?,
                 prf,
                 hmac,
             }),

@@ -17,7 +17,7 @@ So: same behavior, same formats, same wire protocol, same CLI flags. None of the
 
 Target: **OpenSSL 4.1**, the newest release line. Parity means behavior — interoperates on the wire, reads and writes the same files, `oxi-ssl` takes the same flags as `openssl(1)`. It does NOT mean a mirrored C API. You will not find `EVP_PKEY_CTX_new_from_pkey` here and you should thank us for that.
 
-Crate versions are our own semver (starting 0.x); the OpenSSL line each release replaces is declared in [docs/PARITY.md](docs/PARITY.md), and in code as `oxi_ssl::PARITY_TARGET`. Measured three ways: known-answer vectors (ACVP, CAVP, Wycheproof, C2SP, RFCs), differential tests against real `openssl` 4.1 and 3.5 binaries, and 8,332 command lines recorded from `openssl` 4.1.1 that `oxi-ssl` replays byte for byte.
+Crate versions are our own semver (starting 0.x); the OpenSSL line each release replaces is declared in [docs/PARITY.md](docs/PARITY.md), and in code as `oxi_ssl::PARITY_TARGET`. Measured three ways: known-answer vectors (ACVP, CAVP, Wycheproof, C2SP, RFCs), differential tests against real `openssl` 4.1 and 3.5 binaries, and 8,405 command lines recorded from `openssl` 4.1.1 that `oxi-ssl` replays byte for byte.
 
 ## Layout
 

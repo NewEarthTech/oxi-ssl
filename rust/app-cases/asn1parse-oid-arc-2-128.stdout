@@ -1,0 +1,7 @@
+    0:d=0  hl=2 l=  44 cons: SEQUENCE          
+    2:d=1  hl=2 l=   3 prim: OBJECT            :1.2.0.3
+    7:d=1  hl=2 l=   4 prim: OBJECT            :1.2.3.4.0
+   13:d=1  hl=2 l=  20 prim: OBJECT            :Big Arc
+   35:d=1  hl=2 l=   4 prim: OBJECT            :1.0.2.0.3
+   41:d=1  hl=2 l=   3 prim: OBJECT            :commonName
+[..]

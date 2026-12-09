@@ -9,13 +9,11 @@
 //! the certificate (docs/research/cli-x509.md has the order and every
 //! message).
 
-use std::io::Read;
-
 use oxi_ssl::asn1::{BitString, DateTime, ObjectIdentifier, Reader, Tag, Writer};
 use oxi_ssl::hash::{Algorithm as Digest, Hasher};
 use oxi_ssl::pkcs::{PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
-use oxi_ssl::x509::name::{NameContext, NameOptions};
+use oxi_ssl::x509::name::{NameContext, NameOptions, object_by_name, object_name};
 use oxi_ssl::x509::{
     AttributeValue, Certificate, CertificateBuilder, CertificateRequest, CertificateRequestBuilder,
     CopyExtensions, Extension, Name, ReferenceIdentity, SerialNumber, SignatureAlgorithm,
@@ -737,35 +735,14 @@ fn load_public(
 }
 
 /// The bytes of `-in`, or stdin, or the oracle's message naming `what`.
+/// Each is read up to 16 MiB: a longer file does not open, `File too
+/// large`, and longer input on stdin is input that holds nothing, where
+/// the oracle reads `/dev/zero` for as long as it lasts.
 fn read_input(path: Option<&[u8]>, what: &str, io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
     match path {
-        None | Some(b"-") => {
-            let mut bytes = Vec::new();
-            let _ = io.stdin.read_to_end(&mut bytes);
-            Ok(bytes)
-        }
-        Some(name) => {
-            let path = opts::path(name);
-            if path.is_dir() {
-                return Ok(Vec::new());
-            }
-            std::fs::read(&path).map_err(|error| {
-                let reason = if error.kind() == std::io::ErrorKind::PermissionDenied {
-                    String::new()
-                } else {
-                    format!(": {}", strerror(&error))
-                };
-                say!(
-                    io.stderr,
-                    "Could not open file or uri for loading ",
-                    what,
-                    " from ",
-                    name,
-                    reason
-                );
-                Stop(1)
-            })
-        }
+        None | Some(b"-") => Ok(file::read_capped(&mut io.stdin, 0).unwrap_or_default()),
+        Some(name) => crate::verification::read_file(&opts::path(name), name, what, io)
+            .map_err(|crate::verification::Stop(code)| Stop(code)),
     }
 }
 
@@ -862,8 +839,9 @@ fn load_all(
 
 fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateRequest, Stop> {
     let (path, format) = (request.input, request.inform);
+    // A folder, and a file past 16 MiB, hold no request.
     let bytes = match path {
-        Some(name) if name != b"-" => match std::fs::read(opts::path(name)) {
+        Some(name) if name != b"-" => match file::read_file_or_empty(&opts::path(name)) {
             Ok(bytes) => bytes,
             Err(error) => {
                 say!(
@@ -894,7 +872,7 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
         if format == Some(FileFormat::Der) {
             say!(io.stderr, "Unable to load certificate request input");
         } else {
-            let name = path.unwrap_or(b"stdin");
+            let name = path.unwrap_or(b"(null)");
             say!(
                 io.stderr,
                 "error: unable to load certificate request input from file '",
@@ -1060,8 +1038,9 @@ fn ca_serial(request: &Request<'_>, io: &mut Io<'_>) -> Result<SerialNumber, Sto
             [base, b".srl"].concat()
         }
     };
+    // A folder, and a file past 16 MiB, hold no number.
     let path = opts::path(&file);
-    let serial = match std::fs::read(&path) {
+    let serial = match file::read_file_or_empty(&path) {
         Ok(text) => {
             let digits: Vec<u8> = text
                 .iter()
@@ -1069,7 +1048,7 @@ fn ca_serial(request: &Request<'_>, io: &mut Io<'_>) -> Result<SerialNumber, Sto
                 .take_while(u8::is_ascii_hexdigit)
                 .collect();
             let mut magnitude = hex_digits(&digits).ok_or_else(|| {
-                say!(io.stderr, "unable to load number from ", file);
+                say!(io.stderr, "Unable to load number from ", file);
                 Stop(1)
             })?;
             increment(&mut magnitude);
@@ -1792,13 +1771,19 @@ fn emails(certificate: &Certificate) -> Vec<Vec<u8>> {
     found
 }
 
-/// `-ext`: the named extensions, in the certificate's order.
+/// `-ext`: the named extensions, in the certificate's order. 4.1.1 takes
+/// short names alone there, as written: a long name or a number names
+/// nothing.
 fn print_ext(request: &Request<'_>, certificate: &Certificate, out: &mut Vec<u8>, io: &mut Io<'_>) {
     let names: Vec<ObjectIdentifier> = request
         .ext
         .unwrap_or_default()
         .split(|&byte| byte == b',')
-        .filter_map(x509v3::object)
+        .filter_map(|name| {
+            let name = std::str::from_utf8(name).ok()?;
+            object_by_name(name)
+                .filter(|oid| object_name(oid).is_some_and(|(short, _)| short == name))
+        })
         .collect();
     let mut printed = false;
     for extension in certificate.extensions() {
@@ -2139,6 +2124,21 @@ mod tests {
         run(&all, b"")
     }
 
+    #[test]
+    fn ext_takes_short_names_alone() {
+        let found = "X509v3 Subject Alternative Name: \n    DNS:ca.example\n";
+        let none = "No extensions in certificate\n";
+        for (names, out, err) in [
+            ("subjectAltName", found, ""),
+            ("2.5.29.17", "", none),
+            ("X509v3 Subject Alternative Name", "", none),
+            ("bogus,subjectAltName,2.5.29.19", found, ""),
+        ] {
+            let printed = x509(&["-in", "@x509/ca.pem", "-noout", "-ext", names]);
+            assert_eq!(printed, (0, out.to_string(), err.to_string()), "{names}");
+        }
+    }
+
     // The corpus's rand normalizer takes a stream of eight or two hex
     // digits for random output, so these values, the oracle's, are checked
     // here.
@@ -2285,5 +2285,93 @@ mod tests {
             out,
             "X509v3 Subject Alternative Name: \n    email:leaf@x.example, DNS:x.example\n"
         );
+    }
+
+    /// A certificate, request or serial file past 16 MiB holds nothing,
+    /// where the oracle reads a long file to its end, finding what this one
+    /// starts with, and `/dev/zero` until its first bytes fail or without
+    /// end; stdin past the bound holds nothing too, and each read stops at
+    /// the bound.
+    #[test]
+    fn long_inputs_hold_nothing() {
+        use crate::keys::file::flood::{self, TAKEN};
+
+        let ca = file("x509/ca.pem");
+        let csr = file("x509/leaf.csr");
+        let key = file("keys/ED25519.pem");
+        let signed = "Certificate request self-signature ok\nsubject=C=US, O=oxi-ssl, CN=leaf, emailAddress=leaf@x.example\n";
+        let check = |ca_in: &str, csr_in: &str, serial_in: &str| {
+            let runs = [
+                (
+                    vec!["x509", "-in", ca_in, "-noout"],
+                    format!("Could not find or decode certificate from {ca_in}\n"),
+                ),
+                (
+                    vec![
+                        "x509",
+                        "-in",
+                        &ca,
+                        "-CA",
+                        ca_in,
+                        "-CAkey",
+                        &key,
+                        "-set_serial",
+                        "1",
+                        "-noout",
+                    ],
+                    format!("Could not find or decode CA certificate from {ca_in}\n"),
+                ),
+                (
+                    vec!["x509", "-req", "-in", csr_in, "-signkey", &key, "-noout"],
+                    format!(
+                        "error: unable to load certificate request input from file '{csr_in}'\n"
+                    ),
+                ),
+                (
+                    vec![
+                        "x509",
+                        "-req",
+                        "-in",
+                        &csr,
+                        "-CA",
+                        &ca,
+                        "-CAkey",
+                        &key,
+                        "-CAserial",
+                        serial_in,
+                        "-noout",
+                    ],
+                    format!("{signed}Unable to load number from {serial_in}\n"),
+                ),
+            ];
+            for (args, err) in runs {
+                let (code, _, said) = run(&args, b"");
+                assert_eq!((code, said), (1, err), "{args:?}");
+            }
+        };
+        let big_ca = flood::oversized("x509-ca", &std::fs::read(&ca).expect("fixture"));
+        let big_csr = flood::oversized("x509-csr", &std::fs::read(&csr).expect("fixture"));
+        let big_serial = flood::oversized("x509-serial", b"02\n");
+        check(&big_ca.name(), &big_csr.name(), &big_serial.name());
+        #[cfg(unix)]
+        check("/dev/zero", "/dev/zero", "/dev/zero");
+        for (args, err) in [
+            (
+                &["x509", "-noout"][..],
+                "Could not find or decode certificate from <stdin>\n",
+            ),
+            (
+                &["x509", "-req", "-signkey", &key, "-noout"],
+                "error: unable to load certificate request input from file '(null)'\n",
+            ),
+        ] {
+            let (code, out, said, taken) = flood::run(args);
+            assert_eq!(
+                (code, out.as_str(), said.as_str()),
+                (1, "", err),
+                "{args:?}"
+            );
+            assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        }
     }
 }

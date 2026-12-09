@@ -25,14 +25,14 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use oxi_ssl::bignum::Uint;
+use oxi_ssl::bignum::{Uint, prime};
 use oxi_ssl::hash::{Algorithm, Digest, Sha256};
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey};
 use oxi_ssl::pkey::rsa::{F4, KeyProblem, OaepParams, PssParams, RsaPrivateKey};
 use oxi_ssl::rand::{self, Rng};
 use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::kat::vectors_dir;
-use oxi_ssl_conformance::{Oracle, oracles};
+use oxi_ssl_conformance::{BUILD_DEADLINE, Oracle, oracles};
 
 const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
 
@@ -487,6 +487,32 @@ fn repeated_prime(p: &[u8], q: &[u8]) -> Parts {
     }
 }
 
+/// A three-prime key of 1,024 bits whose third prime is the product of
+/// primes of 170 and 171 bits, with `d` and every CRT value derived from
+/// the primes as listed, as if that product were prime: only a primality
+/// test finds it. `p` and `q` are drawn again until `n` has 1,024 bits,
+/// since three primes of 1,023 are too many.
+fn composite_third_prime() -> Parts {
+    let e = number(&F4);
+    let mut rng = TestRng(7);
+    let mut draw =
+        |bits| prime::generate_rsa_prime(bits, &e, None, &mut rng).expect("draws a prime");
+    let r = draw(170).mul(&draw(171));
+    let (p, q, n) = loop {
+        let (p, q) = (draw(342), draw(341));
+        let n = p.mul(&q).mul(&r);
+        if n.bits_vartime() == 1024 {
+            break (p, q, n);
+        }
+    };
+    let [p, q, r] = [p, q, r].map(|value| bytes(&value));
+    let phi = minus_one(&p).mul(&minus_one(&q)).mul(&minus_one(&r));
+    let d = Option::<Uint>::from(e.inv_mod(&phi)).expect("e inverts");
+    let key = RsaPrivateKey::from_components(&bytes(&n), &F4, &bytes(&d), &[&p, &q, &r], None)
+        .expect("from_components leaves primality to check");
+    Parts::of(&key)
+}
+
 #[test]
 fn checks_judge_broken_keys_as_the_oracles_do() {
     let oracles = oracles_or_skip("checks_judge_broken_keys_as_the_oracles_do");
@@ -544,6 +570,19 @@ fn checks_judge_broken_keys_as_the_oracles_do() {
             changed(&three, &|p| p.d = plus(&p.d, 2)),
             Some(KeyProblem::DeNotOne),
         ),
+        // d_3 follows d, so only d e = 1 modulo r_3 - 1 fails.
+        (
+            "d + lcm(p - 1, q - 1)",
+            changed(&three, &|p| {
+                let lcm = minus_one(&p.quintuple[0]).lcm(&minus_one(&p.quintuple[1]));
+                let mut d = number(&p.d);
+                d.add_assign(&lcm);
+                p.others[0][1] = bytes(&d.rem(&minus_one(&p.others[0][0])));
+                p.d = bytes(&d);
+            }),
+            Some(KeyProblem::DeNotOne),
+        ),
+        ("r_3 composite", composite_third_prime(), None),
         (
             "p, p, q",
             repeated_prime(&three.quintuple[0], &three.quintuple[1]),
@@ -609,7 +648,7 @@ fn oxi_ssl() -> &'static Path {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "--profile", profile])
             .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
-            .status()
+            .status_within(BUILD_DEADLINE)
             .unwrap_or_else(|err| panic!("cargo build: {err}"));
         assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
         let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));

@@ -193,16 +193,21 @@ fn bytes(arg: &[u8]) {
     );
 }
 
-/// Dotted text that reads as an identifier prints as text that reads as
-/// the same identifier.
+/// Dotted text that reads as an identifier prints as itself, and encodes
+/// to the same contents octets into a buffer as long as the text, which
+/// also takes identifiers past `MAX_LEN`.
 fn object_identifier(text: &str) -> Outcome {
-    let Ok(oid) = ObjectIdentifier::from_str(text) else {
-        return Outcome::Rejected;
-    };
-    let printed = oid.to_string();
-    match ObjectIdentifier::from_str(&printed) {
-        Ok(again) if again == oid => Outcome::Accepted,
-        _ => Outcome::Mismatch("an identifier prints as text that reads otherwise".into()),
+    let mut buffer = vec![0; text.len()];
+    let encoded = ObjectIdentifier::encode_dotted(text, &mut buffer)
+        .ok()
+        .and_then(|len| buffer.get(..len));
+    match (encoded, ObjectIdentifier::from_str(text)) {
+        (None, Err(_)) => Outcome::Rejected,
+        (Some(contents), Err(_)) if contents.len() > ObjectIdentifier::MAX_LEN => Outcome::Accepted,
+        (Some(contents), Ok(oid)) if contents == oid.as_bytes() && oid.to_string() == text => {
+            Outcome::Accepted
+        }
+        _ => Outcome::Mismatch("an identifier reads, encodes, or prints otherwise".into()),
     }
 }
 
@@ -338,7 +343,7 @@ pub(crate) fn seeds() -> Vec<Vec<u8>> {
 
 /// Command lines' worth of values, space-separated; each becomes a seed with
 /// its words NUL-separated.
-const SEEDS: [&str; 30] = [
+const SEEDS: [&str; 31] = [
     "/CN=example.com/O=Example\\/Org/C=US",
     "/C=GB/ST=London/L=London/O=Global+OU=IT/CN=www.example.org/emailAddress=a@b.c",
     "/DC=org/DC=example/UID=jdoe/serialNumber=1234/2.5.4.97=VATDE-123",
@@ -356,6 +361,7 @@ const SEEDS: [&str; 30] = [
     "RFC2253 oneline,-esc_msb multiline,space_eq sep_comma_plus_space,lname",
     "192.168.0.1 ::ffff:1.2.3.4 2001:db8::1 1.2.3 0:0:0:0:0:0:0:1",
     "1.2.840.113549.1.1.1 2.5.29.17 0.0 2.999.1 1.2.840.10045.3.1.7",
+    "1.2.340282366920938463463374607431768211456 2.340282366920938463463374607431768211375 2.999999999999999999 1.3.1000000000000000000000000000000000000000000000000000000.7",
     "0 1 18446744073709551616 deadbeefcafebabe00112233445566778899aabbccddeeff 007",
     "SHA256 SHA3-512 SHAKE256 BLAKE2b512 MD5-SHA1 RIPEMD160",
     "HMAC KMAC128 CMAC GMAC SipHash Poly1305",

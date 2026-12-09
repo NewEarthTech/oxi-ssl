@@ -9,8 +9,6 @@
 //! message in PKCS #7's template first, and does not stop the message being
 //! written.
 
-use std::io::Read as _;
-
 use oxi_ssl::cms::{Content, ContentInfo, PKCS7_PEM_LABEL};
 use oxi_ssl::x509::name::NameFlags;
 use oxi_ssl::x509::{CertificateRevocationList, NameContext};
@@ -19,7 +17,7 @@ use super::usage_error;
 use crate::Io;
 use crate::certtext::{self, DateFormat, TextOptions};
 use crate::commands::strerror;
-use crate::keys::file::{Access, create_output};
+use crate::keys::file::{Access, create_output, read_capped, read_file_or_empty};
 use crate::opts::{self, Entry, FileFormat, Spec, Value};
 
 const SPEC: Spec = Spec {
@@ -141,14 +139,12 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     }
 }
 
+/// The bytes of `-in`, or stdin. A folder, and input past 16 MiB, hold
+/// nothing ([`read_file_or_empty`]).
 fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Option<Vec<u8>> {
     match path {
-        None | Some(b"-") => {
-            let mut bytes = Vec::new();
-            let _ = io.stdin.read_to_end(&mut bytes);
-            Some(bytes)
-        }
-        Some(name) => match std::fs::read(opts::path(name)) {
+        None | Some(b"-") => Some(read_capped(&mut io.stdin, 0).unwrap_or_default()),
+        Some(name) => match read_file_or_empty(&opts::path(name)) {
             Ok(bytes) => Some(bytes),
             Err(error) => {
                 say!(
@@ -361,4 +357,50 @@ fn upper_hex(bytes: &[u8]) -> Vec<u8> {
         .iter()
         .flat_map(|byte| format!("{byte:02X}").into_bytes())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::testing::run;
+    use crate::keys::file::flood::{self, TAKEN};
+
+    fn fixture(path: &str) -> Vec<u8> {
+        std::fs::read(format!("../../rust/app-cases/files/{path}")).expect("fixture")
+    }
+
+    /// `pkcs7` and `crl2pkcs7`: a PKCS #7, CRL or certificate file past 16
+    /// MiB holds nothing, where the oracle reads a long file to its end,
+    /// finding what this one starts with, and gives up at the first bytes
+    /// of `/dev/zero`; stdin past the bound holds nothing too, and each
+    /// read stops at the bound.
+    #[test]
+    fn long_inputs_hold_nothing() {
+        let p7 = flood::oversized("pkcs7-p7", &fixture("cms/pkcs7/certs3.pem"));
+        let crl = flood::oversized("pkcs7-crl", &fixture("verify/crl/root-and-crl.pem"));
+        let certs = flood::oversized("pkcs7-certs", &fixture("verify/root.pem"));
+        let empty = flood::file("pkcs7-empty", b"");
+        let none = run(&["crl2pkcs7", "-nocrl", "-certfile", &empty.name()], b"");
+        assert_eq!(none.0, 0, "{}", none.2);
+        let unloaded = |line: &str| (1, String::new(), format!("unable to load {line}\n"));
+        let check = |p7: &str, crl: &str, certs: &str| {
+            assert_eq!(run(&["pkcs7", "-in", p7], b""), unloaded("PKCS7 object"));
+            assert_eq!(run(&["crl2pkcs7", "-in", crl], b""), unloaded("CRL"));
+            assert_eq!(run(&["crl2pkcs7", "-nocrl", "-certfile", certs], b""), none);
+        };
+        check(&p7.name(), &crl.name(), &certs.name());
+        #[cfg(unix)]
+        check("/dev/zero", "/dev/zero", "/dev/zero");
+        for (args, err) in [
+            (&["pkcs7"][..], "unable to load PKCS7 object\n"),
+            (&["crl2pkcs7"], "unable to load CRL\n"),
+        ] {
+            let (code, out, said, taken) = flood::run(args);
+            assert_eq!(
+                (code, out.as_str(), said.as_str()),
+                (1, "", err),
+                "{args:?}"
+            );
+            assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        }
+    }
 }

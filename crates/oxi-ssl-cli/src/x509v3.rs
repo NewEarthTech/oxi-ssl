@@ -254,7 +254,7 @@ pub fn object(text: &[u8]) -> Option<ObjectIdentifier> {
 /// first may have leading zeros. The rest of what the arcs must be, a first
 /// of the one digit 0, 1 or 2, at least two of them, and a second below 40
 /// under 0 and 1, is left to the strict parse of the result.
-fn dotted(text: &str) -> Option<String> {
+pub(crate) fn dotted(text: &str) -> Option<String> {
     let separator = |c: char| c == '.' || c == ' ';
     let text = text.strip_suffix(separator).unwrap_or(text);
     let mut arcs = text.split(separator);

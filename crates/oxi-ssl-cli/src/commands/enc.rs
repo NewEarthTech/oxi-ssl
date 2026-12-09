@@ -40,7 +40,7 @@ use oxi_ssl::rand::{Rng, SystemRng};
 use subtle::{Choice, ConditionallySelectable, ConstantTimeLess};
 use zeroize::Zeroizing;
 
-use self::base64::{Decoder, Encoder};
+use self::base64::{BLOCK, Decoder, Encoder};
 use self::cipher::{Cipher, Engine, LISTED, Lookup};
 use super::random::{self, RandomState};
 use super::{hex_pair, usage_error};
@@ -781,7 +781,10 @@ fn print_keys(salt: Option<&[u8]>, key: &[u8], iv: &[u8], io: &mut Io<'_>) {
 }
 
 /// Where the data comes from: the input, through the base64 decoder when
-/// decrypting with `-a`. Decoded bytes wait in a zeroizing buffer.
+/// decrypting with `-a`. Decoded bytes wait in a zeroizing buffer. The
+/// decoder is fed at most a block of the input at a time, only when the
+/// bytes waiting run out, so that it decodes no block, and meets no end of
+/// the base64, before the oracle would.
 struct Source {
     /// The input file, or `None` for stdin.
     file: Option<std::fs::File>,
@@ -790,6 +793,8 @@ struct Source {
     decoded: Zeroizing<Vec<u8>>,
     /// Where the unread decoded bytes start.
     at: usize,
+    /// Whether the input has ended: a read found its end, or the base64
+    /// did.
     ended: bool,
     /// Bytes read from the input, for `-v`.
     read: u64,
@@ -806,7 +811,7 @@ impl Source {
                 Input::Stdin { .. } => None,
             },
             decoder,
-            raw: Zeroizing::new(vec![0u8; if decoding { size } else { 0 }]),
+            raw: Zeroizing::new(vec![0u8; if decoding { BLOCK } else { 0 }]),
             decoded: Zeroizing::new(Vec::with_capacity(if decoding { size + 4096 } else { 0 })),
             at: 0,
             ended: false,
@@ -983,7 +988,8 @@ impl Run<'_> {
         let mut engine = engine;
         // A cipher that takes whole messages sees each read as the oracle
         // reads, filling the buffer unless the input ends; a key wrap, which
-        // refuses a read that fills it, reads the whole `-bufsize`.
+        // refuses a read that fills it while the input goes on, reads the
+        // whole `-bufsize`.
         let whole = engine.as_ref().is_some_and(Engine::takes_pieces);
         let streams = engine.as_ref().is_none_or(Engine::streams);
         let size = if streams {
@@ -1006,7 +1012,7 @@ impl Run<'_> {
             let Some(data) = input.get(..n).filter(|data| !data.is_empty()) else {
                 break;
             };
-            if !streams && n == request.bufsize {
+            if !streams && n == request.bufsize && !self.source.ended {
                 say!(io.stderr, UNSTREAMABLE);
                 return Err(1);
             }

@@ -656,12 +656,7 @@ impl Pbes2Parameters {
         };
         kdf_fields.finish()?;
 
-        let mut outer = depth.encapsulated(scheme.parameters().ok_or(Error::InvalidParameters)?)?;
-        let iv = outer.read::<OctetString>()?.as_bytes().to_vec();
-        outer.finish()?;
-        if iv.len() != cipher.iv_len() {
-            return Err(Error::InvalidParameters);
-        }
+        let iv = pbes2_iv(&scheme, cipher, &depth)?;
         Ok(Self {
             salt,
             iterations,
@@ -871,6 +866,30 @@ fn keyed<const N: usize>(
     key
 }
 
+/// The IV a PBES2 encryptionScheme carries in its parameters, an OCTET
+/// STRING of the cipher's IV length read one level below `depth`. An ECB
+/// cipher takes no IV, and its parameters may be left out, as OpenSSL
+/// reads them; NULL in their place is refused, as OpenSSL refuses it.
+fn pbes2_iv(
+    scheme: &AlgorithmIdentifier<'_>,
+    cipher: Pbes2Cipher,
+    depth: &Reader<'_>,
+) -> Result<Vec<u8>, Error> {
+    let Some(parameters) = scheme.parameters() else {
+        return match cipher.iv_len() {
+            0 => Ok(Vec::new()),
+            _ => Err(Error::InvalidParameters),
+        };
+    };
+    let mut outer = depth.encapsulated(parameters)?;
+    let iv = outer.read::<OctetString>()?.as_bytes().to_vec();
+    outer.finish()?;
+    if iv.len() != cipher.iv_len() {
+        return Err(Error::InvalidParameters);
+    }
+    Ok(iv)
+}
+
 /// The parameters of PBES2 with scrypt in place of PBKDF2 (RFC 7914,
 /// section 7), parsed whole: scrypt's salt and cost, and the cipher and its
 /// IV. The key length is the cipher's.
@@ -933,11 +952,9 @@ impl ScryptParameters {
             return Err(Error::InvalidParameters);
         }
         kdf_fields.finish()?;
-        let mut outer = depth.encapsulated(scheme.parameters().ok_or(Error::InvalidParameters)?)?;
-        let iv = outer.read::<OctetString>()?.as_bytes().to_vec();
-        outer.finish()?;
+        let iv = pbes2_iv(&scheme, cipher, &depth)?;
         let params = scrypt::Params { n, r, p };
-        if iv.len() != cipher.iv_len() || !valid_scrypt(&params) {
+        if !valid_scrypt(&params) {
             return Err(Error::InvalidParameters);
         }
         Ok(Self {
@@ -1428,8 +1445,12 @@ mod tests {
 
     use oxi_ssl_hash::Algorithm;
 
-    use super::{EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf};
-    use crate::Error;
+    use oxi_ssl_asn1::{ObjectIdentifier, Reader, Writer};
+
+    use super::{
+        EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf, ScryptParameters,
+    };
+    use crate::{AlgorithmIdentifier, Error};
 
     fn parameters(cipher: Pbes2Cipher, prf: Pbkdf2Prf) -> Pbes2Parameters {
         Pbes2Parameters {
@@ -1439,6 +1460,90 @@ mod tests {
             cipher,
             iv: vec![2; cipher.iv_len()],
         }
+    }
+
+    /// A PBES2 AlgorithmIdentifier `der` with the encryptionScheme's
+    /// parameters replaced by the DER `parameters`, or left out.
+    fn scheme_parameters(der: &[u8], parameters: Option<&[u8]>) -> Vec<u8> {
+        let mut reader = Reader::new(der);
+        let mut outer = reader.read_sequence().expect("AlgorithmIdentifier");
+        let oid = outer.read::<ObjectIdentifier>().expect("PBES2");
+        let mut fields = outer.read_sequence().expect("PBES2-params");
+        let kdf = fields.read_element().expect("keyDerivationFunc");
+        let mut scheme = fields.read_sequence().expect("encryptionScheme");
+        let cipher = scheme.read::<ObjectIdentifier>().expect("cipher");
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.write(&oid);
+            w.sequence(|w| {
+                w.element(kdf.tag(), kdf.contents());
+                w.sequence(|w| {
+                    w.write(&cipher);
+                    if let Some(element) =
+                        parameters.and_then(|der| Reader::new(der).read_element().ok())
+                    {
+                        w.element(element.tag(), element.contents());
+                    }
+                });
+            });
+        });
+        writer.into_vec()
+    }
+
+    /// PBES2 over an ECB cipher whose encryptionScheme leaves out its
+    /// parameters reads as an empty IV, with PBKDF2 and with scrypt, as
+    /// OpenSSL reads it; NULL in their place is refused, as OpenSSL refuses
+    /// it, and a cipher with an IV still needs one.
+    #[test]
+    fn an_ecb_scheme_may_leave_out_its_parameters() {
+        let pbkdf2 = parameters(Pbes2Cipher::Aes128Ecb, Pbkdf2Prf::HMAC_SHA256);
+        let mut der = Writer::new();
+        pbkdf2.encode(&mut der);
+        let der = der.into_vec();
+        let scrypt = ScryptParameters {
+            salt: vec![1; 16],
+            params: oxi_ssl_hash::scrypt::Params {
+                n: 1024,
+                r: 8,
+                p: 1,
+            },
+            cipher: Pbes2Cipher::Aria256Ecb,
+            iv: Vec::new(),
+        };
+        let mut scrypt_der = Writer::new();
+        scrypt.encode(&mut scrypt_der);
+        let scrypt_der = scrypt_der.into_vec();
+        for (parameters, read) in [
+            (None, true),
+            (Some(&[0x04, 0x00][..]), true),
+            (Some(&[0x05, 0x00][..]), false),
+        ] {
+            let edited = scheme_parameters(&der, parameters);
+            let algorithm = AlgorithmIdentifier::decode(&mut Reader::new(&edited)).expect("parses");
+            assert_eq!(
+                Pbes2Parameters::from_algorithm(&algorithm).ok().as_ref(),
+                read.then_some(&pbkdf2),
+                "{parameters:02x?}"
+            );
+            let edited = scheme_parameters(&scrypt_der, parameters);
+            let algorithm = AlgorithmIdentifier::decode(&mut Reader::new(&edited)).expect("parses");
+            assert_eq!(
+                ScryptParameters::decode(&algorithm, &Reader::new(&[]))
+                    .ok()
+                    .as_ref(),
+                read.then_some(&scrypt),
+                "{parameters:02x?}"
+            );
+        }
+        let cbc = parameters(Pbes2Cipher::Aes128Cbc, Pbkdf2Prf::HMAC_SHA256);
+        let mut der = Writer::new();
+        cbc.encode(&mut der);
+        let edited = scheme_parameters(&der.into_vec(), None);
+        let algorithm = AlgorithmIdentifier::decode(&mut Reader::new(&edited)).expect("parses");
+        assert_eq!(
+            Pbes2Parameters::from_algorithm(&algorithm),
+            Err(Error::InvalidParameters)
+        );
     }
 
     #[test]

@@ -119,10 +119,11 @@ struct Request<'a> {
 }
 
 /// The lines `asn1parse -i -dump` prints for `data`, which `pkeyutl
-/// -asn1parse` prints for its output, ending in `Error in encoding` where
-/// the DER stops parsing.
-pub(super) fn indented_dump(data: &[u8], out: &mut Vec<u8>) {
-    ber::print(data, true, Dump::All, &OidTable::default(), out);
+/// -asn1parse` prints for its output and `-certopt ext_parse` for an
+/// extension with no printer, ending in `Error in encoding` where the BER
+/// stops parsing; and whether it parsed to the end.
+pub(crate) fn indented_dump(data: &[u8], out: &mut Vec<u8>) -> bool {
+    ber::print(data, true, Dump::All, &OidTable::default(), out)
 }
 
 /// Runs `asn1parse`.
@@ -563,42 +564,16 @@ fn trim_start(bytes: &[u8]) -> &[u8] {
     bytes.get(start..).unwrap_or_default()
 }
 
-/// Dotted text as OpenSSL reads an identifier: a first arc of 0, 1, or 2
-/// and a dot, then arcs of digits, leading zeros allowed, the second below
-/// 40 under 0 and 1, and at most one dot at the end. The contents octets.
+/// The contents octets of an `-oid` line's identifier, its digits and
+/// dots read as the oracle reads any number it takes for an object
+/// ([`x509v3::dotted`](crate::x509v3::dotted)): one dot at the end is
+/// dropped, an empty arc is 0, and arcs after the first may have leading
+/// zeros. An arc may be any size, and the identifier as long as the line.
 fn parse_dotted(text: &[u8]) -> Option<Vec<u8>> {
-    let text = text.strip_suffix(b".").unwrap_or(text);
-    let mut arcs = text.split(|&byte| byte == b'.');
-    let first = match arcs.next()? {
-        b"0" => 0u128,
-        b"1" => 1,
-        b"2" => 2,
-        _ => return None,
-    };
-    let mut values = Vec::new();
-    for arc in arcs {
-        if arc.is_empty() || !arc.iter().all(u8::is_ascii_digit) {
-            return None;
-        }
-        let value = arc.iter().try_fold(0u128, |value, &digit| {
-            value.checked_mul(10)?.checked_add(u128::from(digit - b'0'))
-        })?;
-        values.push(value);
-    }
-    let (&second, rest) = values.split_first()?;
-    if first < 2 && second >= 40 {
-        return None;
-    }
-    let mut out = Vec::new();
-    for value in std::iter::once(first * 40 + second).chain(rest.iter().copied()) {
-        let mut groups = vec![(value & 0x7f) as u8];
-        let mut value = value >> 7;
-        while value > 0 {
-            groups.push((value & 0x7f) as u8 | 0x80);
-            value >>= 7;
-        }
-        out.extend(groups.iter().rev());
-    }
+    let text = crate::x509v3::dotted(std::str::from_utf8(text).ok()?)?;
+    let mut out = vec![0; text.len()];
+    let len = ObjectIdentifier::encode_dotted(&text, &mut out).ok()?;
+    out.truncate(len);
     Some(out)
 }
 
@@ -729,7 +704,19 @@ mod tests {
         assert_eq!(parse_dotted(b"1.2.3.4"), Some(vec![0x2a, 3, 4]));
         assert_eq!(parse_dotted(b"1.2.3.4."), Some(vec![0x2a, 3, 4]));
         assert_eq!(parse_dotted(b"1.2.03.4"), Some(vec![0x2a, 3, 4]));
-        for bad in ["1.2.3.4..", "1..2", "01.2", "3.1", "1.40", "1", ""] {
+        assert_eq!(parse_dotted(b"1.2..3"), Some(vec![0x2a, 0, 3]));
+        assert_eq!(parse_dotted(b"1.2.3.4.."), Some(vec![0x2a, 3, 4, 0]));
+        assert_eq!(parse_dotted(b"1..2"), Some(vec![0x28, 2]));
+        assert_eq!(
+            parse_dotted(b"2.340282366920938463463374607431768211456"),
+            Some([&[0x84][..], &[0x80; 17], &[0x50]].concat())
+        );
+        let long = format!("1.2{}", ".1".repeat(200));
+        assert_eq!(
+            parse_dotted(long.as_bytes()).map(|contents| contents.len()),
+            Some(201)
+        );
+        for bad in ["01.2", ".1.2", "3.1", "1.40", "1", ""] {
             assert_eq!(parse_dotted(bad.as_bytes()), None, "{bad}");
         }
     }

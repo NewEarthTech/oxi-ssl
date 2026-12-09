@@ -84,11 +84,17 @@ fn bmp_contents(text: &str) -> Vec<u8> {
     text.encode_utf16().flat_map(u16::to_be_bytes).collect()
 }
 
-/// A BMPString's contents as text, a broken surrogate read as U+FFFD.
-fn bmp_text(contents: &[u8]) -> String {
-    let (units, _) = contents.as_chunks::<2>();
-    char::decode_utf16(units.iter().map(|&unit| u16::from_be_bytes(unit)))
-        .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
+/// A BMPString's contents as text, or `None` for an odd length or a
+/// surrogate, paired or not: a BMPString holds UCS-2, and OpenSSL gives no
+/// name for either.
+fn bmp_text(contents: &[u8]) -> Option<String> {
+    let (units, rest) = contents.as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    units
+        .iter()
+        .map(|&unit| char::from_u32(u32::from(u16::from_be_bytes(unit))))
         .collect()
 }
 
@@ -158,11 +164,11 @@ impl Attributes {
     }
 
     /// The friendly name: the first `friendlyName` value, when it is a
-    /// BMPString, as text.
+    /// BMPString of whole characters, none a surrogate, as text.
     pub fn friendly_name(&self) -> Option<String> {
         self.first(&FRIENDLY_NAME)
             .filter(|value| value.tag() == BMP_STRING)
-            .map(|value| bmp_text(value.contents()))
+            .and_then(|value| bmp_text(value.contents()))
     }
 
     /// The local key identifier: the first `localKeyId` value, when it is
@@ -263,7 +269,8 @@ impl Attributes {
 
     /// Reads the contents of a bag's SET of attributes, checking each
     /// one's shape. Attributes out of DER order are read, as OpenSSL reads
-    /// them.
+    /// them. A BMPString value of an odd length is refused, as OpenSSL
+    /// refuses the bag.
     fn decode(contents: &[u8]) -> Result<Self, Error> {
         let mut attributes = Reader::new(contents);
         while !attributes.is_empty() {
@@ -272,7 +279,10 @@ impl Attributes {
             let mut values = attribute.read_set()?;
             attribute.finish()?;
             while !values.is_empty() {
-                values.read_element()?;
+                let value = values.read_element()?;
+                if value.tag() == BMP_STRING && value.contents().len() % 2 != 0 {
+                    return Err(Error::Der(oxi_ssl_asn1::Error::InvalidString));
+                }
             }
         }
         Ok(Self {
@@ -797,7 +807,9 @@ mod tests {
     use alloc::vec;
     use core::num::NonZeroU32;
 
-    use super::{Attributes, KeyBag, ShroudedKeyBag};
+    use oxi_ssl_asn1::{Reader, Writer};
+
+    use super::{Attributes, FRIENDLY_NAME, KeyBag, ShroudedKeyBag};
     use crate::pkcs12::{EncryptionScheme, Error as Pkcs12Error};
     use crate::{EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf, PrivateKey};
     use oxi_ssl_pkey::ed25519::SigningKey;
@@ -855,5 +867,46 @@ mod tests {
             attributes.friendly_name().as_deref(),
             Some("cl\u{e9} \u{2713}")
         );
+    }
+
+    /// A friendly name with a surrogate, paired or not, is no name, as
+    /// OpenSSL exports the certificate without one; an odd-length
+    /// BMPString refuses the bag, as OpenSSL refuses the file.
+    #[test]
+    fn a_bmp_string_holds_whole_ucs2_characters() {
+        let named = |value: &[u8]| {
+            let mut attributes = Attributes::default();
+            attributes
+                .push(&FRIENDLY_NAME, &[value])
+                .expect("one element");
+            attributes
+        };
+        for (value, name) in [
+            (
+                &[0x1e, 0x04, 0xff, 0xfd, 0x00, 0xe9][..],
+                Some("\u{fffd}\u{e9}"),
+            ),
+            (&[0x1e, 0x04, 0x00, 0x61, 0x00, 0x00], Some("a\0")),
+            (&[0x1e, 0x06, 0x00, 0x61, 0xd8, 0x00, 0x00, 0x62], None),
+            (&[0x1e, 0x04, 0xdc, 0x00, 0x00, 0x7a], None),
+            (&[0x1e, 0x04, 0xd8, 0x3d, 0xdd, 0x11], None),
+            (&[0x1e, 0x03, 0x00, 0x61, 0x00], None),
+        ] {
+            let attributes = named(value);
+            assert_eq!(attributes.friendly_name().as_deref(), name, "{value:02x?}");
+            let mut der = Writer::new();
+            attributes.encode(&mut der);
+            let der = der.into_vec();
+            let contents = Reader::new(&der)
+                .read_element()
+                .expect("a SET")
+                .contents()
+                .to_vec();
+            assert_eq!(
+                Attributes::decode(&contents).is_ok(),
+                value.len() % 2 == 0,
+                "{value:02x?}"
+            );
+        }
     }
 }

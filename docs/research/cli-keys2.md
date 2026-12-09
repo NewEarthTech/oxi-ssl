@@ -28,6 +28,7 @@ The oracle differs in one place on purpose: a key whose padding checks and ends 
 - `-v1` and `-v2prf` set one value, so the last wins: `-v1 PBE-SHA1-3DES -v2prf hmacWithSHA512` writes PBES2 with AES-256-CBC and HMAC-SHA-512, and `-v2prf hmacWithSHA512 -v1 PBE-SHA1-3DES` or `-v2 aes-128-cbc -v1 PBE-SHA1-3DES` fails (`PKCS5_v2_PBKDF2_keyivgen_ex:unsupported prf`). `-v2` or `-v2prf` asks for PBES2 with AES-256-CBC by default.
 - `-scrypt` sets N 16,384, r 8, and p 1, overriding any `-scrypt_N` before it; scrypt runs when all three are set, so `-scrypt_N 1024 -scrypt_r 8 -scrypt_p 1` alone uses it, and wins over `-v1`. A value of 0 or below gives the usage line alone. An N that is not a power of two, or one whose memory passes the limit, is `Error setting PBE algorithm`, as is a `-v2` cipher with no object identifier (CTR, ChaCha20, `des-ede-cbc`, CBC-CTS). `-iter` is ignored under scrypt; `-saltlen` sets scrypt's salt too.
 - The oracle writes PBES2 under ECB, OFB, CFB, and SM4, which have identifiers; oxi-ssl's PBES2 is CBC only (pending).
+- `-in` and stdin stop at 16 MiB, past which they hold no key, `Error decrypting key`, 4.1.1's answer to `/dev/zero`, a folder and a long file of zeros (`pkcs8-in-dev-zero`). A key file past 16 MiB that starts with a key is the difference: 4.1.1 uses it; oxi-ssl refuses it (`long_input_holds_no_key`).
 
 ## rsa
 
@@ -49,6 +50,7 @@ The oracle differs in one place on purpose: a key whose padding checks and ends 
 - `-check` and `-check_named` print `checking elliptic curve parameters: ok` on stderr for a named curve. `-conv_form` changes a named curve's parameters not at all and `-genkey`'s point. `-noout` leaves out the parameters, not `-genkey`'s key, which follows them. The output file's error has no `ecparam:` prefix.
 - `-text` prints `EC-Parameters: (256 bit field, 128 bit security level)`, `ASN1 OID: prime256v1`, and `NIST CURVE: P-256`; `pkeyparam` prints the same, and `Parameters are valid` for `-check`.
 - `-list_curves` lists 88 curves; oxi-ssl lists its three in the oracle's layout (ADR 0012). Explicit parameters and the other curves are ADR 0012's (pending).
+- `pkeyparam -in` and stdin stop at 16 MiB, past which, as in a folder, they hold no parameters, `Error reading parameters`, 4.1.1's answer to `/dev/zero` and to a long file of zeros (`pkeyparam-in-dev-zero`).
 
 ## genrsa
 

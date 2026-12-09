@@ -837,15 +837,17 @@ impl TrustStore {
             .map(|stored| &stored.crl)
     }
 
-    /// Reads a `-CAfile` from disk.
+    /// Reads a `-CAfile` from disk, up to 16 MiB.
     ///
     /// # Errors
     ///
-    /// The file's I/O error, or [`std::io::ErrorKind::InvalidData`] carrying
-    /// the [`Error`] when it does not read as certificates.
+    /// The file's I/O error; [`std::io::ErrorKind::FileTooLarge`] for a
+    /// file longer than 16 MiB, such as a link to `/dev/zero`, which is
+    /// read no further; or [`std::io::ErrorKind::InvalidData`] carrying the
+    /// [`Error`] when it does not read as certificates.
     #[cfg(feature = "std")]
     pub fn add_ca_file(&mut self, path: impl AsRef<std::path::Path>) -> std::io::Result<usize> {
-        let contents = std::fs::read(path)?;
+        let contents = read_file(path.as_ref())?;
         self.add_ca_file_contents(&contents)
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))
     }
@@ -894,7 +896,7 @@ impl TrustStore {
         let mut read = Vec::new();
         let mut unopened = false;
         for (crl, number, name) in directory.files.get(&hash).into_iter().flatten() {
-            match std::fs::read(directory.dir.join(name)) {
+            match read_file(&directory.dir.join(name)) {
                 Ok(contents) => read.push((*crl, *number, contents)),
                 Err(_) if *crl => unopened = true,
                 Err(_) => {}
@@ -974,6 +976,37 @@ impl TrustStore {
             .collect();
         found.sort_unstable();
         found.into_iter().map(|(_, index)| index).collect()
+    }
+}
+
+/// The most bytes the store reads of one file, a `-CAfile` or a file of a
+/// hashed directory: 16 MiB, past any bundle of certificates and CRLs, so
+/// a file that never ends, such as a link to `/dev/zero`, is refused there
+/// rather than read until memory runs out.
+#[cfg(feature = "std")]
+const MAX_FILE: u64 = 16 << 20;
+
+/// The bytes of the file at `path`, when it holds at most [`MAX_FILE`].
+///
+/// # Errors
+///
+/// The error of opening or reading it, and
+/// [`std::io::ErrorKind::FileTooLarge`] for one longer than [`MAX_FILE`]
+/// bytes.
+#[cfg(feature = "std")]
+fn read_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut contents = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_FILE + 1)
+        .read_to_end(&mut contents)?;
+    if u64::try_from(contents.len()).is_ok_and(|len| len <= MAX_FILE) {
+        Ok(contents)
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::FileTooLarge,
+            "the file is longer than 16 MiB",
+        ))
     }
 }
 
@@ -1131,5 +1164,60 @@ mod tests {
         assert_eq!(parse_hashed_name("0f5dc4f.0"), None);
         assert_eq!(parse_hashed_name("0f5dc4f3."), None);
         assert_eq!(parse_hashed_name("root.pem"), None);
+    }
+
+    /// A `-CAfile` past 16 MiB is refused and read no further, and a
+    /// hashed directory's certificate file past it adds nothing, as a long
+    /// file of zeros adds nothing in 4.1.1; on Unix a link to `/dev/zero`
+    /// among the files ends too. A file of exactly 16 MiB still reads.
+    #[cfg(feature = "std")]
+    #[test]
+    fn files_past_16_mib_are_refused() {
+        use super::{MAX_FILE, TrustStore};
+        use crate::Certificate;
+        use crate::verify::names::subject_hash;
+
+        let pem = std::fs::read("../../rust/app-cases/files/verify/root.pem").expect("fixture");
+        let root = Certificate::from_pem(&pem).expect("root");
+        let entry = alloc::format!("{:08x}.0", subject_hash(root.subject()));
+        let padded = |len: u64| {
+            let mut text = pem.clone();
+            text.resize(usize::try_from(len).expect("fits"), b'\n');
+            text
+        };
+        // The folder goes when the test ends, failing or not.
+        struct Folder(std::path::PathBuf);
+        impl Drop for Folder {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Folder(
+            std::env::temp_dir().join(alloc::format!("oxi-ssl-x509-store-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&dir.0);
+        std::fs::create_dir_all(&dir.0).expect("folder");
+        let exact = dir.0.join("exact.pem");
+        std::fs::write(&exact, padded(MAX_FILE)).expect("written");
+        assert_eq!(TrustStore::new().add_ca_file(&exact).ok(), Some(1));
+        let hashed = dir.0.join("hashed");
+        std::fs::create_dir_all(&hashed).expect("folder");
+        std::fs::write(hashed.join(&entry), padded(MAX_FILE + 1)).expect("written");
+        let refused = TrustStore::new().add_ca_file(hashed.join(&entry));
+        assert_eq!(
+            refused.map_err(|error| error.kind()),
+            Err(std::io::ErrorKind::FileTooLarge)
+        );
+        assert_eq!(TrustStore::new().add_ca_path(&hashed).ok(), Some(0));
+        #[cfg(unix)]
+        {
+            let linked = dir.0.join("linked");
+            std::fs::create_dir_all(&linked).expect("folder");
+            std::os::unix::fs::symlink("/dev/zero", linked.join(&entry)).expect("link");
+            let listed = super::HashedDirectory::list(&linked).expect("listed");
+            let added =
+                TrustStore::new().add_hashed_directory(&listed, subject_hash(root.subject()));
+            assert_eq!(added.ok(), Some(0));
+        }
     }
 }
