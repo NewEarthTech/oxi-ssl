@@ -726,6 +726,24 @@ mod tests {
     }
 
     #[test]
+    fn requested_names_are_each_subject_once_in_order() {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let (root, int) = (fixture("chain/root.pem"), fixture("chain/intermediate.pem"));
+        let file = dir.join("names.pem");
+        std::fs::write(&file, [root.to_pem(), int.to_pem(), root.to_pem()].concat()).expect("file");
+        let names =
+            super::authority_names(file.to_str().expect("utf-8").as_bytes()).expect("opens");
+        assert_eq!(subjects(&names), subjects(&[root, int]));
+        assert!(
+            super::authority_names(dir.join("absent.pem").to_str().expect("utf-8").as_bytes())
+                .is_none()
+        );
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
     fn xcert_starts_a_certificate_and_a_second_key_is_refused() {
         let (mut input, mut stdout, mut stderr) = (&b""[..], Vec::new(), Vec::new());
         let mut io = Io {

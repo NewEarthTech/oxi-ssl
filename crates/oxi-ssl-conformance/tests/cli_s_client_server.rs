@@ -6366,6 +6366,33 @@ fn separate_stores_and_chains() {
             PING,
         ));
     }
+    // A server that refuses an incomplete chain shows the client's: TLS 1.2,
+    // whose refusal reaches the client during its handshake.
+    cases.push(Case::new(
+        "stores/client-sends-chaincafile-checked-tls1_2",
+        strings(&[
+            "-brief",
+            "-Verify",
+            "5",
+            "-verify_return_error",
+            "-verifyCAfile",
+        ])
+        .into_iter()
+        .chain([ocsp_path("certs/ca.pem")])
+        .chain(identity("ed25519"))
+        .collect(),
+        vec![
+            "-cert".to_string(),
+            ocsp_path("certs/leaf-int.pem"),
+            "-key".into(),
+            ocsp_path("keys/leaf-int.pem"),
+            "-chainCAfile".into(),
+            ed_bundle.clone(),
+            "-CAfile".into(),
+            fixture("bad/stranger-root.pem"),
+        ],
+        PING,
+    ));
     // TLS 1.2, with the Ed25519 chain.
     let ed_leaf = vec![
         "-cert".to_string(),
@@ -6860,7 +6887,10 @@ fn extended_certificates() {
         (
             "both-valid-client-order",
             join(&[ec(), x("rsa_pss_rsae"), x("ed25519")]),
-            strings(&["-brief"]),
+            trusting("ed25519")
+                .into_iter()
+                .chain(strings(&["-brief"]))
+                .collect(),
         ),
         (
             "authority-signature",
@@ -6919,7 +6949,17 @@ fn extended_certificates() {
                     ocsp_path("keys/leaf16.pem"),
                 ],
             ]),
-            strings(&["-brief"]),
+            vec![
+                "-brief".to_string(),
+                "-verify_return_error".into(),
+                "-CAfile".into(),
+                ocsp_path("certs/ca.pem"),
+            ],
+        ),
+        (
+            "curve-has-no-scheme",
+            join(&[ec(), x("ecdsa_secp256r1_sha256")]),
+            strings(&["-brief", "-sigalgs", "ecdsa_secp384r1_sha384"]),
         ),
         (
             "nameopt",

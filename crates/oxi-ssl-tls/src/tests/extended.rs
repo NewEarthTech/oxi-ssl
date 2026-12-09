@@ -409,3 +409,36 @@ fn a_client_answers_with_a_valid_extended_certificate_or_none() {
         assert_eq!(check.issuer_name, authorities.is_empty(), "strict {strict}");
     }
 }
+
+#[test]
+fn tls13_takes_a_key_only_with_a_scheme_of_its_curve() {
+    // A P-256 key for a client that takes ECDSA on P-384 alone: its family
+    // is offered, a scheme for its curve is not.
+    let checks = Arc::new(Reported::default());
+    let (_, _, result) = served(
+        alloc::vec![own(p256_key(2), 2)],
+        checks.clone(),
+        |c| c.signature_schemes(&[SignatureScheme::EcdsaSecp384r1Sha384]),
+        |s| s,
+    );
+    assert!(result.is_err());
+    let check = checks.checks.lock().expect("lock")[0].1;
+    assert!(check.sign && check.explicit_sign && !check.end_entity_signature && !check.valid);
+}
+
+#[test]
+fn the_last_valid_certificate_of_a_family_is_kept() {
+    let checks = Arc::new(Reported::default());
+    let (client, _, result) = served(
+        alloc::vec![own(ed25519_key(1), 1), own(ed25519_key(2), 2)],
+        checks.clone(),
+        |c| c,
+        |s| s,
+    );
+    result.expect("handshake");
+    assert_eq!(checks.valid(), [true, true]);
+    assert_eq!(
+        client.peer_certificates()[0].to_der(),
+        self_signed(&ed25519_key(2), 2).to_der()
+    );
+}
