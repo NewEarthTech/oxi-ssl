@@ -108,6 +108,7 @@
 {"name": "rsa-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "rsa-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "ec-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "ec-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "ecparam-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "ecparam-genkey-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "ecparam-genkey-noout-devnull", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
