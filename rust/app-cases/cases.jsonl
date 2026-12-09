@@ -8074,6 +8074,7 @@
 {"name": "enc-kw-base64-8184-bufsize-8100", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "8100", "-in", "enc/kw8184.b64", "-out", "out.bin"]}
 {"name": "enc-kw-base64-8184-bufsize-7537", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "7537", "-in", "enc/kw8184.b64", "-out", "out.bin"]}
 {"name": "enc-kw-base64-8184-bufsize-7536", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "7536", "-in", "enc/kw8184.b64", "-out", "out.bin"]}
+{"name": "enc-kw-base64-8176-bufsize-8184", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "8184", "-in", "enc/kw8176.b64", "-out", "out.bin"]}
 {"name": "enc-aes128-wrap-stdin-P", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "0102030405060708", "-P", "-nosalt"], "stdin": "sixteen bytes!!\n"}
 {"name": "enc-aes128-wrap-stdin-bad-key", "args": ["enc", "-aes128-wrap", "-K", "zz"], "stdin": "sixteen bytes!!\n"}
 {"name": "enc-aes128-wrap-bufsize-full", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "16", "-in", "enc/16.bin"]}
@@ -8127,6 +8128,8 @@
 {"name": "pkcs12-export-certfile-store-nomac-3des-empty", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/nomac-3des-empty.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-export-certfile-store-name-odd", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/name-odd.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-export-certfile-store-name-surrogate", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/name-surrogate.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-store-pbmac1-key-length", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/pbmac1-key-length-minus1.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-store-pbmac1-key-length-passcerts", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/pbmac1-key-length-minus1.p12", "-passcerts", "pass:x", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-store-name-odd-info", "args": ["pkcs12", "-in", "pkcs12/store/name-odd.p12", "-passin", "pass:", "-nomacver", "-info", "-nokeys"]}
 {"name": "pkcs12-store-pbmac1-key-length-minus1", "args": ["pkcs12", "-in", "pkcs12/store/pbmac1-key-length-minus1.p12", "-passin", "pass:x", "-info", "-noout"]}
 {"name": "pkcs12-store-pbmac1-key-length-2-63", "args": ["pkcs12", "-in", "pkcs12/store/pbmac1-key-length-2-63.p12", "-passin", "pass:x", "-info", "-noout"]}

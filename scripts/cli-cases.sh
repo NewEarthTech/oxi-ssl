@@ -960,6 +960,9 @@ ber_fixtures() {
 #   base64, broken into lines and on one line; aes-128-cbc.badpad, a block
 #   whose padding is wrong under the key and IV; aes-128-cbc.short, 15
 #   bytes; nomagic.bin, 16 bytes that do not start with `Salted__`.
+# - kw8184.b64 and kw8176.b64: the first 8,184 and 8,176 bytes of big.bin
+#   wrapped under id-aes128-wrap and the key 00 01 ... 0f, in base64, the
+#   second without padding, for the key wraps' unstreamable reads.
 enc_fixtures() {
   local dir=$1 cipher key iv salt=0102030405060708 len
   mkdir -p "$dir"
@@ -996,6 +999,10 @@ enc_fixtures() {
   "$oracle" enc -id-aes128-wrap -K "$(hexseq 16)" -in kw8184.key -out kw8184.wrap
   "$oracle" enc -a -in kw8184.wrap -out kw8184.b64
   rm kw8184.key kw8184.wrap
+  head -c 8176 big.bin >kw8176.key
+  "$oracle" enc -id-aes128-wrap -K "$(hexseq 16)" -in kw8176.key -out kw8176.wrap
+  "$oracle" enc -a -in kw8176.wrap -out kw8176.b64
+  rm kw8176.key kw8176.wrap
   head -c 15 aes-128-cbc.raw >aes-128-cbc.short
   cp 16.bin nomagic.bin
   cd - >/dev/null

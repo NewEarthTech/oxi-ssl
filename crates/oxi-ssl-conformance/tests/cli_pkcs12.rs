@@ -663,12 +663,15 @@ fn a_file_on_stdin_reads_as_from_in() {
 ///   surrogate gives no name.
 /// - A file with no MAC is read under the absent password, so a safe
 ///   encrypted under the empty one does not open (`nomac-3des-empty.p12`).
+/// - A MAC that cannot be verified at all, its PBMAC1 key length -1, moves
+///   the store on to `-passcerts` or the prompt, as a MAC that does not
+///   verify does.
 #[test]
 fn certificate_stores_open_as_the_oracles_open_them() {
     let work = scratch("store");
     let store = fixtures().join("store");
     let leaf = fixtures().join("keys").join("P-256");
-    let cases: [(&str, &[&str], bool); 11] = [
+    let cases: [(&str, &[&str], bool); 13] = [
         ("sm4-key.p12", &[], true),
         ("twopass-key.p12", &[], false),
         ("twopass-key.p12", &["-passcerts", "pass:x"], false),
@@ -680,6 +683,12 @@ fn certificate_stores_open_as_the_oracles_open_them() {
         ("name-odd.p12", &[], false),
         ("name-surrogate.p12", &[], true),
         ("nomac-3des-empty.p12", &[], false),
+        ("pbmac1-key-length-minus1.p12", &[], false),
+        (
+            "pbmac1-key-length-minus1.p12",
+            &["-passcerts", "pass:x"],
+            false,
+        ),
     ];
     let out = work.join("out.p12");
     let store_run = |program: &Path, file: &str, extra: &[&str]| {

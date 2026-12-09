@@ -10121,6 +10121,10 @@
       "digest": "4f024496d3f4f30558257009a4b42bc784de20a38657319bbf635e57ca69cae6",
       "wild": []
     },
+    "enc-kw-base64-8176-bufsize-8184": {
+      "digest": "72a786e46f25a515e53af35226fca9202285f18813a7e74a1fd07d5f476c53e7",
+      "wild": []
+    },
     "enc-kw-base64-8184": {
       "digest": "4df1dde0e83d993d029cf5d4a994269482c800907ab04cf505371b8c51c27708",
       "wild": []
@@ -16811,6 +16815,14 @@
     },
     "pkcs12-export-certfile-store-nomac-key": {
       "digest": "2a869381ebdd06bb9e9a6c471aa3397d8d4a19ced7634188a3734cf41b401263",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-pbmac1-key-length": {
+      "digest": "604c0a5a3ec932eb9956f13e2add68c905f264af2b70eefa59ba6acdf23595d6",
+      "wild": []
+    },
+    "pkcs12-export-certfile-store-pbmac1-key-length-passcerts": {
+      "digest": "8419b1e7b2bf6dfa3544edf66c2669bd867e1bb3d90bc67546da4dff358901fc",
       "wild": []
     },
     "pkcs12-export-certfile-store-sm4-key": {

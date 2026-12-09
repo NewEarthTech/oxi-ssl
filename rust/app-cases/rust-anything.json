@@ -3187,6 +3187,12 @@
     "pkcs12-export-certfile-store-nomac-key": [
       "stderr"
     ],
+    "pkcs12-export-certfile-store-pbmac1-key-length": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-store-pbmac1-key-length-passcerts": [
+      "stderr"
+    ],
     "pkcs12-export-certfile-store-twopass-key": [
       "stderr"
     ],
@@ -14174,6 +14180,7 @@
     "enc-kw-base64-8184-bufsize-8100",
     "enc-kw-base64-8184-bufsize-7537",
     "enc-kw-base64-8184-bufsize-7536",
+    "enc-kw-base64-8176-bufsize-8184",
     "enc-aes128-wrap-stdin-p",
     "enc-aes128-wrap-stdin-bad-key",
     "enc-aes128-wrap-bufsize-full",
@@ -14227,6 +14234,8 @@
     "pkcs12-export-certfile-store-nomac-3des-empty",
     "pkcs12-export-certfile-store-name-odd",
     "pkcs12-export-certfile-store-name-surrogate",
+    "pkcs12-export-certfile-store-pbmac1-key-length",
+    "pkcs12-export-certfile-store-pbmac1-key-length-passcerts",
     "pkcs12-store-name-odd-info",
     "pkcs12-store-pbmac1-key-length-minus1",
     "pkcs12-store-pbmac1-key-length-2-63",

@@ -6,8 +6,11 @@
 //! The store opens a PKCS #12 file with no MAC under the absent password,
 //! and one with a MAC under the empty password if that verifies, else the
 //! absent one, else the command's certificate-file password
-//! (`-passcerts`), else one it asks for; only a MAC that does not verify
-//! moves it on to the next. Each password is tried on a read of its own,
+//! (`-passcerts`), else one it asks for. A MAC that does not verify under
+//! a password, or cannot be verified at all (a PBMAC1 key length outside
+//! 20 to 64 bytes), moves it on to the next, as the oracle moves on; a
+//! file that fails after its MAC verified does not. Each password is tried
+//! on a read of its own,
 //! with the whole budget of [`Limits`], so the two that fail first spend
 //! none of the one that opens the file. Then it reads the safes with the
 //! password that opened the file, as the oracle's store does, decrypting
@@ -100,10 +103,8 @@ fn open(bytes: &[u8], password: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<Sa
     }
     for probe in [Some(&b""[..]), None] {
         let pfx = read()?;
-        match pfx.verify_mac(probe) {
-            Ok(()) => return bags(&pfx, probe),
-            Err(Error::MacMismatch) => {}
-            Err(error) => return Err(error),
+        if pfx.verify_mac(probe).is_ok() {
+            return bags(&pfx, probe);
         }
     }
     let asked;
