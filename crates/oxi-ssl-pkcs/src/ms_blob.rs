@@ -177,8 +177,10 @@ fn exponent_u32(e: &[u8]) -> Result<u32, Error> {
 
 impl PrivateKey {
     /// Reads an RSA key from a PRIVATEKEYBLOB, as `openssl rsa -inform
-    /// MSBLOB` does. The numbers are read into wiped buffers, and the key
-    /// must pass the RSA module's import checks.
+    /// MSBLOB` does. The numbers are read into wiped buffers, and the key is
+    /// read as OpenSSL reads a key file
+    /// ([`RsaPrivateKey::read_components`]): one whose values do not fit
+    /// together is kept, with its first problem.
     ///
     /// ```
     /// use oxi_ssl_pkcs::PrivateKey;
@@ -196,8 +198,8 @@ impl PrivateKey {
     ///
     /// [`Error::UnknownAlgorithm`] for a blob that is not an RSA
     /// PRIVATEKEYBLOB, [`Error::InvalidPrivateKey`] for one that ends early,
-    /// and [`Error::Rsa`] for a key the RSA module refuses. Bytes after the
-    /// key are ignored, as OpenSSL ignores them.
+    /// and [`Error::Rsa`] for a key the RSA module cannot hold. Bytes after
+    /// the key are ignored, as OpenSSL ignores them.
     pub fn from_msblob(blob: &[u8]) -> Result<Self, Error> {
         let header = Header::read(blob)?;
         if header.kind != PRIVATE_BLOB {
@@ -212,12 +214,12 @@ impl PrivateKey {
         let dq = take_be(&mut rest, half)?;
         let qinv = take_be(&mut rest, half)?;
         let d = take_be(&mut rest, len)?;
-        let key = RsaPrivateKey::from_components(
+        let key = RsaPrivateKey::read_components(
             &n,
             &header.exponent.to_be_bytes(),
             &d,
-            &[&p, &q],
-            Some([&dp, &dq, &qinv]),
+            [&p, &q, &dp, &dq, &qinv],
+            &[],
         )
         .map_err(Error::Rsa)?;
         Ok(Self::Rsa(key))
@@ -225,6 +227,11 @@ impl PrivateKey {
 
     /// An `rsaEncryption` key as a PRIVATEKEYBLOB, as `openssl rsa -outform
     /// MSBLOB` writes it, in a buffer wiped on drop.
+    ///
+    /// The blob has no place for a third prime, so a key of more primes is
+    /// written with its first two and their CRT values, as OpenSSL 4.1
+    /// writes it: a blob whose `n` is not `p q`, which reads back with that
+    /// problem and signs by `d` modulo `n`.
     ///
     /// # Errors
     ///

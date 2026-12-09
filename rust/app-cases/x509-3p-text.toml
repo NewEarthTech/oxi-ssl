@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["x509", "-in", "keys/RSA-3P.crt", "-text", "-noout"]
+status.code = 0
+fs.sandbox = true

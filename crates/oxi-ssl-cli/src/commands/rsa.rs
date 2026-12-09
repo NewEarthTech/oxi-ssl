@@ -14,8 +14,9 @@
 //! only: its encryption keys RC4, which OpenSSL 4.1 leaves to its legacy
 //! provider, so the oracle fails there, as here.
 //!
-//! oxi-ssl refuses an RSA key whose parts do not agree when it reads it, so
-//! `-check` says `RSA key ok` for every private key that loads.
+//! A key whose parts do not fit together loads, as the oracle loads it, and
+//! `-check` says `RSA key not ok` on stderr for it, or for a prime that is
+//! not one, and goes on to write the rest, as the oracle does.
 //!
 //! Not here: an RSA-PSS key in the traditional form, which the oracle
 //! writes under `RSA-PSS PRIVATE KEY`, a label no reader takes; ciphers
@@ -283,12 +284,16 @@ fn convert(request: &RsaRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         pieces.push(Zeroizing::new(line));
     }
     if request.check {
-        if matches!(key, Key::Public(_)) {
+        let Key::Private(private) = &key else {
             write_all(&mut out, &pieces, io)?;
             say!(io.stderr, "Only private keys can be checked");
             return Err(1);
+        };
+        if crate::keys::rsa_key_is_valid(private) == Some(true) {
+            pieces.push(Zeroizing::new(b"RSA key ok\n".to_vec()));
+        } else {
+            say!(io.stderr, "RSA key not ok");
         }
-        pieces.push(Zeroizing::new(b"RSA key ok\n".to_vec()));
     }
     if !request.noout {
         say!(io.stderr, "writing RSA key");

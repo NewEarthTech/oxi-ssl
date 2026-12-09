@@ -164,23 +164,17 @@ impl RsaPrivateKey {
     }
 
     /// `m^d mod n` for `m < n` at `n`'s width, blinded by `r^e` for the
-    /// residue `r` and its inverse `r_inv`, computed by the CRT, and checked
-    /// against `e` before release.
+    /// residue `r` and its inverse `r_inv`, computed by the CRT over every
+    /// prime (or by `d` modulo `n` for a key read leniently whose primes give
+    /// none), and checked against `e` before release.
     fn private_op(&self, m: &Uint, r: &Residue, r_inv: &Residue) -> Result<Uint, Error> {
         let n = self.public_key().modulus();
         let e = self.public_key().exponent();
         let blinded = n.to_uint(&n.mul(&n.to_residue(m), &n.pow_vartime(r, e)));
-
-        // Garner: s = sq + q ((sp - sq) qInv mod p).
-        let crt = self.crt();
-        let (p, q) = (crt.p, crt.q);
-        let sp = p.pow(&p.to_residue(&blinded), crt.dp);
-        let sq = q.to_uint(&q.pow(&q.to_residue(&blinded), crt.dq));
-        let h = p.to_uint(&p.mul(&p.sub(&sp, &p.to_residue(&sq)), crt.qinv_p));
-        let mut s = q.modulus().mul(&h);
-        s.add_assign(&sq);
-        let s = s.resize(n.nlimbs()).map_err(|_| Error::FaultDetected)?;
-
+        let s = self
+            .exponentiate(&blinded)
+            .resize(n.nlimbs())
+            .map_err(|_| Error::FaultDetected)?;
         let s = n.to_uint(&n.mul(&n.to_residue(&s), r_inv));
         let check = n.pow_uint_vartime(&s, e);
         if !crate::reveal::reveal(check.ct_eq(m)) {
@@ -235,27 +229,20 @@ impl RsaPrivateKey {
     /// and its inverse, both in Montgomery form; `None` when `r` shares a
     /// factor with `n`.
     ///
-    /// The inverse is found modulo `p` and modulo `q` and joined by
-    /// Garner's formula, `r^-1 = x_q + q ((x_p - x_q) qInv mod p)`: an
-    /// inversion's work grows with the square of the width, so the two
-    /// halves take about half of one inversion modulo `n`. The value is the
-    /// same. Not generic and kept out of line, so that the constant-time
-    /// scan (`scripts/ct-scans/rsa.scan`) roots it with `bytes` secret.
+    /// The inverse is found modulo each prime and joined by Garner's
+    /// formula, as the private operation joins its parts: an inversion's
+    /// work grows with the square of the width, so the parts take a
+    /// fraction of one inversion modulo `n`. The value is the same. Not
+    /// generic and kept out of line, so that the constant-time scan
+    /// (`scripts/ct-scans/rsa.scan`) roots it with `bytes` secret.
     #[inline(never)]
     fn blinding_pair(&self, bytes: &[u8]) -> Option<(Residue, Residue)> {
         let n = self.public_key().modulus();
-        let crt = self.crt();
-        let (p, q) = (crt.p, crt.q);
         let drawn = Uint::from_be_bytes(bytes);
-        let (x_p, has_p) = p.invert_parts(&p.to_residue(&drawn));
-        let (x_q, has_q) = q.invert_parts(&q.to_residue(&drawn));
-        if !crate::reveal::reveal(has_p & has_q) {
+        let (inverse, exists) = self.invert(&drawn);
+        if !crate::reveal::reveal(exists) {
             return None;
         }
-        let x_q = q.to_uint(&x_q);
-        let h = p.to_uint(&p.mul(&p.sub(&x_p, &p.to_residue(&x_q)), crt.qinv_p));
-        let mut inverse = q.modulus().mul(&h);
-        inverse.add_assign(&x_q);
         Some((n.to_residue(&drawn), n.to_residue(&inverse)))
     }
 }

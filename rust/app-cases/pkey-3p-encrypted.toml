@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "keys/RSA-3P.enc.pem", "-passin", "pass:secret"]
+status.code = 0
+fs.sandbox = true

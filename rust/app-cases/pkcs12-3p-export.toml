@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-export", "-in", "keys/RSA-3P.crt", "-inkey", "keys/RSA-3P.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:", "-out", "out.p12"]
+status.code = 0
+fs.sandbox = true

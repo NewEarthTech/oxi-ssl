@@ -69,8 +69,7 @@ pub enum Error {
     /// reading it takes.
     TooManyIterations,
     /// The RSA module refused the key's parts: a modulus or exponent it does
-    /// not take, a private key whose parts do not fit together, or a key
-    /// with more than two primes.
+    /// not take, or a private key whose parts it cannot hold.
     Rsa(oxi_ssl_pkey::rsa::Error),
     /// The DH module refused the key's parameters or value: `p` even, too
     /// short or too long, `g` or `q` out of range or not fitting together,

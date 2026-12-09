@@ -2194,7 +2194,16 @@
     "genpkey-rsa-primes-1": [
       "stderr"
     ],
+    "genpkey-rsa-primes-10": [
+      "stderr"
+    ],
     "genpkey-rsa-primes-3": [
+      "stderr"
+    ],
+    "genpkey-rsa-primes-4-2048": [
+      "stderr"
+    ],
+    "genpkey-rsa-primes-negative": [
       "stderr"
     ],
     "genpkey-rsa-pss-md-bogus": [
@@ -2281,7 +2290,16 @@
     "genrsa-primes-1": [
       "stderr"
     ],
+    "genrsa-primes-15-1024": [
+      "stderr"
+    ],
     "genrsa-primes-3": [
+      "stderr"
+    ],
+    "genrsa-primes-3-1023": [
+      "stderr"
+    ],
+    "genrsa-primes-4-4095": [
       "stderr"
     ],
     "genrsa-propquery-fips": [
@@ -3421,6 +3439,30 @@
     "pkcs8-v2-des-ede-cbc": [
       "stderr"
     ],
+    "pkey-3p-768-check": [
+      "stderr"
+    ],
+    "pkey-3p-bad-d3-check": [
+      "stderr"
+    ],
+    "pkey-3p-bad-t3-check": [
+      "stderr"
+    ],
+    "pkey-3p-not-prime-check": [
+      "stderr"
+    ],
+    "pkey-3p-product-check": [
+      "stderr"
+    ],
+    "pkey-3p-repeated-check": [
+      "stderr"
+    ],
+    "pkey-4p-ptrad-check": [
+      "stderr"
+    ],
+    "pkey-4p-ptrad-check-pubcheck": [
+      "stderr"
+    ],
     "pkey-cipher-id-name": [
       "stderr"
     ],
@@ -3547,6 +3589,12 @@
     "pkey-public-key-as-private": [
       "stderr"
     ],
+    "pkey-rsa-check-bad-d": [
+      "stderr"
+    ],
+    "pkey-rsa-check-bad-qinv": [
+      "stderr"
+    ],
     "pkey-rsa-pkcs1-public-as-private": [
       "stderr"
     ],
@@ -3626,6 +3674,18 @@
       "stderr"
     ],
     "pkeyparam-unreadable-then-out": [
+      "stderr"
+    ],
+    "pkeyutl-3p-decrypt-explicit-rejection": [
+      "stderr"
+    ],
+    "pkeyutl-3p-decrypt-oaep-wrong-md": [
+      "stderr"
+    ],
+    "pkeyutl-3p-decrypt-wrong-key": [
+      "stderr"
+    ],
+    "pkeyutl-4p-decrypt-as-oaep": [
       "stderr"
     ],
     "pkeyutl-asn1parse-derive": [
@@ -4844,6 +4904,9 @@
     "req-newkey-rsa-abc": [
       "stderr"
     ],
+    "req-newkey-rsa-primes-4-1024": [
+      "stderr"
+    ],
     "req-newkey-x25519-msg": [
       "stderr"
     ],
@@ -4986,6 +5049,33 @@
       "stderr"
     ],
     "req-x509-verify": [
+      "stderr"
+    ],
+    "rsa-3p-768-check": [
+      "stderr"
+    ],
+    "rsa-3p-bad-d3-check": [
+      "stderr"
+    ],
+    "rsa-3p-bad-t3-check": [
+      "stderr"
+    ],
+    "rsa-3p-msblob-check": [
+      "stderr"
+    ],
+    "rsa-3p-not-prime-check": [
+      "stderr"
+    ],
+    "rsa-3p-product-check": [
+      "stderr"
+    ],
+    "rsa-3p-pvk-check": [
+      "stderr"
+    ],
+    "rsa-3p-repeated-check": [
+      "stderr"
+    ],
+    "rsa-4p-ptrad-check": [
       "stderr"
     ],
     "rsa-der-inform-pem-file": [
@@ -14245,6 +14335,112 @@
     "s-server-option-provider-path",
     "s-server-option-provider",
     "s-server-option-propquery",
-    "s-client-option-proxy"
+    "s-client-option-proxy",
+    "rsa-3p-text",
+    "rsa-3p-check",
+    "rsa-3p-check-key",
+    "rsa-3p-traditional",
+    "rsa-3p-from-pkcs1",
+    "rsa-3p-der-text",
+    "rsa-3p-pubout",
+    "rsa-3p-modulus",
+    "rsa-3p-msblob",
+    "rsa-3p-pvk",
+    "rsa-3p-msblob-check",
+    "rsa-3p-msblob-text",
+    "rsa-3p-pvk-check",
+    "rsa-3p-encrypt-out",
+    "rsa-4p-text",
+    "rsa-4p-check",
+    "rsa-4p-traditional",
+    "rsa-4p-ptrad-check",
+    "rsa-4p-ptrad-text",
+    "rsa-4p-ptrad-rewrite",
+    "pkey-3p-text",
+    "pkey-3p-check",
+    "pkey-3p-pubcheck",
+    "pkey-3p-traditional",
+    "pkey-3p-from-pkcs1",
+    "pkey-3p-der",
+    "pkey-3p-encrypted",
+    "pkey-4p-check",
+    "pkey-4p-ptrad-check",
+    "pkey-4p-ptrad-check-pubcheck",
+    "pkey-4p-ptrad-pubcheck",
+    "pkey-4p-ptrad-to-pkcs8",
+    "pkcs8-3p-topk8",
+    "pkcs8-3p-traditional",
+    "pkcs8-3p-decrypt",
+    "dgst-3p-sign",
+    "dgst-3p-sign-hex",
+    "dgst-4p-sign",
+    "dgst-4p-ptrad-sign",
+    "dgst-3p-verify",
+    "dgst-3p-prverify",
+    "pkeyutl-3p-sign",
+    "pkeyutl-3p-sign-raw",
+    "pkeyutl-4p-sign",
+    "pkeyutl-3p-verify",
+    "req-3p-new",
+    "req-3p-text",
+    "req-3p-x509",
+    "x509-3p-new",
+    "x509-3p-text",
+    "x509-3p-signkey",
+    "cms-3p-sign",
+    "cms-3p-sign-sha384",
+    "cms-3p-decrypt",
+    "cms-3p-decrypt-no-recip",
+    "smime-3p-sign",
+    "smime-3p-decrypt",
+    "pkcs12-3p-export",
+    "pkcs12-3p-read",
+    "pkcs12-3p-info",
+    "genrsa-primes-3-2048",
+    "genrsa-primes-3-1024-traditional",
+    "genrsa-primes-3-1023",
+    "genrsa-primes-4-4095",
+    "genrsa-primes-4-4096",
+    "genrsa-primes-15-1024",
+    "genrsa-primes-3-e3",
+    "genpkey-rsa-primes-3-2048",
+    "genpkey-rsa-primes-alias",
+    "genpkey-rsa-primes-4-2048",
+    "genpkey-rsa-primes-10",
+    "genpkey-rsa-primes-negative",
+    "genpkey-rsa-pss-primes-3",
+    "req-newkey-rsa-primes-3",
+    "req-newkey-rsa-primes-4-1024",
+    "rsa-3p-bad-t3-check",
+    "pkey-3p-bad-t3-check",
+    "rsa-3p-bad-d3-check",
+    "pkey-3p-bad-d3-check",
+    "rsa-3p-product-check",
+    "pkey-3p-product-check",
+    "rsa-3p-repeated-check",
+    "pkey-3p-repeated-check",
+    "rsa-3p-not-prime-check",
+    "pkey-3p-not-prime-check",
+    "rsa-3p-768-check",
+    "pkey-3p-768-check",
+    "rsa-3p-repeated-text",
+    "rsa-3p-product-sign",
+    "pkey-rsa-check-bad-d",
+    "pkey-rsa-check-bad-qinv",
+    "pkeyutl-3p-decrypt",
+    "pkeyutl-3p-decrypt-der-key",
+    "pkeyutl-3p-decrypt-traditional-key",
+    "pkeyutl-3p-decrypt-oaep",
+    "pkeyutl-3p-decrypt-oaep-wrong-md",
+    "pkeyutl-3p-decrypt-implicit-rejection",
+    "pkeyutl-3p-decrypt-explicit-rejection",
+    "pkeyutl-3p-decrypt-explicit-good",
+    "pkeyutl-3p-decrypt-raw",
+    "pkeyutl-3p-decrypt-wrong-key",
+    "pkeyutl-4p-decrypt",
+    "pkeyutl-4p-decrypt-as-oaep",
+    "pkeyutl-4p-ptrad-decrypt",
+    "pkeyutl-3p-decap",
+    "pkeyutl-3p-decap-hexdump"
   ]
 }

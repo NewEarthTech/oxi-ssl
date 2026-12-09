@@ -179,12 +179,14 @@ rsa_recovery_fixtures() {
 # - RSA.pkcs1.ct, RSA.oaep.ct, RSA.oaep256.ct (OAEP over SHA-256, MGF1 over
 #   SHA-512, and the label `oxi-ssl`): msg.txt encrypted to RSA, and
 #   RSA.sve.ct, an RSASVE encapsulation, kept as made once; RSA.sve.ss, its
-#   secret, which the oracle decapsulates here. RSA.vr-<name>.sig: the RSA
-#   key's raw private operation on a block with one property each, for
-#   -verifyrecover (bt2, block type 2; pad7 and pad8, 7 and 8 bytes of
-#   padding; sha1, a SHA-1 DigestInfo; nonull, a DigestInfo without its
-#   NULL; trail, one with a byte after it; nosep, no separator; empty, no
-#   data; lead1, a first byte of 01).
+#   secret, which the oracle decapsulates here. RSA-3P.pkcs1.ct,
+#   RSA-3P.oaep.ct, RSA-4P.pkcs1.ct, and RSA-3P.sve.ct: the same for the
+#   three- and four-prime keys, with RSA-3P.sve.ss decapsulated here.
+#   RSA.vr-<name>.sig: the RSA key's raw private operation on a block with
+#   one property each, for -verifyrecover (bt2, block type 2; pad7 and
+#   pad8, 7 and 8 bytes of padding; sha1, a SHA-1 DigestInfo; nonull, a
+#   DigestInfo without its NULL; trail, one with a byte after it; nosep, no
+#   separator; empty, no data; lead1, a first byte of 01).
 # - ED25519.enc.pem, RSA.enc.pem, P-256.enc.der: those keys encrypted under
 #   the passphrase `secret`, kept as made once; ED25519.iter600k.pem and
 #   ED25519.iter-over.pem: ED25519 encrypted with 600,000 and 2^31 PBKDF2
@@ -406,6 +408,144 @@ bT/PqnfIo0y8GpTII7bN1tgW7WpEHMP4wO/TUsTNpGRQuUjZcZRs1QBO/dYbZI8c
 NOvbwRgZkK05obxII9M=
 -----END PRIVATE KEY-----
 PEM
+  # Keys of more than two primes (RFC 8017, section 3.2), made once by the
+  # oracle's genpkey and kept as written: RSA-3P, 2048 bits of three primes,
+  # and RSA-4P, 4096 bits of four; RSA-3P.enc.pem, RSA-3P under AES-128-CBC
+  # and the passphrase `secret`; RSA-3P.cms.der, msg.txt enveloped by `cms
+  # -encrypt -aes128` for the certificate RSA-3P.crt that the oracle makes
+  # below, whose issuer and serial number it names.
+  cat >RSA-3P.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIE8gIBADANBgkqhkiG9w0BAQEFAASCBNwwggTYAgEBAoIBAQC69LPBYEmC47hz
+gk+GcYi79AtuSW/nIKD3+KKl+o2lkhAkZnwtb3lUG1JEpu4edtVzsAWS2k9cxcaR
+6kOx6CU18C2RZyu9QkdX7pC7ggh1imZPhbV+qeEUjK2G/rz6L/NZkd2QhX7fm9ap
+Q8u4yUzcbVBygpQxmAPP9T5dH+SRIcWQvekkSrEo6LtUByB7jpODvrabuXwe0YSn
+O0UcaTzYUtH5iDyKzKphfm4CeqADGYc9pIyK0SWqYGrFBNm7PoSetqr0uguA1U+B
+UxbQtYobE2BmW86xkMZ43fSPrnVT4GHAtn5ar3hIsrpwKSr10VGP1KGuh4XJwb3g
+HXe83663AgMBAAECggEAYGlzDcVfA432ADNyWW3RSsQ25OAgQjwUZuykzB2i0IC7
+rFnhrfivxAz25wqC/9jeiPN8XFgS10/y8Cq0UFncXq2GglaHOumkKxePMfOD80G1
+M0tL5lp/rWpXv/By+mol6iuj1f0IVojpK45uD1enkI04Hh5q7wq6fzv728Q7g9wm
+BiA/mBAukguUmJgpXnM1jkcQdIIo6GELMTcEFudxCR4YI2rwF0MNRTgIV+3VoFz/
+nZHIjVnk5Pk997azs9TYR8uc5aKziqdoOy0XWD/gjmJ7Q55OEd2bZG0GAnaWZ2Lf
+ki9RK2KzFdhkYCRm87ILuk+gxmWE9jt1VU3lKm/MmQJWB76VPh9EEUOEa92h8E6S
+JQ3dikXPlzrlpU+Ix2nVl2z7Hoeq5AKnomHFTIzzaOVHbBr4O77VeWkzuAbeo+vB
+9EcBayG4ThbHnggVg+krN8yyvInwadcCVgYjAyQrHXKhsTs9jnlwmfavAy08+Mj1
+zm/nZDJsUlwugl5zHx9sb2KCVGLsBmfsKn/uvtQpInwTi8k0wkoYhEIN5nsFrg5u
+pR+f+fkEL9snN8YXK55bAlVFsvl8H+h7dyxTnl3UZU7oLeGukp2+dFRbd3OLRPcN
+3cY0/s0FSt9qkIUgb25AoUIrsI5pJxgdmrPdifY5U5hC5sndZZ1ZL6tenWMFz38m
+syHtt4YBAlYFgEtnl9LNGM9kuJjImj0amuaxHfAzTc5iGD6EyP/HrNWnT3G93Jm4
+5/Y3uzc+38F1b5LXY4yLR4ZOtyHYBERDZmyPKZdPTrZtNB6EsNEplu1zgP/T8wJW
+BsO9UiZ8LE86FKxAkn9uNOXPYKkt5+xHmLKVN2iygl7ND2vjBfbEKv33QtrB+Rja
+nG1BrGMpYFzeXn8P4KOrAMuJmvRzlmwt1rPmJC6xFcPWJWGDsGUwggEMMIIBCAJW
+A+8LBsGoLTYztpsUx3X4cE+l6FBxaC/amZ3YvF8s79yBXTk8VmbouwsHo/14Nday
+Eje1hsVXwZlAlkRx3sYuSLlvsP5bW6uWAmLZX566P08xLe9ejjMCVgPSfjVHcCDW
+HLNexnb0oryGN5+eokLo1JAU9qY6GFDMQgqR9ZXCknpDwl3OiMJPZWEcLk7Qa2+a
+eE5KHRaoHArf263vyFcvRyf0YmBtu2yOhyup/YdPAlYDDkIA0xi3Tzhwjdme9wBl
+4sYGShc/8iuA+Arkr+3beuesncs2FLWowzD9lz6sQmoCuJN7SY6PudjHsfsva7SA
+ha4o48i1VMS1G2VzrPHnrkqtLpLt0w==
+-----END PRIVATE KEY-----
+PEM
+  cat >RSA-4P.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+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
+-----END PRIVATE KEY-----
+PEM
+  cat >RSA-3P.enc.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIIFZTBfBgkqhkiG9w0BBQ0wUjAxBgkqhkiG9w0BBQwwJAQQHr0nV2srPp9Q1yEM
+YdtnGQICCAAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEAQIEEA4ju2yGldNkqObk
+eSgjaqQEggUAodSDgDsHaLmFrwSOb4gwmOIDTAcjPYpziWLyAzDdt4ED8kfhzrRC
+W5/E63zjg9VRZ6nKuyH1gWaEbL+J7uQanCUJutBHesfLYEtNeZv5HR8/Fz0MHb+m
+YE6++fizyMJ0v1HR/0J7ljB8aJYpTUH0hExxUb5TSBtuyAYfXPnZtok79wQLTDGW
+Tviv5Xf0QWdq+th2XvnW56BJxDZuDql1d0ua9j2rnuUsQa0YGHgAcPlsh9ejuH31
+Wda3zauzMPkAN035CO8IFHZllKyDOgmzugzQZHF3C+PimxlyhYjyfAL1jxM6fo3F
+EeSu3sg5aoJJsgKgUE573EBuwuDZHCT9iq0KSxMt3PXQvIAfEXhr/cD04iRNEMll
+I1rV+x7MBH9T4pbxCNx5+fOuGQnOcmyLFeEnK0Pp1WaK1iWrou5eiG0l3iWOE7tU
+RaJH+lqMK4eh8hm2o8D0lnT96poWqHohbajqPWvP4g3UI6h3AxJ/zwy0Zc31eqKM
+vQ4gqOrAjp73AvRQEi9gzdGYr11LhMU6HNOxPQyM5P+D0o+RFOMh8QFCm3zI1y4K
+3JsoO8NQjq815un9erhaFyp04HqjdArob+Un7AfXkga120/uqese+A8ouF0F0Qp2
+56K6u/Z/2tENAqu8zLzO9eJZ2ENyZvnb9CRBeX6vexiwwJTG9RaZ1G/57hpcfEZB
+NtWpAafzqOoBMUE+by41ohLRycJJtr9FXt/3EWVn2/ViEEfBXh6sP0HZetpeo4E8
+3Gg5Zct6ihAt9aZ9y144cQWR/0HNtsz/PRb1qGHv7hLLh2mDK0ok4Qz0qD5Xwt6p
+qJvJiCi86CVpFcab3NA97POpUu5TA/gmXNuZjO+FOdd/c5Gm4TL3rJ4KxMmxU+UA
++1Zwpu/+6zwXR3n8UV5Gk4YzPDan5WOmfAgzWRWWZAXYLvqoaRRYxT6d4eLhHwHR
+tC6t8iyNVEvo+8M4QhgC9yfUF1BJlrw2CUnepWoSoiTMZHn7jnm/uu4pWZHv+6KL
+CPycDnz30LW3Hbq2mp+yOneOhytHsUORSbYGENVaCKJNP3v+4grooJbBNjdPw1Me
+zRqX/J/pNy9iqBlIh/FkmHV9BzIiE9n8uvkZrpiSnZibFiqJSETnlYGGXejyyhiQ
+f47KkEm/xtniEfMQEB7e/AG0tpoP29POCzSc347hziUQATrtBy0GMtrhP7bg1hsG
+LgqU81W19ue4fIu15tQioeRJs4lzME/H5uLigo17QO+iLJLlJpxxG9FNd9c3FGNV
+ZBzvswXHPTGD+uk0dii6K1kBUUfGMhkwTojnWM0cnQW5ZFjo3l+0STHNBYUCTt6Q
+YW+tQIhRKMkCcgI3jAK4QbG+f19P8dIu2fotfgbB9NttcNgWaw7ugobZ1iVkerKP
+JYT2Kv/hlZlF+UQZAFF6CLoaBAUJnTM8olSO4RMkXcXQtcCk5UPiKBSY2RzNBY0t
+3DkRSs8ckbofOXwA8Z7WRCs2Q/Tip7lwFmVejBerVaXRe+PL79ezd36oEDWgJTj5
+glUZjhCgGA4IcIKWVCYPE5XX6RLzkqi4EPMFBy6wSDTu6whQXjWRsnK9ZIVAjFoS
+gnInog8P+d+t72m2zKrbJ/l14RX42V/LfXrJI6FiWWzfKayKKasIp6Au9xnrg72h
++TNs0CRtoieqdEVH6RZwkr3cmAuI51m+dSP4TqZEE2fYS6HuGnTUN8c=
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+  "$oracle" base64 -d -out RSA-3P.cms.der <<'B64'
+MIIBqQYJKoZIhvcNAQcDoIIBmjCCAZYCAQAxggExMIIBLQIBADAVMBAxDjAMBgNV
+BAMMBXRocmVlAgEDMA0GCSqGSIb3DQEBAQUABIIBAJxLfyNiCdideqkZM8gmQUKn
+0+8XkdtDL6P+k1KBp4lVAwUZYp/aVYrC4N1/exmLGtl8OpffrgwW42kT7n+dVEMW
+cKfQSrrONyMRCSpQM4e8oC9+3Ytr8aAZr5nr4ZWDfIc1w7g9THLfUlOV8G7tnVMx
+zgJhI/z0csiwglTXyps92eo4K1tZPIEHXQqLQ4yCtJyoc3F+8oEGDOBMqgkv442W
+ey7VSGwruG3X27VvsoYpVkcrMWETUMrw4pb55c8FIAegVhO0BZH3xIKY3LxYZHGX
+NSiXBGaJqBymvSIOssLbPxQDQ/ko5ddjPeQ0XLGCJ9zKj9lEQfeuVgnzrtRBqgUw
+XAYJKoZIhvcNAQcBMB0GCWCGSAFlAwQBAgQQaaCAF72BrjN8gcGUNemOZoAwU539
+Wle2YtcMqhfh/keiFutb2tE5opi30PvTWavCo3bs78dJE2UrkaQ6/ecgR10m
+B64
   # Encrypted keys under the passphrase `secret`, made once by the oracle:
   # ED25519 under AES-256-CBC, RSA under AES-128-CBC, and P-256 as DER
   # under AES-192-CBC.
@@ -496,6 +636,28 @@ PEM
   "$oracle" pkey -in RSA.pem -traditional -outform DER -out RSA.trad.der
   "$oracle" rsa -in RSA.pem -RSAPublicKey_out -out RSA.pkcs1pub.pem 2>/dev/null
   "$oracle" rsa -in RSA.pem -RSAPublicKey_out -outform DER -out RSA.pkcs1pub.der 2>/dev/null
+  # RSA-3P and RSA-4P in their other forms. `pkey -traditional` writes the
+  # triplets of a key's third and later primes in reverse order, so
+  # RSA-4P.ptrad.pem is a key the oracle's own check calls not ok
+  # (docs/research/rsa-multi-prime.md), while `rsa -traditional` keeps
+  # them in order; RSA-3P.crt, a self-signed certificate, and RSA-3P.p12,
+  # it and its key in a PKCS #12 file with no MAC or encryption; RSA-3P.sig,
+  # the key's PKCS#1 v1.5 signature of msg.txt; RSA-3P.msblob and
+  # RSA-3P.pvk, the key in Microsoft's forms, which hold its first two
+  # primes only.
+  for set in RSA-3P RSA-4P; do
+    "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
+    "$oracle" pkey -in "$set.pem" -pubout -out "$set.pub"
+    "$oracle" rsa -in "$set.pem" -traditional -out "$set.trad.pem" 2>/dev/null
+  done
+  "$oracle" pkey -in RSA-4P.pem -traditional -out RSA-4P.ptrad.pem
+  "$oracle" x509 -new -key RSA-3P.pem -subj /CN=three -set_serial 3 \
+    -not_before 20260101000000Z -not_after 20360101000000Z -out RSA-3P.crt
+  "$oracle" pkcs12 -export -in RSA-3P.crt -inkey RSA-3P.pem -nomac -keypbe NONE -certpbe NONE \
+    -passout pass: -out RSA-3P.p12
+  "$oracle" dgst -sha256 -sign RSA-3P.pem -out RSA-3P.sig msg.txt
+  "$oracle" rsa -in RSA-3P.pem -outform MSBLOB -out RSA-3P.msblob 2>/dev/null
+  "$oracle" rsa -in RSA-3P.pem -outform PVK -pvk-none -out RSA-3P.pvk 2>/dev/null
   "$oracle" dgst -sha256 -binary -out msg.sha256 msg.txt
   "$oracle" dgst -sha1 -binary -out msg.sha1 msg.txt
   "$oracle" dgst -sha256 -sign RSA.pem -out RSA.sig msg.txt
@@ -525,6 +687,15 @@ PEM
   unhex 0eb9229bbd47ebacb111f334f29223b2a8fb79ae4d339dba6ec3c5db3d240b56276496f0950c3a2940d1cf7f78163bbe1e6f896fbebe0b5b96e4bbf1a73aa57bcecaf1b7f6e7cbd8e8c4405f4da3023e4f525d3c0cf7b8081fb65fc63409172e2cb159212c00f6eab44198380ea6d1a12477381d9aaa125eefde441a644bdb59f6abf15fe61e7f19d3ce1071daf2020b3d3550b5e142cfe60a0d8456b84b40cd2d7fecaf9b301d03e01bf86f0aa8e1ddc9f075dbdeb7fff545dfe4f5ccf6fac230c09b9c3ab630c8ebfeec5966e2ebfc0e6d66feb5b57ece4429055a8a33ac4af13e4d796013465c4f86feb6faf943cd0474bc24c780d8f69194bb6595e417a7 \
     RSA.sve.ct
   "$oracle" pkeyutl -decap -inkey RSA.pem -in RSA.sve.ct -secret RSA.sve.ss
+  unhex 9e4756c245f81fb3ce6b6a718b1f354b59acca9274735a21d0115ae7d327140b59c1fb3ee6df4a45258258372072572728e569fdb0ca2ff642952f34f25089eeb56aa955f4ec690f3e79d1fce09987c814a9102bbd845a2fde1f198911f92dd64884c48d3687687b8f6e3e302907bbe7511ae2144f2087856a22fb15edbac517683ae020032a84d6ddc6ee91f9503878280062848c42f814e2e6e9717d3ab8cabaaa110129c541e07e6d7b9bba9a8b5324fa3323f9af4a0b55c61c23807e3f9872df22d9c334e9e4675123f366550df7d71f4049e7f7ff0d4d0ecc3d264a3e414a7804a9c16c46517ab75b7191a4be3b4f21647a43cd11198c107fd8b09ccb72 \
+    RSA-3P.pkcs1.ct
+  unhex 3be98facf3c25bc96348ffcd69958f25702aecc12e25ea903db9b0f51930082f05334ddffe2a53fbe43955d3b138d0c9b942e2d8b258fad58773bc01e0d23ec7a6f144e34b967541536a99c7d1083e4c760651f5bd3af7d90f1989931fce7680cd04f0b75e0f54f0820921a06b05edfeec763eed5e7b17cce6452c8088668bb0c23f84b6fe1da8721a21855b596807c013b870f64434edaed3b16e65005b42e328b5af28566eae31cea38bc11ea5e430199b65a519793806faed199196fbe1a739d2e5e05287d78efdfee9a52fef6590df48978d79051876f4aff8f14e8d34179f53463a807205b5a8d501ea04c1daf4733cbfb090afcfa66554726a478d68aa \
+    RSA-3P.oaep.ct
+  unhex 0ded0666de5b48fd56d6e89f2b298229b55b48d020158a9e47e27049d32018fbc612966748ce01e2239d5d0f9f63e3d9854d5dd5b9907e03411fcfafc8a8d076e795e7ad552bc82cfb05ff7d2c88e03bad3e6340e445a294f323c94f96e1d020296c8da5642eba0c49714fb8cb28c6d7d9930ca8218e1207f06b39e985cbe3b7475e817e08ca5a977dfdc50f882b3d861a46736c8acd6d47d44d22ebc66ccbb68678af00c91d2a3ce21b77e5f696ec02aa8f0e6452fcab076df24b83f3952d09afbf23f01729a70316eba08de5e8548ae5a8ab4dcbed3369bba2974a15f16e43fe5d2d0474a8decdb0de9d0fa90a3838827091307e5e44efed8a1025943c102bbceee2384fe7ee5f126e43b13e4f78ef2ca880a9b1d710178a9483d91cfe15c97aba9a808d8f1ff893b43e511ceaf66e7812c0490a0e835773db95ca1ba2a0c9dd64a0f01eeb0077bbbe47928ed23d2ca23d8d9d924f6347ede2116192106935a55ed60b432547253d2e714c6e4dcf5e59ad5e55683e938a47d6f4a3e18cedcfc159d0ff3db7c5fc64e8c8b45f58d38c5b6cf95a00d88ad7aee0ae3699f718816918ed7541a66ba9c466c8f546a726142e2ff72a1229c12e8dd4c8347aa60863b361181447ee3253edde7cb592a672e9e5788c1d66ecbbdf47f5b32a840314a8a67bf803207824136358c33f0f895784f0ac45f467b41d3285db6bf91a0757d4 \
+    RSA-4P.pkcs1.ct
+  unhex 907f097d4e459473a71ae6bf0160ee22e368bc349ce1444de0da80afa235a7698ef79b307219529de83d1031fad3f19ab0aa0770adfdf3b814ab4409cda2d80f3db6aa0fba7be7c82ace762213010be1312a46621f4e87511454cdf363ba8104421fd9086e35d73e354a55de03d13dc08f024de441f424dc365ff7f8670ca1b52abdee1510c20ddcdf151066abe2f1d6ac33fb1d9c661a44c95b649defcf7b642bf42c1beebd9777ba6563a6728e4b86982c91036f96c9499a4e67e740f0eb8ee13ce278bf0e9bde3324e767afa34543b6095246274c443a2eae716925d02d629cd5acc1ee0ed72d2528eba2e0d3405132d7da4c20cb18bad72569d799c72d0b \
+    RSA-3P.sve.ct
+  "$oracle" pkeyutl -decap -inkey RSA-3P.pem -in RSA-3P.sve.ct -secret RSA-3P.sve.ss
   rsa_recovery_fixtures
   printf 'secret\nnext\n' >pass.txt
   for set in P-256 P-256-peer P-384 P-521; do

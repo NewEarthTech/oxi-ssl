@@ -15,6 +15,9 @@
 #                       (no parameters), for the rsa_pss_rsae_* and
 #                       rsa_pss_pss_* schemes, with self-signed certificates
 #                       (sha256WithRSAEncryption and RSASSA-PSS with SHA-256)
+#   self/rsa_3prime.{pem,key}
+#                       a three-prime RSA-2048 key under rsaEncryption with
+#                       its self-signed certificate, as rsa_pss_rsae's
 #   chain/root.pem, chain/intermediate.pem, chain/leaf.pem, chain/leaf.key
 #                       a three-level ML-DSA chain (ML-DSA-87 root, ML-DSA-65
 #                       intermediate, ML-DSA-44 leaf) that must pass
@@ -210,6 +213,15 @@ for row in "rsa_pss_rsae RSA -sha256" "rsa_pss_pss RSA-PSS -sha256"; do
     -extfile tls/inputs/ext.cnf -extensions server -out "$f.pem"
   serial=$((serial + 1))
 done
+
+# A three-prime RSA-2048 key (RFC 8017, section 3.2) under rsaEncryption.
+f=tls/self/rsa_3prime
+o genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_primes:3 -out "$f.key"
+log "$f.key" "openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_primes:3 (a new key each run)"
+made "$f.pem" "; key: tls/self/rsa_3prime.key" x509 -new -key "$f.key" -subj /CN=localhost \
+  -set_serial "$serial" -not_before "$notbefore" -not_after "$notafter" -sha256 \
+  -extfile tls/inputs/ext.cnf -extensions server -out "$f.pem"
+serial=$((serial + 1))
 
 # --- chain/ ------------------------------------------------------------------
 key ML-DSA-87 96 "$tmp/root.key"
