@@ -47,19 +47,26 @@ impl<T> Filler<'_, T> {
 
 /// RejNTTPoly (Algorithm 30) of ρ ‖ s ‖ r: a uniform element of T_q, with
 /// coefficients in [0, q), into `a_hat`.
+///
+/// The first squeeze takes four blocks in one call. Their 224 candidates are
+/// fewer than the 256 coefficients, so every polynomial goes on to read a
+/// block at a time.
 fn rej_ntt_poly(rho: &[u8; 32], s: u8, r: u8, a_hat: &mut [u32; N]) {
     let mut xof = Shake128::default();
     xof.update(rho);
     xof.update(&[s, r]);
     let mut reader = xof.reader();
-    let mut block = [0u8; SHAKE128_RATE];
+    let mut blocks = [0u8; 4 * SHAKE128_RATE];
+    let mut len = blocks.len();
     let mut filler = Filler {
         slots: a_hat,
         filled: 0,
     };
     while !filler.is_full() {
-        reader.read(&mut block);
-        for &[b0, b1, b2] in block.as_chunks::<3>().0 {
+        let fresh = &mut blocks[..len];
+        reader.read(fresh);
+        len = SHAKE128_RATE;
+        for &[b0, b1, b2] in fresh.as_chunks::<3>().0 {
             // CoeffFromThreeBytes (Algorithm 14).
             let z = u32::from(b0) | u32::from(b1) << 8 | u32::from(b2 & 0x7f) << 16;
             if z < Q as u32 {
