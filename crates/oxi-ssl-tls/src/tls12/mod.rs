@@ -43,9 +43,15 @@ pub(crate) struct Traffic12 {
 }
 
 impl Traffic12 {
-    /// RFC 5705 keying material, with `context` always part of the seed,
-    /// as `SSL_export_keying_material` with `use_context` set derives it.
-    pub(crate) fn export(&self, label: &[u8], context: &[u8], out: &mut [u8]) -> Result<(), Error> {
+    /// RFC 5705 keying material: with `context` in the seed, as
+    /// `SSL_export_keying_material` with `use_context` set derives it, or
+    /// with no context.
+    pub(crate) fn export(
+        &self,
+        label: &[u8],
+        context: Option<&[u8]>,
+        out: &mut [u8],
+    ) -> Result<(), Error> {
         self.master.export(
             label,
             context,

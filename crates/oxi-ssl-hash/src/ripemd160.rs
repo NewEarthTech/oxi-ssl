@@ -11,6 +11,13 @@ use zeroize::Zeroizing;
 
 use crate::Digest;
 use crate::block::{BlockBuffer, write_words};
+use crate::stack::wiping_stack;
+
+/// The stack [`compress`] uses below it, in 64-bit words: one and a half
+/// times the 248 bytes an x86-64-v3 release build reaches (224 in the
+/// default build): return addresses, saved registers, frames, and the red
+/// zone below them.
+const STACK_WORDS: usize = 47;
 
 /// h0 to h4 before the first block.
 const IV: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
@@ -102,13 +109,13 @@ impl Digest for Ripemd160 {
     fn update(&mut self, data: &[u8]) {
         self.bits = self.bits.wrapping_add((data.len() as u64).wrapping_mul(8));
         let h = &mut self.h;
-        self.buffer.update(data, |block| compress(h, block));
+        self.buffer.update(data, |blocks| compress(h, blocks));
     }
 
     fn finalize_into(&mut self, out: &mut [u8; 20]) {
         let h = &mut self.h;
         self.buffer
-            .finish(&self.bits.to_le_bytes(), |block| compress(h, block));
+            .finish(&self.bits.to_le_bytes(), |blocks| compress(h, blocks));
         write_words(&self.h[..], out, u32::to_le_bytes);
         *self.h = IV;
         self.bits = 0;
@@ -141,34 +148,54 @@ fn step(v: &mut [u32; 5], f: u32, word: u32, k: u32, shift: u32) {
     *v = [e, t, b, c.rotate_left(10), d];
 }
 
-/// One block. The message words `x` are wiped when they go out of scope, so
-/// no word of the block stays behind on the stack.
-fn compress(h: &mut [u32; 5], block: &[u8; 64]) {
-    let mut x = Zeroizing::new([0u32; 16]);
+/// The blocks of one message, in order, under a stack wipe: the compression
+/// keeps message words and working variables in its frame, and the wipe
+/// clears them, so no word of a block stays behind on the stack. Out of
+/// line, so the constant-time scan (scripts/ct-scans/ripemd160.scan) roots
+/// it.
+#[inline(never)]
+fn compress(h: &mut [u32; 5], blocks: &[[u8; 64]]) {
+    wiping_stack::<STACK_WORDS, _>(|| blocks.iter().for_each(|block| compress_block(h, block)));
+}
+
+/// One block. The 80 steps of each line are written out, the two lines'
+/// steps in turn, so every word index, rotation, constant, and round
+/// function is a constant the compiler folds into the step, and the two
+/// independent lines fill each other's latency. As a loop over the step
+/// number, the rotations took a register count and the round function a
+/// branch, at 2.8 times the instructions.
+fn compress_block(h: &mut [u32; 5], block: &[u8; 64]) {
+    let mut x = [0u32; 16];
     for (word, bytes) in x.iter_mut().zip(block.as_chunks::<4>().0) {
         *word = u32::from_le_bytes(*bytes);
     }
     let mut left = *h;
     let mut right = *h;
-    for j in 0..80 {
-        let round = j / 16;
-        let [_, b, c, d, _] = left;
-        step(
-            &mut left,
-            f(round, b, c, d),
-            x[R_LEFT[j]],
-            K_LEFT[round],
-            S_LEFT[j],
-        );
-        let [_, b, c, d, _] = right;
-        step(
-            &mut right,
-            f(4 - round, b, c, d),
-            x[R_RIGHT[j]],
-            K_RIGHT[round],
-            S_RIGHT[j],
-        );
+    macro_rules! round {
+        ($round:literal: $($j:literal)*) => {$(
+            let [_, b, c, d, _] = left;
+            step(
+                &mut left,
+                f($round, b, c, d),
+                x[R_LEFT[$j]],
+                K_LEFT[$round],
+                S_LEFT[$j],
+            );
+            let [_, b, c, d, _] = right;
+            step(
+                &mut right,
+                f(4 - $round, b, c, d),
+                x[R_RIGHT[$j]],
+                K_RIGHT[$round],
+                S_RIGHT[$j],
+            );
+        )*};
     }
+    round!(0: 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15);
+    round!(1: 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31);
+    round!(2: 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47);
+    round!(3: 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63);
+    round!(4: 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79);
     let [a, b, c, d, e] = left;
     let [a2, b2, c2, d2, e2] = right;
     *h = [
@@ -184,7 +211,9 @@ fn compress(h: &mut [u32; 5], block: &[u8; 64]) {
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{IV, K_LEFT, K_RIGHT, R_LEFT, R_RIGHT, Ripemd160, S_LEFT, S_RIGHT, compress};
+    use super::{
+        IV, K_LEFT, K_RIGHT, R_LEFT, R_RIGHT, Ripemd160, S_LEFT, S_RIGHT, compress, compress_block,
+    };
     use crate::Digest;
     use crate::block::write_words;
 
@@ -229,7 +258,7 @@ mod tests {
         padded.extend_from_slice(&(message.len() as u64 * 8).to_le_bytes());
         let mut h = IV;
         for block in padded.as_chunks::<64>().0 {
-            compress(&mut h, block);
+            compress_block(&mut h, block);
         }
         let mut out = [0u8; 20];
         write_words(&h, &mut out, u32::to_le_bytes);
@@ -298,7 +327,7 @@ mod tests {
             block[0] = 0x80;
             block[56..].copy_from_slice(&bits.to_le_bytes());
             let mut h = IV;
-            compress(&mut h, &block);
+            compress(&mut h, &[block]);
             let mut expected = [0u8; 20];
             write_words(&h, &mut expected, u32::to_le_bytes);
             assert_eq!(out, expected, "{bits} bits");

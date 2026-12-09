@@ -1,0 +1,6 @@
+C=US, O=oxi-ssl, CN=leaf
+error 85 at 0 depth lookup: Missing Authority Key Identifier
+C=US, O=oxi-ssl, CN=leaf
+error 62 at 0 depth lookup: hostname mismatch
+error verify/strict-no-akid.pem: verification failed
+[..]

@@ -165,9 +165,11 @@ fn every_group() -> Vec<NamedGroup> {
 }
 
 /// A client that offers every group but sends an X25519 share, keeps
-/// tickets, and offers 0-RTT data; and a server that takes every group in
-/// one tuple, so the X25519 share serves, asks for a client certificate,
-/// issues tickets under a fixed key, and takes 0-RTT data.
+/// tickets, offers 0-RTT data, sends GREASE values, offers a
+/// `max_fragment_length` and pads its records; and a server that takes
+/// every group in one tuple, so the X25519 share serves, asks for a client
+/// certificate, issues tickets under a fixed key, takes 0-RTT data, and
+/// pads its records, so the fuzzed records carry padding to strip.
 fn build() -> Option<Peers> {
     let verifier: Arc<dyn CertificateVerifier> = Arc::new(AcceptAll);
     let client = ClientConfig::builder(Arc::clone(&verifier))
@@ -179,11 +181,15 @@ fn build() -> Option<Peers> {
         .session_store(Arc::new(Tickets))
         .early_data(true)
         .status_request(true)
+        .grease(true)
+        .max_fragment_length(4096)
+        .record_padding(64, 32)
         .key_log(Arc::new(Secrets))
         .build()
         .ok()?;
     let server = ServerConfig::builder(vec![identity(1)?])
         .groups(&every_group())
+        .record_padding(32, 16)
         .alpn_protocols(&[b"http/1.1"])
         .client_auth(ClientAuth::Optional(verifier))
         .ticket_key(TicketKey::new([7; 16], &[9; 32]))

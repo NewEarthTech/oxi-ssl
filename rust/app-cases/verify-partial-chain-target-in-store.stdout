@@ -1,0 +1,5 @@
+verify/int.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=int (untrusted)
+depth=1: C=US, O=oxi-ssl, CN=root
+[..]

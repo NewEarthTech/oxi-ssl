@@ -17,7 +17,11 @@
 # The AES roots hold the cipher itself (#0) secret too: rand's CTR_DRBG
 # and PKCS #12's PBES2 pass a cipher they hold secret, and a strict scan
 # counts a call as covered only when the callee's root holds secret every
-# parameter the call gives a secret.
+# parameter the call gives a secret. Aes::new, which picks the key size from
+# the key's length, is rooted the same way for the traditional PEM
+# encryption (pkcs8.scan), and so is chacha20_xor, ChaCha20 over data in
+# one call, which runs its body under the wipe with the key, the counter
+# and the data by value, so a caller's scan holds the counter public.
 package oxi-ssl-symm
 scope oxi-ssl-symm/src/
 root 5Ghash3new:h
@@ -27,6 +31,7 @@ root 8Poly13053new:key
 root 8Poly13056absorb:0
 root 8Poly130511finish_into
 root 8ChaCha2013xor_keystream:0
+root 12oxi_ssl_symm8chacha2012chacha20_xor:key,data.0
 root symm8chacha2014chacha20_block:key
 root 6Aes1283new:#0,key
 root 6Aes12814encrypt_blocks:#0,blocks.0
@@ -37,3 +42,4 @@ root 6Aes19214decrypt_blocks:#0,blocks.0
 root 6Aes2563new:#0,key
 root 6Aes25614encrypt_blocks:#0,blocks.0
 root 6Aes25614decrypt_blocks:#0,blocks.0
+root 3aesNtB5_3Aes3new:#0,key.0

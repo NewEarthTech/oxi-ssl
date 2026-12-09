@@ -16,12 +16,15 @@
 #   of a stream carry thread ids and OpenSSL's source paths. They are removed:
 #   the end of every stream becomes one placeholder, whether stack lines were
 #   there or not, so the readable lines before them still compare exactly.
-# - stack-inner: pkeyutl prints the stack between the line that says why a
-#   key did not load and its own `pkeyutl: Error loading key`. The stack and
-#   that closing line become one placeholder at the end of the line before,
-#   on both sides, so the line before still compares exactly and oxi-ssl must
-#   print the closing line too. A replay compares the normalized text
-#   exactly; a placeholder is not a wildcard.
+# - stack-inner: pkeyutl and ec print the stack between the line that says
+#   why a key did not load and their own closing line, `pkeyutl: Error
+#   loading key` and `unable to load Key`. The stack and that closing line
+#   become one placeholder at the end of the line before, on both sides, so
+#   the line before still compares exactly and oxi-ssl must print the
+#   closing line too. ec's closing line goes with its newline and pkeyutl's
+#   without, so each leaves its own trace and neither can stand in for the
+#   other. A replay compares the normalized text exactly; a placeholder is
+#   not a wildcard.
 # - stack-connect: s_client prints the stack of a failed connect before its
 #   `connect:errno=N`. The stack, that line's head, and its number become
 #   one placeholder on both sides, so oxi-ssl must still print the line.
@@ -67,7 +70,7 @@ bodies+=("${base64_lines[@]}")
 line="(?:$(IFS='|'; echo "${bodies[*]}"))"
 rand_regex="\\A(?:$line\\n)*$line\\n?(?:\\[\\.\\.\\])?\\z"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
-stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
+stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*(?:[a-z]+: Error loading key|unable to load Key\n)'
 stack_connect_regex='(?m)^(?:[0-9A-F]+:error:[^\n]*\n)*connect:errno=[0-9]+'
 boundary_regex='----[0-9A-F]{32}'
 
@@ -1026,7 +1029,8 @@ verify_fixtures() {
   for fixture in chain/ml-dsa-44 chain/ml-dsa-65 chain/ml-dsa-87 chain/slh-dsa-sha2-128f \
     chain/slh-dsa-shake-128f chain/ed448 chain/ecdsa-p384 chain/rsa chain/rsa-pss-padding chain/mixed \
     time/leaf-expired issuer/root-untrusted issuer/wrong-key host/exact-match \
-    nc/dns-domain-excluded-int-sub policy/mapping ca/root-ku-no-certsign; do
+    nc/dns-domain-excluded-int-sub policy/mapping ca/root-ku-no-certsign \
+    errors/outer-signature-algorithm-differs; do
     mkdir -p "$dir/xp/$fixture"
     cp "$vectors/oracle/4.1.1/x509-path/$fixture"/*.pem "$dir/xp/$fixture/"
   done
@@ -1101,6 +1105,36 @@ PEM
   issue int-evil other '/C=US/O=oxi-ssl/CN=int' self - "$CA" $NB $NA
   issue leaf-badsig leaf '/C=US/O=oxi-ssl/CN=leaf' int-evil other "$EEN" $NB $NA
   issue self self '/C=US/O=oxi-ssl/CN=self' self - "$EEN" $NB $NA
+  # -x509_strict: one certificate per check 4.1.1 adds, under int unless
+  # it says otherwise (docs/research/cli-verify.md, "-x509_strict").
+  local SAN='subjectAltName=DNS:leaf.example' IDS='subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid'
+  issue strict-ku-cert-sign leaf '/C=US/O=oxi-ssl/CN=leaf' int int "keyUsage=critical,keyCertSign\n$IDS\n$SAN" $NB $NA
+  issue strict-ee-pathlen leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,DER:3003020100\nkeyUsage=critical,digitalSignature\n$IDS\n$SAN" $NB $NA
+  issue strict-ca-pathlen int '/C=US/O=oxi-ssl/CN=int' root root "basicConstraints=critical,CA:TRUE,pathlen:1\n$IDS" $NB $NA
+  issue strict-ee-cert-sign leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyCertSign\n$IDS\n$SAN" $NB $NA
+  issue strict-int-no-name int / root root "$CAI" $NB $NA
+  issue strict-no-issuer leaf '/C=US/O=oxi-ssl/CN=leaf' strict-int-no-name int "$EE" $NB $NA
+  issue strict-no-subject leaf / int int "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n$IDS" $NB $NA
+  issue strict-crl-sign-no-subject leaf / int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,cRLSign\n$IDS\n$SAN" $NB $NA
+  issue strict-no-akid leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\n$SAN" $NB $NA
+  issue strict-ca-no-skid leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nauthorityKeyIdentifier=keyid\n$SAN" $NB $NA
+  issue strict-empty-san leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n$IDS\nsubjectAltName=DER:3000" $NB $NA
+  issue strict-ca-no-ku leaf '/C=US/O=oxi-ssl/CN=leaf' int int "basicConstraints=critical,CA:TRUE\n$IDS\n$SAN" $NB $NA
+  issue strict-akid-serial leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=DER:3003820102\n$SAN" $NB $NA
+  # Every check at once but the CA marks, in the order 4.1.1 reports them.
+  issue strict-many leaf / int int \
+    "basicConstraints=critical,CA:TRUE,pathlen:0\nauthorityKeyIdentifier=DER:3000\nsubjectAltName=DER:3000" $NB $NA
+  printf 'A message for the -x509_strict cases.\n' >strict-msg.txt
+  "$oracle" cms -sign -signer strict-no-akid.pem -inkey leaf.key -in strict-msg.txt -nodetach -noattr \
+    -outform PEM -out strict-no-akid.cms
+  rm strict-msg.txt
   cat leaf.key leaf.pem >keyleaf.pem
   "$oracle" pkey -in leaf.key -pubout -out pubkey.pem
   rm -- *.key int-evil.pem

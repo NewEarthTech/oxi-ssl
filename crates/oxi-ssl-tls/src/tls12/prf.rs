@@ -212,7 +212,8 @@ impl MasterSecret {
 
     /// Keying material for `label` and `context` (RFC 5705 §4):
     /// `PRF(master_secret, label, client_random + server_random +
-    /// context_length + context)`.
+    /// context_length + context)`, or without the last two when there is
+    /// no context, which RFC 5705 §4 keeps apart from an empty one.
     ///
     /// # Errors
     ///
@@ -221,7 +222,7 @@ impl MasterSecret {
     pub(crate) fn export(
         &self,
         label: &[u8],
-        context: &[u8],
+        context: Option<&[u8]>,
         client_random: &[u8; 32],
         server_random: &[u8; 32],
         out: &mut [u8],
@@ -236,11 +237,15 @@ impl MasterSecret {
         if reserved.contains(&label) {
             return Err(Error::InvalidLabel);
         }
-        let len = u16::try_from(context.len()).map_err(|_| Error::InvalidLabel)?;
         let mut seed: Vec<&[u8]> = alloc::vec![client_random, server_random];
-        let len = len.to_be_bytes();
-        seed.push(&len);
-        seed.push(context);
+        let len;
+        if let Some(context) = context {
+            len = u16::try_from(context.len())
+                .map_err(|_| Error::InvalidLabel)?
+                .to_be_bytes();
+            seed.push(&len);
+            seed.push(context);
+        }
         prf(self.hash, self.as_bytes(), label, &seed, out)
     }
 }
@@ -454,12 +459,47 @@ mod tests {
         let master = MasterSecret::derive(suite, &[9; 32], &[1; 32], &[2; 32]).expect("derives");
         let mut out = [0u8; 16];
         assert_eq!(
-            master.export(b"key expansion", &[], &[1; 32], &[2; 32], &mut out),
+            master.export(b"key expansion", Some(&[]), &[1; 32], &[2; 32], &mut out),
             Err(Error::InvalidLabel)
         );
         assert_eq!(
-            master.export(b"EXPORTER-test", &[], &[1; 32], &[2; 32], &mut out),
+            master.export(b"EXPORTER-test", Some(&[]), &[1; 32], &[2; 32], &mut out),
             Ok(())
         );
+    }
+
+    /// RFC 5705 §4: with a context, the seed carries its two-byte length
+    /// and the context after the randoms; with none, the randoms alone,
+    /// as OpenSSL's `s_client -keymatexport` derives it.
+    #[test]
+    fn export_seeds_a_context_with_its_length_and_no_context_without() {
+        let suite = Tls12CipherSuite::EcdheEcdsaAes128GcmSha256;
+        let master = MasterSecret::derive(suite, &[9; 32], &[1; 32], &[2; 32]).expect("derives");
+        let expected = |seed: &[&[u8]]| {
+            let mut out = [0u8; 24];
+            prf(
+                master.hash,
+                master.as_bytes(),
+                b"EXPORTER-x",
+                seed,
+                &mut out,
+            )
+            .expect("derives");
+            out
+        };
+        let export = |context: Option<&[u8]>| {
+            let mut out = [0u8; 24];
+            master
+                .export(b"EXPORTER-x", context, &[1; 32], &[2; 32], &mut out)
+                .expect("exports");
+            out
+        };
+        assert_eq!(export(None), expected(&[&[1; 32], &[2; 32]]));
+        assert_eq!(export(Some(&[])), expected(&[&[1; 32], &[2; 32], &[0, 0]]));
+        assert_eq!(
+            export(Some(b"ctx")),
+            expected(&[&[1; 32], &[2; 32], &[0, 3], b"ctx"])
+        );
+        assert_ne!(export(None), export(Some(&[])));
     }
 }

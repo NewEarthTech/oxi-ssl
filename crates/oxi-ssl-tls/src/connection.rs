@@ -25,7 +25,7 @@ use oxi_ssl_x509::Certificate;
 use zeroize::Zeroize;
 
 use crate::codec::CodeSet;
-use crate::config::{BoxedRng, ClientAuth};
+use crate::config::{BoxedRng, ClientAuth, Padding};
 use crate::deframer::append_wiping;
 use crate::deframer::{MessageReader, Received};
 use crate::extension::{PskModes, SIGNATURE_ALGORITHMS, read_scheme_list};
@@ -166,14 +166,26 @@ impl WriteSealer {
         matches!(self, Self::Tls13(_))
     }
 
+    /// Seals `content`; a TLS 1.3 record's `TLSInnerPlaintext` is padded
+    /// with zeros to a multiple of `block`, though never past `most`
+    /// bytes.
     fn seal(
         &mut self,
         content_type: ContentType,
         content: &[u8],
+        (block, most): (usize, usize),
         out: &mut Vec<u8>,
     ) -> Result<SealStatus, Error> {
         match self {
-            Self::Tls13(sealer) => sealer.seal(content_type, content, 0, out),
+            Self::Tls13(sealer) => {
+                let inner = content.len() + 1;
+                let padded = if block > 1 {
+                    inner.div_ceil(block).saturating_mul(block).min(most)
+                } else {
+                    inner
+                };
+                sealer.seal(content_type, content, padded.saturating_sub(inner), out)
+            }
             Self::Tls12(sealer) => sealer
                 .seal(content_type, content, out)
                 .map(|()| SealStatus::Sealed),
@@ -193,6 +205,13 @@ pub(crate) struct RecordWriter {
     /// The most content in one protected record, when the peer's
     /// `record_size_limit` sets it below 2^14 (RFC 8449).
     max_content: Option<usize>,
+    /// The most content in any record, when the configuration's
+    /// `max_send_fragment` sets it below 2^14.
+    send_limit: Option<usize>,
+    /// The most content in any record once a `max_fragment_length` is
+    /// agreed (RFC 6066 §4).
+    fragment_limit: Option<usize>,
+    padding: Padding,
     /// What was written, for the message callback.
     log: Option<MessageLog>,
 }
@@ -218,9 +237,22 @@ impl RecordWriter {
         self.plaintext(LEGACY_VERSION, message)
     }
 
+    /// Holds every record from now on to `send_limit` bytes of content,
+    /// and pads TLS 1.3's protected records as `padding` says.
+    pub(crate) fn configure(&mut self, (send_limit, padding): (usize, Padding)) {
+        self.send_limit = Some(send_limit.clamp(1, MAX_PLAINTEXT_LEN));
+        self.padding = padding;
+    }
+
+    /// Holds every record from now on to `limit` bytes of content, the
+    /// `max_fragment_length` both sides agreed (RFC 6066 §4).
+    pub(crate) fn set_fragment_limit(&mut self, limit: usize) {
+        self.fragment_limit = Some(limit.clamp(1, MAX_PLAINTEXT_LEN));
+    }
+
     fn plaintext(&mut self, version: u16, message: &[u8]) -> Result<(), Error> {
         self.flush()?;
-        for fragment in message.chunks(MAX_PLAINTEXT_LEN) {
+        for fragment in message.chunks(self.max_plaintext()) {
             let start = self.out.len();
             write_plaintext(ContentType::Handshake, version, fragment, &mut self.out)?;
             self.log_record(start, None);
@@ -298,9 +330,30 @@ impl RecordWriter {
         self.max_content = limit.map(|limit| limit.saturating_sub(1).clamp(1, MAX_PLAINTEXT_LEN));
     }
 
+    /// The most content one record carries, in the clear.
+    fn max_plaintext(&self) -> usize {
+        [self.send_limit, self.fragment_limit]
+            .into_iter()
+            .flatten()
+            .fold(MAX_PLAINTEXT_LEN, usize::min)
+    }
+
     /// The most content one protected record carries.
     pub(crate) fn max_content(&self) -> usize {
-        self.max_content.unwrap_or(MAX_PLAINTEXT_LEN)
+        self.max_content
+            .unwrap_or(MAX_PLAINTEXT_LEN)
+            .min(self.max_plaintext())
+    }
+
+    /// The padding block for records of `content_type`, and the longest
+    /// `TLSInnerPlaintext` the padding may reach.
+    fn pad(&self, content_type: ContentType) -> (usize, usize) {
+        let block = if content_type == ContentType::ApplicationData {
+            self.padding.application
+        } else {
+            self.padding.handshake
+        };
+        (usize::from(block), self.max_content() + 1)
     }
 
     /// Drops the write key: after a HelloRetryRequest, a client's 0-RTT
@@ -324,6 +377,7 @@ impl RecordWriter {
 
     fn seal_queue(&mut self, queue: &[u8]) -> Result<(), Error> {
         let max_content = self.max_content();
+        let pad = self.pad(ContentType::Handshake);
         let sealer = self.sealer.as_mut().ok_or(Error::InvalidRecord)?;
         let inner_type = sealer.has_inner_type().then_some(ContentType::Handshake);
         let mut ends = message_ends(queue).peekable();
@@ -331,7 +385,7 @@ impl RecordWriter {
         for fragment in queue.chunks(max_content) {
             let start = self.out.len();
             sealer
-                .seal(ContentType::Handshake, fragment, &mut self.out)
+                .seal(ContentType::Handshake, fragment, pad, &mut self.out)
                 .map(drop)?;
             sealed_to += fragment.len();
             if let Some(log) = &mut self.log {
@@ -361,12 +415,13 @@ impl RecordWriter {
     }
 
     pub(crate) fn application_data(&mut self, data: &[u8]) -> Result<SealStatus, Error> {
+        let pad = self.pad(ContentType::ApplicationData);
         let sealer = self.sealer.as_mut().ok_or(Error::HandshakeIncomplete)?;
         let inner_type = sealer
             .has_inner_type()
             .then_some(ContentType::ApplicationData);
         let start = self.out.len();
-        let status = sealer.seal(ContentType::ApplicationData, data, &mut self.out)?;
+        let status = sealer.seal(ContentType::ApplicationData, data, pad, &mut self.out)?;
         self.log_record(start, inner_type);
         Ok(status)
     }
@@ -375,10 +430,11 @@ impl RecordWriter {
     pub(crate) fn alert(&mut self, alert: Alert) -> Result<(), Error> {
         let bytes = alert.encode();
         let start = self.out.len();
+        let pad = self.pad(ContentType::Alert);
         let inner_type = match &mut self.sealer {
             Some(sealer) => {
                 sealer
-                    .seal(ContentType::Alert, &bytes, &mut self.out)
+                    .seal(ContentType::Alert, &bytes, pad, &mut self.out)
                     .map(drop)?;
                 sealer.has_inner_type().then_some(ContentType::Alert)
             }
@@ -407,6 +463,9 @@ pub(crate) struct Context<'a> {
     /// The `record_size_limit` this side sent, once the peer agreed to it:
     /// its protected records are held to it from the next one on.
     pub(crate) read_limit: Option<usize>,
+    /// The `max_fragment_length` both sides agreed (RFC 6066 §4): the
+    /// peer's records are held to it from the next one on.
+    pub(crate) read_fragment_limit: Option<usize>,
     /// How a server drops 0-RTT records it refused.
     pub(crate) early_skip: EarlySkip,
     /// The TLS 1.2 opener the peer's records come under from now on, set
@@ -668,6 +727,7 @@ impl Connection {
         now: UnixTime,
     ) -> Result<Self, Error> {
         let mut writer = RecordWriter::observed(config.message_callback().is_some());
+        writer.configure(config.writer_settings());
         let mut session = Session::default();
         let mut cx = Context {
             rng: &mut *rng,
@@ -677,6 +737,7 @@ impl Connection {
             now,
             read_key: None,
             read_limit: None,
+            read_fragment_limit: None,
             early_skip: EarlySkip::None,
             read_key12: None,
         };
@@ -692,7 +753,9 @@ impl Connection {
     /// A server connection waiting for a ClientHello.
     pub fn server(config: Arc<ServerConfig>, rng: BoxedRng) -> Self {
         let phase = Phase::Server(server::start(Arc::clone(&config)));
+        let settings = config.writer_settings();
         let mut connection = Self::new(Role::Server(config), rng, phase);
+        connection.writer.configure(settings);
         connection.reader.allow_clear_alerts(true);
         connection
     }
@@ -1084,9 +1147,10 @@ impl Connection {
     }
 
     /// TLS-Exporter (§7.5): fills `out` with keying material for `label`
-    /// and `context`. In TLS 1.2 it is RFC 5705's, with `context` in the
-    /// seed even when empty, as `SSL_export_keying_material` derives it
-    /// with `use_context` set.
+    /// and `context`, where no context is the same as an empty one. In TLS
+    /// 1.2 it is RFC 5705's, which keeps them apart: an empty context is
+    /// in the seed with its length, as `SSL_export_keying_material` derives
+    /// it with `use_context` set, and no context is not.
     ///
     /// # Errors
     ///
@@ -1097,11 +1161,15 @@ impl Connection {
     pub fn export_keying_material(
         &self,
         label: &[u8],
-        context: &[u8],
+        context: Option<&[u8]>,
         out: &mut [u8],
     ) -> Result<(), Error> {
         match &self.phase {
-            Phase::Connected(traffic) => traffic.exporter.export(label, context, out),
+            Phase::Connected(traffic) => {
+                traffic
+                    .exporter
+                    .export(label, context.unwrap_or_default(), out)
+            }
             Phase::Connected12(traffic) => traffic.export(label, context, out),
             _ => Err(Error::HandshakeIncomplete),
         }
@@ -1327,6 +1395,7 @@ impl Connection {
             now,
             read_key: None,
             read_limit: None,
+            read_fragment_limit: None,
             early_skip: EarlySkip::None,
             read_key12: None,
         };
@@ -1334,6 +1403,7 @@ impl Connection {
         let read_key = cx.read_key.take();
         let read_key12 = cx.read_key12.take();
         let read_limit = cx.read_limit;
+        let read_fragment_limit = cx.read_fragment_limit;
         let early_skip = cx.early_skip;
         self.phase = next;
         if let Some(keys) = read_key {
@@ -1344,6 +1414,9 @@ impl Connection {
         }
         if let Some(limit) = read_limit {
             self.reader.set_record_limit(limit);
+        }
+        if let Some(limit) = read_fragment_limit {
+            self.reader.set_fragment_limit(limit);
         }
         match self.phase {
             Phase::Connected(_) => self.reader.allow_change_cipher_spec(false),

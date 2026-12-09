@@ -130,7 +130,7 @@ mod transcript;
 pub use alert::{Alert, AlertDescription, AlertLevel};
 pub use config::{
     CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, ExternalPsk,
-    KeyLog, OcspStapler, PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime,
+    KeyLog, OcspStapler, PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime, UnknownName,
     ocsp_response_fits,
 };
 pub use connection::{Connection, EarlyData};

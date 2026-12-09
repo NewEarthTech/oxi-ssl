@@ -84,6 +84,8 @@ const RHO_OFFSETS: [u32; 24] = {
 /// byte string onto the lanes in little-endian order, so byte `i` of the
 /// rate is byte `i % 8` of `state[i / 8]`.
 ///
+/// It runs two rounds a loop turn on a copy of the state, with the lanes in
+/// `COMPLEMENTED` held complemented, which saves chi most of its NOTs.
 /// # Examples
 ///
 /// SHAKE128 over the empty message is one permutation of the padded empty
@@ -103,47 +105,113 @@ const RHO_OFFSETS: [u32; 24] = {
 /// ```
 #[inline(never)]
 pub fn keccak_f1600(state: &mut [u64; 25]) {
-    for round_constant in ROUND_CONSTANTS {
-        theta(state);
-        rho_pi(state);
-        chi(state);
-        state[0] ^= round_constant;
+    let mut a = *state;
+    for lane in COMPLEMENTED {
+        a[lane] = !a[lane];
     }
-}
-
-/// Theta (FIPS 202 Algorithm 1): XORs each lane with the parities of the two
-/// neighbouring columns.
-fn theta(state: &mut [u64; 25]) {
-    let parity: [u64; 5] = core::array::from_fn(|x| {
-        state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20]
-    });
-    for x in 0..5 {
-        let d = parity[(x + 4) % 5] ^ parity[(x + 1) % 5].rotate_left(1);
-        for y in 0..5 {
-            state[x + 5 * y] ^= d;
+    for constants in ROUND_CONSTANTS.as_chunks::<2>().0 {
+        for &round_constant in constants {
+            round(&mut a, round_constant);
         }
     }
+    for lane in COMPLEMENTED {
+        a[lane] = !a[lane];
+    }
+    *state = a;
 }
 
-/// Rho and pi (FIPS 202 Algorithms 2 and 3) in one pass along [`RHO_PI_WALK`].
-fn rho_pi(state: &mut [u64; 25]) {
-    let mut carried = state[RHO_PI_WALK[0]];
-    for (t, offset) in RHO_OFFSETS.into_iter().enumerate() {
-        let next = RHO_PI_WALK[(t + 1) % 24];
-        let displaced = state[next];
-        state[next] = carried.rotate_left(offset);
-        carried = displaced;
-    }
-}
+/// The lanes [`keccak_f1600`] holds complemented while it runs: the lane
+/// complementing transform of Bertoni, Daemen, Peeters and Van Assche
+/// ("Keccak implementation overview", version 3.2, section 2.2), here
+/// (1, 0), (2, 0), (3, 1), (2, 2), (2, 3) and (0, 4).
+///
+/// Theta passes a lane's complement through, and since four columns of
+/// this set hold an odd number of its lanes, the D of columns 0 and 3 comes
+/// out complemented and theta flips every lane of those two columns too.
+/// Rho rotates a complement with its lane and pi moves it. Chi's
+/// `a ^ (!b & c)` then takes the form `a ^ (b & c)`, `a ^ (b | c)`, or one
+/// with a NOT on an input, as the complements of `b` and `c` decide, and
+/// each form leaves its result complemented or not; with this set every
+/// round ends with the same six lanes complemented, at five NOTs a round
+/// where the plain form spends one on each of chi's 25 lanes on x86-64
+/// without ANDN (`tests::complementing_survives_a_round`).
+const COMPLEMENTED: [usize; 6] = [1, 2, 8, 12, 17, 20];
 
-/// Chi (FIPS 202 Algorithm 4), row by row.
-fn chi(state: &mut [u64; 25]) {
-    for y in 0..5 {
-        let row: [u64; 5] = core::array::from_fn(|x| state[x + 5 * y]);
-        for x in 0..5 {
-            state[x + 5 * y] = row[x] ^ (!row[(x + 1) % 5] & row[(x + 2) % 5]);
-        }
+/// Where pi moves the lane at each position: (x, y) to (y, 2x + 3y).
+const PI_TARGET: [usize; 25] = {
+    let mut target = [0usize; 25];
+    let mut index = 0;
+    while index < 25 {
+        let (x, y) = (index % 5, index / 5);
+        target[index] = y + 5 * ((2 * x + 3 * y) % 5);
+        index += 1;
     }
+    target
+};
+
+/// The rotation rho applies to the lane at each position, from the walk of
+/// [`RHO_PI_WALK`]; lane (0, 0) is not rotated.
+const RHO: [u32; 25] = {
+    let mut rho = [0u32; 25];
+    let mut t = 0;
+    while t < 24 {
+        rho[RHO_PI_WALK[t]] = RHO_OFFSETS[t];
+        t += 1;
+    }
+    rho
+};
+
+/// One round, Rnd (FIPS 202 section 3.3), on a state whose lanes in
+/// [`COMPLEMENTED`] are complemented, leaving them so.
+#[inline(always)]
+fn round(a: &mut [u64; 25], round_constant: u64) {
+    // Theta (Algorithm 1).
+    let c: [u64; 5] = core::array::from_fn(|x| a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20]);
+    let d: [u64; 5] = core::array::from_fn(|x| c[(x + 4) % 5] ^ c[(x + 1) % 5].rotate_left(1));
+    // Rho and pi (Algorithms 2 and 3) into b, written out lane by lane so
+    // that each target and rotation is a constant.
+    let mut b = [0u64; 25];
+    macro_rules! rho_pi {
+        ($($index:literal)*) => {$(
+            b[PI_TARGET[$index]] = (a[$index] ^ d[$index % 5]).rotate_left(RHO[$index]);
+        )*};
+    }
+    rho_pi!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24);
+    // Chi (Algorithm 4), row by row: lanes 0, 2, 3, 5, 7, 10, 12, 16, 18,
+    // 19, 20 and 23 of b are complemented here, and each output's form puts
+    // it back complemented exactly in the lanes of COMPLEMENTED.
+    let n2 = !b[2];
+    a[0] = b[0] ^ (b[1] | b[2]);
+    a[1] = b[1] ^ (n2 | b[3]);
+    a[2] = b[2] ^ (b[3] & b[4]);
+    a[3] = b[3] ^ (b[4] | b[0]);
+    a[4] = b[4] ^ (b[0] & b[1]);
+    let n9 = !b[9];
+    a[5] = b[5] ^ (b[6] | b[7]);
+    a[6] = b[6] ^ (b[7] & b[8]);
+    a[7] = b[7] ^ (b[8] | n9);
+    a[8] = b[8] ^ (b[9] | b[5]);
+    a[9] = b[9] ^ (b[5] & b[6]);
+    let n13 = !b[13];
+    a[10] = b[10] ^ (b[11] | b[12]);
+    a[11] = b[11] ^ (b[12] & b[13]);
+    a[12] = b[12] ^ (n13 & b[14]);
+    a[13] = n13 ^ (b[14] | b[10]);
+    a[14] = b[14] ^ (b[10] & b[11]);
+    let n18 = !b[18];
+    a[15] = b[15] ^ (b[16] & b[17]);
+    a[16] = b[16] ^ (b[17] | b[18]);
+    a[17] = b[17] ^ (n18 | b[19]);
+    a[18] = n18 ^ (b[19] & b[15]);
+    a[19] = b[19] ^ (b[15] | b[16]);
+    let n21 = !b[21];
+    a[20] = b[20] ^ (n21 & b[22]);
+    a[21] = n21 ^ (b[22] | b[23]);
+    a[22] = b[22] ^ (b[23] & b[24]);
+    a[23] = b[23] ^ (b[24] | b[20]);
+    a[24] = b[24] ^ (b[20] & b[21]);
+    // Iota (Algorithm 6).
+    a[0] ^= round_constant;
 }
 
 /// A Keccak[c] sponge with a rate of `RATE` bytes (FIPS 202 section 4).
@@ -312,5 +380,118 @@ impl<const RATE: usize> XofReader for Reader<'_, RATE> {
 impl<const RATE: usize> Drop for Reader<'_, RATE> {
     fn drop(&mut self) {
         self.0.reset();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        COMPLEMENTED, PI_TARGET, RHO_OFFSETS, RHO_PI_WALK, ROUND_CONSTANTS, keccak_f1600, round,
+    };
+
+    /// Theta (FIPS 202 Algorithm 1): XORs each lane with the parities of the two
+    /// neighbouring columns.
+    fn theta(state: &mut [u64; 25]) {
+        let parity: [u64; 5] = core::array::from_fn(|x| {
+            state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20]
+        });
+        for x in 0..5 {
+            let d = parity[(x + 4) % 5] ^ parity[(x + 1) % 5].rotate_left(1);
+            for y in 0..5 {
+                state[x + 5 * y] ^= d;
+            }
+        }
+    }
+
+    /// Rho and pi (FIPS 202 Algorithms 2 and 3) in one pass along [`RHO_PI_WALK`].
+    fn rho_pi(state: &mut [u64; 25]) {
+        let mut carried = state[RHO_PI_WALK[0]];
+        for (t, offset) in RHO_OFFSETS.into_iter().enumerate() {
+            let next = RHO_PI_WALK[(t + 1) % 24];
+            let displaced = state[next];
+            state[next] = carried.rotate_left(offset);
+            carried = displaced;
+        }
+    }
+
+    /// Chi (FIPS 202 Algorithm 4), row by row.
+    fn chi(state: &mut [u64; 25]) {
+        for y in 0..5 {
+            let row: [u64; 5] = core::array::from_fn(|x| state[x + 5 * y]);
+            for x in 0..5 {
+                state[x + 5 * y] = row[x] ^ (!row[(x + 1) % 5] & row[(x + 2) % 5]);
+            }
+        }
+    }
+
+    /// Keccak-f\[1600\] as FIPS 202 sections 3.2 and 3.3 write it, one step
+    /// mapping after another on the state as it is.
+    fn plain(state: &mut [u64; 25]) {
+        for round_constant in ROUND_CONSTANTS {
+            theta(state);
+            rho_pi(state);
+            chi(state);
+            state[0] ^= round_constant;
+        }
+    }
+
+    fn pseudorandom_states() -> impl Iterator<Item = [u64; 25]> {
+        let mut seed = 0x0123_4567_89ab_cdef_u64;
+        (0..64).map(move |_| {
+            core::array::from_fn(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                seed
+            })
+        })
+    }
+
+    #[test]
+    fn the_permutation_matches_the_step_mappings_written_out() {
+        for (index, start) in [[0; 25], [u64::MAX; 25]]
+            .into_iter()
+            .chain(pseudorandom_states())
+            .enumerate()
+        {
+            let mut expected = start;
+            plain(&mut expected);
+            let mut got = start;
+            keccak_f1600(&mut got);
+            assert_eq!(got, expected, "state {index}");
+        }
+    }
+
+    /// One round on a state with the lanes of COMPLEMENTED complemented
+    /// gives the plain round's result with the same lanes complemented.
+    #[test]
+    fn complementing_survives_a_round() {
+        for start in pseudorandom_states().take(8) {
+            for &round_constant in &ROUND_CONSTANTS[..2] {
+                let mut expected = start;
+                theta(&mut expected);
+                rho_pi(&mut expected);
+                chi(&mut expected);
+                expected[0] ^= round_constant;
+                let mut got = start;
+                for lane in COMPLEMENTED {
+                    got[lane] = !got[lane];
+                }
+                round(&mut got, round_constant);
+                for lane in COMPLEMENTED {
+                    got[lane] = !got[lane];
+                }
+                assert_eq!(got, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn pi_moves_each_lane_one_step_along_the_rho_walk() {
+        for t in 0..24 {
+            assert_eq!(PI_TARGET[RHO_PI_WALK[t]], RHO_PI_WALK[(t + 1) % 24]);
+        }
+        assert_eq!(PI_TARGET[0], 0);
+        assert_eq!(RHO_OFFSETS[0], 1);
     }
 }

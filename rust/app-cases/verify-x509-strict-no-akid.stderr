@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 85 at 0 depth lookup: Missing Authority Key Identifier
+error verify/strict-no-akid.pem: verification failed
+[..]

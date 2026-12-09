@@ -68,7 +68,8 @@ pub fn cbc_cts_encrypt<C: BlockCipher>(
     mode: CtsMode,
 ) -> Result<(), Error> {
     check_length(buffer)?;
-    wiping_stack::<STACK_WORDS, _>(|| cts_encrypt(&cipher, iv, buffer, mode));
+    let cipher = &cipher;
+    wiping_stack::<STACK_WORDS, _>(move || cts_encrypt(cipher, iv, buffer, mode));
     Ok(())
 }
 
@@ -86,7 +87,8 @@ pub fn cbc_cts_decrypt<C: BlockCipher>(
     mode: CtsMode,
 ) -> Result<(), Error> {
     check_length(buffer)?;
-    wiping_stack::<STACK_WORDS, _>(|| cts_decrypt(&cipher, iv, buffer, mode));
+    let cipher = &cipher;
+    wiping_stack::<STACK_WORDS, _>(move || cts_decrypt(cipher, iv, buffer, mode));
     Ok(())
 }
 

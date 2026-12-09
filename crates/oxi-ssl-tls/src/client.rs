@@ -34,13 +34,14 @@ use crate::config::{EXTERNAL_PSK_SUITE, MAX_RECORD_SIZE_LIMIT};
 use crate::connection::{Context, EarlyData, Phase, Traffic};
 use crate::extension::{
     self, ALPN, COOKIE, EARLY_DATA, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET,
-    KEY_SHARE, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_DHE_KE, PSK_KE, PSK_KEY_EXCHANGE_MODES,
-    RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, SIGNATURE_ALGORITHMS,
-    STATUS_REQUEST, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offered_psk_binders_len,
-    read_certificate_status, read_cookie, read_empty, read_group_list, read_protocols,
-    read_record_size_limit, read_scheme_list, read_selected_group, read_selected_identity,
-    read_server_share, selected_version, write_offered_psks, write_protocols, write_server_name,
-    write_supported_versions_client, write_u16_list,
+    KEY_SHARE, MAX_FRAGMENT_LENGTH, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_DHE_KE, PSK_KE,
+    PSK_KEY_EXCHANGE_MODES, RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET,
+    SIGNATURE_ALGORITHMS, STATUS_REQUEST, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13,
+    offered_psk_binders_len, read_certificate_status, read_cookie, read_empty, read_group_list,
+    read_max_fragment_length, read_protocols, read_record_size_limit, read_scheme_list,
+    read_selected_group, read_selected_identity, read_server_share, selected_version,
+    write_offered_psks, write_protocols, write_server_name, write_supported_versions_client,
+    write_u16_list,
 };
 use crate::group::KeyShare;
 use crate::message::{
@@ -55,6 +56,7 @@ use crate::{
     NamedGroup, ProtocolVersion, PskKind, SignatureScheme, Ticket, Tls12Session, TrafficSecret,
     Transcript, UnixTime,
 };
+use oxi_ssl_rand::Rng;
 
 /// What the ClientHello said that the server's answer is checked against.
 struct Offer {
@@ -63,8 +65,55 @@ struct Offer {
     /// The TLS 1.3 suites, in the order the first ClientHello listed them,
     /// which a second one keeps (§4.2.2).
     suites: Vec<CipherSuite>,
-    /// The types of the extensions the ClientHello carried.
+    /// The types of the extensions the ClientHello carried, its GREASE
+    /// ones aside, so a server that answers one is refused.
     extensions: Vec<u16>,
+    grease: Option<Grease>,
+}
+
+/// RFC 8701's reserved values a ClientHello carries when the configuration
+/// asks for them, as `s_client -grease` places them: one first among the
+/// suites, the groups, the versions and the key shares (a share of one
+/// zero byte), one last among the signature schemes, and two extensions
+/// last, the first empty and the second of one zero byte. They are drawn
+/// once a connection, and a second ClientHello keeps them (§3.1), all but
+/// the key share.
+#[derive(Clone, Copy, Debug)]
+struct Grease {
+    suite: u16,
+    group: u16,
+    scheme: u16,
+    version: u16,
+    extensions: [u16; 2],
+    share: bool,
+}
+
+impl Grease {
+    fn draw(rng: &mut dyn Rng) -> Result<Self, Error> {
+        let mut bytes = [0u8; 6];
+        rng.fill_bytes(&mut bytes).map_err(|_| Error::Random)?;
+        let value = |byte: u8| u16::from((byte & 0xf0) | 0x0a) * 0x0101;
+        let first = value(bytes[4]);
+        let mut second = value(bytes[5]);
+        // An extension type may come once (RFC 8701 §3.1).
+        if second == first {
+            second ^= 0x1010;
+        }
+        Ok(Self {
+            suite: value(bytes[0]),
+            group: value(bytes[1]),
+            scheme: value(bytes[2]),
+            version: value(bytes[3]),
+            extensions: [first, second],
+            share: true,
+        })
+    }
+
+    /// Writes the two extensions.
+    fn write_extensions(&self, w: &mut Writer) {
+        extension::write(w, self.extensions[0], |_| {});
+        extension::write(w, self.extensions[1], |w| w.u8(0));
+    }
 }
 
 /// One key share and the public half the ClientHello carried.
@@ -164,11 +213,16 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
     let early_data = ticket
         .as_ref()
         .is_some_and(|ticket| early_data_viable(&config, ticket));
+    let grease = match config.grease() {
+        true => Some(Grease::draw(cx.rng)?),
+        false => None,
+    };
     let mut offer = Offer {
         random,
         session_id,
         suites: tls13_suites(&config, ticket.as_ref()),
         extensions: Vec::new(),
+        grease,
     };
     // The ticket first, then the external key, as OpenSSL's client orders
     // them; 0-RTT data goes only under the first (§4.3.10).
@@ -429,16 +483,26 @@ fn encode_client_hello(
         tls13 || (ecc && tls12::client::is_tls12_group(group)) || (ffdhe && group.ffdhe().is_some())
     });
     let listed = groups.clone().next().is_some();
+    let grease = offer.grease;
     let schemes = config
         .signature_schemes()
         .iter()
         .filter(|scheme| tls13 || scheme.is_supported_tls12())
-        .map(|scheme| scheme.code());
+        .map(|scheme| scheme.code())
+        .chain(grease.map(|grease| grease.scheme));
     let hello = encode(kind::CLIENT_HELLO, |w| {
         w.u16(LEGACY_HELLO_VERSION);
         w.bytes(&offer.random);
         w.vec8(|w| w.bytes(&offer.session_id));
-        write_u16_list(w, tls13_suites.chain(tls12_suites));
+        let suites = grease.map(|grease| grease.suite).into_iter();
+        let fallback = config.fallback_scsv().then_some(tls12::FALLBACK_SCSV);
+        write_u16_list(
+            w,
+            suites
+                .chain(tls13_suites)
+                .chain(tls12_suites)
+                .chain(fallback),
+        );
         w.vec8(|w| w.u8(0));
         w.vec16(|w| {
             if let Some(name) = config.server_name().filter(|name| !is_ip_literal(name)) {
@@ -457,7 +521,8 @@ fn encode_client_hello(
             }
             if listed {
                 extension::write(w, SUPPORTED_GROUPS, |w| {
-                    write_u16_list(w, groups.map(|group| group.code()));
+                    let first = grease.map(|grease| grease.group).into_iter();
+                    write_u16_list(w, first.chain(groups.map(|group| group.code())));
                 });
                 types.push(SUPPORTED_GROUPS);
             }
@@ -486,15 +551,25 @@ fn encode_client_hello(
                 });
                 types.push(ALPN);
             }
+            if let Some(code) = config.max_fragment_length() {
+                extension::write(w, MAX_FRAGMENT_LENGTH, |w| w.u8(code));
+                types.push(MAX_FRAGMENT_LENGTH);
+            }
             if let Some(limit) = config.record_size_limit() {
                 extension::write(w, RECORD_SIZE_LIMIT, |w| w.u16(limit));
                 types.push(RECORD_SIZE_LIMIT);
             }
             if !tls13 {
+                if let Some(grease) = &grease {
+                    grease.write_extensions(w);
+                }
                 return;
             }
-            write_supported_versions_client(w, tls12);
-            extension::write(w, KEY_SHARE, |w| write_shares(w, shares));
+            write_supported_versions_client(w, tls12, grease.map(|grease| grease.version));
+            let grease_share = grease
+                .filter(|grease| grease.share)
+                .map(|grease| grease.group);
+            extension::write(w, KEY_SHARE, |w| write_shares(w, grease_share, shares));
             types.extend([SUPPORTED_VERSIONS, KEY_SHARE]);
             if let Some(cookie) = cookie {
                 extension::write(w, COOKIE, |w| w.vec16(|w| w.bytes(cookie)));
@@ -512,6 +587,9 @@ fn encode_client_hello(
                         }
                     });
                 });
+            }
+            if let Some(grease) = &grease {
+                grease.write_extensions(w);
             }
             if !psks.is_empty() {
                 if early_data {
@@ -536,8 +614,14 @@ fn encode_client_hello(
     Ok((hello, types))
 }
 
-fn write_shares(w: &mut Writer, shares: &[Share]) {
+/// Writes the key shares, after a GREASE share of one zero byte for the
+/// group `grease` names.
+fn write_shares(w: &mut Writer, grease: Option<u16>, shares: &[Share]) {
     w.vec16(|w| {
+        if let Some(group) = grease {
+            w.u16(group);
+            w.vec16(|w| w.u8(0));
+        }
         for share in shares {
             w.u16(share.private.group().code());
             w.vec16(|w| w.bytes(&share.public));
@@ -741,6 +825,10 @@ impl WaitServerHello {
         if self.config.middlebox_compatibility() {
             cx.out.change_cipher_spec()?;
         }
+        // The second ClientHello carries the share the server asked for.
+        if let Some(grease) = &mut self.offer.grease {
+            grease.share = false;
+        }
         let (mut hello, extensions) = encode_client_hello(
             &self.config,
             &self.offer,
@@ -920,6 +1008,22 @@ struct Shared {
     early_pending: bool,
 }
 
+/// The `max_fragment_length` a server answered with (RFC 6066 §4), which
+/// must be the one the client offered; the offer itself the caller checks.
+/// Both sides hold their records to it from here on.
+///
+/// # Errors
+///
+/// As for [`read_max_fragment_length`], and [`Error::IllegalParameter`]
+/// for another length than the client's.
+pub(crate) fn agreed_fragment_length(config: &ClientConfig, data: &[u8]) -> Result<usize, Error> {
+    let (code, len) = read_max_fragment_length(data)?;
+    if config.max_fragment_length() != Some(code) {
+        return Err(Error::IllegalParameter);
+    }
+    Ok(len)
+}
+
 pub(crate) struct WaitEncryptedExtensions {
     shared: Shared,
 }
@@ -952,6 +1056,11 @@ impl WaitEncryptedExtensions {
         }
         if let Some(data) = extensions.get(SUPPORTED_GROUPS) {
             read_group_list(data)?;
+        }
+        if let Some(data) = extensions.get(MAX_FRAGMENT_LENGTH) {
+            let len = agreed_fragment_length(&self.shared.config, data)?;
+            cx.out.set_fragment_limit(len);
+            cx.read_fragment_limit = Some(len);
         }
         // The server's limit holds the client's records from here on (RFC
         // 8449 §4); a limit over 2^14 + 1 is taken as 2^14 + 1. Once the

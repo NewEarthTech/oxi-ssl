@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-vfyopt", "x:y", "-vfyopt", "a:b", "-CAfile", "verify/root.pem", "verify/garbage.pem", "verify/root.pem", "verify/missing.pem"]
+status.code = 2
+fs.sandbox = true

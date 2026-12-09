@@ -368,7 +368,7 @@ impl EntryIssuers {
 }
 
 impl StoredCrl {
-    fn new(crl: CertificateRevocationList) -> Self {
+    pub(crate) fn new(crl: CertificateRevocationList) -> Self {
         let issuer = canonical(crl.issuer());
         let idp = crl.issuing_distribution_point_as_read();
         let kind = if crl.extensions().get(&DeltaCrlIndicator::OID).is_some() {

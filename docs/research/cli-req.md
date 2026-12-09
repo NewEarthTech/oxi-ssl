@@ -101,7 +101,8 @@ Each `-sigopt` is set as a signature parameter of the signing key's type, after 
 - `-sigopt` values the oracle signs with but no certificate signature algorithm names: a context string for ML-DSA (RFC 9881 section 3), SLH-DSA (RFC 9909 section 1) and Ed448, the Ed25519ph and Ed448ph instances (RFC 8410 section 1), ML-DSA and SLH-DSA with `message-encoding:0`, and test entropy are `parameter error "OPT"`, naming the option that asked for it.
 - `-md5` with an RSA key is refused with no message: RFC 6151 section 2 says MD5 is no longer acceptable for digital signatures, and the library has no MD5 signature algorithm. `x509 -md5` is refused the same way (`x509-md5`).
 - The oracle reads `-key`, `-CA` and `-CAkey` for as long as the file gives bytes, so `/dev/zero` never ends; oxi-ssl stops at 16 MiB and says the file holds no key.
-- `-vfyopt`, `-writerand`, DSA, key-file ciphers other than AES-CBC and `-provider` with a provider oxi-ssl cannot load are not implemented.
+- `-vfyopt`: 4.1.1 takes no name but the SM2 identifiers, so every other fails the self-signature check: `parameter error "OPT"` and `Warning: error while verifying CSR self-signature` as a request loads, and `parameter error "OPT"` with exit 1 under `-verify`, a new request's included (`req-vfyopt*`). oxi-ssl's verifiers take no parameters and refuse the SM2 ones too (pending, `req-vfyopt-distid`: SM2 is tier 4).
+- `-writerand`, DSA, key-file ciphers other than AES-CBC and `-provider` with a provider oxi-ssl cannot load are not implemented.
 - Without `OPENSSL_CONF` and `-config`, oxi-ssl reads no configuration and `-verbose` names none; the oracle reads its built-in path.
 - The oracle prints its error stack before its own line for a request that does not load and a `-subj` value that does not fit, and within its own line for an `-addext` line that does not parse; `cli_req.rs` compares those live.
 

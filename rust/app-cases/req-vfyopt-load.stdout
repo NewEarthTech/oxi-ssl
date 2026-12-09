@@ -1,0 +1,26 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: C=US, O=oxi-ssl, CN=leaf, emailAddress=leaf@x.example
+        Subject Public Key Info:
+            Public Key Algorithm: ED448
+                ED448 Public-Key:
+                pub:
+                    fa:45:48:dc:a0:07:ca:5d:1a:a3:a7:07:fa:6f:f2:5d:
+                    2b:89:f1:12:d0:9e:f9:b9:24:7f:80:00:0a:6a:a4:4b:
+                    b3:8e:3e:18:b6:c1:17:df:43:4a:00:3d:d9:aa:09:02:
+                    b9:13:a4:6e:c2:f4:62:5e:80
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example
+                X509v3 Key Usage: critical
+                    Digital Signature
+    Signature Algorithm: ED448
+    Signature Value:
+        ef:fe:67:65:ed:55:4c:bc:ca:a2:3e:5e:8d:e0:e4:53:9e:f7:e6:57:fa:ae:c7:59:
+        a2:96:a6:84:89:58:a1:37:05:f7:aa:98:f8:0a:ff:12:57:bd:ab:e5:f5:40:09:ce:
+        50:e5:65:65:fd:32:71:b9:00:fb:4c:14:dd:eb:60:d7:4e:ab:c5:4e:32:2c:79:ae:
+        8a:9d:46:0c:42:e3:35:62:1f:b0:d7:bb:b2:42:4b:dd:86:8e:ba:fb:20:43:b2:3f:
+        1f:08:ab:c7:4a:80:6a:be:6f:3a:34:2f:d9:a4:f2:88:14:00
+[..]

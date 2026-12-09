@@ -181,6 +181,48 @@ pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12], out: &mut 
     });
 }
 
+/// XOR the ChaCha20 keystream of RFC 8439 §2.4 for `key` and `nonce`, from
+/// block `counter` on, into `data`, in one call: what
+/// [`ChaCha20::new`] and [`ChaCha20::apply_keystream`] do for data that is
+/// not split, with no state kept. The key, the nonce, the counter and the
+/// data go to a body that runs under the stack wipe by value, so the
+/// constant-time scan of a caller holds the counter and the data's length
+/// public beside the key.
+///
+/// ```
+/// use oxi_ssl_symm::{ChaCha20, chacha20_xor};
+///
+/// let mut data = *b"attack at dawn";
+/// chacha20_xor(&[1; 32], &[2; 12], 1, &mut data)?;
+/// ChaCha20::new(&[1; 32], &[2; 12], 1).apply_keystream(&mut data)?;
+/// assert_eq!(&data, b"attack at dawn");
+/// # Ok::<(), oxi_ssl_symm::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::MessageTooLong`] when `data` runs past block 2^32 − 1; then
+/// `data` is unchanged.
+pub fn chacha20_xor(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    counter: u32,
+    data: &mut [u8],
+) -> Result<(), Error> {
+    if data.len() as u64 > (END - u64::from(counter)) * BLOCK_LEN as u64 {
+        return Err(Error::MessageTooLong);
+    }
+    wiping_stack::<STACK_WORDS, _>(move || xor_keystream_once(key, nonce, counter, data));
+    Ok(())
+}
+
+/// The body of [`chacha20_xor`], once the length is checked. Out of line, so
+/// the constant-time scan (symm-cores.scan) roots it.
+#[inline(never)]
+fn xor_keystream_once(key: &[u8; 32], nonce: &[u8; 12], counter: u32, data: &mut [u8]) {
+    xor_keystream_at(&KeyNonce::new(key, nonce), counter, data);
+}
+
 fn xor_into(data: &mut [u8], keystream: &[u8]) {
     for (byte, key) in data.iter_mut().zip(keystream) {
         *byte ^= key;
@@ -345,7 +387,8 @@ mod tests {
     use alloc::vec;
 
     use super::{
-        BATCH_LEN, BLOCK_LEN, ChaCha20, KeyNonce, LANES, blocks, chacha20_block, xor_keystream_at,
+        BATCH_LEN, BLOCK_LEN, ChaCha20, KeyNonce, LANES, blocks, chacha20_block, chacha20_xor,
+        xor_keystream_at,
     };
     use crate::Error;
     use crate::testing::TestRng;
@@ -406,6 +449,32 @@ mod tests {
                 let mut got = data[..len].to_vec();
                 xor_keystream_at(&input, counter, &mut got);
                 assert_eq!(got, expected, "counter {counter}, {len} bytes");
+            }
+        }
+    }
+
+    /// The one-call keystream equals the stream's, and both stop at block
+    /// 2^32 − 1 the same way, leaving the data as it was.
+    #[test]
+    fn one_call_equals_the_stream_to_the_last_block() {
+        let mut rng = TestRng(7);
+        let key: [u8; 32] = rng.bytes(32).try_into().unwrap();
+        let nonce: [u8; 12] = rng.bytes(12).try_into().unwrap();
+        let data = rng.bytes(2 * BATCH_LEN + 3 * BLOCK_LEN);
+        for counter in [0, 1, 7, u32::MAX - 9, u32::MAX - 1, u32::MAX] {
+            for len in [0, 1, BLOCK_LEN, BLOCK_LEN + 1, BATCH_LEN + 5, data.len()] {
+                let mut expected = data[..len].to_vec();
+                let stream = ChaCha20::new(&key, &nonce, counter).apply_keystream(&mut expected);
+                let mut got = data[..len].to_vec();
+                let once = chacha20_xor(&key, &nonce, counter, &mut got);
+                assert_eq!(
+                    (once, &got),
+                    (stream, &expected),
+                    "counter {counter}, {len} bytes"
+                );
+                if once.is_err() {
+                    assert_eq!(got, data[..len], "counter {counter}, {len} bytes");
+                }
             }
         }
     }

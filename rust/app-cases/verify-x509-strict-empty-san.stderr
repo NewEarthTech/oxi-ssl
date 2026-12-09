@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 87 at 0 depth lookup: Empty Subject Alternative Name extension
+error verify/strict-empty-san.pem: verification failed
+[..]

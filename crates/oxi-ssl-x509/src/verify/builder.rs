@@ -97,6 +97,9 @@ pub(crate) struct Ledger {
     /// Each CRL signature verdict, by the CRL's place in the store and the
     /// issuer's SubjectPublicKeyInfo.
     crl_links: BTreeMap<(usize, Vec<u8>), Result<(), Error>>,
+    /// How many CRLs a [`Revocation`](crate::Revocation) source has given,
+    /// which number after the store's in `crl_links`.
+    pub(crate) fetched: usize,
     /// Whether a CRL issuer off the path validates to the trust anchor, by
     /// the issuer's and the anchor's DER, with the record of files opened
     /// that its search ended with.
@@ -117,6 +120,7 @@ impl Ledger {
             links: BTreeMap::new(),
             costs: BTreeMap::new(),
             crl_links: BTreeMap::new(),
+            fetched: 0,
             crl_paths: BTreeMap::new(),
             crl_reports: BTreeMap::new(),
             reports_left: super::work::WORK_LIMIT,

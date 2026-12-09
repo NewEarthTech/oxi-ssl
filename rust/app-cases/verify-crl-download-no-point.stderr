@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 3 at 0 depth lookup: unable to get certificate CRL
+error verify/leaf.pem: verification failed
+[..]

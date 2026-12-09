@@ -9,7 +9,7 @@
     "rand": "\\A(?:(?:[0-9a-f]{2}|[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{66}|[0-9a-f]{2048}|[A-Za-z0-9+/]{64}|[A-Za-z0-9+/]{22}==|[A-Za-z0-9+/]{6}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)\\n)*(?:[0-9a-f]{2}|[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{66}|[0-9a-f]{2048}|[A-Za-z0-9+/]{64}|[A-Za-z0-9+/]{22}==|[A-Za-z0-9+/]{6}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)\\n?(?:\\[\\.\\.\\])?\\z",
     "stack": "(?m)(?:^[0-9A-F]+:error:[^\\n]*\\n)*(?:\\[\\.\\.\\])?\\z",
     "stack-connect": "(?m)^(?:[0-9A-F]+:error:[^\\n]*\\n)*connect:errno=[0-9]+",
-    "stack-inner": "\\n(?:[0-9A-F]+:error:[^\\n]*\\n)*[a-z]+: Error loading key"
+    "stack-inner": "\\n(?:[0-9A-F]+:error:[^\\n]*\\n)*(?:[a-z]+: Error loading key|unable to load Key\\n)"
   },
   "timeout_secs": 30,
   "across_lines": {
@@ -67,6 +67,18 @@
     "asn1parse-genstr-empty": [
       "stderr"
     ],
+    "asn1parse-genstr-gentime-1900-feb-29": [
+      "stderr"
+    ],
+    "asn1parse-genstr-gentime-bad": [
+      "stderr"
+    ],
+    "asn1parse-genstr-gentime-empty-fraction": [
+      "stderr"
+    ],
+    "asn1parse-genstr-gentime-z-no-seconds": [
+      "stderr"
+    ],
     "asn1parse-genstr-hex-bad": [
       "stderr"
     ],
@@ -85,6 +97,18 @@
     "asn1parse-genstr-offset": [
       "stderr"
     ],
+    "asn1parse-genstr-oid-first-arc-zero-pad": [
+      "stderr"
+    ],
+    "asn1parse-genstr-oid-one-arc-dot": [
+      "stderr"
+    ],
+    "asn1parse-genstr-oid-second-arc-040": [
+      "stderr"
+    ],
+    "asn1parse-genstr-oid-tab": [
+      "stderr"
+    ],
     "asn1parse-genstr-sequence-no-config": [
       "stderr"
     ],
@@ -92,6 +116,27 @@
       "stderr"
     ],
     "asn1parse-genstr-unknown-type": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-1950-feb-29": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-bad": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-feb-29": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-offset-13": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-second-60": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-space": [
+      "stderr"
+    ],
+    "asn1parse-genstr-utctime-z-no-seconds": [
       "stderr"
     ],
     "asn1parse-in-missing": [
@@ -526,6 +571,9 @@
     "cms-verify-receipt": [
       "stderr"
     ],
+    "cms-verify-receipt-badsig": [
+      "stderr"
+    ],
     "cms-verify-receipt-ed25519": [
       "stderr"
     ],
@@ -581,6 +629,12 @@
       "stderr"
     ],
     "cms-verify-verify-name-ssl": [
+      "stderr"
+    ],
+    "cms-verify-x509-strict-no-akid": [
+      "stderr"
+    ],
+    "cms-verify-x509-strict-no-akid-without": [
       "stderr"
     ],
     "crl-gendelta-ed25519": [
@@ -1234,6 +1288,9 @@
     "dhparam-two-blocks": [
       "stderr"
     ],
+    "ec-bad-inform": [
+      "stderr"
+    ],
     "ec-check-pubin": [
       "stderr"
     ],
@@ -1244,6 +1301,48 @@
       "stderr"
     ],
     "ec-cipher-rc4": [
+      "stderr"
+    ],
+    "ec-der-inform-pem-file": [
+      "stderr"
+    ],
+    "ec-empty-stdin": [
+      "stderr"
+    ],
+    "ec-folder": [
+      "stderr"
+    ],
+    "ec-garbage": [
+      "stderr"
+    ],
+    "ec-missing": [
+      "stderr"
+    ],
+    "ec-p8-md5des": [
+      "stderr"
+    ],
+    "ec-trad-badiv": [
+      "stderr"
+    ],
+    "ec-trad-badpad": [
+      "stderr"
+    ],
+    "ec-trad-bogus": [
+      "stderr"
+    ],
+    "ec-trad-noproc": [
+      "stderr"
+    ],
+    "ec-trad-plain": [
+      "stderr"
+    ],
+    "ec-trad-short": [
+      "stderr"
+    ],
+    "ec-trad-wrong-pass": [
+      "stderr"
+    ],
+    "ec-trad-wrong-pass-ctr": [
       "stderr"
     ],
     "ec-unknown": [
@@ -1654,49 +1753,7 @@
     "genpkey-dh-group-unknown": [
       "stderr"
     ],
-    "genpkey-dh-keygen-dh-paramgen-generator-5": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-dh-paramgen-prime-len-512": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-dh-paramgen-subprime-len-160": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-dh-paramgen-type-0": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-dh-paramgen-type-1": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-dh-paramgen-type-3": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-digest-sha256": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-gindex-1": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-hexseed-00": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-pcounter-1": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-properties-x": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-qbits-160": [
-      "stderr"
-    ],
-    "genpkey-dh-keygen-type-fips186-4": [
-      "stderr"
-    ],
     "genpkey-dh-no-group": [
-      "stderr"
-    ],
-    "genpkey-dh-pbits-no-group": [
       "stderr"
     ],
     "genpkey-dh-priv-len-refused-1x": [
@@ -1709,9 +1766,6 @@
       "stderr"
     ],
     "genpkey-dh-priv-len-refused-99999999999": [
-      "stderr"
-    ],
-    "genpkey-dh-qbits-refused": [
       "stderr"
     ],
     "genpkey-dh-refuses-bogus": [
@@ -1744,34 +1798,7 @@
     "genpkey-dh-rfc5114-refused-x": [
       "stderr"
     ],
-    "genpkey-dhx-keygen-dh-paramgen-generator-5": [
-      "stderr"
-    ],
-    "genpkey-dhx-keygen-dh-paramgen-prime-len-512": [
-      "stderr"
-    ],
-    "genpkey-dhx-keygen-dh-paramgen-subprime-len-160": [
-      "stderr"
-    ],
-    "genpkey-dhx-keygen-dh-paramgen-type-0": [
-      "stderr"
-    ],
-    "genpkey-dhx-keygen-dh-paramgen-type-1": [
-      "stderr"
-    ],
-    "genpkey-dhx-keygen-dh-paramgen-type-3": [
-      "stderr"
-    ],
-    "genpkey-dhx-keygen-safeprime-generator-5": [
-      "stderr"
-    ],
-    "genpkey-dhx-keygen-type-generator": [
-      "stderr"
-    ],
     "genpkey-dhx-no-group-verbose": [
-      "stderr"
-    ],
-    "genpkey-dhx-pbits-no-group": [
       "stderr"
     ],
     "genpkey-dhx-priv-len-161": [
@@ -1798,195 +1825,6 @@
     "genpkey-ed25519-pkeyopt": [
       "stderr"
     ],
-    "genpkey-genparam-cipher-after-pkeyopt": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-bogus": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-generator-0": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-generator-1": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-generator-minus-1": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-pbits-0": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-pbits-10001": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-pbits-511": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-pbits-negative": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-dh-paramgen-subprime-len-160": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-dh-paramgen-type-1": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-dh-paramgen-type-2": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-digest-sha256": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-generator-2": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-gindex-1": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-hexseed-00": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-pcounter-1": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-properties-x": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-qbits-160": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-seed-00": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-type": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-type-bogus": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-type-fips186-2": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-refuses-type-fips186-4": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-type-group-512": [
-      "stderr"
-    ],
-    "genpkey-genparam-dh-verbose": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-bogus": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fails-digest-bogus": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fails-digest-md5": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fails-digest-shake128": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fails-qbits-1": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fails-qbits-159": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fails-qbits-192": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fails-qbits-512": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fails-type-fips186-4": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fips186-2-short-seed": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fips186-4-3072": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fips186-4-bad-seed": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fips186-4-sha1-256": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-fips186-4-short-seed": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-pbits-511": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-pbits-negative": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-dh-paramgen-generator-5": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-dh-paramgen-type-0": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-digest-props-x": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-generator-2": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-gindex-2147483648": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-hexseed-zz": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-qbits-minus-1": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-safeprime-generator-2": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-type": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-type-bogus": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-refuses-type-generator": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-type-group-512": [
-      "stderr"
-    ],
-    "genpkey-genparam-dhx-verbose": [
-      "stderr"
-    ],
-    "genpkey-genparam-ec-no-group": [
-      "stderr"
-    ],
-    "genpkey-genparam-ec-unknown-cipher": [
-      "stderr"
-    ],
-    "genpkey-genparam-ec-unknown-group": [
-      "stderr"
-    ],
-    "genpkey-genparam-ml-kem-pkeyopt": [
-      "stderr"
-    ],
-    "genpkey-genparam-rsa": [
-      "stderr"
-    ],
-    "genpkey-genparam-rsa-pss": [
-      "stderr"
-    ],
-    "genpkey-genparam-unknown": [
-      "stderr"
-    ],
-    "genpkey-missing-paramfile-then-genparam": [
-      "stderr"
-    ],
     "genpkey-ml-dsa-long-seed": [
       "stderr"
     ],
@@ -1997,30 +1835,6 @@
       "stderr"
     ],
     "genpkey-odd-hex-seed": [
-      "stderr"
-    ],
-    "genpkey-paramfile-bogus": [
-      "stderr"
-    ],
-    "genpkey-paramfile-ec-der": [
-      "stderr"
-    ],
-    "genpkey-paramfile-garbage": [
-      "stderr"
-    ],
-    "genpkey-paramfile-garbage-and-algorithm": [
-      "stderr"
-    ],
-    "genpkey-paramfile-key": [
-      "stderr"
-    ],
-    "genpkey-paramfile-missing": [
-      "stderr"
-    ],
-    "genpkey-paramfile-then-genparam": [
-      "stderr"
-    ],
-    "genpkey-paramfile-twice": [
       "stderr"
     ],
     "genpkey-pass-before-algorithm-error": [
@@ -3451,33 +3265,6 @@
     "pkeyparam-unreadable-then-out": [
       "stderr"
     ],
-    "pkeyutl-asn1parse-derive": [
-      "stderr"
-    ],
-    "pkeyutl-asn1parse-ed25519": [
-      "stderr"
-    ],
-    "pkeyutl-certin": [
-      "stderr"
-    ],
-    "pkeyutl-certin-derive": [
-      "stderr"
-    ],
-    "pkeyutl-certin-key-file": [
-      "stderr"
-    ],
-    "pkeyutl-certin-keyform-der": [
-      "stderr"
-    ],
-    "pkeyutl-certin-ml-dsa": [
-      "stderr"
-    ],
-    "pkeyutl-certin-sign": [
-      "stderr"
-    ],
-    "pkeyutl-certin-then-pubin": [
-      "stderr"
-    ],
     "pkeyutl-context-too-long": [
       "stderr"
     ],
@@ -3485,9 +3272,6 @@
       "stderr"
     ],
     "pkeyutl-decap-public-key": [
-      "stderr"
-    ],
-    "pkeyutl-decrypt-ml-kem": [
       "stderr"
     ],
     "pkeyutl-derive-other-curve": [
@@ -3503,51 +3287,6 @@
       "stderr"
     ],
     "pkeyutl-dh-derive-pubin": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-asn1parse": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-bogus-1": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-cek-alg-id-aes128-wrap": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-cekalg": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-cekalg-aes-128-wrap-pad": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-cekalg-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-hexkdf-ukm-0": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-hexkdf-ukm-zz": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-kdf-digest-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-kdf-digest-shake128": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-kdf-outlen-1073741825": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-kdf-outlen-minus-1": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-no-cekalg": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-properties-x": [
-      "stderr"
-    ],
-    "pkeyutl-dh-derive-x942-ukm-00": [
       "stderr"
     ],
     "pkeyutl-dh-encap": [
@@ -3637,181 +3376,10 @@
     "pkeyutl-encap-unknown-pkeyopt": [
       "stderr"
     ],
-    "pkeyutl-encrypt": [
-      "stderr"
-    ],
-    "pkeyutl-encrypt-x25519": [
-      "stderr"
-    ],
     "pkeyutl-inkey-dash": [
       "stderr"
     ],
     "pkeyutl-inkey-directory": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-asn1parse": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-certin-missing": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-decap": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-dh-peerkey": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-encap": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-encap-no-inkey": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-encrypt": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-bogus-1": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-hexkey-6": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-hexkey-zz": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-md-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-md-shake128": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-mode-0": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-mode-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-mode-extract-only": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-no-key": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-no-md": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-secret-k": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-hkdf-seed-x": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-dh-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-dh-pkeyopt": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-dhkeyagreement": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-dhpublicnumber": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-ed25519": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-ffdhe2048": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-hmac": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-ml-kem-512": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-null": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-pbkdf2": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-rsaencryption": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-sskdf": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-x25519": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-x25519-pkeyopt": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-x448": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-x942-dh": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-name-x963kdf": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-out-folder": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-pubin-missing": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-pubin-no-inkey": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-scrypt-bogus-1": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-scrypt-maxmem-bytes-1000": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-scrypt-md-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-scrypt-n-65536": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-scrypt-n-minus-16": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-scrypt-no-pass": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-scrypt-no-salt": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-scrypt-r-minus-1": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-tls1-prf-hexsecret-7": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-tls1-prf-key-k": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-tls1-prf-md-shake128": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-tls1-prf-no-secret": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-tls1-prf-no-seed": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-unknown-before-pubin": [
-      "stderr"
-    ],
-    "pkeyutl-kdf-x25519-peerkey": [
       "stderr"
     ],
     "pkeyutl-ml-dsa-44-derive": [
@@ -3838,9 +3406,6 @@
     "pkeyutl-ml-kem-512-derive": [
       "stderr"
     ],
-    "pkeyutl-ml-kem-operation-refused": [
-      "stderr"
-    ],
     "pkeyutl-mu-for-slh-dsa": [
       "stderr"
     ],
@@ -3851,96 +3416,6 @@
       "stderr"
     ],
     "pkeyutl-passin-env-missing": [
-      "stderr"
-    ],
-    "pkeyutl-pkeyopt-passin": [
-      "stderr"
-    ],
-    "pkeyutl-pkeyopt-passin-after-pkeyopt": [
-      "stderr"
-    ],
-    "pkeyutl-pkeyopt-passin-ed25519-context": [
-      "stderr"
-    ],
-    "pkeyutl-pkeyopt-passin-empty-name": [
-      "stderr"
-    ],
-    "pkeyutl-pkeyopt-passin-file-missing": [
-      "stderr"
-    ],
-    "pkeyutl-pkeyopt-passin-prompt-eof": [
-      "stderr"
-    ],
-    "pkeyutl-pkeyopt-passin-prompt-no-newline": [
-      "stderr"
-    ],
-    "pkeyutl-pkeyopt-passin-unknown-name": [
-      "stderr"
-    ],
-    "pkeyutl-rev-ecdsa-verify": [
-      "stderr"
-    ],
-    "pkeyutl-rev-rsa-verify": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decap-pss-key": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decap-pubin": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decap-rev": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decap-short": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-asn1parse": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-bad-pkeyopt": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-certin": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-empty": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-explicit-rejection": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-fails-after-out": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-long": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-oaep-wrong-md": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-oaep256-mgf1-default": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-oaep256-no-label": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-pad-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-pad-pss": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-pad-x931": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-pkcs1-as-oaep": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-pss-key": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-decrypt-pubin": [
       "stderr"
     ],
     "pkeyutl-rsa-derive": [
@@ -3956,87 +3431,6 @@
       "stderr"
     ],
     "pkeyutl-rsa-digest-refused-shake128": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encap-bad-pkeyopt": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encap-pss-key": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-246": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-ec-key": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-fails-after-out": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-in-missing": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-none-asn1parse": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-none-long": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-none-short": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-oaep-215": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-oaep-mgf1-shake": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-oaep-shake": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-pad-4": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-pad-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-pad-pkcs1": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-pad-pss": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-pad-x931": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-pss-key": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-refuses-bogus-1": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-refuses-digest-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-refuses-rsa-keygen-bits-2048": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-refuses-rsa-mgf1-md-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-refuses-rsa-oaep-label-0": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-refuses-rsa-oaep-label-zz": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-refuses-rsa-oaep-md-bogus": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-refuses-rsa-oaep-md-mdc2": [
-      "stderr"
-    ],
-    "pkeyutl-rsa-encrypt-refuses-rsa-pss-saltlen-20": [
       "stderr"
     ],
     "pkeyutl-rsa-md-refused": [
@@ -4322,114 +3716,6 @@
       "stderr"
     ],
     "pkeyutl-verify-wrong-message": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-bt2": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-bt2-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-digest-then-none": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-empty-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-fails-after-out": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-lead1": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-lead1-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-long": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-missing-key": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-none-then-digest": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-nonull-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-nosep": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-nosep-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-other-digest": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-pad7": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-pad7-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-pad8-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-pss": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-pss-signature": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-raw-asn1parse": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-refuses-digest-sha256-192": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-refuses-digest-shake128": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-refuses-nonce-type-1": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-refuses-rsa-mgf1-md-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-refuses-rsa-oaep-md-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-refuses-rsa-pkcs1-implicit-rejection-0": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-refuses-rsa-pss-saltlen-20": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-rev": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-sha1-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-short": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-stdin": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-trail-sha256": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-x931-no-digest": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-x931-pkcs1": [
-      "stderr"
-    ],
-    "pkeyutl-verifyrecover-x931-sha224": [
-      "stderr"
-    ],
-    "pkeyutl-x25519-derive-kdf-type": [
       "stderr"
     ],
     "pkeyutl-x25519-sign": [
@@ -4901,6 +4187,33 @@
     "s-client-ocsp-check-leaf": [
       "stderr"
     ],
+    "s-client-option-fallback-scsv": [
+      "stderr"
+    ],
+    "s-client-option-grease": [
+      "stderr"
+    ],
+    "s-client-option-keymatexport": [
+      "stderr"
+    ],
+    "s-client-option-keymatexportlen": [
+      "stderr"
+    ],
+    "s-client-option-max-send-frag": [
+      "stderr"
+    ],
+    "s-client-option-maxfraglen": [
+      "stderr"
+    ],
+    "s-client-option-read-buf": [
+      "stderr"
+    ],
+    "s-client-option-split-send-frag": [
+      "stderr"
+    ],
+    "s-client-option-x509-strict": [
+      "stderr"
+    ],
     "s-client-policy-bad": [
       "stderr"
     ],
@@ -5076,6 +4389,12 @@
       "stderr"
     ],
     "verify-xp-issuer-wrong-key": [
+      "stderr"
+    ],
+    "x509-certopt-ext-parse-errors": [
+      "stderr"
+    ],
+    "x509-certopt-ext-parse-values": [
       "stderr"
     ],
     "x509-checkemail": [
@@ -11099,6 +10418,7 @@
     "cms-verify-receipt-wrong-form",
     "cms-verify-receipt-other-message",
     "cms-verify-receipt-ed25519",
+    "cms-verify-receipt-badsig",
     "cms-verify-receipt-untrusted",
     "cms-verify-receipt-not-receipt",
     "cms-verify-receipt-no-content",
@@ -12753,7 +12073,7 @@
     "asn1parse-der-empty",
     "asn1parse-inform-der",
     "asn1parse-inform-d",
-    "asn1parse-inform-der-6980",
+    "asn1parse-inform-der-6981",
     "asn1parse-inform-pem",
     "asn1parse-inform-p",
     "asn1parse-inform-b",
@@ -13035,601 +12355,136 @@
     "passwd-6-empty-password-stdin",
     "passwd-1-empty-password",
     "asn1parse-ber-tagged-long-names",
-    "pkeyutl-rsa-encrypt-devnull",
-    "pkeyutl-rsa-encrypt-oaep-devnull",
-    "pkeyutl-rsa-encrypt-certin-devnull",
-    "pkeyutl-rsa-encrypt-245-devnull",
-    "pkeyutl-rsa-encrypt-246",
-    "pkeyutl-rsa-encrypt-oaep-214-devnull",
-    "pkeyutl-rsa-encrypt-oaep-215",
-    "pkeyutl-rsa-encrypt-none",
-    "pkeyutl-rsa-encrypt-none-asn1parse",
-    "pkeyutl-rsa-encrypt-none-short",
-    "pkeyutl-rsa-encrypt-none-long",
-    "pkeyutl-rsa-encrypt-pad-pss",
-    "pkeyutl-rsa-encrypt-pad-x931",
-    "pkeyutl-rsa-encrypt-pad-bogus",
-    "pkeyutl-rsa-encrypt-pad-pkcs1",
-    "pkeyutl-rsa-encrypt-pad-4",
-    "pkeyutl-rsa-encrypt-oaep-shake",
-    "pkeyutl-rsa-encrypt-oaep-mgf1-shake",
-    "pkeyutl-rsa-encrypt-refuses-rsa-oaep-label-0",
-    "pkeyutl-rsa-encrypt-refuses-rsa-oaep-label-zz",
-    "pkeyutl-rsa-encrypt-refuses-rsa-oaep-md-mdc2",
-    "pkeyutl-rsa-encrypt-refuses-rsa-oaep-md-bogus",
-    "pkeyutl-rsa-encrypt-refuses-rsa-mgf1-md-bogus",
-    "pkeyutl-rsa-encrypt-refuses-digest-bogus",
-    "pkeyutl-rsa-encrypt-refuses-rsa-pss-saltlen-20",
-    "pkeyutl-rsa-encrypt-refuses-rsa-pkcs1-implicit-rejection-x",
-    "pkeyutl-rsa-encrypt-refuses-rsa-keygen-bits-2048",
-    "pkeyutl-rsa-encrypt-refuses-bogus-1",
-    "pkeyutl-rsa-encrypt-refuses-rsa-padding-mode",
-    "pkeyutl-rsa-encrypt-pss-key",
-    "pkeyutl-rsa-encrypt-ec-key",
-    "pkeyutl-encrypt",
-    "pkeyutl-encrypt-x25519",
-    "pkeyutl-rsa-encrypt-rawin",
-    "pkeyutl-rsa-encrypt-sigfile",
-    "pkeyutl-rsa-encrypt-in-missing",
-    "pkeyutl-rsa-encrypt-fails-after-out",
-    "pkeyutl-rsa-decrypt",
-    "pkeyutl-rsa-decrypt-der-key",
-    "pkeyutl-rsa-decrypt-oaep",
-    "pkeyutl-rsa-decrypt-oaep256",
-    "pkeyutl-rsa-decrypt-oaep256-digest",
-    "pkeyutl-rsa-decrypt-oaep256-no-label",
-    "pkeyutl-rsa-decrypt-oaep256-mgf1-default",
-    "pkeyutl-rsa-decrypt-oaep-wrong-md",
-    "pkeyutl-rsa-decrypt-oaep-shake",
-    "pkeyutl-rsa-decrypt-pkcs1-as-oaep",
-    "pkeyutl-rsa-decrypt-implicit-rejection",
-    "pkeyutl-rsa-decrypt-implicit-rejection-1",
-    "pkeyutl-rsa-decrypt-explicit-rejection",
-    "pkeyutl-rsa-decrypt-explicit-good",
-    "pkeyutl-rsa-decrypt-none",
-    "pkeyutl-rsa-decrypt-none-short",
-    "pkeyutl-rsa-decrypt-hexdump",
-    "pkeyutl-rsa-decrypt-asn1parse",
-    "pkeyutl-rsa-decrypt-rev",
-    "pkeyutl-rsa-decrypt-empty",
-    "pkeyutl-rsa-decrypt-short",
-    "pkeyutl-rsa-decrypt-long",
-    "pkeyutl-rsa-decrypt-out",
-    "pkeyutl-rsa-decrypt-fails-after-out",
-    "pkeyutl-rsa-decrypt-secret-ignored",
-    "pkeyutl-rsa-decrypt-pad-pss",
-    "pkeyutl-rsa-decrypt-pad-x931",
-    "pkeyutl-rsa-decrypt-pad-bogus",
-    "pkeyutl-rsa-decrypt-pubin",
-    "pkeyutl-rsa-decrypt-certin",
-    "pkeyutl-rsa-decrypt-pss-key",
-    "pkeyutl-decrypt-ml-kem",
-    "pkeyutl-rsa-decrypt-bad-pkeyopt",
-    "pkeyutl-rsa-decap",
-    "pkeyutl-rsa-decap-out",
-    "pkeyutl-rsa-decap-stdout",
-    "pkeyutl-rsa-decap-kemop",
-    "pkeyutl-rsa-decap-kemop-bogus",
-    "pkeyutl-rsa-decap-operation",
-    "pkeyutl-rsa-decap-operation-bogus",
-    "pkeyutl-rsa-decap-short",
-    "pkeyutl-rsa-decap-signature",
-    "pkeyutl-rsa-decap-rev",
-    "pkeyutl-rsa-decap-pubin",
-    "pkeyutl-rsa-decap-pss-key",
-    "pkeyutl-rsa-encap-devnull",
-    "pkeyutl-rsa-encap-no-secret",
-    "pkeyutl-rsa-encap-bad-pkeyopt",
-    "pkeyutl-rsa-encap-kemop-bogus",
-    "pkeyutl-rsa-encap-pss-key",
-    "pkeyutl-ml-kem-kemop-ignored",
-    "pkeyutl-ml-kem-operation-refused",
-    "pkeyutl-rsa-verifyrecover",
-    "pkeyutl-verifyrecover-digest",
-    "pkeyutl-verifyrecover-other-digest",
-    "pkeyutl-verifyrecover-md5",
-    "pkeyutl-verifyrecover-md5-sha1",
-    "pkeyutl-verifyrecover-sha3",
-    "pkeyutl-verifyrecover-none",
-    "pkeyutl-verifyrecover-asn1parse",
-    "pkeyutl-verifyrecover-asn1parse-hexdump",
-    "pkeyutl-verifyrecover-hexdump",
-    "pkeyutl-verifyrecover-raw",
-    "pkeyutl-verifyrecover-raw-asn1parse",
-    "pkeyutl-verifyrecover-x931",
-    "pkeyutl-verifyrecover-x931-short",
-    "pkeyutl-verifyrecover-x931-pkcs1",
-    "pkeyutl-verifyrecover-x931-no-digest",
-    "pkeyutl-verifyrecover-x931-sha224",
-    "pkeyutl-verifyrecover-pss",
-    "pkeyutl-verifyrecover-pss-signature",
-    "pkeyutl-verifyrecover-pss-signature-none",
-    "pkeyutl-verifyrecover-oaep-ignored",
-    "pkeyutl-verifyrecover-none-then-digest",
-    "pkeyutl-verifyrecover-digest-then-none",
-    "pkeyutl-verifyrecover-refuses-digest-shake128",
-    "pkeyutl-verifyrecover-refuses-digest-sha256-192",
-    "pkeyutl-verifyrecover-refuses-rsa-mgf1-md-sha256",
-    "pkeyutl-verifyrecover-refuses-rsa-oaep-md-sha256",
-    "pkeyutl-verifyrecover-refuses-rsa-pss-saltlen-20",
-    "pkeyutl-verifyrecover-refuses-nonce-type-1",
-    "pkeyutl-verifyrecover-refuses-rsa-pkcs1-implicit-rejection-0",
-    "pkeyutl-verifyrecover-bt2",
-    "pkeyutl-verifyrecover-bt2-sha256",
-    "pkeyutl-verifyrecover-pad7",
-    "pkeyutl-verifyrecover-pad7-sha256",
-    "pkeyutl-verifyrecover-pad8",
-    "pkeyutl-verifyrecover-pad8-sha256",
-    "pkeyutl-verifyrecover-sha1",
-    "pkeyutl-verifyrecover-sha1-sha256",
-    "pkeyutl-verifyrecover-nonull",
-    "pkeyutl-verifyrecover-nonull-sha256",
-    "pkeyutl-verifyrecover-trail",
-    "pkeyutl-verifyrecover-trail-sha256",
-    "pkeyutl-verifyrecover-nosep",
-    "pkeyutl-verifyrecover-nosep-sha256",
-    "pkeyutl-verifyrecover-empty",
-    "pkeyutl-verifyrecover-empty-sha256",
-    "pkeyutl-verifyrecover-lead1",
-    "pkeyutl-verifyrecover-lead1-sha256",
-    "pkeyutl-verifyrecover-sha1-block",
-    "pkeyutl-verifyrecover-private-key",
-    "pkeyutl-verifyrecover-certin",
-    "pkeyutl-verifyrecover-ec",
-    "pkeyutl-verifyrecover-ml-kem",
-    "pkeyutl-verifyrecover-rsa-pss-key",
-    "pkeyutl-verifyrecover-missing-key",
-    "pkeyutl-verifyrecover-rev",
-    "pkeyutl-verifyrecover-short",
-    "pkeyutl-verifyrecover-long",
-    "pkeyutl-verifyrecover-stdin",
-    "pkeyutl-verifyrecover-digest-option",
-    "pkeyutl-verifyrecover-sigfile",
-    "pkeyutl-verifyrecover-out",
-    "pkeyutl-verifyrecover-fails-after-out",
-    "pkeyutl-rev",
-    "pkeyutl-rev-verify-ed25519",
-    "pkeyutl-rev-ml-dsa",
-    "pkeyutl-rev-rawin",
-    "pkeyutl-rev-digest",
-    "pkeyutl-rev-digest-ed25519",
-    "pkeyutl-rev-rsa-sign",
-    "pkeyutl-rev-rsa-verify",
-    "pkeyutl-rev-rsa-sign-stdin",
-    "pkeyutl-rev-ecdsa-sign",
-    "pkeyutl-rev-ecdsa-verify",
-    "pkeyutl-rev-ml-kem-decap",
-    "pkeyutl-rev-derive",
-    "pkeyutl-asn1parse",
-    "pkeyutl-asn1parse-ecdsa",
-    "pkeyutl-asn1parse-ecdsa-hexdump",
-    "pkeyutl-asn1parse-ed25519",
-    "pkeyutl-asn1parse-derive",
-    "pkeyutl-asn1parse-ml-kem-decap",
-    "pkeyutl-certin",
-    "pkeyutl-certin-verify",
-    "pkeyutl-certin-passin",
-    "pkeyutl-certin-key-file",
-    "pkeyutl-certin-keyform-der",
-    "pkeyutl-certin-then-pubin",
-    "pkeyutl-pubin-then-certin",
-    "pkeyutl-certin-sign",
-    "pkeyutl-certin-derive",
-    "pkeyutl-certin-ml-dsa",
-    "pkeyutl-pkeyopt-passin",
-    "pkeyutl-pkeyopt-passin-context",
-    "pkeyutl-pkeyopt-passin-ed25519-context",
-    "pkeyutl-pkeyopt-passin-after-pkeyopt",
-    "pkeyutl-pkeyopt-passin-oaep",
-    "pkeyutl-pkeyopt-passin-kdf",
-    "pkeyutl-pkeyopt-passin-file",
-    "pkeyutl-pkeyopt-passin-stdin",
-    "pkeyutl-pkeyopt-passin-prompt",
-    "pkeyutl-pkeyopt-passin-prompt-eof",
-    "pkeyutl-pkeyopt-passin-prompt-no-newline",
-    "pkeyutl-pkeyopt-passin-empty",
-    "pkeyutl-pkeyopt-passin-env-missing",
-    "pkeyutl-pkeyopt-passin-env",
-    "pkeyutl-pkeyopt-passin-bad-source",
-    "pkeyutl-pkeyopt-passin-file-missing",
-    "pkeyutl-pkeyopt-passin-unknown-name",
-    "pkeyutl-pkeyopt-passin-empty-name",
-    "pkeyutl-kdf",
-    "pkeyutl-kdf-hkdf-salt-s",
-    "pkeyutl-kdf-hkdf-hexsalt-73",
-    "pkeyutl-kdf-hkdf-info-i",
-    "pkeyutl-kdf-hkdf-hexinfo-69",
-    "pkeyutl-kdf-hkdf-mode-extract-and-expand",
-    "pkeyutl-kdf-hkdf-mode-expand-only",
-    "pkeyutl-kdf-hkdf-mode-extract-only",
-    "pkeyutl-kdf-hkdf-mode-0",
-    "pkeyutl-kdf-hkdf-mode-bogus",
-    "pkeyutl-kdf-hkdf-md-sha3-256",
-    "pkeyutl-kdf-hkdf-md-md5",
-    "pkeyutl-kdf-hkdf-md-md5-sha1",
-    "pkeyutl-kdf-hkdf-md-sha256-192",
-    "pkeyutl-kdf-hkdf-md-keccak-256",
-    "pkeyutl-kdf-hkdf-md-blake2b512",
-    "pkeyutl-kdf-hkdf-md-shake128",
-    "pkeyutl-kdf-hkdf-md-bogus",
-    "pkeyutl-kdf-hkdf-digest-sha512",
-    "pkeyutl-kdf-hkdf-hexkey-6",
-    "pkeyutl-kdf-hkdf-hexkey-zz",
-    "pkeyutl-kdf-hkdf-key",
-    "pkeyutl-kdf-hkdf-hexkey",
-    "pkeyutl-kdf-hkdf-properties-x",
-    "pkeyutl-kdf-hkdf-secret-k",
-    "pkeyutl-kdf-hkdf-seed-x",
-    "pkeyutl-kdf-hkdf-bogus-1",
-    "pkeyutl-kdf-hkdf-md",
-    "pkeyutl-kdf-hkdf-info-replaced",
-    "pkeyutl-kdf-hkdf-extract-32",
-    "pkeyutl-kdf-hkdf-extract-64",
-    "pkeyutl-kdf-hkdf-8160",
-    "pkeyutl-kdf-hkdf-8161",
-    "pkeyutl-kdf-hkdf-no-md",
-    "pkeyutl-kdf-hkdf-no-key",
-    "pkeyutl-kdf-hkdf-long-name",
-    "pkeyutl-kdf-tls1-prf",
-    "pkeyutl-kdf-tls1-prf-md-md5-sha1",
-    "pkeyutl-kdf-tls1-prf-md-sha1",
-    "pkeyutl-kdf-tls1-prf-md-shake128",
-    "pkeyutl-kdf-tls1-prf-hexsecret-73",
-    "pkeyutl-kdf-tls1-prf-hexsecret-7",
-    "pkeyutl-kdf-tls1-prf-hexseed-78",
-    "pkeyutl-kdf-tls1-prf-seed-y",
-    "pkeyutl-kdf-tls1-prf-key-k",
-    "pkeyutl-kdf-tls1-prf-secret",
-    "pkeyutl-kdf-tls1-prf-no-seed",
-    "pkeyutl-kdf-tls1-prf-no-secret",
-    "pkeyutl-kdf-tls1-prf-long-name",
-    "pkeyutl-kdf-scrypt",
-    "pkeyutl-kdf-scrypt-hexpass-70",
-    "pkeyutl-kdf-scrypt-hexsalt-73",
-    "pkeyutl-kdf-scrypt-n-15",
-    "pkeyutl-kdf-scrypt-n-0",
-    "pkeyutl-kdf-scrypt-n-x",
-    "pkeyutl-kdf-scrypt-n-minus-16",
-    "pkeyutl-kdf-scrypt-n-0x20",
-    "pkeyutl-kdf-scrypt-n-32",
-    "pkeyutl-kdf-scrypt-r-2",
-    "pkeyutl-kdf-scrypt-r-0",
-    "pkeyutl-kdf-scrypt-r-minus-1",
-    "pkeyutl-kdf-scrypt-p-2",
-    "pkeyutl-kdf-scrypt-p-0",
-    "pkeyutl-kdf-scrypt-maxmem-bytes-1000",
-    "pkeyutl-kdf-scrypt-maxmem-bytes-x",
-    "pkeyutl-kdf-scrypt-n-65536",
-    "pkeyutl-kdf-scrypt-md-sha256",
-    "pkeyutl-kdf-scrypt-bogus-1",
-    "pkeyutl-kdf-scrypt-name",
-    "pkeyutl-kdf-scrypt-no-salt",
-    "pkeyutl-kdf-scrypt-no-pass",
-    "pkeyutl-kdf-name-scrypt",
-    "pkeyutl-kdf-name-hkdf",
-    "pkeyutl-kdf-name-x942kdf-asn1",
-    "pkeyutl-kdf-name-kbkdf",
-    "pkeyutl-kdf-name-tls13-kdf",
-    "pkeyutl-kdf-name-undef",
-    "pkeyutl-kdf-name-ec",
-    "pkeyutl-kdf-name-dh",
-    "pkeyutl-kdf-name-x25519-lowercase",
-    "pkeyutl-kdf-name-sha256",
-    "pkeyutl-kdf-name-rsaencryption",
-    "pkeyutl-kdf-name-x963kdf",
-    "pkeyutl-kdf-name-sskdf",
-    "pkeyutl-kdf-name-pbkdf2",
-    "pkeyutl-kdf-name-null",
-    "pkeyutl-kdf-name-ffdhe2048",
-    "pkeyutl-kdf-name-hmac",
-    "pkeyutl-kdf-name-ed25519",
-    "pkeyutl-kdf-name-ml-kem-512",
-    "pkeyutl-kdf-name-x25519",
-    "pkeyutl-kdf-name-x448",
-    "pkeyutl-kdf-name-dhkeyagreement",
-    "pkeyutl-kdf-name-x942-dh",
-    "pkeyutl-kdf-name-dhpublicnumber",
-    "pkeyutl-kdf-name-x25519-pkeyopt",
-    "pkeyutl-kdf-name-dh-pkeyopt",
-    "pkeyutl-kdf-name-dh-bogus",
-    "pkeyutl-kdf-no-kdflen",
-    "pkeyutl-kdf-kdflen-0",
-    "pkeyutl-kdf-kdflen-negative",
-    "pkeyutl-kdf-kdflen-x",
-    "pkeyutl-kdflen-without-kdf",
-    "pkeyutl-kdf-derive",
-    "pkeyutl-kdf-after-sign",
-    "pkeyutl-kdf-asn1parse",
-    "pkeyutl-kdf-out",
-    "pkeyutl-kdf-out-folder",
-    "pkeyutl-kdf-rev-in",
-    "pkeyutl-kdf-inkey-ignored",
-    "pkeyutl-kdf-rawin",
-    "pkeyutl-kdf-sigfile",
-    "pkeyutl-kdf-encrypt",
-    "pkeyutl-kdf-decap",
-    "pkeyutl-kdf-verifyrecover",
-    "pkeyutl-kdf-peerkey",
-    "pkeyutl-kdf-peerkey-missing",
-    "pkeyutl-kdf-scrypt-peerkey",
-    "pkeyutl-kdf-x25519-peerkey",
-    "pkeyutl-kdf-dh-peerkey",
-    "pkeyutl-kdf-dhx-peerkey",
-    "pkeyutl-kdf-pubin",
-    "pkeyutl-kdf-pubin-missing",
-    "pkeyutl-kdf-pubin-no-inkey",
-    "pkeyutl-kdf-certin",
-    "pkeyutl-kdf-certin-missing",
-    "pkeyutl-kdf-encap",
-    "pkeyutl-kdf-encap-no-inkey",
-    "pkeyutl-kdf-unknown-before-pubin",
-    "pkeyutl-dh-derive-kdf",
-    "pkeyutl-dh-derive-x942",
-    "pkeyutl-dh-derive-x942-kdf-digest-sha1",
-    "pkeyutl-dh-derive-x942-kdf-digest-sha3-256",
-    "pkeyutl-dh-derive-x942-kdf-digest-md5",
-    "pkeyutl-dh-derive-x942-kdf-digest-md5-sha1",
-    "pkeyutl-dh-derive-x942-kdf-digest-sha256-192",
-    "pkeyutl-dh-derive-x942-kdf-digest-keccak-256",
-    "pkeyutl-dh-derive-x942-kdf-digest-blake2s256",
-    "pkeyutl-dh-derive-x942-kdf-digest-shake128",
-    "pkeyutl-dh-derive-x942-kdf-digest-bogus",
-    "pkeyutl-dh-derive-x942-kdf-outlen-0",
-    "pkeyutl-dh-derive-x942-kdf-outlen-32",
-    "pkeyutl-dh-derive-x942-kdf-outlen-100",
-    "pkeyutl-dh-derive-x942-kdf-outlen-0x10",
-    "pkeyutl-dh-derive-x942-kdf-outlen-010",
-    "pkeyutl-dh-derive-x942-kdf-outlen-16x",
-    "pkeyutl-dh-derive-x942-kdf-outlen-minus-1",
-    "pkeyutl-dh-derive-x942-kdf-outlen-x",
-    "pkeyutl-dh-derive-x942-kdf-outlen-16",
-    "pkeyutl-dh-derive-x942-kdf-outlen-plus16",
-    "pkeyutl-dh-derive-x942-kdf-outlen-1073741825",
-    "pkeyutl-dh-derive-x942-kdf-ukm-00",
-    "pkeyutl-dh-derive-x942-kdf-ukm-zz",
-    "pkeyutl-dh-derive-x942-kdf-ukm",
-    "pkeyutl-dh-derive-x942-hexkdf-ukm-0011",
-    "pkeyutl-dh-derive-x942-hexkdf-ukm-zz",
-    "pkeyutl-dh-derive-x942-hexkdf-ukm-0",
-    "pkeyutl-dh-derive-x942-ukm-00",
-    "pkeyutl-dh-derive-x942-cekalg-aes-192-wrap",
-    "pkeyutl-dh-derive-x942-cekalg-aes-256-wrap",
-    "pkeyutl-dh-derive-x942-cekalg-des3-wrap",
-    "pkeyutl-dh-derive-x942-cekalg-id-aes128-wrap",
-    "pkeyutl-dh-derive-x942-cekalg-aes-256-wrap-lower",
-    "pkeyutl-dh-derive-x942-cekalg-216840110134125",
-    "pkeyutl-dh-derive-x942-cekalg-id-smime-alg-cms3deswrap",
-    "pkeyutl-dh-derive-x942-cekalg-bogus",
-    "pkeyutl-dh-derive-x942-cekalg",
-    "pkeyutl-dh-derive-x942-cekalg-aes-128-wrap-pad",
-    "pkeyutl-dh-derive-x942-cek-alg-id-aes128-wrap",
-    "pkeyutl-dh-derive-x942-pad-1",
-    "pkeyutl-dh-derive-x942-dh-pad-1",
-    "pkeyutl-dh-derive-x942-kdf-digest-props-x",
-    "pkeyutl-dh-derive-x942-properties-x",
-    "pkeyutl-dh-derive-x942-bogus-1",
-    "pkeyutl-dh-derive-x942-kdf-type",
-    "pkeyutl-dh-derive-kdf-type-x942kdf-concat",
-    "pkeyutl-dh-derive-kdf-type-x942kdf-asn1",
-    "pkeyutl-dh-derive-kdf-type-x942kdf",
-    "pkeyutl-dh-derive-kdf-type-bogus",
-    "pkeyutl-dh-derive-kdf-type-1",
-    "pkeyutl-dh-derive-x942-no-digest",
-    "pkeyutl-dh-derive-x942-no-cekalg",
-    "pkeyutl-dh-derive-x942-no-outlen",
-    "pkeyutl-dh-derive-x942-type-last",
-    "pkeyutl-dh-derive-x942-unset",
-    "pkeyutl-dh-derive-x942-dhx",
-    "pkeyutl-dh-derive-x942-dhx-5114",
-    "pkeyutl-dh-derive-x942-short",
-    "pkeyutl-dh-derive-x942-explicit",
-    "pkeyutl-dh-derive-x942-asn1parse",
-    "pkeyutl-dh-derive-x942-out",
-    "pkeyutl-x25519-derive-kdf-type",
-    "pkeyutl-ec-derive-kdf-type",
-    "genpkey-paramfile",
-    "genpkey-genparam-ec-p-384",
-    "genpkey-genparam-ec-p-521",
-    "genpkey-genparam-ec-prime256v1",
-    "genpkey-genparam-ec-secp384r1",
-    "genpkey-genparam-ec-curve-option",
-    "genpkey-genparam-ec-der",
-    "genpkey-genparam-ec-der-text",
-    "genpkey-genparam-ec-no-group",
-    "genpkey-genparam-ec-unknown-group",
-    "genpkey-genparam-ec-named",
-    "genpkey-genparam-ec-point-format",
-    "genpkey-genparam-ec-out",
-    "genpkey-genparam-ec-outpubkey",
-    "genpkey-genparam-ec-cipher",
-    "genpkey-genparam-ec-unknown-cipher",
-    "genpkey-genparam-ec-verbose",
-    "genpkey-genparam-cipher-after-pkeyopt",
-    "genpkey-genparam-encopt-pass",
-    "genpkey-genparam-rsa",
-    "genpkey-genparam-rsa-pss",
-    "genpkey-genparam-ml-kem",
-    "genpkey-genparam-ml-kem-pkeyopt",
-    "genpkey-genparam-ed25519",
-    "genpkey-genparam-unknown",
-    "genpkey-genparam-no-algorithm",
-    "genpkey-dh-genparam",
-    "genpkey-genparam-dh-ffdhe2048",
-    "genpkey-genparam-dh-ffdhe3072",
-    "genpkey-genparam-dh-modp-2048",
-    "genpkey-genparam-dh-dh-1024-160",
-    "genpkey-genparam-dh-dh-2048-256",
-    "genpkey-genparam-dh-rfc5114",
-    "genpkey-genparam-dh-dh-param",
-    "genpkey-genparam-dh-type-group",
-    "genpkey-genparam-dh-type-group-512",
-    "genpkey-genparam-dh-paramgen-type-3",
-    "genpkey-genparam-dh-group-wins",
-    "genpkey-genparam-dh-group-der",
-    "genpkey-genparam-dh-verbose",
-    "genpkey-genparam-dh-pbits-negative",
-    "genpkey-genparam-dh-pbits-x",
-    "genpkey-genparam-dh-pbits-511",
-    "genpkey-genparam-dh-bogus",
-    "genpkey-genparam-dhx-ffdhe2048",
-    "genpkey-genparam-dhx-ffdhe3072",
-    "genpkey-genparam-dhx-modp-2048",
-    "genpkey-genparam-dhx-dh-1024-160",
-    "genpkey-genparam-dhx-dh-2048-256",
-    "genpkey-genparam-dhx-rfc5114",
-    "genpkey-genparam-dhx-dh-param",
-    "genpkey-genparam-dhx-type-group",
-    "genpkey-genparam-dhx-type-group-512",
-    "genpkey-genparam-dhx-paramgen-type-3",
-    "genpkey-genparam-dhx-group-wins",
-    "genpkey-genparam-dhx-group-der",
-    "genpkey-genparam-dhx-verbose",
-    "genpkey-genparam-dhx-pbits-negative",
-    "genpkey-genparam-dhx-pbits-x",
-    "genpkey-genparam-dhx-pbits-511",
-    "genpkey-genparam-dhx-bogus",
-    "genpkey-genparam-dh-pbits-10001",
-    "genpkey-genparam-dh-pbits-0",
-    "genpkey-genparam-dh-generator-1",
-    "genpkey-genparam-dh-generator-0",
-    "genpkey-genparam-dh-generator-minus-1",
-    "genpkey-genparam-dh-refuses-safeprime-generator-x",
-    "genpkey-genparam-dh-refuses-type-fips186-4",
-    "genpkey-genparam-dh-refuses-type-fips186-2",
-    "genpkey-genparam-dh-refuses-type",
-    "genpkey-genparam-dh-refuses-type-bogus",
-    "genpkey-genparam-dh-refuses-dh-paramgen-type-1",
-    "genpkey-genparam-dh-refuses-dh-paramgen-type-2",
-    "genpkey-genparam-dh-refuses-qbits-160",
-    "genpkey-genparam-dh-refuses-dh-paramgen-subprime-len-160",
-    "genpkey-genparam-dh-refuses-generator-2",
-    "genpkey-genparam-dh-refuses-digest-sha256",
-    "genpkey-genparam-dh-refuses-gindex-1",
-    "genpkey-genparam-dh-refuses-seed-00",
-    "genpkey-genparam-dh-refuses-hexseed-00",
-    "genpkey-genparam-dh-refuses-pcounter-1",
-    "genpkey-genparam-dh-refuses-properties-x",
-    "genpkey-genparam-dh-pbits-512-devnull",
-    "genpkey-genparam-dh-dh-paramgen-prime-len-512-devnull",
-    "genpkey-genparam-dh-safeprime-generator-5-devnull",
-    "genpkey-genparam-dh-safeprime-generator-7-devnull",
-    "genpkey-genparam-dh-dh-paramgen-generator-3-devnull",
-    "genpkey-genparam-dh-type-generator-devnull",
-    "genpkey-genparam-dh-type-default-devnull",
-    "genpkey-genparam-dh-dh-paramgen-type-0-devnull",
-    "genpkey-genparam-dh-pbits-0x200-devnull",
-    "genpkey-genparam-dhx-fips186-4-seed",
-    "genpkey-genparam-dhx-fips186-4-gindex-3",
-    "genpkey-genparam-dhx-fips186-4-gindex-0",
-    "genpkey-genparam-dhx-fips186-4-gindex-255",
-    "genpkey-genparam-dhx-fips186-4-gindex-256",
-    "genpkey-genparam-dhx-fips186-4-gindex-258",
-    "genpkey-genparam-dhx-fips186-4-gindex-minus-1",
-    "genpkey-genparam-dhx-fips186-4-gindex-minus-2",
-    "genpkey-genparam-dhx-paramgen-type-2",
-    "genpkey-genparam-dhx-fips186-4-bad-seed",
-    "genpkey-genparam-dhx-fips186-4-short-seed",
-    "genpkey-genparam-dhx-fips186-2-seed",
-    "genpkey-genparam-dhx-fips186-2-seed-160",
-    "genpkey-genparam-dhx-fips186-2-long-seed",
-    "genpkey-genparam-dhx-fips186-2-short-seed",
-    "genpkey-genparam-dhx-fips186-2-gindex",
-    "genpkey-genparam-dhx-fips186-2-pcounter",
-    "genpkey-genparam-dhx-paramgen-type-1",
-    "genpkey-genparam-dhx-text-seed",
-    "genpkey-genparam-dhx-refuses-qbits-minus-1",
-    "genpkey-genparam-dhx-refuses-qbits-x",
-    "genpkey-genparam-dhx-refuses-type-generator",
-    "genpkey-genparam-dhx-refuses-type",
-    "genpkey-genparam-dhx-refuses-type-bogus",
-    "genpkey-genparam-dhx-refuses-dh-paramgen-type-0",
-    "genpkey-genparam-dhx-refuses-safeprime-generator-2",
-    "genpkey-genparam-dhx-refuses-generator-2",
-    "genpkey-genparam-dhx-refuses-dh-paramgen-generator-5",
-    "genpkey-genparam-dhx-refuses-digest-props-x",
-    "genpkey-genparam-dhx-refuses-gindex-2147483648",
-    "genpkey-genparam-dhx-refuses-gindex-x",
-    "genpkey-genparam-dhx-refuses-hexseed-zz",
-    "genpkey-genparam-dhx-refuses-pcounter-x",
-    "genpkey-genparam-dhx-fails-qbits-1",
-    "genpkey-genparam-dhx-fails-qbits-159",
-    "genpkey-genparam-dhx-fails-qbits-192",
-    "genpkey-genparam-dhx-fails-qbits-512",
-    "genpkey-genparam-dhx-fails-digest-bogus",
-    "genpkey-genparam-dhx-fails-digest-shake128",
-    "genpkey-genparam-dhx-fails-digest-md5",
-    "genpkey-genparam-dhx-fails-type-fips186-4",
-    "genpkey-genparam-dhx-fips186-4-3072",
-    "genpkey-genparam-dhx-fips186-4-sha1-256",
-    "genpkey-genparam-dhx-qbits-160-devnull",
-    "genpkey-genparam-dhx-qbits-0-devnull",
-    "genpkey-genparam-dhx-properties-x-devnull",
-    "genpkey-genparam-dhx-digest-sha512-devnull",
-    "genpkey-genparam-dhx-pcounter-minus-1-devnull",
-    "genpkey-genparam-dhx-gindex-5-devnull",
-    "genpkey-genparam-dhx-fips186-4-devnull",
-    "genpkey-paramfile-dh-devnull",
-    "genpkey-paramfile-dhx-devnull",
-    "genpkey-paramfile-ec-devnull",
-    "genpkey-paramfile-dh-explicit-devnull",
-    "genpkey-paramfile-dhx-explicit-devnull",
-    "genpkey-paramfile-dhx-seed-devnull",
-    "genpkey-dh-paramfile",
-    "genpkey-paramfile-text-devnull",
-    "genpkey-paramfile-priv-len-devnull",
-    "genpkey-paramfile-group-ignored-devnull",
-    "genpkey-paramfile-cipher-devnull",
-    "genpkey-paramfile-bogus",
-    "genpkey-paramfile-pbits-x",
-    "genpkey-paramfile-missing",
-    "genpkey-paramfile-garbage",
-    "genpkey-paramfile-key",
-    "genpkey-paramfile-ec-der",
-    "genpkey-paramfile-and-algorithm",
-    "genpkey-algorithm-and-paramfile",
-    "genpkey-paramfile-garbage-and-algorithm",
-    "genpkey-paramfile-twice",
-    "genpkey-paramfile-then-genparam",
-    "genpkey-genparam-then-paramfile",
-    "genpkey-missing-paramfile-then-genparam",
-    "genpkey-paramfile-unknown-options",
-    "genpkey-dh-pbits",
-    "genpkey-dhx-qbits",
-    "genpkey-dh-settings-devnull",
-    "genpkey-dhx-settings-devnull",
-    "genpkey-dh-keygen-dh-paramgen-prime-len-512",
-    "genpkey-dh-keygen-dh-paramgen-generator-5",
-    "genpkey-dh-keygen-dh-paramgen-subprime-len-160",
-    "genpkey-dh-keygen-dh-paramgen-type-0",
-    "genpkey-dh-keygen-dh-paramgen-type-1",
-    "genpkey-dh-keygen-dh-paramgen-type-3",
-    "genpkey-dh-keygen-qbits-160",
-    "genpkey-dh-keygen-safeprime-generator-5",
-    "genpkey-dh-keygen-type-generator",
-    "genpkey-dh-keygen-type-fips186-4",
-    "genpkey-dh-keygen-digest-sha256",
-    "genpkey-dh-keygen-gindex-1",
-    "genpkey-dh-keygen-hexseed-00",
-    "genpkey-dh-keygen-pcounter-1",
-    "genpkey-dh-keygen-properties-x",
-    "genpkey-dhx-keygen-dh-paramgen-prime-len-512",
-    "genpkey-dhx-keygen-dh-paramgen-generator-5",
-    "genpkey-dhx-keygen-dh-paramgen-subprime-len-160",
-    "genpkey-dhx-keygen-dh-paramgen-type-0",
-    "genpkey-dhx-keygen-dh-paramgen-type-1",
-    "genpkey-dhx-keygen-dh-paramgen-type-3",
-    "genpkey-dhx-keygen-qbits-160",
-    "genpkey-dhx-keygen-safeprime-generator-5",
-    "genpkey-dhx-keygen-type-generator",
-    "genpkey-dhx-keygen-type-fips186-4",
-    "genpkey-dhx-keygen-digest-sha256",
-    "genpkey-dhx-keygen-gindex-1",
-    "genpkey-dhx-keygen-hexseed-00",
-    "genpkey-dhx-keygen-pcounter-1",
-    "genpkey-dhx-keygen-properties-x",
-    "genpkey-dh-pbits-no-group",
-    "genpkey-dhx-pbits-no-group",
-    "genpkey-dh-qbits-refused",
-    "genpkey-genparam-dhx-fips186-4-sha256-seed"
+    "verify-partial-chain-target-in-store",
+    "verify-partial-chain-untrusted-below-store",
+    "verify-policy-by-name",
+    "verify-policy-by-long-name",
+    "verify-policy-by-name-print",
+    "verify-policy-by-attribute-name",
+    "verify-policy-name-case-matters",
+    "cms-verify-x509-strict",
+    "cms-verify-x509-strict-no-akid",
+    "cms-verify-x509-strict-no-akid-without",
+    "req-vfyopt",
+    "req-vfyopt-load",
+    "req-vfyopt-new-verify",
+    "req-vfyopt-new",
+    "s-client-option-x509-strict",
+    "verify-vfyopt",
+    "verify-vfyopt-each-target",
+    "verify-x509-strict",
+    "verify-x509-strict-ku-cert-sign",
+    "verify-x509-strict-ku-cert-sign-without",
+    "verify-x509-strict-ee-pathlen",
+    "verify-x509-strict-ee-cert-sign",
+    "verify-x509-strict-ee-cert-sign-without",
+    "verify-x509-strict-no-subject",
+    "verify-x509-strict-no-subject-without",
+    "verify-x509-strict-no-akid",
+    "verify-x509-strict-no-akid-without",
+    "verify-x509-strict-ca-no-skid",
+    "verify-x509-strict-ca-no-skid-without",
+    "verify-x509-strict-empty-san",
+    "verify-x509-strict-ca-no-ku",
+    "verify-x509-strict-ca-no-ku-without",
+    "verify-x509-strict-akid-serial",
+    "verify-x509-strict-many",
+    "verify-x509-strict-ca-pathlen",
+    "verify-x509-strict-ca-pathlen-without",
+    "verify-x509-strict-no-issuer",
+    "verify-x509-strict-no-issuer-without",
+    "verify-x509-strict-signature-fields",
+    "verify-x509-strict-signature-fields-without",
+    "verify-x509-strict-many-expired",
+    "verify-x509-strict-goes-on-past-85",
+    "verify-x509-strict-stops-at-103",
+    "verify-x509-strict-show-chain",
+    "x509-vfyopt",
+    "x509-vfyopt-ca",
+    "x509-vfyopt-certificate-input",
+    "ocsp-x509-strict",
+    "x509-x509toreq-text",
+    "x509-x509toreq-text-dates",
+    "x509-x509toreq-prints",
+    "x509-x509toreq-subj",
+    "x509-x509toreq-set-issuer",
+    "x509-x509toreq-force-pubkey",
+    "x509-x509toreq-set-serial",
+    "x509-x509toreq-dates-reversed",
+    "x509-x509toreq-rsa-key-text",
+    "x509-x509toreq-out-order",
+    "verify-crl-download",
+    "verify-crl-download-no-point",
+    "verify-crl-download-crlfile-in-scope",
+    "x509-certopt-ext-parse",
+    "x509-certopt-ext-parse-values",
+    "x509-certopt-ext-parse-errors",
+    "req-reqopt-ext-parse",
+    "verify-x509-strict-top-needs-no-akid",
+    "verify-x509-strict-crl-sign-no-subject",
+    "verify-x509-strict-crl-sign-no-subject-without",
+    "asn1parse-genstr-utctime-bad",
+    "asn1parse-genstr-oid-leading-zero",
+    "asn1parse-genstr-oid-final-dot",
+    "asn1parse-genstr-utctime-offset",
+    "asn1parse-genstr-utctime-offset-no-seconds",
+    "asn1parse-genstr-utctime-z-no-seconds",
+    "asn1parse-genstr-utctime-offset-13",
+    "asn1parse-genstr-utctime-feb-29",
+    "asn1parse-genstr-utctime-leap-2048",
+    "asn1parse-genstr-utctime-1950-feb-29",
+    "asn1parse-genstr-utctime-second-60",
+    "asn1parse-genstr-utctime-space",
+    "asn1parse-genstr-gentime-fraction",
+    "asn1parse-genstr-gentime-empty-fraction",
+    "asn1parse-genstr-gentime-z-no-seconds",
+    "asn1parse-genstr-gentime-offset-no-seconds",
+    "asn1parse-genstr-gentime-1900-feb-29",
+    "asn1parse-genstr-gentime-2000-feb-29",
+    "asn1parse-genstr-gentime-bad",
+    "asn1parse-genstr-oid-spaces",
+    "asn1parse-genstr-oid-empty-arc",
+    "asn1parse-genstr-oid-two-final-dots",
+    "asn1parse-genstr-oid-final-space",
+    "asn1parse-genstr-oid-first-arc-zero-pad",
+    "asn1parse-genstr-oid-one-arc-dot",
+    "asn1parse-genstr-oid-second-arc-040",
+    "asn1parse-genstr-oid-tab",
+    "ec-der-inform-pem-file",
+    "ec-folder",
+    "ec-bad-inform",
+    "ec-trad-badpad",
+    "ec-trad-short",
+    "ec-trad-badiv",
+    "ec-trad-bogus",
+    "ec-trad-noproc",
+    "ec-trad-plain",
+    "ec-trad-wrong-pass",
+    "ec-trad-wrong-pass-ctr",
+    "ec-p8-md5des",
+    "s-server-servername-fatal",
+    "s-client-option-maxfraglen",
+    "s-client-option-max-send-frag",
+    "s-client-option-split-send-frag",
+    "s-client-option-max-pipelines",
+    "s-client-option-read-buf",
+    "s-client-option-fallback-scsv",
+    "s-client-option-grease",
+    "s-client-option-keymatexport",
+    "s-client-option-keymatexportlen",
+    "s-client-option-record-padding",
+    "s-server-option-dcert",
+    "s-server-option-dcertform",
+    "s-server-option-dcert-chain",
+    "s-server-option-dkey",
+    "s-server-option-dkeyform",
+    "s-server-option-dpass",
+    "s-server-option-keymatexport",
+    "s-server-option-keymatexportlen",
+    "s-server-option-max-pipelines",
+    "s-server-option-read-buf",
+    "s-server-option-split-send-frag",
+    "s-server-option-max-send-frag",
+    "s-server-option-record-padding"
   ]
 }

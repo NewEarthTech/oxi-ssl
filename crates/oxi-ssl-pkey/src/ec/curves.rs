@@ -3,7 +3,7 @@
 //! a generator `G` of prime order `n` and cofactor 1.
 
 use super::residue::{Modulus, Residue, adc, limbs_from_hex, shl_mod};
-use super::{Curve, base_table};
+use super::{Curve, base_table, p256, safegcd};
 
 /// A curve's parameters, with `N` limbs per field element and per scalar.
 pub(crate) trait Params<const N: usize>: Copy + 'static {
@@ -49,16 +49,67 @@ macro_rules! modulus {
     };
 }
 
-modulus!(
-    P256Field,
-    4,
-    "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
-);
-modulus!(
-    P256Order,
-    4,
-    "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
-);
+/// P-256's field, whose residues stay below 2^256 rather than below p
+/// (`p256`).
+#[derive(Clone, Copy)]
+pub(crate) struct P256Field;
+
+impl Modulus<4> for P256Field {
+    const M: [u64; 4] =
+        limbs_from_hex("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff");
+
+    #[inline(always)]
+    fn reduce_low(t: [u64; 4]) -> [u64; 4] {
+        p256::reduce_low(t)
+    }
+
+    #[inline(always)]
+    fn add(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+        p256::add(a, b)
+    }
+
+    #[inline(always)]
+    fn sub(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+        p256::sub(a, b)
+    }
+
+    #[inline(always)]
+    fn shl(a: &[u64; 4], bits: u32) -> [u64; 4] {
+        p256::shl(a, bits)
+    }
+
+    #[inline(always)]
+    fn mul(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+        p256::mul(a, b)
+    }
+
+    #[inline(always)]
+    fn square(a: &[u64; 4]) -> [u64; 4] {
+        p256::square(a)
+    }
+
+    fn invert(a: &[u64; 4]) -> [u64; 4] {
+        p256::invert(a)
+    }
+
+    #[inline(always)]
+    fn canonicalize(x: &[u64; 4]) -> [u64; 4] {
+        p256::canonicalize(x)
+    }
+}
+
+/// P-256's group order, inverted by divsteps (`safegcd`).
+#[derive(Clone, Copy)]
+pub(crate) struct P256Order;
+
+impl Modulus<4> for P256Order {
+    const M: [u64; 4] =
+        limbs_from_hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+
+    fn invert(a: &[u64; 4]) -> [u64; 4] {
+        safegcd::invert::<Self>(a)
+    }
+}
 modulus!(
     P384Field,
     6,

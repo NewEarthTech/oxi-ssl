@@ -5,11 +5,13 @@ mod cbc_timing;
 mod cost;
 mod early_data;
 mod ffdhe13;
+mod grease;
 mod hello_retry;
 mod message_callback;
 mod post_handshake;
 mod psk13;
 mod record_limit;
+mod record_settings;
 mod records;
 mod refusals;
 mod resumption;
@@ -584,12 +586,22 @@ fn the_exporter_agrees_on_both_sides() {
     let mut a = [0u8; 32];
     let mut b = [0u8; 32];
     client
-        .export_keying_material(b"label", b"context", &mut a)
+        .export_keying_material(b"label", Some(b"context"), &mut a)
         .expect("exports");
     server
-        .export_keying_material(b"label", b"context", &mut b)
+        .export_keying_material(b"label", Some(b"context"), &mut b)
         .expect("exports");
     assert_eq!(a, b);
+    // In TLS 1.3 no context and an empty one are the same (§7.5).
+    let (mut none, mut empty) = ([0u8; 32], [0u8; 32]);
+    client
+        .export_keying_material(b"label", None, &mut none)
+        .expect("exports");
+    server
+        .export_keying_material(b"label", Some(b""), &mut empty)
+        .expect("exports");
+    assert_eq!(none, empty);
+    assert_ne!(none, a);
 }
 
 #[test]

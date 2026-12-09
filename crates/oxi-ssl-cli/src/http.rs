@@ -54,7 +54,9 @@ impl Url {
     /// A URL as both oracles read `-url`: an optional `http://` or
     /// `https://` (lowercase), user information and a fragment dropped, a
     /// query kept in the path, an IPv6 host in brackets, and a port of at
-    /// most 65,535 digits' worth of value; `None` for anything else.
+    /// most 65,535 digits' worth of value; `None` for anything else. A CR,
+    /// LF or NUL stays in it: the request writers refuse it, as both
+    /// oracles do.
     pub fn parse(text: &[u8]) -> Option<Self> {
         let text = std::str::from_utf8(text).ok()?;
         let (tls, rest) = match text.split_once("://") {
@@ -164,42 +166,40 @@ pub struct Post<'a> {
 
 impl Post<'_> {
     /// The request's head and body as both oracles write them.
-    pub fn message(&self, body: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(b"POST ");
-        if self.proxy.is_some() {
-            out.extend_from_slice(
-                format!("http://{}:{}", bracketed(self.host), self.port).as_bytes(),
-            );
-        }
-        out.extend_from_slice(self.path.as_bytes());
-        out.extend_from_slice(b" HTTP/1.0\r\n");
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::Malformed`] when the path, the `Host` header, or a
+    /// header's name or value holds a CR, LF or NUL.
+    pub fn message(&self, body: &[u8]) -> Result<Vec<u8>, ClientError> {
+        let proxied = self.proxy.is_some();
+        let mut head = Head::request("POST", self.host, self.port, self.path, proxied)?;
         for (name, value) in self.headers {
-            out.extend_from_slice(name);
-            out.extend_from_slice(b": ");
-            out.extend_from_slice(value);
-            out.extend_from_slice(b"\r\n");
+            head.header(name, value)?;
         }
         if !self
             .headers
             .iter()
             .any(|(name, _)| name.eq_ignore_ascii_case(b"host"))
         {
-            out.extend_from_slice(format!("Host: {}\r\n", self.host_header).as_bytes());
+            head.header(b"Host", self.host_header.as_bytes())?;
         }
-        out.extend_from_slice(b"Content-Type: application/ocsp-request\r\n");
-        out.extend_from_slice(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes());
+        head.header(b"Content-Type", b"application/ocsp-request")?;
+        head.header(b"Content-Length", body.len().to_string().as_bytes())?;
+        let mut out = head.end();
         out.extend_from_slice(body);
-        out
+        Ok(out)
     }
 
     /// Posts `body` and returns the DER of the OCSP response.
     ///
     /// # Errors
     ///
-    /// [`ClientError`] when no connection opens, the exchange fails or runs
-    /// past `timeout`, or the response breaks [`read_response`]'s rules.
+    /// [`ClientError`] when the request cannot be written ([`Post::message`]),
+    /// no connection opens, the exchange fails or runs past `timeout`, or
+    /// the response breaks [`read_response`]'s rules.
     pub fn send(&self, body: &[u8]) -> Result<Vec<u8>, ClientError> {
+        let message = self.message(body)?;
         let deadline = self.timeout.map(|timeout| Instant::now() + timeout);
         let (host, port) = match &self.proxy {
             Some((host, port)) => (host.as_str(), *port),
@@ -210,8 +210,60 @@ impl Post<'_> {
             stream: &mut stream,
             deadline,
         };
-        timed.write_all(&self.message(body))?;
+        timed.write_all(&message)?;
         read_response(&mut timed)
+    }
+}
+
+/// A request's head, written one field at a time. No field may hold a CR,
+/// LF or NUL: one would end its line early, and what follows it would read
+/// as headers, or as a request of its own. Both oracles refuse such a
+/// request before sending any of it.
+struct Head(Vec<u8>);
+
+impl Head {
+    /// `METHOD TARGET HTTP/1.0`, the target `path`, or through a proxy the
+    /// whole URL, `http://host:port` and `path`, as both oracles write it.
+    fn request(
+        method: &str,
+        host: &str,
+        port: u16,
+        path: &str,
+        proxied: bool,
+    ) -> Result<Self, ClientError> {
+        let mut head = Self(Vec::new());
+        head.put(method.as_bytes())?;
+        head.0.push(b' ');
+        if proxied {
+            head.put(format!("http://{}:{port}", bracketed(host)).as_bytes())?;
+        }
+        head.put(path.as_bytes())?;
+        head.0.extend_from_slice(b" HTTP/1.0\r\n");
+        Ok(head)
+    }
+
+    /// Appends `field`, or refuses it when it holds a CR, LF or NUL.
+    fn put(&mut self, field: &[u8]) -> Result<(), ClientError> {
+        if field.iter().any(|byte| matches!(byte, b'\r' | b'\n' | 0)) {
+            return Err(ClientError::Malformed("request"));
+        }
+        self.0.extend_from_slice(field);
+        Ok(())
+    }
+
+    /// `name: value`.
+    fn header(&mut self, name: &[u8], value: &[u8]) -> Result<(), ClientError> {
+        self.put(name)?;
+        self.0.extend_from_slice(b": ");
+        self.put(value)?;
+        self.0.extend_from_slice(b"\r\n");
+        Ok(())
+    }
+
+    /// The head, ended by its blank line.
+    fn end(mut self) -> Vec<u8> {
+        self.0.extend_from_slice(b"\r\n");
+        self.0
     }
 }
 
@@ -535,6 +587,162 @@ pub fn read_response(stream: &mut impl Read) -> Result<Vec<u8>, ClientError> {
     Ok(der)
 }
 
+/// The most DER `verify -crl_download` takes in a CRL, as
+/// X509_CRL_load_http(3) gives it for both oracles: 32 MiB.
+pub const MAX_CRL: usize = 32 << 20;
+/// How many redirections a CRL download follows, as both oracles: the
+/// fiftieth fails it.
+pub const MAX_REDIRECTS: usize = 49;
+/// How long one CRL download may take, connecting included. Both oracles
+/// wait for ever, retrying a refused connection, so an unreachable
+/// distribution point stops them; oxi-ssl gives up.
+pub const CRL_TIME: Duration = Duration::from_secs(30);
+
+/// Fetches the DER at `url` with HTTP/1.0 GET, as `verify -crl_download`
+/// fetches a CRL in both oracles: `GET PATH HTTP/1.0` with a `Host`
+/// header of the host alone; a `200` answer whose `Content-Type`, if any,
+/// is not `text/...` and whose `Content-Length`, if any, matches the one
+/// DER element that follows, of at most `max` bytes; a `301` or `302`
+/// followed to the `http://` URL its `Location` names, at most
+/// [`MAX_REDIRECTS`] times. Everything ends by `deadline`.
+///
+/// # Errors
+///
+/// [`ClientError`] when no connection opens, an exchange fails or runs
+/// past `deadline`, or an answer breaks those rules.
+pub fn fetch(url: &Url, max: usize, deadline: Instant) -> Result<Vec<u8>, ClientError> {
+    let mut url = url.clone();
+    for _ in 0..=MAX_REDIRECTS {
+        if url.tls {
+            return Err(ClientError::Malformed("scheme"));
+        }
+        let head = get_head(&url)?;
+        let mut stream = connect(&url.host, url.port, Some(deadline))?;
+        let mut timed = Timed {
+            stream: &mut stream,
+            deadline: Some(deadline),
+        };
+        timed.write_all(&head)?;
+        match read_answer(&mut timed, max)? {
+            Answer::Body(der) => return Ok(der),
+            Answer::Moved(location) => {
+                url = Url::parse(&location).ok_or(ClientError::Malformed("location"))?;
+                if !location.starts_with(b"http://") && !location.starts_with(b"https://") {
+                    return Err(ClientError::Malformed("location"));
+                }
+            }
+        }
+    }
+    Err(ClientError::Malformed("redirections"))
+}
+
+/// The head of [`fetch`]'s GET for `url`: `GET PATH HTTP/1.0` and a
+/// `Host` header of the host alone.
+///
+/// # Errors
+///
+/// [`ClientError::Malformed`] when the path or host holds a CR, LF or NUL.
+pub fn get_head(url: &Url) -> Result<Vec<u8>, ClientError> {
+    let mut head = Head::request("GET", &url.host, url.port, &url.path, false)?;
+    head.header(b"Host", url.host_header().as_bytes())?;
+    Ok(head.end())
+}
+
+/// What a GET answer holds.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// The DER of a `200`.
+    Body(Vec<u8>),
+    /// The `Location` of a `301` or `302`.
+    Moved(Vec<u8>),
+}
+
+/// Reads one answer to a GET under [`fetch`]'s rules: the DER of a `200`,
+/// or the `Location` of a `301` or `302`.
+///
+/// # Errors
+///
+/// [`ClientError::Malformed`] for an answer those rules refuse, and
+/// [`ClientError::Io`] for a failed or timed-out read.
+pub fn read_answer(stream: &mut impl Read, max: usize) -> Result<Answer, ClientError> {
+    let mut lines = Lines::new(stream);
+    let Line::Text(status) = lines.line(MAX_RESPONSE_LINE)? else {
+        return Err(ClientError::Malformed("status line"));
+    };
+    // Both oracles read the status line up to a CR or NUL in it.
+    let status = status
+        .split(|&byte| byte == b'\r' || byte == 0)
+        .next()
+        .unwrap_or_default();
+    let mut words = status.splitn(3, |&byte| byte == b' ');
+    let version = words.next().unwrap_or_default();
+    let code = words.next().unwrap_or_default();
+    if !version.starts_with(b"HTTP/1.") || !matches!(code, b"200" | b"301" | b"302") {
+        return Err(ClientError::Malformed("status"));
+    }
+    let mut length: Option<usize> = None;
+    let mut location = None;
+    loop {
+        let line = match lines.line(MAX_RESPONSE_LINE)? {
+            Line::Text(line) if line.is_empty() => break,
+            Line::Text(line) => line,
+            Line::TooLong(_) | Line::End(_) => return Err(ClientError::Malformed("header line")),
+        };
+        let Some((name, value)) = answer_header(&line) else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case(b"content-type")
+            && value
+                .get(..5)
+                .is_some_and(|media| media.eq_ignore_ascii_case(b"text/"))
+        {
+            return Err(ClientError::Malformed("content type"));
+        } else if name.eq_ignore_ascii_case(b"content-length") {
+            let given = std::str::from_utf8(value)
+                .ok()
+                .and_then(|text| text.parse().ok());
+            if given.is_none() || (length.is_some() && length != given) {
+                return Err(ClientError::Malformed("content length"));
+            }
+            length = given;
+        } else if name.eq_ignore_ascii_case(b"location") {
+            location = Some(value.to_vec());
+        }
+    }
+    if code != b"200" {
+        return location
+            .filter(|location: &Vec<u8>| !location.is_empty())
+            .map(Answer::Moved)
+            .ok_or(ClientError::Malformed("location"));
+    }
+    let der = lines.der(max)?.ok_or(ClientError::Malformed("DER"))?;
+    if length.is_some_and(|length| length != der.len()) {
+        return Err(ClientError::Malformed("content length"));
+    }
+    Ok(Answer::Body(der))
+}
+
+/// A header line of a GET answer as both oracles read it: its name, up to
+/// the first colon, and its value, from the first byte after it that is
+/// not white space up to the first CR, its trailing white space dropped;
+/// `None` for a line without a colon, or with a NUL, which both skip.
+/// No value holds a CR, LF or NUL, so a `Location` carries none into the
+/// next request.
+fn answer_header(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    if line.contains(&0) {
+        return None;
+    }
+    let colon = line.iter().position(|&byte| byte == b':')?;
+    let (name, value) = line.split_at(colon);
+    let value = value[1..]
+        .trim_ascii_start()
+        .split(|&byte| byte == b'\r')
+        .next()
+        .unwrap_or_default()
+        .trim_ascii_end();
+    Some((name, value))
+}
+
 /// What a client sent the server.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Received {
@@ -764,6 +972,92 @@ mod tests {
         assert_eq!(v6.host_header(), "[::1]");
     }
 
+    /// A URL keeps a CR, LF or NUL, as both oracles read it, and no
+    /// request carries one: they refuse the request instead.
+    #[test]
+    fn no_request_carries_a_cr_lf_or_nul() {
+        let url = Url::parse(b"http://a:8/p").expect("parses");
+        assert_eq!(
+            super::get_head(&url).as_deref(),
+            Ok(&b"GET /p HTTP/1.0\r\nHost: a\r\n\r\n"[..])
+        );
+        for text in [
+            &b"http://a/p\r\nX: y\r\n\r\nGET /q"[..],
+            b"http://a/p\nX: y",
+            b"http://a/p\rX: y",
+            b"http://a/p\0q",
+            b"http://a\r\nX/p",
+        ] {
+            let url = Url::parse(text).expect("parses");
+            assert_eq!(
+                super::get_head(&url),
+                Err(ClientError::Malformed("request")),
+                "{text:?}"
+            );
+            let post = super::Post {
+                host: &url.host,
+                port: url.port,
+                path: &url.path,
+                host_header: &url.host_header(),
+                headers: &[],
+                proxy: None,
+                timeout: None,
+            };
+            assert_eq!(
+                post.message(b""),
+                Err(ClientError::Malformed("request")),
+                "{text:?}"
+            );
+        }
+        let post = |headers: &[(Vec<u8>, Vec<u8>)]| {
+            super::Post {
+                host: "a",
+                port: 80,
+                path: "/",
+                host_header: "a",
+                headers,
+                proxy: None,
+                timeout: None,
+            }
+            .message(b"")
+        };
+        assert!(post(&[]).is_ok());
+        for (name, value) in [("A", "b\r\nX: y"), ("A\rX", "b"), ("A", "b\0")] {
+            let headers = [(name.as_bytes().to_vec(), value.as_bytes().to_vec())];
+            assert_eq!(post(&headers), Err(ClientError::Malformed("request")));
+        }
+    }
+
+    /// Both oracles end the status line and a header's value at a bare
+    /// CR, start the value past any white space, a CR included, and skip a
+    /// header that holds a NUL, so a `Location` carries none of these
+    /// into the next request.
+    #[test]
+    fn a_header_ends_at_a_bare_cr() {
+        let moved = |headers: &[u8]| {
+            let answer = [b"HTTP/1.0 302\rjunk\r\n", headers, b"\r\n"].concat();
+            super::read_answer(&mut answer.as_slice(), 100)
+        };
+        let to = |location: &[u8]| Ok(super::Answer::Moved(location.to_vec()));
+        assert_eq!(moved(b"Location: http://a/b\rX: y\r\n"), to(b"http://a/b"));
+        assert_eq!(moved(b"Location: \r http://a/b\r \r\n"), to(b"http://a/b"));
+        assert_eq!(moved(b"Location: \rjunk\r\n"), to(b"junk"));
+        assert_eq!(moved(b"X\rLocation: http://a/b\r\n").ok(), None);
+        assert_eq!(moved(b"Location: http://a/b\0\r\n").ok(), None);
+        assert_eq!(
+            moved(b"Location: http://a/b\0\r\nLocation: http://a/c\r\n"),
+            to(b"http://a/c")
+        );
+        let body = |headers: &[u8]| {
+            let answer = [b"HTTP/1.0 200 O\0K\r\n", headers, b"\r\n", ELEMENT].concat();
+            super::read_answer(&mut answer.as_slice(), 100)
+        };
+        let der = Ok(super::Answer::Body(ELEMENT.to_vec()));
+        assert_eq!(body(b"Content-Length: 5\r6\r\n"), der);
+        assert_eq!(body(b"Content-Length: 6\0junk\r\n"), der);
+        assert!(body(b"Content-Length: 5junk\r\n").is_err());
+    }
+
     fn received(bytes: &[u8]) -> Received {
         read_request_from(&mut Lines::new(bytes)).expect("reads")
     }
@@ -942,6 +1236,7 @@ mod tests {
                 timeout: None,
             }
             .message(b"")
+            .expect("writes")
         };
         assert_eq!(
             post(&[]),

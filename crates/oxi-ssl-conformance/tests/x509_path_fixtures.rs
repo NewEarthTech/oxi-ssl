@@ -11,9 +11,9 @@
 //! 4.1.1's. Every run where oxi-ssl and an oracle differ must be in
 //! [`DIFFERENCES`] with the rule behind oxi-ssl's answer, and every entry
 //! there must still differ. Under `--nocapture` it prints every run with
-//! the three verdicts. Runs with options oxi-ssl does not take
-//! (`-x509_strict`, and `-crl_check` and `-crl_check_all` until CRLs land)
-//! are counted and skipped.
+//! the three verdicts. Runs with options oxi-ssl does not take here
+//! (`-crl_check` and `-crl_check_all`, which `x509_crl_revocation.rs`
+//! runs) are counted and skipped.
 
 #![forbid(unsafe_code)]
 
@@ -31,7 +31,7 @@ use oxi_ssl_conformance::kat::vectors_dir;
 const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
 
 /// Options oxi-ssl's `verify` does not take.
-const UNSUPPORTED: [&str; 3] = ["-x509_strict", "-crl_check", "-crl_check_all"];
+const UNSUPPORTED: [&str; 2] = ["-crl_check", "-crl_check_all"];
 
 /// Runs where oxi-ssl's verdict differs from an oracle's: the oracle
 /// version (`*` for both), the case folder, a word every differing run's arguments
@@ -516,6 +516,7 @@ fn oxi_verdict(dir: &Path, args: &[String]) -> Result<Verdict, Unsupported> {
                 }
                 "-check_ss_sig" => options.check_self_signature = true,
                 "-ignore_critical" => options.ignore_critical = true,
+                "-x509_strict" => options.x509_strict = true,
                 "-policy_check" | "-no-CApath" | "-no-CAstore" | "-no-CAfile" => {}
                 file if !file.starts_with('-') => target = Some(dir.join(file)),
                 other => panic!("option {other} has no mapping"),
