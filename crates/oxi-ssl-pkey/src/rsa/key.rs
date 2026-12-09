@@ -1024,8 +1024,11 @@ impl Further {
     /// (`scripts/ct-scans/rsa.scan`) names it public.
     fn from_d(d: &Uint, p: &Modulus, q: &Modulus, others: Vec<Modulus>) -> (Self, Choice) {
         let mut values = Vec::with_capacity(others.len());
-        let mut before = p.modulus().mul(q.modulus());
         let mut exist = Choice::from(1);
+        if others.is_empty() {
+            return (Self::from_values(values), exist);
+        }
+        let mut before = p.modulus().mul(q.modulus());
         for r in others {
             let exponent = d.rem(&minus_one(r.modulus()));
             let (inverse, exists) = r.invert_parts(&r.to_residue(&before));
@@ -1094,8 +1097,8 @@ fn crt_values(
     let mut wrong = None;
     for (index, (r, before)) in coefficient_primes(moduli).into_iter().enumerate() {
         let why = coefficient_problem(index);
-        let (inverse, exists) = r.invert_parts(&r.to_residue(&before));
         let Some(given) = coefficients.get(index) else {
+            let (inverse, exists) = r.invert_parts(&r.to_residue(&before));
             if !bool::from(exists) {
                 return Err(why);
             }
@@ -1109,6 +1112,7 @@ fn crt_values(
         if !bool::from(fits) {
             // Name the problem as a derivation would: no inverse first,
             // then the exponents in order, then the coefficient itself.
+            let (_, exists) = r.invert_parts(&r.to_residue(&before));
             if !bool::from(exists) {
                 return Err(why);
             }
@@ -1140,11 +1144,13 @@ fn coefficient_primes(moduli: &[Modulus]) -> Vec<(&Modulus, Uint)> {
     };
     let mut out = Vec::with_capacity(moduli.len() - 1);
     out.push((p, q.modulus().clone()));
-    let mut before = q.modulus().mul(p.modulus());
-    for r in rest {
-        let next = before.mul(r.modulus());
-        out.push((r, before));
-        before = next;
+    if !rest.is_empty() {
+        let mut before = q.modulus().mul(p.modulus());
+        for r in rest {
+            let next = before.mul(r.modulus());
+            out.push((r, before));
+            before = next;
+        }
     }
     out
 }
@@ -1204,12 +1210,14 @@ fn split(moduli: Vec<Modulus>, exponents: Vec<Uint>, coefficients: Vec<Uint>) ->
     let (p, q) = (moduli.next()?, moduli.next()?);
     let (dp, dq) = (exponents.next()?, exponents.next()?);
     let qinv = coefficients.next()?;
-    let mut before = p.modulus().mul(q.modulus());
     let mut values = Vec::new();
-    for ((r, exponent), coefficient) in moduli.zip(exponents).zip(coefficients) {
-        let next = before.mul(r.modulus());
-        values.push((r, exponent, coefficient, before));
-        before = next;
+    if moduli.len() > 0 {
+        let mut before = p.modulus().mul(q.modulus());
+        for ((r, exponent), coefficient) in moduli.zip(exponents).zip(coefficients) {
+            let next = before.mul(r.modulus());
+            values.push((r, exponent, coefficient, before));
+            before = next;
+        }
     }
     Some(Split {
         p,
