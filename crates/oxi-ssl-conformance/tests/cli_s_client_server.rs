@@ -4236,6 +4236,20 @@ impl oxi_ssl::tls::OcspStapler for RawStaple {
     }
 }
 
+/// The first connection `listener` takes within [`START`], blocking, or
+/// `None` when none comes.
+fn accept_in_time(listener: &TcpListener) -> Option<TcpStream> {
+    listener.set_nonblocking(true).ok()?;
+    let start = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return stream.set_nonblocking(false).ok().map(|()| stream),
+            Err(_) if start.elapsed() < START => thread::sleep(Duration::from_millis(10)),
+            Err(_) => return None,
+        }
+    }
+}
+
 /// A TLS server of the library on `listener` that staples `staple` and
 /// serves one connection, as far as its peer takes it, under a deadline.
 fn library_server(
@@ -4257,7 +4271,7 @@ fn library_server(
         .expect("a server");
     let config = std::sync::Arc::new(config);
     thread::spawn(move || {
-        let Ok((mut socket, _)) = listener.accept() else {
+        let Some(mut socket) = accept_in_time(&listener) else {
             return;
         };
         let _ = socket.set_read_timeout(Some(Duration::from_secs(10)));
@@ -4299,7 +4313,7 @@ fn proxy(
     status: Option<Vec<u8>>,
 ) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
-        let Ok((mut client, _)) = listener.accept() else {
+        let Some(mut client) = accept_in_time(&listener) else {
             return Vec::new();
         };
         let Ok(mut server) = TcpStream::connect(("127.0.0.1", server)) else {
@@ -5836,7 +5850,9 @@ fn an_end_without_close_notify() {
                 let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
                 let port = listener.local_addr().expect("address").port();
                 let server = thread::spawn(move || {
-                    let (mut stream, _) = listener.accept().expect("accepts");
+                    let Some(mut stream) = accept_in_time(&listener) else {
+                        return;
+                    };
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                     let mut tls = library_peer(Role::Client, oxi_ssl::tls::ProtocolVersion::Tls13);
                     let mut buf = vec![0u8; 1 << 16];

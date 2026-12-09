@@ -3885,16 +3885,28 @@ mod tests {
 
     /// An HTTP responder on a loopback port that answers each POST with
     /// `response`, or, with none, keeps each connection and answers
-    /// nothing, for `connections` connections.
+    /// nothing, for `connections` connections, each awaited for at most
+    /// [`DEADLINE`].
     fn responder(response: Option<Vec<u8>>, connections: usize) -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
         let port = listener.local_addr().expect("address").port();
+        listener.set_nonblocking(true).expect("non-blocking");
         std::thread::spawn(move || {
             let mut held = Vec::new();
             for _ in 0..connections {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
+                let start = Instant::now();
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(_) if start.elapsed() < DEADLINE => {
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(_) => return,
+                    }
                 };
+                if stream.set_nonblocking(false).is_err() {
+                    return;
+                }
                 let Some(response) = &response else {
                     held.push(stream);
                     continue;
