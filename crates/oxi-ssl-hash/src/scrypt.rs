@@ -108,6 +108,31 @@ impl Params {
     }
 }
 
+/// The checks [`derive()`] makes before it allocates or derives anything,
+/// for an output of `out_len` bytes, so that a caller can make them before
+/// it allocates the output.
+///
+/// # Errors
+///
+/// As for [`derive()`], but for memory that cannot be allocated.
+pub fn check(params: &Params, limits: &Limits, out_len: usize) -> Result<(), Error> {
+    params.check()?;
+    if (out_len as u64).div_ceil(32) > u64::from(u32::MAX) {
+        return Err(Error::OutputTooLong);
+    }
+    if params.memory() > u128::from(limits.max_memory) {
+        return Err(Error::MemoryLimit);
+    }
+    if params.work() > u128::from(limits.max_work) {
+        return Err(Error::WorkLimit);
+    }
+    // Each buffer is part of the memory, so its length fits a usize too.
+    if usize::try_from(params.memory()).is_err() {
+        return Err(Error::MemoryLimit);
+    }
+    Ok(())
+}
+
 /// Fills `out` with scrypt of `password` and `salt` under `params`.
 ///
 /// # Errors
@@ -124,20 +149,7 @@ pub fn derive(
     limits: &Limits,
     out: &mut [u8],
 ) -> Result<(), Error> {
-    params.check()?;
-    if (out.len() as u64).div_ceil(32) > u64::from(u32::MAX) {
-        return Err(Error::OutputTooLong);
-    }
-    if params.memory() > u128::from(limits.max_memory) {
-        return Err(Error::MemoryLimit);
-    }
-    if params.work() > u128::from(limits.max_work) {
-        return Err(Error::WorkLimit);
-    }
-    // Each buffer below is part of the memory, so its length fits a usize too.
-    if usize::try_from(params.memory()).is_err() {
-        return Err(Error::MemoryLimit);
-    }
+    check(params, limits, out.len())?;
     let words = 32 * params.r as usize;
     let n = usize::try_from(params.n).map_err(|_| Error::MemoryLimit)?;
     let p = params.p as usize;

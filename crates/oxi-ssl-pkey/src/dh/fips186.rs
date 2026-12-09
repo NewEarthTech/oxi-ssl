@@ -200,7 +200,11 @@ impl Plan {
         let n = request.qbits;
         let l = match request.method {
             Fips186Method::Fips186_4 => request.pbits,
-            Fips186Method::Fips186_2 => request.pbits.div_ceil(64) * 64,
+            // A length too long to round is longer than any the method takes.
+            Fips186Method::Fips186_2 => request
+                .pbits
+                .checked_next_multiple_of(64)
+                .ok_or(Error::UnsupportedGeneration)?,
         };
         let sizes_ok = match request.method {
             Fips186Method::Fips186_4 => matches!((l, n), (1024, 160) | (2048, 224) | (2048, 256)),
@@ -594,6 +598,27 @@ mod tests {
         );
     }
 
+    /// The counter runs to 4L: 4.1.1 finds `p` from this seed at counter
+    /// 2,278 of 4,096 for (1024, 160), past the half (found by trying
+    /// seeds `SHA-1("oxi-ssl seed N")`, N = 17,897).
+    #[test]
+    fn a_counter_past_2l_finds_the_oracles_parameters() {
+        let seed = hex("138ebbb4813149f026708903ad3b5055bbecf03c");
+        let request = Fips186Request {
+            method: Fips186Method::Fips186_4,
+            pbits: 1024,
+            qbits: 160,
+            seed: Some(&seed),
+            ..Fips186Request::default()
+        };
+        let found = Params::generate_fips186(&request, &mut TestRng(5)).expect("found");
+        assert_eq!(found.counter, 2278);
+        assert_eq!(
+            found.params.q(),
+            Some(hex("95d241df9461b3f1748b13887b234f38c5e60fc5"))
+        );
+    }
+
     #[test]
     fn sizes_and_hashes_outside_the_methods_are_refused() {
         let refused =
@@ -633,6 +658,18 @@ mod tests {
             }),
             Some(Error::UnsupportedGeneration)
         );
+        // FIPS 186-2 rounds the length up to a multiple of 64; one too long
+        // to round is refused, not wrapped (the test profile checks for
+        // overflow).
+        for pbits in [usize::MAX, usize::MAX - 62] {
+            assert_eq!(
+                refused(Fips186Request {
+                    pbits,
+                    ..Fips186Request::default()
+                }),
+                Some(Error::UnsupportedGeneration)
+            );
+        }
         // A FIPS 186-4 seed whose q is not prime fails; FIPS 186-2 then
         // draws its own.
         let seed = [0x11u8; 28];

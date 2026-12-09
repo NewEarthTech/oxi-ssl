@@ -277,8 +277,11 @@ pub(crate) fn seeds() -> Vec<Vec<u8>> {
             })
             .collect();
         seeds.push(seed(&args, &stdin));
+        // Only a fixture is piped: a path outside the fixtures, such as
+        // /dev/zero, may never end.
         if let Some(at) = args.iter().position(|arg| arg == "-in")
             && let Some(path) = args.get(at + 1)
+            && !escapes(path)
             && let Ok(bytes) = std::fs::read(files.join(path))
         {
             let mut piped = args.clone();
