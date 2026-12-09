@@ -737,13 +737,22 @@ impl Common {
 }
 
 /// Whether a CertificateRequest can list `authorities`: each name and the
-/// list in a field of 16-bit length (RFC 9846 §4.2.4).
-fn authorities_fit(authorities: &[Vec<u8>]) -> bool {
+/// list in a field of 16-bit length (RFC 9846 §4.2.4), and in TLS 1.3
+/// (`tls13`) the list's extension beside that of the `schemes` signature
+/// schemes, in an extension block of 16-bit length (§4.3.2).
+fn authorities_fit(authorities: &[Vec<u8>], tls13: bool, schemes: usize) -> bool {
     let total: usize = authorities.iter().map(|name| name.len() + 2).sum();
+    // Each extension's type and length, and each list's length.
+    let beside = 4 + 2 + 4 + 2 + 2 * schemes;
+    let room = if tls13 {
+        0xffff_usize.saturating_sub(beside)
+    } else {
+        0xffff
+    };
     authorities
         .iter()
         .all(|name| (1..=0xffff).contains(&name.len()))
-        && total <= 0xffff
+        && total <= room
 }
 
 /// The candidates both sides take, `ours` in the order the server follows:
@@ -2240,7 +2249,9 @@ impl ServerConfigBuilder {
     ///
     /// [`Error::InvalidConfig`] for no certificates, an empty set or an
     /// empty, non-ASCII, or repeated name among the named ones, a ticket
-    /// lifetime over seven days, 0-RTT data without an anti-replay record
+    /// lifetime over seven days, certificate authorities whose names a
+    /// CertificateRequest cannot hold (in TLS 1.3, beside the signature
+    /// schemes it names), 0-RTT data without an anti-replay record
     /// (without `std`), or as for [`ClientConfigBuilder::build`];
     /// [`Error::Random`] when the operating system's generator fails to
     /// make a ticket key.
@@ -2286,7 +2297,11 @@ impl ServerConfigBuilder {
             || !(certified || has_psk)
             || config.common.versions.is_empty()
             || config.ticket_lifetime > MAX_TICKET_LIFETIME
-            || !authorities_fit(&config.certificate_authorities)
+            || !authorities_fit(
+                &config.certificate_authorities,
+                config.common.versions.contains(&ProtocolVersion::Tls13),
+                config.requested_schemes().len(),
+            )
         {
             return Err(Error::InvalidConfig);
         }

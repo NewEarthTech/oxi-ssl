@@ -14,10 +14,13 @@
 //! resume, this one takes what `sess_id` prints: any protocol version, a
 //! failed verification, no extended master secret. It writes a session back
 //! as 4.1.1 does: the start time, the timeout, the session ID context and
-//! the group always, the other numbers only when they are not 0. It refuses
-//! a suite the TLS library has no name for and the tags OpenSSL's clients
-//! never write (11, 12, 17, 18, and 20 on), where 4.1.1 reads some of them,
-//! and, as 4.1.1 does, passes over bytes after the session.
+//! the group always, the other numbers only when they are not 0. Beside the
+//! library's table it takes tag 17, the code of the `max_fragment_length`
+//! agreed (RFC 6066 §4), which 4.1.1's `s_client` saves and `sess_id -text`
+//! does not print. It refuses a suite the TLS library has no name for and
+//! the tags OpenSSL's clients never write (11, 12, 18, and 20 on), where
+//! 4.1.1 reads some of them, and, as 4.1.1 does, passes over bytes after
+//! the session.
 //!
 //! A session file is read to [`MOST`] bytes at most, where the oracles read
 //! a PEM session to its end line and a DER one to its length.
@@ -75,6 +78,7 @@ const FLAGS: u32 = 13;
 const AGE_ADD: u32 = 14;
 const MAX_EARLY_DATA: u32 = 15;
 const ALPN: u32 = 16;
+const MAX_FRAGMENT_LENGTH: u32 = 17;
 const GROUP: u32 = 19;
 
 /// A session as `sess_id` holds it.
@@ -97,6 +101,7 @@ pub struct Session {
     age_add: u64,
     max_early_data: u64,
     alpn: Option<Vec<u8>>,
+    max_fragment_length: u64,
     group: u64,
 }
 
@@ -137,6 +142,7 @@ impl Session {
             age_add: 0,
             max_early_data: 0,
             alpn: None,
+            max_fragment_length: 0,
             group: 0,
         };
         let mut last = 0;
@@ -152,7 +158,7 @@ impl Session {
                     session.peer = Some(certificate(&field.read_element().ok()?)?);
                 }
                 TIME | TIMEOUT | VERIFY_RESULT | LIFETIME_HINT | FLAGS | AGE_ADD
-                | MAX_EARLY_DATA | GROUP => {
+                | MAX_EARLY_DATA | MAX_FRAGMENT_LENGTH | GROUP => {
                     let value = field.read::<u64>().ok()?;
                     match number {
                         TIME => session.time = value,
@@ -162,6 +168,7 @@ impl Session {
                         FLAGS => session.flags = value,
                         AGE_ADD => session.age_add = value,
                         MAX_EARLY_DATA => session.max_early_data = value,
+                        MAX_FRAGMENT_LENGTH => session.max_fragment_length = value,
                         _ => session.group = value,
                     }
                 }
@@ -230,6 +237,7 @@ impl Session {
             number(w, AGE_ADD, self.age_add, false);
             number(w, MAX_EARLY_DATA, self.max_early_data, false);
             octets(w, ALPN, self.alpn.as_deref());
+            number(w, MAX_FRAGMENT_LENGTH, self.max_fragment_length, false);
             number(w, GROUP, self.group, true);
         });
         Zeroizing::new(w.into_vec())
@@ -556,7 +564,7 @@ pub(crate) mod tests {
             .to_der();
         assert!(Session::from_der(&der, 0).is_some());
         // Another format version, an unknown suite, and a tag OpenSSL's
-        // clients never write.
+        // clients never write (18).
         let mut format = der.to_vec();
         format[6] = 2;
         let mut suite = der.to_vec();
@@ -573,8 +581,27 @@ pub(crate) mod tests {
         );
         let mut tag = der.to_vec();
         let at = tag.len() - 5;
-        tag[at] = 0xb1;
+        tag[at] = 0xb2;
         assert!(Session::from_der(&tag, 0).is_none());
+    }
+
+    #[test]
+    fn the_fragment_length_4_1_1_s_client_saves_is_kept() {
+        // The session with [17] { 1 }, 512 bytes, before its group [19],
+        // as 4.1.1's client saves it after `-maxfraglen 512`.
+        let der = Session::from_pem(PSK12_TICKET.as_bytes(), 0)
+            .expect("reads")
+            .to_der();
+        assert_eq!(der[..2], [0x30, 0x82]);
+        let (body, group) = der[4..].split_at(der.len() - 4 - 5);
+        let mut with = vec![0x30, 0x82];
+        with.extend(u16::try_from(body.len() + 10).expect("short").to_be_bytes());
+        with.extend(body);
+        with.extend([0xb1, 0x03, 0x02, 0x01, 0x01]);
+        with.extend(group);
+        let session = Session::from_der(&with, 0).expect("reads");
+        assert_eq!(*session.to_der(), with);
+        assert_eq!(String::from_utf8_lossy(&session.text()), PSK12_TICKET_TEXT);
     }
 
     #[test]

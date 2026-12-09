@@ -138,10 +138,20 @@ pub fn split_host(authority: &str, default: u16) -> Option<(String, u16)> {
 /// `https` request, `https_proxy`, else `HTTPS_PROXY`); and the hosts that
 /// go direct, given (`ocsp -no_proxy`), else `no_proxy`, else `NO_PROXY`.
 /// An empty variable counts as unset.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Proxy {
     proxy: Option<String>,
     no_proxy: Option<String>,
+}
+
+/// Shows the proxy without the user information it may carry.
+impl std::fmt::Debug for Proxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Proxy")
+            .field("proxy", &self.proxy.as_deref().map(hide_userinfo))
+            .field("no_proxy", &self.no_proxy)
+            .finish()
+    }
 }
 
 impl Proxy {
@@ -1111,6 +1121,18 @@ mod tests {
         ClientError, Line, Lines, MAX_LINE, MAX_RESPONSE_LINE, Proxy, Received, Url,
         read_request_from, read_response,
     };
+
+    #[test]
+    fn a_proxy_shows_no_credentials() {
+        let shown = format!(
+            "{:?}",
+            Proxy::new(Some(b"http://alice:s3cret@proxy:3128/x"), Some(b"h"))
+        );
+        assert_eq!(
+            shown,
+            r#"Proxy { proxy: Some("http://****@proxy:3128/x"), no_proxy: Some("h") }"#
+        );
+    }
 
     /// With both lists given, the environment is not read.
     #[test]

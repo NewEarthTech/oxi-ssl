@@ -304,9 +304,14 @@ fn server_config(
         })
         .collect::<Option<Vec<_>>>()?;
     let verifier: Arc<dyn CertificateVerifier> = Arc::new(AcceptAll);
+    let authorities: Vec<Certificate> = identities.iter().map(|(c, _)| c.clone()).collect();
     ServerConfig::builder(certified)
         .protocol_versions(&[ProtocolVersion::Tls13, ProtocolVersion::Tls12])
         .tls12_cipher_suites(Tls12CipherSuite::ALL)
+        .server_preference(true)
+        .prioritize_chacha(true)
+        .strict(true)
+        .certificate_authorities(&authorities)
         .psk(psk()?)
         .client_auth(ClientAuth::Optional(verifier))
         .ticket_key(TicketKey::new([7; 16], &[9; 32]))

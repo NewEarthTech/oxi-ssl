@@ -6,7 +6,7 @@
 
 use alloc::vec::Vec;
 
-use super::refusals::{find, records, rewrite_client_hello, rewrite_flight};
+use super::refusals::{find, record, records, rewrite_client_hello, rewrite_flight};
 use super::tls12::key_for;
 use super::tls12_refusals::Keys;
 use super::{NOW, Pair, connect, ml_dsa_key, pair_with, pump};
@@ -391,5 +391,84 @@ fn a_tls12_record_over_the_agreed_length_is_record_overflow() {
         } else {
             assert_eq!(result, Ok(()), "{len} bytes");
         }
+    }
+}
+
+#[test]
+fn a_tls12_plaintext_record_over_the_agreed_length_is_record_overflow() {
+    // An RSA certificate and signature make the flight after the
+    // ServerHello longer than one record of the limit.
+    const RSA: Tls12CipherSuite = Tls12CipherSuite::EcdheRsaAes128GcmSha256;
+    for (len, refused) in [(512usize, false), (513, true)] {
+        let pair = pair_with(
+            key_for(RSA),
+            |c| {
+                c.protocol_versions(TLS12)
+                    .tls12_cipher_suites(&[RSA])
+                    .max_fragment_length(512)
+            },
+            |s| s.protocol_versions(TLS12).tls12_cipher_suites(&[RSA]),
+        );
+        let (mut client, mut server, _) = connect(pair, 1170);
+        server.receive(&client.take_output(), NOW).expect("hello");
+        let handshake: Vec<u8> = records(&server.take_output())
+            .into_iter()
+            .flat_map(|(content_type, fragment)| {
+                assert_eq!(content_type, 22);
+                fragment
+            })
+            .collect();
+        // The ServerHello in a record of its own, which sets the limit,
+        // then the rest of the flight in records of `len` bytes.
+        assert_eq!(handshake[0], kind::SERVER_HELLO);
+        let hello_len = 4 + usize::from(u16::from_be_bytes([handshake[2], handshake[3]]));
+        let (hello, rest) = handshake.split_at(hello_len);
+        assert!(
+            rest.len() > len,
+            "{} bytes after the ServerHello",
+            rest.len()
+        );
+        let mut flight = record(22, hello);
+        for piece in rest.chunks(len) {
+            flight.extend(record(22, piece));
+        }
+        let result = client.receive(&flight, NOW);
+        if refused {
+            assert_eq!(result, Err(Error::RecordOverflow), "{len} bytes");
+        } else {
+            assert_eq!(result, Ok(()), "{len} bytes");
+        }
+    }
+}
+
+#[test]
+fn a_resumed_tls12_session_keeps_the_agreed_max_fragment_length() {
+    let store = alloc::sync::Arc::new(crate::MemorySessionStore::new(4));
+    let client_store = alloc::sync::Arc::clone(&store);
+    let mut pair = pair_with(
+        key_for(GCM12),
+        |c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[GCM12])
+                .max_fragment_length(512)
+                .server_name("localhost")
+                .session_store(client_store)
+        },
+        |s| {
+            s.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[GCM12])
+                .ticket_key(crate::TicketKey::new([3; 16], &[4; 32]))
+        },
+    );
+    for (seed, resumed) in [(1180, false), (1182, true)] {
+        let (mut client, mut server, back) = connect(pair, seed);
+        pair = back;
+        pump(&mut client, &mut server).expect("handshake");
+        assert_eq!(server.is_resumed(), resumed);
+        server.send(&[7; 5000]).expect("server sends");
+        client.send(&[7; 5000]).expect("client sends");
+        let (from_server, from_client) = (server.take_output(), client.take_output());
+        assert_eq!(longest_content12(&records(&from_server)), 512, "{resumed}");
+        assert_eq!(longest_content12(&records(&from_client)), 512, "{resumed}");
     }
 }
