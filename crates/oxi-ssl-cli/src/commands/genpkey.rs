@@ -32,8 +32,8 @@
 
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{
-    DhParameters, EcParameters, KeyAlgorithm, Pbes2Cipher, Pkcs3, PrivateKey, RsaPssParameters,
-    X942,
+    DecodeOptions, DhParameters, EcParameters, Error as PkcsError, KeyAlgorithm, Pbes2Cipher,
+    Pkcs3, PrivateKey, RsaPssParameters, X942,
 };
 use oxi_ssl::pkey::rsa::{F4, RsaPrivateKey};
 use oxi_ssl::pkey::{dh, ec};
@@ -45,7 +45,7 @@ use super::pkeyparam::{self, Parameters};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::{EncoptError, KeyCodecs};
-use crate::keys::file::{Access, create_output};
+use crate::keys::file::{Access, create_output, read_input};
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::keys::table::KeyType;
 use crate::keys::write::{self, Encoding};
@@ -152,10 +152,11 @@ pub(super) struct KeygenParams {
 /// How DH and DHX parameters are generated (EVP_PKEY-DH(7)).
 #[derive(Debug, Default)]
 pub(super) struct Paramgen {
-    /// `pbits` or `dh_paramgen_prime_len`.
-    pbits: Option<u32>,
-    /// DHX: `qbits` or `dh_paramgen_subprime_len`.
-    qbits: Option<u32>,
+    /// `pbits` or `dh_paramgen_prime_len`, any 64-bit length, which the
+    /// generation refuses past the longest it makes.
+    pbits: Option<u64>,
+    /// DHX: `qbits` or `dh_paramgen_subprime_len`, as `pbits`.
+    qbits: Option<u64>,
     /// DH: `safeprime-generator` or `dh_paramgen_generator`.
     generator: Option<i32>,
     /// `type` or `dh_paramgen_type`.
@@ -249,8 +250,20 @@ fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
 enum Source<'a> {
     /// `-algorithm`, as typed, and its table row.
     Algorithm(&'a [u8], KeyType),
-    /// The parameters `-paramfile` read.
-    File(Parameters),
+    /// What `-paramfile` read.
+    File(ParamFile),
+}
+
+/// What a `-paramfile` holds.
+enum ParamFile {
+    /// Parameters a key is made on.
+    Usable(Parameters),
+    /// DH or DHX parameters whose structure reads but whose values do not
+    /// hold, which the oracle reads and refuses only when it makes the
+    /// key: `p` of more than 10,000 bits or fewer than 512, an even `p`, a
+    /// `g` outside the subgroup, a `q` that does not divide `p - 1`, and
+    /// the checks oxi-ssl adds (docs/research/genpkey-params.md).
+    Unusable(KeyAlgorithm),
 }
 
 fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
@@ -281,8 +294,9 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     };
     let algorithm = match &source {
         Source::Algorithm(_, key_type) => key_type.algorithm,
-        Source::File(Parameters::Dh(parameters)) => parameters.algorithm(),
-        Source::File(Parameters::Ec(_)) => KeyAlgorithm::Ec,
+        Source::File(ParamFile::Usable(Parameters::Dh(parameters))) => parameters.algorithm(),
+        Source::File(ParamFile::Usable(Parameters::Ec(_))) => KeyAlgorithm::Ec,
+        Source::File(ParamFile::Unusable(algorithm)) => *algorithm,
     };
     let params = if request.genparam {
         paramgen_params(algorithm, &request.pkeyopts)
@@ -318,7 +332,7 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             return Err(1);
         }
         Source::Algorithm(name, _) => name,
-        Source::File(_) => algorithm.name().as_bytes(),
+        Source::File(_) => b"asymmetric",
     };
     if request.verbose && matches!(source, Source::Algorithm(..)) {
         say!(io.stderr, "Generating ", name, " key");
@@ -360,7 +374,8 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         output = join(&output, dump.as_bytes());
         // A key on X9.42 parameters with validationParms writes none, and
         // the oracle's dump of it still ends with their counter.
-        if let Source::File(Parameters::Dh(parameters @ DhParameters::X942(_))) = &source
+        if let Source::File(ParamFile::Usable(Parameters::Dh(parameters @ DhParameters::X942(_)))) =
+            &source
             && let Some(counter) = text::dh_parameters_text(parameters)
                 .lines()
                 .find(|line| line.starts_with("pcounter: "))
@@ -380,22 +395,21 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
 /// Reads each `-paramfile` in turn, as the oracle reads them with the
 /// command line, and keeps the last: `Can't open parameter file F` for a
 /// file that does not open, and `Error reading parameter file F` for one
-/// that holds no PEM DH, DHX, or EC parameters, a folder included.
+/// that holds no PEM DH, DHX, or EC parameters, a folder included. A file
+/// is read up to [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes, so that
+/// `/dev/zero` holds no parameters; the oracle gives up on it after 8 MB.
 fn read_paramfiles(
     request: &GenpkeyRequest<'_>,
     io: &mut Io<'_>,
-) -> Result<Option<Parameters>, u8> {
+) -> Result<Option<ParamFile>, u8> {
     let mut found = None;
     for &path in &request.paramfiles {
-        let bytes = match std::fs::read(crate::opts::path(path)) {
-            Ok(bytes) => Some(bytes),
-            Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => None,
-            Err(_) => {
-                say!(io.stderr, "Can't open parameter file ", path);
-                return Err(1);
-            }
+        let Ok(file) = std::fs::File::open(crate::opts::path(path)) else {
+            say!(io.stderr, "Can't open parameter file ", path);
+            return Err(1);
         };
-        let Some(parameters) = bytes.as_deref().and_then(pkeyparam::decode) else {
+        let read = read_input(file, 0).ok();
+        let Some(parameters) = read.and_then(|bytes| decode_paramfile(&bytes)) else {
             say!(io.stderr, "Error reading parameter file ", path);
             return Err(1);
         };
@@ -404,20 +418,55 @@ fn read_paramfiles(
     Ok(found)
 }
 
+/// The parameters of a `-paramfile`: the first PEM block of usable
+/// parameters, else the first DH or DHX block whose structure reads, or
+/// `None`.
+fn decode_paramfile(bytes: &[u8]) -> Option<ParamFile> {
+    if let Some(parameters) = pkeyparam::decode(bytes) {
+        return Some(ParamFile::Usable(parameters));
+    }
+    oxi_ssl::pem::decode_all(bytes).ok()?.iter().find_map(|block| {
+        let (_, algorithm) = pkeyparam::LABELS
+            .iter()
+            .find(|(label, _)| *label == block.label())?;
+        match DhParameters::from_der_with(*algorithm, block.contents(), &DecodeOptions::default())
+        {
+            Err(PkcsError::InvalidParameters | PkcsError::Dh(_)) => {
+                Some(ParamFile::Unusable(*algorithm))
+            }
+            _ => None,
+        }
+    })
+}
+
 /// A key on the parameters `-paramfile` read. A DH key ignores the file's
 /// privateValueLength, and a DHX key carries the file's `j` but not its
-/// validationParms, as the oracle's do.
-fn key_on(parameters: &Parameters) -> Option<PrivateKey> {
+/// validationParms, as the oracle's do. A DHX key is made only on a named
+/// group or with a `q` of 160, 224, or 256 bits, the lengths of FIPS
+/// 186-4's parameter sets, as the oracle makes it.
+fn key_on(parameters: &ParamFile) -> Option<PrivateKey> {
+    let ParamFile::Usable(parameters) = parameters else {
+        return None;
+    };
     let mut rng = SystemRng;
     Some(match parameters {
         Parameters::Dh(DhParameters::Pkcs3(params)) => {
             PrivateKey::Dh(Pkcs3::new(dh::PrivateKey::generate(params.get(), &mut rng).ok()?).ok()?)
         }
-        Parameters::Dh(DhParameters::X942(params)) => PrivateKey::Dhx(
-            params
-                .key(dh::PrivateKey::generate(params.get(), &mut rng).ok()?)
-                .ok()?,
-        ),
+        Parameters::Dh(DhParameters::X942(params)) => {
+            let params_q = params.get().q().unwrap_or_default();
+            let q_bits = params_q
+                .first()
+                .map_or(0, |&top| 8 * params_q.len() - top.leading_zeros() as usize);
+            if params.get().group().is_none() && !matches!(q_bits, 160 | 224 | 256) {
+                return None;
+            }
+            PrivateKey::Dhx(
+                params
+                    .key(dh::PrivateKey::generate(params.get(), &mut rng).ok()?)
+                    .ok()?,
+            )
+        }
         Parameters::Ec(params) => ec::PrivateKey::generate(params.curve(), &mut rng)
             .ok()?
             .into(),
@@ -567,7 +616,7 @@ fn ffdhe_group(bits: usize) -> Option<dh::Group> {
 }
 
 /// The length of new DH and DHX parameters when `pbits` is unset.
-const DEFAULT_DH_BITS: u32 = 2048;
+const DEFAULT_DH_BITS: u64 = 2048;
 
 /// The length of a DHX `q` when `qbits` is unset or 0.
 const DEFAULT_DHX_QBITS: usize = 224;
@@ -885,10 +934,13 @@ fn context_params<'a>(
     Ok(params)
 }
 
-/// An integer setting that may not be negative, read as the oracle reads
-/// integers.
-fn non_negative(value: &[u8]) -> Option<u32> {
-    u32::try_from(int_value(value)?).ok()
+/// A length that may not be negative, read as the oracle reads integers,
+/// up to 2^64 - 1.
+fn non_negative(value: &[u8]) -> Option<u64> {
+    match signed_magnitude(value)? {
+        (false, length) | (true, length @ 0) => Some(length),
+        (true, _) => None,
+    }
 }
 
 /// The digest an RSA-PSS restriction names: any name `dgst` takes.
@@ -1157,6 +1209,23 @@ mod tests {
             .join(name)
             .to_string_lossy()
             .into_owned()
+    }
+
+    /// A parameter file that never ends holds no parameters: it is read up
+    /// to 16 MiB, where it was read until memory ran out.
+    #[cfg(unix)]
+    #[test]
+    fn an_endless_parameter_file_holds_no_parameters() {
+        for device in ["/dev/zero", "/dev/urandom"] {
+            assert_eq!(
+                run(&["genpkey", "-paramfile", device], b""),
+                (
+                    1,
+                    String::new(),
+                    format!("Error reading parameter file {device}\n")
+                )
+            );
+        }
     }
 
     /// The oracle names no command when a file `-genparam` writes does not

@@ -310,7 +310,9 @@ impl DhParameters {
     /// negative value, a privateValueLength above 2^31 − 1, or a `j` that
     /// is not `(p - 1) / q`, and [`Error::Dh`] for parameters the DH
     /// module refuses, `p` longer than `options.max_dh_modulus_bits`
-    /// included, refused before any arithmetic.
+    /// included, refused before any arithmetic. The structure is read
+    /// whole before any value is checked, so the last two errors say that
+    /// `der` is the structure and its values are refused.
     pub fn from_der_with(
         algorithm: KeyAlgorithm,
         der: &[u8],
@@ -399,29 +401,32 @@ fn bounded<'a>(p: &'a [u8], options: &DecodeOptions) -> Result<&'a [u8], Error> 
     Ok(p)
 }
 
-/// Reads `algorithm`'s parameters element.
+/// Reads `algorithm`'s parameters element: the whole structure first, so
+/// that [`Error::Der`] alone says the element is not the structure, then
+/// its values, which fail with [`Error::InvalidParameters`] or
+/// [`Error::Dh`].
 pub(crate) fn decode(
     algorithm: KeyAlgorithm,
     reader: &mut Reader<'_>,
     options: &DecodeOptions,
 ) -> Result<DhParameters, Error> {
     let mut fields = reader.read_sequence()?;
-    let p = bounded(magnitude(fields.read::<Integer>()?)?, options)?;
-    let g = magnitude(fields.read::<Integer>()?)?;
+    let p = fields.read::<Integer>()?;
+    let g = fields.read::<Integer>()?;
     match algorithm {
         KeyAlgorithm::Dh => {
-            let length = match fields.read_optional::<Integer>()? {
-                Some(length) => Some(private_value_length(length)?),
-                None => None,
-            };
+            let length = fields.read_optional::<Integer>()?;
             fields.finish()?;
+            let p = bounded(magnitude(p)?, options)?;
+            let g = magnitude(g)?;
+            let length = length.map(private_value_length).transpose()?;
             let params = dh::Params::new(p, g, None).map_err(Error::Dh)?;
             Pkcs3::new(params)?
                 .with_private_value_length(length.unwrap_or(0))
                 .map(DhParameters::Pkcs3)
         }
         KeyAlgorithm::Dhx => {
-            let q = magnitude(fields.read::<Integer>()?)?;
+            let q = fields.read::<Integer>()?;
             // j and validationParms are written back as read; the input is
             // DER, so writing each element again gives the same bytes.
             let mut extras = Writer::new();
@@ -429,20 +434,26 @@ pub(crate) fn decode(
                 Some(Tag::INTEGER) => {
                     let element = fields.read_element()?;
                     extras.element(Tag::INTEGER, element.contents());
-                    Some(magnitude(Integer::new(element.contents())?)?)
+                    Some(Integer::new(element.contents())?)
                 }
                 _ => None,
             };
-            if fields.peek_tag()? == Some(Tag::SEQUENCE) {
+            let counter = if fields.peek_tag()? == Some(Tag::SEQUENCE) {
                 let element = fields.read_element()?;
                 let mut validation = fields.encapsulated(element.contents())?;
                 validation.read::<BitString>()?;
-                magnitude(validation.read::<Integer>()?)?;
+                let counter = validation.read::<Integer>()?;
                 validation.finish()?;
                 extras.element(Tag::SEQUENCE, element.contents());
-            }
+                Some(counter)
+            } else {
+                None
+            };
             let extras = extras.into_vec();
             fields.finish()?;
+            let (p, g, q) = (bounded(magnitude(p)?, options)?, magnitude(g)?, magnitude(q)?);
+            let j = j.map(magnitude).transpose()?;
+            counter.map(magnitude).transpose()?;
             let params = dh::Params::new(p, g, Some(q)).map_err(Error::Dh)?;
             if let Some(j) = j
                 && !j_fits(p, q, j)
