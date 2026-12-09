@@ -1,0 +1,2 @@
+rehash: warning: skipping sub.pem, it does not contain exactly one certificate or CRL in PEM format
+[..]

@@ -40,6 +40,9 @@ mod verify;
 mod version;
 mod x509;
 
+pub use self::asn1parse::print_with_oids;
+pub use self::rehash::read_entry;
+
 use oxi_ssl::hash::MessageDigest;
 
 use crate::Io;

@@ -508,7 +508,6 @@ const SCENARIOS: &[Scenario] = &[
             ("c974488b.5", "int.pem"),
             ("12345678.0", "nothing"),
             ("abcdef01.r3", "root.pem"),
-            ("ABCDEF01.0", "root.pem"),
             ("abcdef01.10", "root.pem"),
             ("abcdef0.0", "root.pem"),
             ("abcdef012.0", "root.pem"),
@@ -570,12 +569,7 @@ const SCENARIOS: &[Scenario] = &[
             ("ffffffff.r0", "u"),
             ("00000001.5", "v"),
             ("00000001.10", "v"),
-            ("00000001.123456789012", "w"),
-            ("00000001.-1", "x"),
-            ("00000002.", "x"),
-            ("00000003.r", "x"),
             ("0000000g.0", "x"),
-            ("00000004.R0", "x"),
         ],
         options: &["-v"],
     },
@@ -657,4 +651,168 @@ fn an_unwritable_folder_is_skipped() {
         assert_eq!(results.get(1), results.first(), "{}", oracle.version);
         1
     });
+}
+
+/// Makes a FIFO at `path`.
+#[cfg(unix)]
+fn mkfifo(path: &Path) {
+    let status = Command::new("mkfifo")
+        .arg(path)
+        .output_in_time()
+        .unwrap_or_else(|err| panic!("mkfifo: {err}"))
+        .status;
+    assert!(status.success(), "mkfifo {}", path.display());
+}
+
+/// Runs `oxi-ssl rehash` in `dir` with a deadline short enough that a run
+/// waiting on a FIFO fails the test in good time.
+#[cfg(unix)]
+fn rehash(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let output = Command::new(oxi_ssl())
+        .current_dir(dir)
+        .arg("rehash")
+        .args(args)
+        .output_within(std::time::Duration::from_secs(60))
+        .unwrap_or_else(|err| panic!("rehash {args:?}: {err}"));
+    (
+        output.status.code(),
+        text(&output.stdout),
+        text(&output.stderr),
+    )
+}
+
+/// Where the oracle deletes what is not its link, oxi-ssl removes only
+/// symbolic links (docs/research/cli-utils.md, "rehash"): a regular file
+/// where a link goes stays and is reported, both failures counted, and a
+/// stale link goes by the name it was read under, not by the name its
+/// number makes, which can be a regular file or no file at all.
+#[cfg(unix)]
+#[test]
+fn rehash_removes_only_symbolic_links() {
+    let dir = work_dir("rehash-links-only");
+    let folder = dir.join("d");
+    fs::create_dir(&folder).unwrap_or_else(|err| panic!("{err}"));
+    fs::copy(fixtures().join("verify/root.pem"), folder.join("root.pem"))
+        .unwrap_or_else(|err| panic!("{err}"));
+    fs::write(folder.join("c974488b.0"), b"keep").unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(
+        rehash(&dir, &["-v", "d"]),
+        (
+            Some(2),
+            "Doing d\nlink root.pem -> c974488b.0\n".to_string(),
+            "rehash: Can't unlink d/c974488b.0, Not a symbolic link\n\
+             rehash: Can't symlink root.pem, File exists\n"
+                .to_string()
+        )
+    );
+    assert_eq!(listing(&folder), ["c974488b.0", "root.pem"]);
+    assert_eq!(
+        fs::read(folder.join("c974488b.0")).ok(),
+        Some(b"keep".to_vec())
+    );
+
+    let dir = work_dir("rehash-stale-name");
+    let folder = dir.join("d");
+    fs::create_dir(&folder).unwrap_or_else(|err| panic!("{err}"));
+    fs::write(folder.join("e999ac23.0"), b"keep").unwrap_or_else(|err| panic!("{err}"));
+    std::os::unix::fs::symlink("gone.pem", folder.join("e999ac23.00"))
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(
+        rehash(&dir, &["-v", "d"]),
+        (
+            Some(0),
+            "Doing d\nunlink e999ac23.00\n".to_string(),
+            String::new()
+        )
+    );
+    assert_eq!(listing(&folder), ["e999ac23.0"]);
+
+    // The oracle prints a stale link named in upper case as removed under
+    // its lower-case name, and leaves it.
+    let dir = work_dir("rehash-stale-upper");
+    let folder = dir.join("d");
+    fs::create_dir(&folder).unwrap_or_else(|err| panic!("{err}"));
+    std::os::unix::fs::symlink("root.pem", folder.join("ABCDEF01.0"))
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(
+        rehash(&dir, &["-v", "d"]),
+        (
+            Some(0),
+            "Doing d\nunlink ABCDEF01.0\n".to_string(),
+            String::new()
+        )
+    );
+    assert_eq!(listing(&folder), Vec::<String>::new());
+
+    // So does every name whose number is not written as it is made.
+    let dir = work_dir("rehash-stale-numbers");
+    let folder = dir.join("d");
+    fs::create_dir(&folder).unwrap_or_else(|err| panic!("{err}"));
+    let names = [
+        "00000001.-1",
+        "00000001.123456789012",
+        "00000002.",
+        "00000003.r",
+        "00000004.R0",
+    ];
+    for (name, target) in names.iter().zip(["x", "w", "x", "x", "x"]) {
+        std::os::unix::fs::symlink(target, folder.join(name))
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+    }
+    let (code, stdout, stderr) = rehash(&dir, &["-v", "d"]);
+    let mut removed: Vec<&str> = stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("unlink "))
+        .collect();
+    removed.sort_unstable();
+    assert_eq!(
+        (code, removed, stderr),
+        (Some(0), names.to_vec(), String::new())
+    );
+    assert_eq!(listing(&folder), Vec::<String>::new());
+}
+
+/// No name that holds something other than a regular file is opened: a
+/// FIFO named as a folder is judged writable from its metadata, and among
+/// the files a FIFO, which hangs the oracle, and a link to an endless
+/// device are skipped with the warning the oracle gives the device.
+#[cfg(unix)]
+#[test]
+fn rehash_opens_no_fifo_and_no_device() {
+    let dir = work_dir("rehash-fifo");
+    let folder = dir.join("d");
+    fs::create_dir(&folder).unwrap_or_else(|err| panic!("{err}"));
+    fs::copy(fixtures().join("verify/root.pem"), folder.join("root.pem"))
+        .unwrap_or_else(|err| panic!("{err}"));
+    mkfifo(&dir.join("fifo"));
+    mkfifo(&folder.join("f.pem"));
+    std::os::unix::fs::symlink("/dev/zero", folder.join("z.pem"))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let skipped = |name: &str| {
+        format!(
+            "rehash: warning: skipping {name}, it does not contain exactly one certificate or CRL in PEM format\n"
+        )
+    };
+    assert_eq!(
+        rehash(&dir, &["-v", "fifo", "d"]),
+        (
+            Some(0),
+            "Doing fifo\nDoing d\nlink root.pem -> c974488b.0\n".to_string(),
+            skipped("f.pem") + &skipped("z.pem")
+        )
+    );
+}
+
+/// The exit code counts the failures and stops at 255, where the oracle's
+/// wraps around to 0 at 256 failures.
+#[cfg(unix)]
+#[test]
+fn rehash_failures_stop_at_255() {
+    let dir = work_dir("rehash-255");
+    for (count, code) in [(3, 3), (255, 255), (256, 255), (300, 255)] {
+        let missing: Vec<String> = (0..count).map(|n| format!("m{n}")).collect();
+        let args: Vec<&str> = missing.iter().map(String::as_str).collect();
+        let (got, _, _) = rehash(&dir, &args);
+        assert_eq!(got, Some(code), "{count} failures");
+    }
 }

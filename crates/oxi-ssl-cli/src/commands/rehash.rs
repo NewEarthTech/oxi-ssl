@@ -22,7 +22,24 @@
 //! hash made last first.
 //!
 //! A file whose PEM, certificate, CRL, or unencrypted private key does not
-//! decode is skipped without a word, as the oracle skips it.
+//! decode is skipped without a word, as the oracle skips it. A name that
+//! holds no regular file, such as a folder or a device, is skipped with
+//! the oracle's warning for a file that holds no one certificate or CRL,
+//! and is never opened; a file is read up to
+//! [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes.
+//!
+//! The exit code counts the failures, as the oracle's does: a folder that
+//! cannot be written, a file that cannot be read, a name that cannot be
+//! cleared for a link, and a link that cannot be made.
+//!
+//! Where the oracle is not safe, oxi-ssl differs (docs/research/cli-utils.md,
+//! "rehash"): it removes only symbolic links, never a file or a folder in
+//! a link's place, which it reports as a failure instead; a stale link goes
+//! by the name it was read under; a FIFO among the files, which hangs the
+//! oracle, is skipped like any name that holds no regular file; a folder
+//! named that is not a folder is judged writable from its metadata, so a
+//! FIFO named there is never opened; and the exit code stops at 255 where
+//! the oracle's wraps, so 256 failures never exit 0.
 //!
 //! Outside Unix, `rehash` makes no links and says so.
 //!
@@ -35,9 +52,10 @@ use std::path::{Path, PathBuf};
 use oxi_ssl::hash::{Digest, Sha1};
 use oxi_ssl::x509::{Certificate, CertificateRevocationList, Name, subject_hash};
 
-use super::usage_error;
 use super::x509::old_name_hash;
+use super::{strerror, usage_error};
 use crate::Io;
+use crate::keys::file::read_input;
 use crate::opts::{self, Entry, Spec};
 
 const SPEC: Spec = Spec {
@@ -104,8 +122,16 @@ struct Member {
     name: Vec<u8>,
     /// The file's SHA-1 fingerprint; `None` for a link to no file read.
     fingerprint: Option<[u8; 20]>,
-    /// The lowest number of an existing link to `name`.
-    old: Option<u16>,
+    /// The existing link to `name` with the lowest number.
+    old: Option<OldLink>,
+}
+
+/// An existing link: its number, and the name it was read under, which
+/// need not be the name its number makes (`HHHHHHHH.00` is number 0).
+#[derive(Debug)]
+struct OldLink {
+    number: u16,
+    name: Vec<u8>,
 }
 
 /// Every member under one hash of one kind.
@@ -155,8 +181,9 @@ impl Table {
         &mut entries[index]
     }
 
-    /// Adds an existing link `number` under `hash`, pointing to `target`.
-    fn add_link(&mut self, kind: Kind, hash: u32, target: Vec<u8>, number: u16) {
+    /// Adds the existing link `link`, read under `hash`, pointing to
+    /// `target`.
+    fn add_link(&mut self, kind: Kind, hash: u32, target: Vec<u8>, link: OldLink) {
         let entry = self.entry(kind, hash);
         match entry
             .members
@@ -164,12 +191,18 @@ impl Table {
             .find(|member| member.name == target)
         {
             Some(member) => {
-                member.old = Some(member.old.map_or(number, |old| old.min(number)));
+                if member
+                    .old
+                    .as_ref()
+                    .is_none_or(|old| link.number < old.number)
+                {
+                    member.old = Some(link);
+                }
             }
             None => entry.members.push(Member {
                 name: target,
                 fingerprint: None,
-                old: Some(number),
+                old: Some(link),
             }),
         }
     }
@@ -244,13 +277,8 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
             .map(|dir| opts::path(dir).into_owned())
             .collect()
     };
-    let mut code = 0;
-    for dir in &dirs {
-        if rehash(dir, &request, io).is_err() {
-            code = 1;
-        }
-    }
-    code
+    let failures: usize = dirs.iter().map(|dir| rehash(dir, &request, io)).sum();
+    u8::try_from(failures).unwrap_or(u8::MAX)
 }
 
 /// `SSL_CERT_DIR`'s folders, empty entries skipped, or [`DEFAULT_DIR`].
@@ -263,19 +291,19 @@ fn default_dirs() -> Vec<PathBuf> {
     }
 }
 
-/// Rehashes one folder. `Err` when it could not be written or a file in
-/// it could not be read, after saying so.
-fn rehash(dir: &Path, request: &Request, io: &mut Io<'_>) -> Result<(), ()> {
+/// Rehashes one folder, and counts the failures, after saying what each
+/// was.
+fn rehash(dir: &Path, request: &Request, io: &mut Io<'_>) -> usize {
     let shown = dir.as_os_str().as_encoded_bytes();
     if !writable(dir) {
         say!(io.stderr, "Skipping ", shown, ", can't write");
-        return Err(());
+        return 1;
     }
     if request.verbose {
         say!(io.stdout, "Doing ", shown);
     }
     let Ok(listing) = std::fs::read_dir(dir) else {
-        return Ok(());
+        return 0;
     };
     let mut names: Vec<Vec<u8>> = listing
         .flatten()
@@ -283,32 +311,44 @@ fn rehash(dir: &Path, request: &Request, io: &mut Io<'_>) -> Result<(), ()> {
         .collect();
     names.sort();
     let mut table = Table::new();
-    let mut result = Ok(());
+    let mut failures = 0;
     for name in &names {
         let path = dir.join(opts::path(name));
         if let Some((hash, kind, number)) = link_name(name) {
-            let is_link = std::fs::symlink_metadata(&path)
-                .is_ok_and(|metadata| metadata.file_type().is_symlink());
-            if is_link && let Ok(target) = std::fs::read_link(&path) {
+            if is_symlink(&path)
+                && let Ok(target) = std::fs::read_link(&path)
+            {
                 let target = target.into_os_string().into_encoded_bytes();
-                table.add_link(kind, hash, target, number);
+                let link = OldLink {
+                    number,
+                    name: name.clone(),
+                };
+                table.add_link(kind, hash, target, link);
             }
             continue;
         }
         if !has_extension(name) {
             continue;
         }
-        let Ok(text) = std::fs::read(&path) else {
+        let regular = std::fs::metadata(&path).map(|metadata| metadata.is_file());
+        let read = match regular {
+            Ok(false) => Ok(Read::NotOne),
+            Ok(true) | Err(_) => std::fs::File::open(&path).and_then(|file| {
+                let size = file.metadata().map_or(0, |metadata| metadata.len());
+                read_input(file, size).map(|text| read_object(&text))
+            }),
+        };
+        let Ok(read) = read else {
             say!(
                 io.stderr,
                 "rehash: error: skipping ",
                 name,
                 ", cannot open file"
             );
-            result = Err(());
+            failures += 1;
             continue;
         };
-        let (kind, subject, fingerprint) = match read_object(&text) {
+        let (kind, subject, fingerprint) = match read {
             Read::One(object) => object,
             Read::Broken => continue,
             Read::NotOne => {
@@ -339,21 +379,29 @@ fn rehash(dir: &Path, request: &Request, io: &mut Io<'_>) -> Result<(), ()> {
         }
     }
     for entry in table.buckets.iter().flatten() {
-        write_links(dir, entry, request, io);
+        failures += write_links(dir, entry, request, io);
     }
-    result
+    failures
 }
 
-/// Keeps, makes, and removes the links of one hash.
-fn write_links(dir: &Path, entry: &HashEntry, request: &Request, io: &mut Io<'_>) {
+/// Keeps, makes, and removes the links of one hash, and counts the
+/// failures, after saying what each was.
+fn write_links(dir: &Path, entry: &HashEntry, request: &Request, io: &mut Io<'_>) -> usize {
     let files = entry
         .members
         .iter()
         .filter(|member| member.fingerprint.is_some())
         .count();
-    let keeps = |member: &Member| member.old.filter(|&old| usize::from(old) < files);
+    let keeps = |member: &Member| {
+        member
+            .old
+            .as_ref()
+            .map(|old| old.number)
+            .filter(|&old| usize::from(old) < files)
+    };
     let mut taken: Vec<u16> = entry.members.iter().filter_map(keeps).collect();
     let link = |number: u16| format!("{:08x}.{}{number}", entry.hash, entry.kind.marker());
+    let mut failures = 0;
     for member in &entry.members {
         if let Some(old) = keeps(member) {
             if request.verbose {
@@ -362,13 +410,13 @@ fn write_links(dir: &Path, entry: &HashEntry, request: &Request, io: &mut Io<'_>
             continue;
         }
         if member.fingerprint.is_none() {
-            if let Some(old) = member.old
+            if let Some(old) = &member.old
                 && request.remove
             {
                 if request.verbose {
-                    say!(io.stdout, "unlink ", link(old));
+                    say!(io.stdout, "unlink ", old.name);
                 }
-                let _ = std::fs::remove_file(dir.join(link(old)));
+                failures += unlink(&dir.join(opts::path(&old.name)), io);
             }
             continue;
         }
@@ -380,9 +428,48 @@ fn write_links(dir: &Path, entry: &HashEntry, request: &Request, io: &mut Io<'_>
             say!(io.stdout, "link ", member.name, " -> ", link(number));
         }
         let path = dir.join(link(number));
-        let _ = std::fs::remove_file(&path);
-        let _ = make_link(&member.name, &path);
+        failures += unlink(&path, io);
+        if let Err(error) = make_link(&member.name, &path) {
+            say!(
+                io.stderr,
+                "rehash: Can't symlink ",
+                member.name,
+                ", ",
+                strerror(&error)
+            );
+            failures += 1;
+        }
     }
+    failures
+}
+
+/// Whether `path` is a symbolic link, not followed.
+fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+}
+
+/// Clears `path` for a link: removes it when it is a symbolic link, and
+/// says why not and counts a failure when anything else is there. Nothing
+/// there is no failure.
+fn unlink(path: &Path, io: &mut Io<'_>) -> usize {
+    let why = match std::fs::symlink_metadata(path) {
+        Err(_) => return 0,
+        Ok(metadata) if metadata.file_type().is_symlink() => match std::fs::remove_file(path) {
+            Ok(()) => return 0,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return 0,
+            Err(error) => strerror(&error),
+        },
+        Ok(metadata) if metadata.is_dir() => "Is a directory".to_string(),
+        Ok(_) => "Not a symbolic link".to_string(),
+    };
+    say!(
+        io.stderr,
+        "rehash: Can't unlink ",
+        path.as_os_str().as_encoded_bytes(),
+        ", ",
+        why
+    );
+    1
 }
 
 #[cfg(unix)]
@@ -396,14 +483,15 @@ fn make_link(_: &[u8], _: &Path) -> std::io::Result<()> {
 }
 
 /// Whether the folder can be written, as `access(2)` with `W_OK` says: a
-/// folder takes a file made and removed at once, and anything else opens
-/// for writing.
+/// folder takes a file made and removed at once, and anything else is
+/// judged from its metadata, never opened, since opening a FIFO waits for
+/// its other end.
 fn writable(dir: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(dir) else {
         return false;
     };
     if !metadata.is_dir() {
-        return std::fs::OpenOptions::new().write(true).open(dir).is_ok();
+        return may_write(&metadata);
     }
     let probe = dir.join(format!(".oxi-ssl-rehash-{}", std::process::id()));
     match std::fs::OpenOptions::new()
@@ -419,6 +507,46 @@ fn writable(dir: &Path) -> bool {
     }
 }
 
+/// Whether the process may write the file of `metadata`, as `access(2)`
+/// judges it from the real user and groups: the superuser may write
+/// anything; anyone else by the owner's, the group's, or the others' write
+/// bit, the first class they fall in. Without `/proc/self/status`, which
+/// names them, any write bit will do.
+#[cfg(unix)]
+fn may_write(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let mode = metadata.mode();
+    match credentials() {
+        None => mode & 0o222 != 0,
+        Some((0, _)) => true,
+        Some((user, _)) if user == metadata.uid() => mode & 0o200 != 0,
+        Some((_, groups)) if groups.contains(&metadata.gid()) => mode & 0o020 != 0,
+        Some(_) => mode & 0o002 != 0,
+    }
+}
+
+#[cfg(not(unix))]
+fn may_write(metadata: &std::fs::Metadata) -> bool {
+    !metadata.permissions().readonly()
+}
+
+/// The real user and the groups of the process, the real group first, as
+/// Linux's `/proc/self/status` names them.
+#[cfg(unix)]
+fn credentials() -> Option<(u32, Vec<u32>)> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let ids = |field: &str| -> Option<Vec<u32>> {
+        let line = status.lines().find_map(|line| line.strip_prefix(field))?;
+        line.split_ascii_whitespace()
+            .map(|id| id.parse().ok())
+            .collect()
+    };
+    let user = *ids("Uid:")?.first()?;
+    let mut groups = ids("Gid:")?.into_iter().take(1).collect::<Vec<u32>>();
+    groups.extend(ids("Groups:").unwrap_or_default());
+    Some((user, groups))
+}
+
 /// Whether a file name ends in one of [`EXTENSIONS`], in any case.
 fn has_extension(name: &[u8]) -> bool {
     name.iter()
@@ -429,6 +557,26 @@ fn has_extension(name: &[u8]) -> bool {
                 .iter()
                 .any(|wanted| extension.eq_ignore_ascii_case(wanted))
         })
+}
+
+/// A link's name as read: its hash, whether it names a CRL, and its number.
+type LinkRead = (u32, bool, u16);
+
+/// The new and old hashes of the subject or issuer of a file's one
+/// certificate or CRL.
+type ObjectHashes = (u32, u32);
+
+/// What `rehash` reads of one entry of a folder, for the fuzz target: the
+/// hash, whether it is a CRL's, and the number a link named `name` gives,
+/// and the new and old hashes of the subject or issuer of the one
+/// certificate or CRL a file holding `text` holds.
+pub fn read_entry(name: &[u8], text: &[u8]) -> (Option<LinkRead>, Option<ObjectHashes>) {
+    let link = link_name(name).map(|(hash, kind, number)| (hash, kind == Kind::Crl, number));
+    let object = match read_object(text) {
+        Read::One((_, subject, _)) => Some((subject_hash(&subject), old_name_hash(&subject))),
+        Read::NotOne | Read::Broken => None,
+    };
+    (link, object)
 }
 
 /// The hash, kind, and number a link's name gives: eight hex digits in any
