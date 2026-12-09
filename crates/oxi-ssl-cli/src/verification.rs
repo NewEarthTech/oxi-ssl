@@ -794,7 +794,7 @@ impl Lazy<'_> {
 /// Both oracles download each certificate's CRL once per target. The
 /// library looks at a certificate's CRLs again when it reports on a path
 /// that failed, so what each download gave is kept per target: a failure,
-/// or the CRL while the CRLs kept hold at most [`KEEP`] bytes of DER. A
+/// or the CRL while the CRLs kept hold at most `KEEP` bytes of DER. A
 /// CRL past that is dropped once its check ends, and downloaded again if
 /// the library asks for it again, so memory stays flat however many CRLs
 /// a path downloads.
