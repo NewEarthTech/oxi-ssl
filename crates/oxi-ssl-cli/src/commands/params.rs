@@ -336,6 +336,29 @@ fn key_file(path: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
     Ok(key)
 }
 
+/// The provider options' entries, which the oracle lists in this order
+/// under each command's `Provider options` section.
+pub const PROVIDER_PATH: opts::Entry = opts::Entry::opt(
+    "provider-path",
+    opts::Value::Str,
+    "Provider load path (must be before 'provider' argument if required)",
+);
+pub const PROVIDER: opts::Entry = opts::Entry::opt(
+    "provider",
+    opts::Value::Str,
+    "Provider to load (can be specified multiple times)",
+);
+pub const PROVPARAM: opts::Entry = opts::Entry::opt(
+    "provparam",
+    opts::Value::Str,
+    "Set a provider key-value parameter",
+);
+pub const PROPQUERY: opts::Entry = opts::Entry::opt(
+    "propquery",
+    opts::Value::Str,
+    "Property query used when fetching algorithms",
+);
+
 /// The providers `-provider` loads and the `-propquery` an algorithm is
 /// fetched under. oxi-ssl is the default provider; `base` only encodes and
 /// decodes, so naming it alone leaves no algorithm to fetch, as in the
@@ -380,8 +403,68 @@ impl Providers {
     /// default provider is loaded, and the query, if any, matches its
     /// properties, `provider=default` and `fips=no`.
     pub fn fetch(&self) -> bool {
-        (self.named.is_empty() || self.named.contains(&true))
-            && self.query.as_deref().is_none_or(matches_default)
+        (self.named.is_empty() || self.named.contains(&true)) && self.query_matches()
+    }
+
+    /// Whether the query, if any, matches the default provider's
+    /// properties, whichever providers are loaded.
+    pub fn query_matches(&self) -> bool {
+        self.query.as_deref().is_none_or(matches_default)
+    }
+
+    /// Takes `opt` if it is a provider option (ADR 0012): `-provider` as
+    /// [`Providers::load`] takes it, `-propquery` as [`Providers::query`],
+    /// and `-provparam`, whose value the oracle checks for its form and
+    /// for a provider that is loaded, as `KeyCodecs::provparam` checks it;
+    /// `-provider-path` changes nothing. `Ok(false)` for any other option.
+    ///
+    /// # Errors
+    ///
+    /// The oracle's exit code, 1, once its lines are said.
+    pub fn take(
+        &mut self,
+        command: &str,
+        opt: &str,
+        value: &[u8],
+        io: &mut crate::Io<'_>,
+    ) -> Result<bool, u8> {
+        match opt {
+            "provider" => self.load(command, value, io)?,
+            "propquery" => self.query(value),
+            "provparam" => {
+                if let Err(line) = crate::keys::codec::KeyCodecs::default().provparam(value) {
+                    say!(io.stderr, command, ": ", line);
+                    return Err(1);
+                }
+            }
+            "provider-path" => {}
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// Takes the provider options of `args` in order, as the oracle loads
+    /// providers while it reads its command line, for a command that reads
+    /// its line whole with [`opts::Spec::parse`]: up to the first option
+    /// that fails, or to the first error of the line, which the command's
+    /// own parse then reports.
+    ///
+    /// # Errors
+    ///
+    /// As [`Providers::take`].
+    pub fn take_all(
+        &mut self,
+        spec: &opts::Spec,
+        args: &[Vec<u8>],
+        io: &mut crate::Io<'_>,
+    ) -> Result<(), u8> {
+        for token in spec.parser(args) {
+            let Ok(opts::Token::Opt(opt, value)) = token else {
+                break;
+            };
+            self.take(spec.command, opt.name, value.unwrap_or_default(), io)?;
+        }
+        Ok(())
     }
 }
 
@@ -389,7 +472,7 @@ impl Providers {
 /// each clause, split at commas, is `name=value`, `name!=value`, or a
 /// bare `name`, which means `name=yes`; one that starts with `?` is a
 /// preference and `-` drops a property, and neither can fail.
-fn matches_default(query: &[u8]) -> bool {
+pub fn matches_default(query: &[u8]) -> bool {
     let has = |name: &[u8], value: &[u8]| {
         let name = name.trim_ascii();
         let value = value.trim_ascii();
@@ -487,7 +570,38 @@ impl Given {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, TextError, Value, from_text};
+    use super::{Kind, Providers, TextError, Value, from_text};
+    use crate::commands::testing::with_io;
+
+    /// What `Providers::take` makes of one option: whether it was a
+    /// provider option, or the exit code once it said why not.
+    fn take(opt: &str, value: &str) -> Result<bool, u8> {
+        with_io(b"", |io| {
+            Providers::default().take("cmd", opt, value.as_bytes(), io)
+        })
+        .0
+    }
+
+    #[test]
+    fn provider_options_are_taken_as_adr_0012_places_them() {
+        for (opt, value) in [
+            ("provider", "default"),
+            ("provider", "base"),
+            ("provider-path", "anything"),
+            ("propquery", "x"),
+            ("provparam", "a=b"),
+        ] {
+            assert_eq!(take(opt, value), Ok(true), "-{opt} {value}");
+        }
+        assert_eq!(take("in", "file"), Ok(false));
+        for (opt, value) in [
+            ("provider", "legacy"),
+            ("provparam", "x"),
+            ("provparam", "bogus:a=b"),
+        ] {
+            assert_eq!(take(opt, value), Err(1), "-{opt} {value}");
+        }
+    }
 
     const SETTABLE: &[super::Settable] = &[
         ("key", Kind::Octets),

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["prime", "-propquery", "provider=default", "11"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["crl2pkcs7", "-provparam", "a=b", "-nocrl", "-certfile", "verify/root.pem"]
+status.code = 0
+fs.sandbox = true

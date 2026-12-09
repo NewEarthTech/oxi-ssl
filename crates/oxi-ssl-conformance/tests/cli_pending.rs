@@ -678,6 +678,87 @@ fn every_pending_line_has_a_reason_and_a_name_of_its_own() {
     assert_eq!((names.len(), unexplained), (count, Vec::<&str>::new()));
 }
 
+/// Whether `why` cites the ruling that keeps its line pending: an ADR
+/// (`ADR 0012`), a tier (`tier 4`), a roadmap row (`roadmap row 23`), or
+/// `deliberate`, with or without a citation in parentheses, then a colon
+/// and the ground (an RFC section, a recorded decision, or the reason's own
+/// words).
+fn cites_a_ruling(why: &str) -> bool {
+    let followed = |word: &str, then: &dyn Fn(&str) -> bool| {
+        why.match_indices(word)
+            .any(|(at, _)| then(&why[at + word.len()..]))
+    };
+    let digits = |count: usize| {
+        move |rest: &str| {
+            let run = rest.bytes().take_while(u8::is_ascii_digit).count();
+            run >= 1 && (count == 0 || run == count)
+        }
+    };
+    let ground = |rest: &str| {
+        let rest = match rest.strip_prefix(" (") {
+            Some(cited) => match cited.find(')') {
+                Some(end) if end > 0 => &cited[end + 1..],
+                _ => return false,
+            },
+            None => rest,
+        };
+        rest.strip_prefix(": ")
+            .is_some_and(|ground| ground.chars().any(char::is_alphanumeric))
+    };
+    followed("ADR ", &digits(4))
+        || followed("tier ", &digits(1))
+        || followed("Tier ", &digits(1))
+        || followed("roadmap row ", &digits(0))
+        || followed("deliberate", &ground)
+}
+
+#[test]
+fn every_pending_reason_cites_its_ruling() {
+    let uncited: Vec<String> = pending()
+        .into_iter()
+        .filter(|line| !cites_a_ruling(&line.why))
+        .map(|line| format!("{}: {}", line.name, line.why))
+        .collect();
+    assert!(
+        uncited.is_empty(),
+        "{} reasons cite no ADR, tier, roadmap row, or deliberate ground:\n{}",
+        uncited.len(),
+        uncited.join("\n")
+    );
+}
+
+#[test]
+fn a_reason_cites_a_ruling_only_by_its_forms() {
+    for cited in [
+        "lists show what oxi-ssl has (ADR 0012)",
+        "SM4 is tier 4",
+        "Tier 3, done: random",
+        "open (roadmap row 23)",
+        "deliberate: RFC 5280 section 4.1.2.2 makes a serial number positive",
+        "deliberate (ADR 0013): the oracle reads 0x-1",
+        "deliberate (multi-prime RSA's decision): reversed primes",
+    ] {
+        assert!(cites_a_ruling(cited), "{cited}");
+    }
+    for uncited in [
+        "RFC 5280 section 4.1.2.2 makes a serial number positive",
+        "ADR 12 places it",
+        "ADR 00123 places it",
+        "tier four",
+        "the roadmap's row",
+        "roadmap row ",
+        "deliberate",
+        "deliberate:",
+        "deliberate: ",
+        "deliberately refused",
+        "deliberate (): no citation",
+        "deliberate (unclosed: ground",
+        "by design: version prints its own lines",
+    ] {
+        assert!(!cites_a_ruling(uncited), "{uncited}");
+    }
+}
+
 #[test]
 fn the_json_reader_takes_what_the_pending_lines_hold() {
     let json = Json::parse(r#"{"a": ["x\"y", "é😀"], "b": {"c": "d\ne"}, "n": 1}"#);

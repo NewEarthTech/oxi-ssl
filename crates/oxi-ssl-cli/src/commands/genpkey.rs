@@ -28,8 +28,12 @@
 //! reads DH, DHX, or EC parameters, as the oracle reads them while it reads
 //! the command line, and makes a key on them.
 //!
-//! Not here: explicit EC parameters, and the provider and random-state
-//! options other than `-provparam`.
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take`]): with the default provider unloaded
+//! (`-provider base` alone) or a `-propquery` that names no property of
+//! it, an `-algorithm` fails to start, as the oracle's does.
+//!
+//! Not here: explicit EC parameters, and the random-state options.
 
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{
@@ -42,6 +46,7 @@ use oxi_ssl::pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
+use super::params::{self, Providers};
 use super::pkeyparam::{self, Parameters};
 use super::usage_error;
 use crate::Io;
@@ -78,11 +83,10 @@ const SPEC: Spec = Spec {
         Entry::flag("text", "Print the private key in text"),
         Entry::flag("", "Cipher to use to encrypt the key"),
         Entry::Section("Provider options"),
-        Entry::opt(
-            "provparam",
-            Value::Str,
-            "Set a provider key-value parameter",
-        ),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
     ],
 };
 
@@ -107,6 +111,7 @@ struct GenpkeyRequest<'a> {
     /// Every `-paramfile`, in order; the last read wins.
     paramfiles: Vec<&'a [u8]>,
     genparam: bool,
+    providers: Providers,
 }
 
 /// The longest SLH-DSA seed the oracle takes when it is set: the three
@@ -224,6 +229,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>,
             "text" => request.text = true,
             "verbose" => request.verbose = true,
             "quiet" => request.verbose = false,
+            "provider" | "propquery" | "provider-path" => {
+                request.providers.take(SPEC.command, opt, value, io)?;
+            }
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
                     say!(io.stderr, "genpkey: ", line);
@@ -283,7 +291,9 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
                 matches!(key_type.algorithm, KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss)
             };
             match key_type {
-                Some(key_type) if !(request.genparam && rsa(key_type)) => {
+                Some(key_type)
+                    if request.providers.fetch() && !(request.genparam && rsa(key_type)) =>
+                {
                     Source::Algorithm(name, *key_type)
                 }
                 _ => {

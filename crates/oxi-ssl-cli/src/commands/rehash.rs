@@ -43,15 +43,20 @@
 //!
 //! Outside Unix, `rehash` makes no links and says so.
 //!
-//! Not here yet: the provider options, and the default folder of an
-//! OpenSSL installation, which oxi-ssl does not have: with no folder and
-//! no `SSL_CERT_DIR`, it rehashes `/etc/ssl/certs`.
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take_all`]), and a provider that does not load exits 0,
+//! as a usage error does.
+//!
+//! Not here yet: the default folder of an OpenSSL installation, which
+//! oxi-ssl does not have: with no folder and no `SSL_CERT_DIR`, it
+//! rehashes `/etc/ssl/certs`.
 
 use std::path::{Path, PathBuf};
 
 use oxi_ssl::hash::{Digest, Sha1};
 use oxi_ssl::x509::{Certificate, CertificateRevocationList, Name, subject_hash};
 
+use super::params::{self, Providers};
 use super::x509::old_name_hash;
 use super::{strerror, usage_error};
 use crate::Io;
@@ -70,6 +75,11 @@ const SPEC: Spec = Spec {
         Entry::flag("n", "Do not remove existing links"),
         Entry::Section("Output options"),
         Entry::flag("v", "Verbose output"),
+        Entry::Section("Provider options"),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
         Entry::Param("directory", "One or more directories to process (optional)"),
     ],
 };
@@ -238,6 +248,9 @@ struct Request {
 
 /// Runs `rehash`. A usage error exits 0, as the oracle's does.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
+    if Providers::default().take_all(&SPEC, args, io).is_err() {
+        return 0;
+    }
     let parsed = match SPEC.parse(args) {
         Ok(parsed) => parsed,
         Err(error) => {

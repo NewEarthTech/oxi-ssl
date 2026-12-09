@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["rehash", "-provparam", "bogus:a=b", "-v", "d"]
+status.code = 0
+fs.sandbox = true
+fs.base = "rehash-providers-provparam-unloaded.in"

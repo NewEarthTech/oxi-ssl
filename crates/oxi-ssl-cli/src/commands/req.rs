@@ -24,6 +24,7 @@ use oxi_ssl::x509::{
     Extension, Name, SerialNumber, Validity, date_time_from_unix,
 };
 
+use super::params::Providers;
 use super::usage_error;
 use super::x509 as shared;
 use crate::Io;
@@ -494,6 +495,12 @@ fn option<'a>(
         say!(io.stderr, "req: Use -help for summary.");
         Stop(1)
     };
+    if Providers::default()
+        .take("req", name, value, io)
+        .map_err(Stop)?
+    {
+        return Ok(());
+    }
     match name {
         "cipher" => {
             if crate::keys::write::cipher(value).is_none() {
@@ -594,8 +601,8 @@ fn option<'a>(
         "noout" => request.noout = true,
         "newhdr" => request.newhdr = true,
         "modulus" => request.modulus = true,
-        // -multivalue-rdn, the random state and provider options change
-        // nothing oxi-ssl does.
+        // -multivalue-rdn and the random state options change nothing
+        // oxi-ssl does.
         _ => {}
     }
     Ok(())

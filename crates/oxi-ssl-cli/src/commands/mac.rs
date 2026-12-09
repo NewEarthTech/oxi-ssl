@@ -13,7 +13,9 @@
 //! GMAC with no IV draws a random one, as the oracle does.
 //!
 //! CMAC runs over the CBC ciphers `enc` knows: AES, ARIA and Camellia, and
-//! Triple DES with three keys or two, over its 8-byte blocks.
+//! Triple DES with three keys or two, over its 8-byte blocks. It takes the
+//! stitched AES-CBC-HMAC names as their AES-CBC cipher, as the oracle does
+//! (ADR 0013): there is no stitched cipher here, only the name.
 //!
 //! Not here: the provider options other than `-provider default`,
 //! `-provider-path` and `-provparam`.
@@ -349,6 +351,25 @@ enum Start {
     Blake2(Mac, Zeroizing<Vec<u8>>, Vec<u8>, Vec<u8>),
 }
 
+/// The stitched AES-CBC-HMAC ciphers, by name, with the AES-CBC cipher
+/// each one stands for where CMAC and KRB5KDF take a cipher (ADR 0013).
+pub(super) const STITCHED: [(&str, &str); 4] = [
+    ("AES-128-CBC-HMAC-SHA1", "AES-128-CBC"),
+    ("AES-128-CBC-HMAC-SHA256", "AES-128-CBC"),
+    ("AES-256-CBC-HMAC-SHA1", "AES-256-CBC"),
+    ("AES-256-CBC-HMAC-SHA256", "AES-256-CBC"),
+];
+
+/// What `name` names, in any case, with a stitched name read as its
+/// AES-CBC cipher.
+pub(super) fn unstitched(name: &[u8]) -> Lookup {
+    let aes_cbc = STITCHED
+        .iter()
+        .find(|(stitched, _)| stitched.as_bytes().eq_ignore_ascii_case(name))
+        .map_or(name, |(_, aes_cbc)| aes_cbc.as_bytes());
+    Lookup::find(aes_cbc)
+}
+
 /// A block cipher CMAC or GMAC runs over, by family and key length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Cipher {
@@ -357,9 +378,10 @@ struct Cipher {
 }
 
 impl Cipher {
-    /// The CBC cipher CMAC takes, by any name `enc` knows for it.
+    /// The CBC cipher CMAC takes, by any name `enc` knows for it or a
+    /// stitched name.
     fn cbc(name: &[u8]) -> Option<Self> {
-        match Lookup::find(name) {
+        match unstitched(name) {
             Lookup::Cipher(cipher)
                 if cipher.mode == Mode::Cbc && cipher.family != Family::ChaCha20 =>
             {
@@ -439,6 +461,15 @@ impl<C: BlockCipher + 'static> Block for C {
     }
 }
 
+/// Whether `given` holds properties that no algorithm of the default
+/// provider has, under which the oracle fetches the MAC's digest or
+/// cipher and finds none.
+fn unmatched(given: &Given) -> bool {
+    given
+        .text("properties")
+        .is_some_and(|query| !params::matches_default(query))
+}
+
 impl Setup {
     /// Checks `given` as the MAC sets it; `None` for any parameter the
     /// oracle's MAC refuses.
@@ -447,7 +478,7 @@ impl Setup {
         let size;
         let start = match kind {
             MacKind::Hash(Mac::Hmac) => {
-                if given.has("properties") && given.has("digest") {
+                if unmatched(given) && given.has("digest") {
                     return None;
                 }
                 let digest = match given.text("digest") {
@@ -468,7 +499,7 @@ impl Setup {
                 }
             }
             MacKind::Cmac | MacKind::Gmac => {
-                if given.has("properties") && given.has("cipher") {
+                if unmatched(given) && given.has("cipher") {
                     return None;
                 }
                 let cipher = match given.text("cipher") {
@@ -806,6 +837,38 @@ mod tests {
     use crate::commands::testing::run;
 
     const KEY: &str = "hexkey:000102030405060708090a0b0c0d0e0f";
+
+    /// The stitched AES-CBC-HMAC names run CMAC as the AES-CBC cipher of
+    /// their key length (ADR 0013), in any case; names that are not
+    /// stitched ciphers, and a key of the other length, are refused.
+    #[test]
+    fn stitched_names_run_cmac_as_aes_cbc() {
+        let long = "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f";
+        let cmac = |cipher: &str, key: &str| {
+            run(
+                &["mac", "-cipher", cipher, "-macopt", key, "CMAC"],
+                b"hello",
+            )
+        };
+        for (stitched, aes, key) in [
+            ("AES-128-CBC-HMAC-SHA1", "AES-128-CBC", KEY),
+            ("aes-128-cbc-hmac-sha256", "AES-128-CBC", KEY),
+            ("AES-256-CBC-HMAC-SHA1", "AES-256-CBC", long),
+            ("AES-256-CBC-HMAC-SHA256", "AES-256-CBC", long),
+        ] {
+            let tag = cmac(aes, key);
+            assert_eq!(tag.0, 0, "{aes}");
+            assert_eq!(cmac(stitched, key), tag, "{stitched}");
+        }
+        for (refused, key) in [
+            ("AES-192-CBC-HMAC-SHA1", KEY),
+            ("AES-128-CBC-HMAC-SHA384", KEY),
+            ("AES-256-CBC-HMAC-SHA1", KEY),
+        ] {
+            let (code, out, _) = cmac(refused, key);
+            assert_eq!((code, out.as_str()), (1, ""), "{refused}");
+        }
+    }
 
     #[test]
     fn every_mac_runs_on_stdin() {

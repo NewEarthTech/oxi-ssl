@@ -18,7 +18,8 @@
 //! short name, white space, and a long name to the end of the line. The
 //! first line that does not start with a letter or digit, holds no
 //! identifier, or names an identifier, a short name, or a long name the
-//! table has already ends the file.
+//! table has already ends the file. The names it adds name objects in
+//! `-genstr` and `-genconf` too, as the oracle's generator reads them.
 //!
 //! Not here yet: `-item` for any type but a certificate (`X509`), a CRL
 //! (`X509_CRL`), and a CMS message (`CMS_ContentInfo`), the types oxi-ssl
@@ -242,7 +243,7 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         None => None,
     };
     let data = if request.genstr.is_some() || request.genconf.is_some() {
-        generate(request, io)?
+        generate(request, &names, io)?
     } else {
         read(request.inform, input, io)?
     };
@@ -306,7 +307,11 @@ pub fn print_with_oids(oids: &[u8], data: &[u8]) -> Vec<u8> {
 }
 
 /// The data `-genstr` and `-genconf` describe.
-fn generate(request: &Request<'_>, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, u8> {
+fn generate(
+    request: &Request<'_>,
+    names: &OidTable,
+    io: &mut Io<'_>,
+) -> Result<Zeroizing<Vec<u8>>, u8> {
     let config = match request.genconf {
         Some(file) => match Config::load(&opts::path(file)) {
             Ok(config) => config,
@@ -353,7 +358,7 @@ fn generate(request: &Request<'_>, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>
             }
         },
     };
-    crate::x509v3::generate_value(&config, &text)
+    crate::x509v3::generate_value(&config, &|name| names.object(name), &text)
         .map(Zeroizing::new)
         .ok_or(1)
 }
@@ -536,6 +541,33 @@ impl OidTable {
         self.long_names.extend(long.clone());
         self.added.insert(contents, (short, long));
         true
+    }
+
+    /// The object `text` names for the generator, looked up as the oracle
+    /// looks a name up: by short name, then by long name, each as written
+    /// and in the built-in table and the file's alike, then as a number.
+    /// The file adds no name the table has at the same level, so a short
+    /// name it adds comes before a long name the table has, and a short
+    /// name the table has before a long name it adds.
+    fn object(&self, text: &[u8]) -> Option<ObjectIdentifier> {
+        let added = |long: bool| {
+            self.added
+                .iter()
+                .find(|(_, (short, long_name))| {
+                    if long { long_name } else { short }.as_deref() == Some(text)
+                })
+                .map(|(contents, _)| contents)
+        };
+        if let Some(contents) = added(false) {
+            return ber::identifier(contents);
+        }
+        if let Some(oid) = std::str::from_utf8(text).ok().and_then(object_by_name) {
+            return Some(oid);
+        }
+        match added(true) {
+            Some(contents) => ber::identifier(contents),
+            None => crate::x509v3::object(text),
+        }
     }
 }
 
@@ -734,5 +766,33 @@ mod tests {
         let mut table = OidTable::default();
         table.load(b"1.2.3.4 sn countryName\n");
         assert_eq!(table.name(&[0x2a, 3, 4]), None);
+    }
+
+    /// The generator finds a name the way the oracle looks one up: short
+    /// names, the file's and the built-in table's, before long names, and
+    /// names before numbers.
+    #[test]
+    fn generator_names_find_the_oid_files_objects() {
+        let oid =
+            |table: &OidTable, name: &str| table.object(name.as_bytes()).map(|oid| oid.to_string());
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.4 myShort My Long Name\n");
+        assert_eq!(oid(&table, "myShort").as_deref(), Some("1.2.3.4"));
+        assert_eq!(oid(&table, "My Long Name").as_deref(), Some("1.2.3.4"));
+        assert_eq!(oid(&table, "myshort"), None);
+        assert_eq!(oid(&table, "CN").as_deref(), Some("2.5.4.3"));
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.5 y x\n1.2.3.4 x Foo\n");
+        assert_eq!(oid(&table, "x").as_deref(), Some("1.2.3.4"));
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.4 commonName bar\n");
+        assert_eq!(oid(&table, "commonName").as_deref(), Some("1.2.3.4"));
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.4 foo CN\n");
+        assert_eq!(oid(&table, "CN").as_deref(), Some("2.5.4.3"));
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.4 1.2.3.9 Long\n");
+        assert_eq!(oid(&table, "1.2.3.9").as_deref(), Some("1.2.3.4"));
+        assert_eq!(oid(&table, "1.2.3.8").as_deref(), Some("1.2.3.8"));
     }
 }

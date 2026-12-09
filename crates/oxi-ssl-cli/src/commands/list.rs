@@ -7,8 +7,10 @@
 //! tables are the oracle's entries, in its order and layout, for the
 //! algorithms the oxi-ssl libraries implement, whether or not a command
 //! runs them: `enc` runs no AEAD, but the ciphers table names AES-GCM. Each
-//! table says what it leaves out.
+//! table says what it leaves out. The provider options are read as
+//! ADR 0012 places them ([`Providers::take_all`]), and change no table.
 
+use super::params::{self, Providers};
 use super::{DIGEST_COMMANDS, STANDARD, columns, usage_error};
 use crate::Io;
 use crate::keys::file::Output;
@@ -62,6 +64,11 @@ const SPEC: Spec = Spec {
             "tls1_3",
             "When listing 'groups', list those compatible with TLS1.3",
         ),
+        Entry::Section("Provider options"),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
     ],
 };
 
@@ -162,11 +169,14 @@ const PROVIDED: &[(MessageDigest, &str)] = &[
 
 /// The `-cipher-algorithms` legacy entries, in the oracle's order: each
 /// cipher's name, and each alias as `alias => NAME`. Left out are the
-/// ciphers no oxi-ssl library implements: SM4 (tier 4), the legacy
+/// ciphers no oxi-ssl library implements: SM4 (tier 4) and the legacy
 /// provider's (Blowfish, CAST5, IDEA, RC2, RC4, SEED, single DES and
-/// DESX), and the stitched AES-CBC-HMAC ciphers.
+/// DESX). The stitched AES-CBC-HMAC names are listed, as names CMAC and
+/// KRB5KDF take (ADR 0013).
 const LEGACY_CIPHERS: &[&str] = &[
     "AES-128-CBC",
+    "AES-128-CBC-HMAC-SHA1",
+    "AES-128-CBC-HMAC-SHA256",
     "id-aes128-CCM",
     "AES-128-CFB",
     "AES-128-CFB1",
@@ -188,6 +198,8 @@ const LEGACY_CIPHERS: &[&str] = &[
     "AES-192-OCB",
     "AES-192-OFB",
     "AES-256-CBC",
+    "AES-256-CBC-HMAC-SHA1",
+    "AES-256-CBC-HMAC-SHA256",
     "id-aes256-CCM",
     "AES-256-CFB",
     "AES-256-CFB1",
@@ -390,6 +402,10 @@ const PROVIDED_CIPHERS: &[&str] = &[
     "AES-256-WRAP-PAD-INV, AES256-WRAP-PAD-INV",
     "AES-192-WRAP-PAD-INV, AES192-WRAP-PAD-INV",
     "AES-128-WRAP-PAD-INV, AES128-WRAP-PAD-INV",
+    "AES-128-CBC-HMAC-SHA1",
+    "AES-256-CBC-HMAC-SHA1",
+    "AES-128-CBC-HMAC-SHA256",
+    "AES-256-CBC-HMAC-SHA256",
     "ARIA-256-CFB1",
     "ARIA-192-CFB1",
     "ARIA-128-CFB1",
@@ -534,6 +550,9 @@ const SIGNATURES: &[&str] = &[
 
 /// Runs `list`.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
+    if let Err(code) = Providers::default().take_all(&SPEC, args, io) {
+        return code;
+    }
     let parsed = match SPEC.parse(args) {
         Ok(parsed) => parsed,
         Err(error) => return usage_error(SPEC.command, &SPEC, &error, io),
@@ -1026,13 +1045,16 @@ mod tests {
         );
     }
 
-    /// Each cipher `enc` runs has one provided entry, which names it; every
-    /// other provided entry names a cipher of [`LIBRARY_CIPHERS`], which
-    /// `enc` does not run; and each name in the legacy entries finds either.
+    /// Each cipher `enc` runs has one provided entry, which names it; each
+    /// stitched name has one entry of its own; every other provided entry
+    /// names a cipher of [`LIBRARY_CIPHERS`], which `enc` does not run; and
+    /// each name in the legacy entries finds one of the three.
     #[test]
     fn cipher_entries_name_the_ciphers_enc_and_the_library_run() {
         use crate::commands::enc::cipher::{CIPHERS, Lookup};
+        use crate::commands::mac::STITCHED;
         let enc = |name: &str| matches!(Lookup::find(name.as_bytes()), Lookup::Cipher(_));
+        let stitched = |name: &str| STITCHED.iter().any(|(known, _)| *known == name);
         for cipher in CIPHERS {
             let entries = PROVIDED_CIPHERS
                 .iter()
@@ -1040,9 +1062,15 @@ mod tests {
                 .count();
             assert_eq!(entries, 1, "{}", cipher.name);
         }
+        for (name, _) in STITCHED {
+            assert_eq!(
+                PROVIDED_CIPHERS.iter().filter(|ids| **ids == name).count(),
+                1
+            );
+        }
         let library: Vec<&str> = PROVIDED_CIPHERS
             .iter()
-            .filter(|ids| !ids.split(", ").any(enc))
+            .filter(|ids| !ids.split(", ").any(enc) && !stitched(ids))
             .map(|ids| {
                 ids.split(", ")
                     .find(|id| !id.starts_with(|c: char| c.is_ascii_digit()))
@@ -1052,13 +1080,13 @@ mod tests {
         assert_eq!(library, LIBRARY_CIPHERS);
         assert_eq!(
             PROVIDED_CIPHERS.len(),
-            CIPHERS.len() + LIBRARY_CIPHERS.len()
+            CIPHERS.len() + LIBRARY_CIPHERS.len() + STITCHED.len()
         );
         for name in LEGACY_CIPHERS.iter().flat_map(|entry| entry.split(" => ")) {
             let in_library = PROVIDED_CIPHERS.iter().any(|ids| {
                 ids.split(", ").any(|id| id.eq_ignore_ascii_case(name)) && !ids.split(", ").any(enc)
             });
-            assert!(enc(name) || in_library, "{name}");
+            assert!(enc(name) || in_library || stitched(name), "{name}");
         }
     }
 

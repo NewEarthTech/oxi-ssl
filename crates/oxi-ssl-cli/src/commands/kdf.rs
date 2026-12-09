@@ -14,8 +14,10 @@
 //! TLS13-KDF, TLS1-PRF, PBKDF2, scrypt, SSKDF, X963KDF, X942KDF-ASN1, KBKDF
 //! over HMAC, CMAC and KMAC, SSHKDF, IKEV2KDF, SNMPKDF, SRTPKDF, KRB5KDF,
 //! HMAC-DRBG-KDF, and Argon2; and oxi-ssl-pkcs's PKCS12KDF, the derivation
-//! of PKCS #12 files. Not here: KRB5KDF over a cipher mode other than CBC
-//! and ECB, and the provider options other than `-provider default`,
+//! of PKCS #12 files. KRB5KDF and KBKDF's CMAC take the stitched
+//! AES-CBC-HMAC names as their AES-CBC cipher, as the oracle does
+//! (ADR 0013). Not here: KRB5KDF over a cipher mode other than CBC and
+//! ECB, and the provider options other than `-provider default`,
 //! `-provider-path` and `-provparam`.
 
 use oxi_ssl::hash::argon2::{self, Variant, Version};
@@ -495,7 +497,11 @@ impl Setup {
             Some(name) => Some(digest_named(name)?),
             None => None,
         };
-        if given.has("properties")
+        // The oracle fetches the digest, MAC or cipher under the
+        // properties, which find it only in the default provider.
+        if given
+            .text("properties")
+            .is_some_and(|query| !params::matches_default(query))
             && (given.has("digest") || given.has("mac") || given.has("cipher"))
         {
             return None;
@@ -1067,10 +1073,11 @@ const IKEV2_DIGESTS: [Algorithm; 5] = [
     Algorithm::Sha512,
 ];
 
-/// A cipher `enc` knows, by any of its names; `None` for any other, which
-/// the oracle fails to fetch as the parameter is set.
+/// A cipher `enc` knows, by any of its names, or the AES-CBC cipher a
+/// stitched name stands for (ADR 0013); `None` for any other, which the
+/// oracle fails to fetch as the parameter is set.
 fn known_cipher(name: &[u8]) -> Option<&'static Cipher> {
-    match Lookup::find(name) {
+    match super::mac::unstitched(name) {
         Lookup::Cipher(cipher) => Some(cipher),
         _ => None,
     }
@@ -1138,6 +1145,78 @@ mod tests {
     fn kdf(args: &[&str]) -> (u8, String, String) {
         let args: Vec<&str> = std::iter::once("kdf").chain(args.iter().copied()).collect();
         run(&args, b"")
+    }
+
+    /// KRB5KDF and KBKDF's CMAC take a stitched AES-CBC-HMAC name as its
+    /// AES-CBC cipher (ADR 0013); SRTPKDF, which needs AES-CTR, does not.
+    #[test]
+    fn stitched_names_derive_as_aes_cbc() {
+        let key = "hexkey:000102030405060708090a0b0c0d0e0f";
+        for (cipher, kdf_name, extra) in [
+            ("AES-128-CBC-HMAC-SHA256", "KRB5KDF", "hexconstant:01"),
+            ("AES-128-CBC-HMAC-SHA1", "KBKDF", "mac:CMAC"),
+        ] {
+            let derive = |cipher: &str| {
+                let cipher = format!("cipher:{cipher}");
+                kdf(&[
+                    "-keylen", "16", "-kdfopt", &cipher, "-kdfopt", key, "-kdfopt", extra, kdf_name,
+                ])
+            };
+            let aes = derive("AES-128-CBC");
+            assert_eq!(aes.0, 0, "{kdf_name}");
+            assert_eq!(derive(cipher), aes, "{kdf_name} {cipher}");
+        }
+        let srtp = kdf(&[
+            "-keylen",
+            "16",
+            "-kdfopt",
+            "cipher:AES-128-CBC-HMAC-SHA1",
+            "-kdfopt",
+            "hexkey:E1F97A0D3E018BE0D64FA32C06DE4139",
+            "-kdfopt",
+            "hexsalt:0EC675AD498AFEEBB6960B3AABE6",
+            "SRTPKDF",
+        ]);
+        assert_eq!((srtp.0, srtp.1.as_str()), (1, ""));
+    }
+
+    /// A properties parameter is matched against the default provider's
+    /// properties when the digest is fetched.
+    #[test]
+    fn properties_match_the_default_provider() {
+        let hkdf = |properties: &str| {
+            kdf(&[
+                "-keylen",
+                "16",
+                "-kdfopt",
+                properties,
+                "-kdfopt",
+                "digest:SHA256",
+                "-kdfopt",
+                "key:k",
+                "HKDF",
+            ])
+        };
+        let plain = kdf(&[
+            "-keylen",
+            "16",
+            "-kdfopt",
+            "digest:SHA256",
+            "-kdfopt",
+            "key:k",
+            "HKDF",
+        ]);
+        for query in [
+            "properties:provider=default",
+            "properties:fips=no",
+            "properties:",
+        ] {
+            assert_eq!(hkdf(query), plain, "{query}");
+        }
+        assert_eq!(
+            hkdf("properties:fips=yes"),
+            (1, String::new(), "KDF parameter error\n".to_string())
+        );
     }
 
     #[test]

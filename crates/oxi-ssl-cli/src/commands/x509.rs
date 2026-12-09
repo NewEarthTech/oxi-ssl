@@ -20,6 +20,7 @@ use oxi_ssl::x509::{
     SubjectKeyIdentifier, Validity, date_time_from_unix, subject_hash,
 };
 
+use super::params::Providers;
 use super::{strerror, usage_error};
 use crate::Io;
 use crate::certtext::{self, CertOpt, DateFormat, TextOptions, TrustSettings};
@@ -425,6 +426,12 @@ fn option<'a>(
 ) -> Result<(), Stop> {
     let text = std::str::from_utf8(value).ok();
     let format = || FileFormat::parse(value).ok();
+    if Providers::default()
+        .take("x509", name, value, io)
+        .map_err(Stop)?
+    {
+        return Ok(());
+    }
     match name {
         "in" => request.input = Some(value),
         "passin" => request.passin = Some(value),
@@ -576,8 +583,8 @@ fn option<'a>(
             }
             request.trust_edited = true;
         }
-        // -CAform, the random state and provider options change nothing
-        // oxi-ssl does.
+        // -CAform and the random state options change nothing oxi-ssl
+        // does.
         _ => {}
     }
     Ok(())

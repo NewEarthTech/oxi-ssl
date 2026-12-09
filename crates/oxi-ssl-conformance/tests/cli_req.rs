@@ -46,7 +46,8 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-req-serial-*", SERIAL),
     ("pending-req-subj-empty-x509", EMPTY_ISSUER),
     ("pending-req-cipher-des3", CIPHERS),
-    ("pending-req-provider-bogus", PROVIDERS),
+    ("pending-req-providers-base", PROVIDERS),
+    ("pending-req-providers-propquery-*", PROVIDERS),
     ("pending-req-challenge-*", CHALLENGE),
     ("pending-req-x509-precert-der", POISON),
     ("pending-req-precert-text", POISON),
@@ -62,7 +63,7 @@ const X509_V1: &str = "the X.509 library writes version 3 certificates only";
 const SERIAL: &str = "RFC 5280 section 4.1.2.2: a serial number is positive and at most 20 octets, and the library refuses to sign another";
 const EMPTY_ISSUER: &str = "RFC 5280 section 4.1.2.4: the issuer is not empty, and the library refuses to sign a certificate whose issuer is";
 const CIPHERS: &str = "key-file ciphers other than AES-CBC are not implemented";
-const PROVIDERS: &str = "oxi-ssl has no providers to fail to load";
+const PROVIDERS: &str = "ADR 0012: oxi-ssl has one fixed set of algorithms, those of the default provider, so -provider base and a -propquery change nothing here, where 4.1.1 cannot fetch the request's signature algorithm and warns";
 const CHALLENGE: &str = "RFC 2985 section 5.4.1: challengePassword is a DirectoryString that SHOULD be a PrintableString and else a UTF8String, where the oracle writes an IA5String, no DirectoryString; under nombstr, which allows no UTF8String, oxi-ssl refuses the value";
 const CRAFTED: &str = "the request breaks a rule of RFC 2985, RFC 2986, RFC 5280, RFC 8410 or X.690's DER, the one its pending line names, and the X.509 library refuses to read it";
 const PURE: &str = "RFC 8410 section 1, RFC 9881 section 3 and RFC 9909 section 1 sign certificates and requests with pure EdDSA, ML-DSA and SLH-DSA and the empty context, so oxi-ssl refuses a -sigopt that asks for another signature";

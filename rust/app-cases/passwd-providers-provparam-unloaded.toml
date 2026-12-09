@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["passwd", "-provparam", "bogus:a=b", "-salt", "ab", "pw"]
+status.code = 1
+fs.sandbox = true

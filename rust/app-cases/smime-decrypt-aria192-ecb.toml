@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-inkey", "cms/keys/RSA.pem"]
+status.code = 0
+fs.sandbox = true

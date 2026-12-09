@@ -8403,3 +8403,270 @@
 {"name": "ocsp-index-dev-zero", "args": ["ocsp", "-index", "/dev/zero", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-reqin", "ocsp/requests/plain.der"]}
 {"name": "ocsp-index-folder", "args": ["ocsp", "-index", "keys", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-reqin", "ocsp/requests/plain.der"]}
 {"name": "pkcs8-in-dev-zero", "args": ["pkcs8", "-in", "/dev/zero", "-nocrypt"]}
+{"name": "mac-cmac-aes-128-cbc-hmac-sha1", "args": ["mac", "-cipher", "AES-128-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-128-cbc-hmac-sha256", "args": ["mac", "-cipher", "AES-128-CBC-HMAC-SHA256", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-256-cbc-hmac-sha1", "args": ["mac", "-cipher", "AES-256-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-256-cbc-hmac-sha256", "args": ["mac", "-cipher", "AES-256-CBC-HMAC-SHA256", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-128-cbc-hmac-sha256-lower", "args": ["mac", "-cipher", "aes-128-cbc-hmac-sha256", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-256-cbc-hmac-sha1-short-key", "args": ["mac", "-cipher", "AES-256-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-macopt-cipher-stitched", "args": ["mac", "-macopt", "cipher:AES-256-CBC-HMAC-SHA256", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-192-cbc-hmac-sha1", "args": ["mac", "-cipher", "AES-192-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f0001020304050607", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-128-cbc-hmac-sha384", "args": ["mac", "-cipher", "AES-128-CBC-HMAC-SHA384", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-gmac-aes-128-cbc-hmac-sha1", "args": ["mac", "-cipher", "AES-128-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-macopt", "hexiv:000102030405060708090a0b", "GMAC"], "stdin": "hello"}
+{"name": "kdf-krb5kdf-aes-128-cbc-hmac-sha1", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-128-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-128-cbc-hmac-sha256", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-128-CBC-HMAC-SHA256", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-256-cbc-hmac-sha1", "args": ["kdf", "-keylen", "32", "-kdfopt", "cipher:AES-256-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-256-cbc-hmac-sha256", "args": ["kdf", "-keylen", "32", "-kdfopt", "cipher:aes-256-cbc-hmac-sha256", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-256-cbc-hmac-sha1-short-key", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-256-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-192-cbc-hmac-sha1", "args": ["kdf", "-keylen", "24", "-kdfopt", "cipher:AES-192-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f0001020304050607", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-kbkdf-cmac-aes-128-cbc-hmac-sha1", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-128-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "KBKDF"]}
+{"name": "kdf-kbkdf-cmac-aes-256-cbc-hmac-sha256", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-256-CBC-HMAC-SHA256", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "-kdfopt", "salt:label", "KBKDF"]}
+{"name": "kdf-kbkdf-cmac-aes-256-cbc-hmac-sha1-short-key", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-256-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "KBKDF"]}
+{"name": "kdf-srtpkdf-aes-128-cbc-hmac-sha1", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-128-CBC-HMAC-SHA1", "-kdfopt", "hexkey:E1F97A0D3E018BE0D64FA32C06DE4139", "-kdfopt", "hexsalt:0EC675AD498AFEEBB6960B3AABE6", "SRTPKDF"]}
+{"name": "list-cipher-aes-128-cbc-hmac-sha1", "args": ["list", "-cipher-algorithms", "-select", "AES-128-CBC-HMAC-SHA1"]}
+{"name": "list-cipher-aes-128-cbc-hmac-sha256", "args": ["list", "-cipher-algorithms", "-select", "AES-128-CBC-HMAC-SHA256"]}
+{"name": "list-cipher-aes-256-cbc-hmac-sha1", "args": ["list", "-cipher-algorithms", "-select", "AES-256-CBC-HMAC-SHA1"]}
+{"name": "list-cipher-aes-256-cbc-hmac-sha256", "args": ["list", "-cipher-algorithms", "-select", "AES-256-CBC-HMAC-SHA256"]}
+{"name": "list-cipher-aes-256-cbc-hmac-sha1-lower", "args": ["list", "-cipher-algorithms", "-select", "aes-256-cbc-hmac-sha1"]}
+{"name": "asn1parse-oid-name-in-genstr", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:myShort"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-long-name-in-genstr", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:My Long Name"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-name-in-genstr-case", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:myshort"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-name-in-genstr-object-explicit", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "EXPLICIT:0,OBJECT:myShort"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-name-in-genconf", "args": ["asn1parse", "-oid", "o.txt", "-genconf", "g.cnf"], "files": {"o.txt": "1.2.3.4 myShort My Long Name\n1.2.3.5 other\n", "g.cnf": "asn1=SEQUENCE:s\n[s]\na=OID:myShort\nb=OID:My Long Name\nc=OID:other\nd=OID:commonName\n"}}
+{"name": "asn1parse-oid-name-after-bad-line", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:myShort"], "files": {"o.txt": "bad line\n1.2.3.4 myShort My Long Name\n"}}
+{"name": "asn1parse-oid-name-short-before-long", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:x"], "files": {"o.txt": "1.2.3.5 y x\n1.2.3.4 x Foo\n"}}
+{"name": "asn1parse-oid-name-added-short-before-builtin-long", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:commonName"], "files": {"o.txt": "1.2.3.4 commonName bar\n"}}
+{"name": "asn1parse-oid-name-builtin-short-before-added-long", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:CN"], "files": {"o.txt": "1.2.3.4 foo CN\n"}}
+{"name": "asn1parse-oid-name-before-number", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:1.2.3.9"], "files": {"o.txt": "1.2.3.4 1.2.3.9 Long\n"}}
+{"name": "asn1parse-oid-long-name-before-number", "args": ["asn1parse", "-oid", "o.txt", "-genstr", "OID:2.5.4.3"], "files": {"o.txt": "1.2.3.4 a 2.5.4.3\n"}}
+{"name": "dgst-provider-default", "args": ["dgst", "-provider", "default", "-sha256"]}
+{"name": "dgst-propquery", "args": ["dgst", "-sha256", "-propquery", "x", "keys/msg.txt"]}
+{"name": "verify-provider", "args": ["verify", "-provider", "default", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-provider-path", "args": ["verify", "-provider-path", ".", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-provparam", "args": ["verify", "-provparam", "x=y", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "req-provider-bogus", "args": ["req", "-in", "x509/leaf.csr", "-noout", "-subject", "-provider", "bogus"]}
+{"name": "kdf-propquery", "args": ["kdf", "-propquery", "provider=default,fips=no", "-keylen", "16", "-kdfopt", "digest:SHA256", "-kdfopt", "key:k", "-kdfopt", "properties:provider=default", "HKDF"]}
+{"name": "ocsp-provider", "args": ["ocsp", "-provider", "default", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-provider-path", "args": ["ocsp", "-provider-path", ".", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-provparam", "args": ["ocsp", "-provparam", "a=b", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-propquery", "args": ["ocsp", "-propquery", "x", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "passwd-provider-default", "args": ["passwd", "-provider", "default", "-salt", "ab", "pw"]}
+{"name": "prime-provider-default", "args": ["prime", "-provider", "default", "11"]}
+{"name": "rehash-provider-default", "args": ["rehash", "-provider", "default", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "dgst-providers-default", "args": ["dgst", "-provider", "default", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-base", "args": ["dgst", "-provider", "base", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-default-base", "args": ["dgst", "-provider", "default", "-provider", "base", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-path", "args": ["dgst", "-provider-path", ".", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-bogus", "args": ["dgst", "-provider", "bogus", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-x", "args": ["dgst", "-propquery", "x", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-provider", "args": ["dgst", "-propquery", "provider=default", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-fips-yes", "args": ["dgst", "-propquery", "fips=yes", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-empty", "args": ["dgst", "-propquery", "", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-provparam", "args": ["dgst", "-provparam", "a=b", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-provparam-malformed", "args": ["dgst", "-provparam", "x", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-provparam-unloaded", "args": ["dgst", "-provparam", "bogus:a=b", "-sha256", "keys/msg.txt"]}
+{"name": "rand-providers-default", "args": ["rand", "-provider", "default", "-hex", "4"]}
+{"name": "rand-providers-base", "args": ["rand", "-provider", "base", "-hex", "4"]}
+{"name": "rand-providers-default-base", "args": ["rand", "-provider", "default", "-provider", "base", "-hex", "4"]}
+{"name": "rand-providers-path", "args": ["rand", "-provider-path", ".", "-hex", "4"]}
+{"name": "rand-providers-bogus", "args": ["rand", "-provider", "bogus", "-hex", "4"]}
+{"name": "rand-providers-propquery-x", "args": ["rand", "-propquery", "x", "-hex", "4"]}
+{"name": "rand-providers-propquery-provider", "args": ["rand", "-propquery", "provider=default", "-hex", "4"]}
+{"name": "rand-providers-propquery-fips-yes", "args": ["rand", "-propquery", "fips=yes", "-hex", "4"]}
+{"name": "rand-providers-propquery-empty", "args": ["rand", "-propquery", "", "-hex", "4"]}
+{"name": "rand-providers-provparam", "args": ["rand", "-provparam", "a=b", "-hex", "4"]}
+{"name": "rand-providers-provparam-malformed", "args": ["rand", "-provparam", "x", "-hex", "4"]}
+{"name": "rand-providers-provparam-unloaded", "args": ["rand", "-provparam", "bogus:a=b", "-hex", "4"]}
+{"name": "prime-providers-base", "args": ["prime", "-provider", "base", "11"]}
+{"name": "prime-providers-default-base", "args": ["prime", "-provider", "default", "-provider", "base", "11"]}
+{"name": "prime-providers-path", "args": ["prime", "-provider-path", ".", "11"]}
+{"name": "prime-providers-bogus", "args": ["prime", "-provider", "bogus", "11"]}
+{"name": "prime-providers-propquery-x", "args": ["prime", "-propquery", "x", "11"]}
+{"name": "prime-providers-propquery-provider", "args": ["prime", "-propquery", "provider=default", "11"]}
+{"name": "prime-providers-propquery-fips-yes", "args": ["prime", "-propquery", "fips=yes", "11"]}
+{"name": "prime-providers-propquery-empty", "args": ["prime", "-propquery", "", "11"]}
+{"name": "prime-providers-provparam", "args": ["prime", "-provparam", "a=b", "11"]}
+{"name": "prime-providers-provparam-malformed", "args": ["prime", "-provparam", "x", "11"]}
+{"name": "prime-providers-provparam-unloaded", "args": ["prime", "-provparam", "bogus:a=b", "11"]}
+{"name": "passwd-providers-base", "args": ["passwd", "-provider", "base", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-default-base", "args": ["passwd", "-provider", "default", "-provider", "base", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-path", "args": ["passwd", "-provider-path", ".", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-bogus", "args": ["passwd", "-provider", "bogus", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-propquery-x", "args": ["passwd", "-propquery", "x", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-propquery-provider", "args": ["passwd", "-propquery", "provider=default", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-propquery-fips-yes", "args": ["passwd", "-propquery", "fips=yes", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-propquery-empty", "args": ["passwd", "-propquery", "", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-provparam", "args": ["passwd", "-provparam", "a=b", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-provparam-malformed", "args": ["passwd", "-provparam", "x", "-salt", "ab", "pw"]}
+{"name": "passwd-providers-provparam-unloaded", "args": ["passwd", "-provparam", "bogus:a=b", "-salt", "ab", "pw"]}
+{"name": "rehash-providers-base", "args": ["rehash", "-provider", "base", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-default-base", "args": ["rehash", "-provider", "default", "-provider", "base", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-path", "args": ["rehash", "-provider-path", ".", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-bogus", "args": ["rehash", "-provider", "bogus", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-propquery-x", "args": ["rehash", "-propquery", "x", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-propquery-provider", "args": ["rehash", "-propquery", "provider=default", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-propquery-fips-yes", "args": ["rehash", "-propquery", "fips=yes", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-propquery-empty", "args": ["rehash", "-propquery", "", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-provparam", "args": ["rehash", "-provparam", "a=b", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-provparam-malformed", "args": ["rehash", "-provparam", "x", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "rehash-providers-provparam-unloaded", "args": ["rehash", "-provparam", "bogus:a=b", "-v", "d"], "files": {"d/x.txt": "x"}}
+{"name": "verify-providers-default-base", "args": ["verify", "-provider", "default", "-provider", "base", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-providers-bogus", "args": ["verify", "-provider", "bogus", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-providers-propquery-provider", "args": ["verify", "-propquery", "provider=default", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-providers-propquery-empty", "args": ["verify", "-propquery", "", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-providers-provparam", "args": ["verify", "-provparam", "a=b", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-providers-provparam-malformed", "args": ["verify", "-provparam", "x", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-providers-provparam-unloaded", "args": ["verify", "-provparam", "bogus:a=b", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "ocsp-providers-default", "args": ["ocsp", "-provider", "default", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-default-base", "args": ["ocsp", "-provider", "default", "-provider", "base", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-path", "args": ["ocsp", "-provider-path", ".", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-bogus", "args": ["ocsp", "-provider", "bogus", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-propquery-x", "args": ["ocsp", "-propquery", "x", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-propquery-provider", "args": ["ocsp", "-propquery", "provider=default", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-propquery-fips-yes", "args": ["ocsp", "-propquery", "fips=yes", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-propquery-empty", "args": ["ocsp", "-propquery", "", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-provparam", "args": ["ocsp", "-provparam", "a=b", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-provparam-malformed", "args": ["ocsp", "-provparam", "x", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-providers-provparam-unloaded", "args": ["ocsp", "-provparam", "bogus:a=b", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "list-providers-default", "args": ["list", "-provider", "default", "-cipher-algorithms", "-select", "aes-128-cbc"]}
+{"name": "list-providers-default-base", "args": ["list", "-provider", "default", "-provider", "base", "-cipher-algorithms", "-select", "aes-128-cbc"]}
+{"name": "list-providers-path", "args": ["list", "-provider-path", ".", "-cipher-algorithms", "-select", "aes-128-cbc"]}
+{"name": "list-providers-bogus", "args": ["list", "-provider", "bogus", "-cipher-algorithms", "-select", "aes-128-cbc"]}
+{"name": "list-providers-provparam", "args": ["list", "-provparam", "a=b", "-cipher-algorithms", "-select", "aes-128-cbc"]}
+{"name": "list-providers-provparam-malformed", "args": ["list", "-provparam", "x", "-cipher-algorithms", "-select", "aes-128-cbc"]}
+{"name": "list-providers-provparam-unloaded", "args": ["list", "-provparam", "bogus:a=b", "-cipher-algorithms", "-select", "aes-128-cbc"]}
+{"name": "genpkey-providers-default", "args": ["genpkey", "-provider", "default", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-base", "args": ["genpkey", "-provider", "base", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-default-base", "args": ["genpkey", "-provider", "default", "-provider", "base", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-path", "args": ["genpkey", "-provider-path", ".", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-bogus", "args": ["genpkey", "-provider", "bogus", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-propquery-x", "args": ["genpkey", "-propquery", "x", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-propquery-provider", "args": ["genpkey", "-propquery", "provider=default", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-propquery-fips-yes", "args": ["genpkey", "-propquery", "fips=yes", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-propquery-empty", "args": ["genpkey", "-propquery", "", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-provparam", "args": ["genpkey", "-provparam", "a=b", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-provparam-malformed", "args": ["genpkey", "-provparam", "x", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-providers-provparam-unloaded", "args": ["genpkey", "-provparam", "bogus:a=b", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "pkey-providers-default", "args": ["pkey", "-provider", "default", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-providers-default-base", "args": ["pkey", "-provider", "default", "-provider", "base", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-providers-path", "args": ["pkey", "-provider-path", ".", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-providers-bogus", "args": ["pkey", "-provider", "bogus", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-providers-propquery-provider", "args": ["pkey", "-propquery", "provider=default", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-providers-propquery-fips-yes", "args": ["pkey", "-propquery", "fips=yes", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-providers-propquery-empty", "args": ["pkey", "-propquery", "", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-providers-provparam", "args": ["pkey", "-provparam", "a=b", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-providers-provparam-malformed", "args": ["pkey", "-provparam", "x", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-providers-provparam-unloaded", "args": ["pkey", "-provparam", "bogus:a=b", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkeyutl-providers-default", "args": ["pkeyutl", "-provider", "default", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-providers-default-base", "args": ["pkeyutl", "-provider", "default", "-provider", "base", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-providers-path", "args": ["pkeyutl", "-provider-path", ".", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-providers-bogus", "args": ["pkeyutl", "-provider", "bogus", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-providers-propquery-provider", "args": ["pkeyutl", "-propquery", "provider=default", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-providers-propquery-empty", "args": ["pkeyutl", "-propquery", "", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-providers-provparam", "args": ["pkeyutl", "-provparam", "a=b", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-providers-provparam-malformed", "args": ["pkeyutl", "-provparam", "x", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-providers-provparam-unloaded", "args": ["pkeyutl", "-provparam", "bogus:a=b", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "cms-providers-default", "args": ["cms", "-provider", "default", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-providers-default-base", "args": ["cms", "-provider", "default", "-provider", "base", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-providers-path", "args": ["cms", "-provider-path", ".", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-providers-bogus", "args": ["cms", "-provider", "bogus", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-providers-propquery-provider", "args": ["cms", "-propquery", "provider=default", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-providers-propquery-empty", "args": ["cms", "-propquery", "", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-providers-provparam", "args": ["cms", "-provparam", "a=b", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-providers-provparam-malformed", "args": ["cms", "-provparam", "x", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-providers-provparam-unloaded", "args": ["cms", "-provparam", "bogus:a=b", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "smime-providers-default", "args": ["smime", "-provider", "default", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-providers-default-base", "args": ["smime", "-provider", "default", "-provider", "base", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-providers-path", "args": ["smime", "-provider-path", ".", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-providers-bogus", "args": ["smime", "-provider", "bogus", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-providers-propquery-provider", "args": ["smime", "-propquery", "provider=default", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-providers-propquery-empty", "args": ["smime", "-propquery", "", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-providers-provparam", "args": ["smime", "-provparam", "a=b", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-providers-provparam-malformed", "args": ["smime", "-provparam", "x", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-providers-provparam-unloaded", "args": ["smime", "-provparam", "bogus:a=b", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "req-providers-default", "args": ["req", "-provider", "default", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "req-providers-default-base", "args": ["req", "-provider", "default", "-provider", "base", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "req-providers-path", "args": ["req", "-provider-path", ".", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "req-providers-bogus", "args": ["req", "-provider", "bogus", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "req-providers-propquery-provider", "args": ["req", "-propquery", "provider=default", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "req-providers-propquery-empty", "args": ["req", "-propquery", "", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "req-providers-provparam", "args": ["req", "-provparam", "a=b", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "req-providers-provparam-malformed", "args": ["req", "-provparam", "x", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "req-providers-provparam-unloaded", "args": ["req", "-provparam", "bogus:a=b", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "x509-providers-default", "args": ["x509", "-provider", "default", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-base", "args": ["x509", "-provider", "base", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-default-base", "args": ["x509", "-provider", "default", "-provider", "base", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-path", "args": ["x509", "-provider-path", ".", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-bogus", "args": ["x509", "-provider", "bogus", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-propquery-provider", "args": ["x509", "-propquery", "provider=default", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-propquery-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-propquery-empty", "args": ["x509", "-propquery", "", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-provparam", "args": ["x509", "-provparam", "a=b", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-provparam-malformed", "args": ["x509", "-provparam", "x", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-providers-provparam-unloaded", "args": ["x509", "-provparam", "bogus:a=b", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "crl2pkcs7-providers-default", "args": ["crl2pkcs7", "-provider", "default", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-base", "args": ["crl2pkcs7", "-provider", "base", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-default-base", "args": ["crl2pkcs7", "-provider", "default", "-provider", "base", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-path", "args": ["crl2pkcs7", "-provider-path", ".", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-bogus", "args": ["crl2pkcs7", "-provider", "bogus", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-propquery-x", "args": ["crl2pkcs7", "-propquery", "x", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-propquery-provider", "args": ["crl2pkcs7", "-propquery", "provider=default", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-propquery-fips-yes", "args": ["crl2pkcs7", "-propquery", "fips=yes", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-propquery-empty", "args": ["crl2pkcs7", "-propquery", "", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-provparam", "args": ["crl2pkcs7", "-provparam", "a=b", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-provparam-malformed", "args": ["crl2pkcs7", "-provparam", "x", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "crl2pkcs7-providers-provparam-unloaded", "args": ["crl2pkcs7", "-provparam", "bogus:a=b", "-nocrl", "-certfile", "verify/root.pem"]}
+{"name": "pkcs7-providers-default", "args": ["pkcs7", "-provider", "default", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-base", "args": ["pkcs7", "-provider", "base", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-default-base", "args": ["pkcs7", "-provider", "default", "-provider", "base", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-path", "args": ["pkcs7", "-provider-path", ".", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-bogus", "args": ["pkcs7", "-provider", "bogus", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-propquery-x", "args": ["pkcs7", "-propquery", "x", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-propquery-provider", "args": ["pkcs7", "-propquery", "provider=default", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-propquery-fips-yes", "args": ["pkcs7", "-propquery", "fips=yes", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-propquery-empty", "args": ["pkcs7", "-propquery", "", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-provparam", "args": ["pkcs7", "-provparam", "a=b", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-provparam-malformed", "args": ["pkcs7", "-provparam", "x", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "pkcs7-providers-provparam-unloaded", "args": ["pkcs7", "-provparam", "bogus:a=b", "-in", "cms/pkcs7/certs3.pem", "-print_certs", "-noout"]}
+{"name": "ciphers-providers-default", "args": ["ciphers", "-provider", "default", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-base", "args": ["ciphers", "-provider", "base", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-default-base", "args": ["ciphers", "-provider", "default", "-provider", "base", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-path", "args": ["ciphers", "-provider-path", ".", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-bogus", "args": ["ciphers", "-provider", "bogus", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-propquery-x", "args": ["ciphers", "-propquery", "x", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-propquery-provider", "args": ["ciphers", "-propquery", "provider=default", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-propquery-fips-yes", "args": ["ciphers", "-propquery", "fips=yes", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-propquery-empty", "args": ["ciphers", "-propquery", "", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-provparam", "args": ["ciphers", "-provparam", "a=b", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-provparam-malformed", "args": ["ciphers", "-provparam", "x", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-providers-provparam-unloaded", "args": ["ciphers", "-provparam", "bogus:a=b", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "kdf-properties-default-digest", "args": ["kdf", "-keylen", "16", "-kdfopt", "properties:provider=default", "-kdfopt", "digest:SHA256", "-kdfopt", "key:k", "HKDF"]}
+{"name": "kdf-properties-fips-no-digest", "args": ["kdf", "-keylen", "16", "-kdfopt", "digest:SHA256", "-kdfopt", "properties:fips=no", "-kdfopt", "key:k", "HKDF"]}
+{"name": "kdf-properties-empty-digest", "args": ["kdf", "-keylen", "16", "-kdfopt", "digest:SHA256", "-kdfopt", "properties:", "-kdfopt", "key:k", "HKDF"]}
+{"name": "kdf-properties-other-digest", "args": ["kdf", "-keylen", "16", "-kdfopt", "properties:fips=yes", "-kdfopt", "digest:SHA256", "-kdfopt", "key:k", "HKDF"]}
+{"name": "kdf-properties-default-kbkdf-cmac", "args": ["kdf", "-keylen", "16", "-kdfopt", "properties:provider=default", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-128-CBC", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "KBKDF"]}
+{"name": "mac-properties-default-digest", "args": ["mac", "-macopt", "properties:provider=default", "-macopt", "digest:SHA256", "-macopt", "key:k", "-binary", "HMAC"], "stdin": "hello"}
+{"name": "mac-properties-other-digest", "args": ["mac", "-macopt", "properties:x", "-macopt", "digest:SHA256", "-macopt", "key:k", "HMAC"], "stdin": "hello"}
+{"name": "mac-properties-fips-no-cmac", "args": ["mac", "-macopt", "properties:fips=no", "-cipher", "AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-properties-other-cmac", "args": ["mac", "-macopt", "properties:fips=yes", "-cipher", "AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "help-rand", "args": ["help", "rand"]}
+{"name": "rand-help", "args": ["rand", "-help"]}
+{"name": "pkey-help", "args": ["pkey", "-help"]}
+{"name": "help-pkey", "args": ["help", "pkey"]}
+{"name": "passwd-help", "args": ["passwd", "-help"]}
+{"name": "prime-help", "args": ["prime", "-help"]}
+{"name": "rehash-help", "args": ["rehash", "-help"]}
+{"name": "rehash-h", "args": ["rehash", "-h"]}
+{"name": "cms-decrypt-aria128", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria256", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria256.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria192-ecb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria-kari", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-kari.der", "-inkey", "cms/keys/ecdh.pem"]}
+{"name": "cms-decrypt-aria-kek", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-aria-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-pwri.der", "-pwri_password", "fixture"]}
+{"name": "cms-decrypt-aria-pwri-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-pwri.der", "-pwri_password", "wrong"]}
+{"name": "cms-decrypt-aria-ecb-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-ecb-pwri.der", "-pwri_password", "fixture"]}
+{"name": "smime-decrypt-aria128", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-decrypt-aria192-ecb", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-cmsout-print-aria128", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128.der", "-print"]}
+{"name": "cms-cmsout-print-aria192-ecb", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-print"]}
+{"name": "cms-decrypt-aria-secretkey-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0e", "-secretkeyid", "01"]}

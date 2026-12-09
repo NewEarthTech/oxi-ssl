@@ -22,7 +22,9 @@
 //! tests it saves an ordinary one. The number is printed, so it is public,
 //! and every test on it is the variable-time one.
 //!
-//! Not here yet: the provider options.
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take_all`]); the oracle fetches no algorithm here, so
+//! `-provider base` and `-propquery` change nothing in either.
 
 use std::io::{BufRead, BufReader, Read};
 
@@ -31,6 +33,7 @@ use oxi_ssl::bignum::{Error, Modulus, Uint};
 use oxi_ssl::rand::{Rng, SystemRng};
 use subtle::ConstantTimeEq;
 
+use super::params::{self, Providers};
 use super::usage_error;
 use crate::Io;
 use crate::opts::{self, Entry, ParseError, Spec, Value};
@@ -54,6 +57,11 @@ const SPEC: Spec = Spec {
         Entry::Section("Output options"),
         Entry::flag("generate", "Generate a prime"),
         Entry::flag("safe", "When used with -generate, generate a safe prime"),
+        Entry::Section("Provider options"),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
         Entry::Param(
             "number",
             "Number(s) to check for primality if not generating",
@@ -87,6 +95,9 @@ const MAX_DELTA: u32 = 1 << 20;
 
 /// Runs `prime`.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
+    if let Err(code) = Providers::default().take_all(&SPEC, args, io) {
+        return code;
+    }
     let parsed = match SPEC.parse(args) {
         Ok(parsed) => parsed,
         Err(error) => return usage_error(SPEC.command, &SPEC, &error, io),

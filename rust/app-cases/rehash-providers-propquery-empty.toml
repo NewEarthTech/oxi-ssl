@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["rehash", "-propquery", "", "-v", "d"]
+status.code = 0
+fs.sandbox = true
+fs.base = "rehash-providers-propquery-empty.in"
