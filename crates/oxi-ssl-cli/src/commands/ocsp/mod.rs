@@ -16,7 +16,7 @@
 //!
 //! Every behavior below that no document names comes from running both
 //! oracles (docs/research/cli-ocsp.md). The provider options are read as
-//! ADR 0012 places them ([`Providers::take`]). Not here: `-url https://`,
+//! ADR 0012 places them (`Providers::take`). Not here: `-url https://`,
 //! which needs TLS in this command; the PKCS #12 forms of the certificate
 //! options; and `-x509_strict`, the Suite B modes and `-allow_proxy_certs`,
 //! which `verify` lacks too.
@@ -261,7 +261,7 @@ const CLIENT: [Entry; 35] = [
     Entry::Section("Validation options"),
 ];
 
-/// The provider options, which ADR 0012 places ([`Providers::take`]).
+/// The provider options, which ADR 0012 places (`Providers::take`).
 const PROVIDERS: [Entry; 5] = [
     Entry::Section("Provider options"),
     params::PROVIDER_PATH,
