@@ -1459,6 +1459,83 @@ mod tests {
         );
     }
 
+    /// A change to one step of the CRT, as a transient fault makes it.
+    type Fault = fn(&mut CrtStep);
+
+    /// Applies `fault` to the step of the prime at `index` after the second.
+    fn fault_further(key: &mut RsaPrivateKey, index: usize, fault: Fault) {
+        let super::Parts::Checked(crt) = &mut key.parts else {
+            panic!("the key holds no checked CRT");
+        };
+        fault(&mut crt.others[index].step);
+    }
+
+    /// A further prime's step with its exponent `d_i` or its coefficient
+    /// `t_i` one off gives a result that fails `s^e = m`, and that result
+    /// would factor `n` through `gcd(s^e - m, n)` (Boneh, DeMillo, and
+    /// Lipton). Every private operation of a valid key withholds it: the
+    /// third prime's step of a key of three primes, and the fourth's of a
+    /// key of four.
+    #[test]
+    fn a_faulty_further_prime_is_withheld() {
+        let four = RsaPrivateKey::generate_multi_prime(4096, 4, &F4, &mut TestRng(0x4_0001))
+            .unwrap_or_else(|err| panic!("{err}"));
+        let faults: [(&str, Fault); 2] = [
+            ("d_i + 1", |step| {
+                step.exponent.add_assign(&Uint::one(1));
+            }),
+            ("t_i + 1", |step| {
+                let mut t = step.coefficient();
+                t.add_assign(&Uint::one(1));
+                step.coefficient = step.prime.to_residue(&t);
+            }),
+        ];
+        let params = crate::rsa::OaepParams::new(oxi_ssl_hash::Algorithm::Sha256);
+        let (m, message) = ([0x42; 64], b"a secret for a faulty prime");
+        for (primes, key, index) in [(3, three_prime(), 0), (4, four, 1)] {
+            let public = key.public_key();
+            let pkcs1 = public.encrypt_pkcs1v15(message, &mut rng());
+            let pkcs1 = pkcs1.unwrap_or_else(|err| panic!("{err}"));
+            let oaep = public.encrypt_oaep(&params, message, &mut rng());
+            let oaep = oaep.unwrap_or_else(|err| panic!("{err}"));
+            let (kem, secret) = public
+                .encapsulate(&mut rng())
+                .unwrap_or_else(|err| panic!("{err}"));
+            let opened = [
+                key.decrypt_pkcs1v15(&pkcs1, &mut rng()),
+                key.decrypt_oaep(&params, &oaep, &mut rng()),
+            ];
+            for plain in opened {
+                assert_eq!(plain.map(|plain| plain.to_vec()), Ok(message.to_vec()));
+            }
+            let recovered = key.decapsulate(&kem, &mut rng());
+            assert_eq!(recovered.map(|z| z.to_vec()), Ok(secret.to_vec()));
+            for (what, fault) in faults {
+                let mut faulty = key.clone();
+                fault_further(&mut faulty, index, fault);
+                let withheld = [
+                    ("sign_raw", faulty.sign_raw(&m, &mut rng()).err()),
+                    (
+                        "decrypt_pkcs1v15",
+                        faulty.decrypt_pkcs1v15(&pkcs1, &mut rng()).err(),
+                    ),
+                    (
+                        "decrypt_oaep",
+                        faulty.decrypt_oaep(&params, &oaep, &mut rng()).err(),
+                    ),
+                    ("decapsulate", faulty.decapsulate(&kem, &mut rng()).err()),
+                ];
+                for (operation, error) in withheld {
+                    assert_eq!(
+                        error,
+                        Some(Error::FaultDetected),
+                        "{primes} primes, {what}: {operation}"
+                    );
+                }
+            }
+        }
+    }
+
     /// Hands out zero bytes only.
     struct ZeroRng;
 
@@ -2136,7 +2213,7 @@ mod tests {
         let key = three_prime();
         let m = [0x42; 64];
         let expected = by_d(&key, &m);
-        let cases: [(&str, Change, KeyProblem); 7] = [
+        let cases: [(&str, Change, KeyProblem); 8] = [
             (
                 "t_3 + 1",
                 |parts: &mut FileParts| parts.others[0][2] = add(&parts.others[0][2], 1),
@@ -2160,6 +2237,26 @@ mod tests {
             (
                 "d + 2",
                 |parts: &mut FileParts| parts.d = add(&parts.d, 2),
+                KeyProblem::DeNotOne,
+            ),
+            // d still inverts e modulo p - 1 and q - 1, but not modulo
+            // r_3 - 1, and d_3 follows d, so only d e = 1 fails, at r_3.
+            (
+                "d + lcm(p - 1, q - 1)",
+                |parts: &mut FileParts| {
+                    let [p1, q1, r1] = [
+                        &parts.quintuple[0],
+                        &parts.quintuple[1],
+                        &parts.others[0][0],
+                    ]
+                    .map(|prime| minus_one(&Uint::from_be_bytes(prime)));
+                    let mut d = Uint::from_be_bytes(&parts.d);
+                    d.add_assign(&p1.lcm(&q1));
+                    let d_3 = d.rem(&r1).to_be_bytes(parts.others[0][1].len());
+                    parts.others[0][1] = d_3.unwrap_or_else(|err| panic!("{err}"));
+                    let d = d.to_be_bytes(parts.d.len());
+                    parts.d = d.unwrap_or_else(|err| panic!("{err}"));
+                },
                 KeyProblem::DeNotOne,
             ),
             (

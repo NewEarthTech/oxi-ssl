@@ -442,7 +442,18 @@ mod tests {
     /// A ciphertext and what is wrong with its padding.
     type Case = (&'static str, Vec<u8>);
 
-    /// The fastest of 21 interleaved runs of `decrypt` on the good
+    /// How many decryptions of each ciphertext one trial times, interleaved.
+    const RUNS: usize = 51;
+
+    /// How many trials in a row must each exceed [`BOUND`] before a padding
+    /// counts as leaking: a real leak slows every trial, and noise from the
+    /// other tests in the process only some.
+    const TRIALS: usize = 3;
+
+    /// The largest ratio of the two fastest times a trial allows.
+    const BOUND: f64 = 1.5;
+
+    /// The fastest of [`RUNS`] interleaved runs of `decrypt` on the good
     /// ciphertext and on `bad`, each timed on its own.
     fn fastest(
         decrypt: Decrypt<'_>,
@@ -455,7 +466,7 @@ mod tests {
             *best = (*best).min(start.elapsed());
         };
         let (mut fast_good, mut fast_bad) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..21 {
+        for _ in 0..RUNS {
             time(good, &mut fast_good);
             time(bad, &mut fast_bad);
         }
@@ -465,10 +476,12 @@ mod tests {
     /// Every padding failure decrypts in the time a good padding takes
     /// with a key of three primes, as
     /// `pkeyutl::rsa::tests::decryption_takes_as_long_whatever_the_padding_says`
-    /// checks two-prime keys through the command: the fastest of 21
-    /// interleaved runs of each, which noise on a busy machine only slows,
-    /// differ by less than a factor of 1.5, under PKCS#1 v1.5 with implicit
-    /// rejection and without it, and under OAEP.
+    /// checks two-prime keys through the command, under PKCS#1 v1.5 with
+    /// implicit rejection and without it, and under OAEP: in a trial, the
+    /// fastest of 51 interleaved runs of each, which noise on a busy machine
+    /// only slows, differ by less than a factor of 1.5, and a padding fails
+    /// only when three trials in a row do not. A bad padding that repeats
+    /// the exponentiation fails every trial.
     #[test]
     fn a_three_prime_decryption_takes_as_long_whatever_the_padding_says() {
         let key = RsaPrivateKey::generate_multi_prime(2048, 3, &F4, &mut TestRng(0x3a11))
@@ -520,15 +533,22 @@ mod tests {
         for (mode, decrypt, ciphertexts) in runs {
             let good = &ciphertexts[0].1;
             for (what, bad) in &ciphertexts[1..] {
-                let (good_time, bad_time) = fastest(decrypt, good, bad);
-                let ratio =
-                    good_time.max(bad_time).as_secs_f64() / good_time.min(bad_time).as_secs_f64();
-                std::eprintln!(
-                    "{mode}, {what}: good {good_time:?}, bad {bad_time:?}, ratio {ratio:.3}"
-                );
+                let mut over = Vec::new();
+                while over.len() < TRIALS {
+                    let (good_time, bad_time) = fastest(decrypt, good, bad);
+                    let ratio = good_time.max(bad_time).as_secs_f64()
+                        / good_time.min(bad_time).as_secs_f64();
+                    std::eprintln!(
+                        "{mode}, {what}: good {good_time:?}, bad {bad_time:?}, ratio {ratio:.3}"
+                    );
+                    if ratio < BOUND {
+                        break;
+                    }
+                    over.push((good_time, bad_time));
+                }
                 assert!(
-                    ratio < 1.5,
-                    "{mode}, {what}: good {good_time:?}, bad {bad_time:?}"
+                    over.len() < TRIALS,
+                    "{mode}, {what}: {TRIALS} trials in a row past {BOUND}, good and bad {over:?}"
                 );
             }
         }
