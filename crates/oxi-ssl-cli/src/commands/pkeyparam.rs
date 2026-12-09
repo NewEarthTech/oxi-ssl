@@ -20,8 +20,6 @@
 //! beyond P-256, P-384, and P-521; DSA parameters; and the provider
 //! options other than `-provider default` and `base`.
 
-use std::io::Read;
-
 use oxi_ssl::pkcs::{DecodeOptions, DhParameters, EcParameters, KeyAlgorithm};
 use oxi_ssl::rand::SystemRng;
 
@@ -29,7 +27,7 @@ use super::params::Providers;
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, Input, create_output, open_input};
+use crate::keys::file::{Access, Input, create_output, open_input, read_capped};
 use crate::keys::text;
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 
@@ -140,12 +138,16 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyparamRequest<'a
 }
 
 fn convert(request: &PkeyparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
-    let mut bytes = Vec::new();
+    // Input past 16 MiB holds no parameters, where the oracle reads
+    // `/dev/zero` for as long as it lasts.
     let read = match open_input(request.input, io).map_err(|_| 1u8)? {
-        Input::File(mut file) => file.read_to_end(&mut bytes),
-        Input::Stdin { .. } => io.stdin.read_to_end(&mut bytes),
+        Input::File(file) => {
+            let size = file.metadata().map_or(0, |meta| meta.len());
+            read_capped(file, size)
+        }
+        Input::Stdin { .. } => read_capped(&mut io.stdin, 0),
     };
-    let parameters = read.ok().and_then(|_| decode(&bytes));
+    let parameters = read.ok().and_then(|bytes| decode(&bytes));
     // Decoding needs the default provider; a property query is not asked.
     let Some(parameters) = parameters.filter(|_| request.providers.has_default()) else {
         say!(io.stderr, "Error reading parameters");

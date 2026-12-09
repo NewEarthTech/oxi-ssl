@@ -20,7 +20,7 @@ use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use super::{Format, Options, Style, coreutils_name, hex_pair, strerror};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, KeySource, create_output};
+use crate::keys::file::{Access, KeySource, create_output, read_capped};
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::split_pkeyopt;
 use crate::keys::table::{KeyType, Operation};
@@ -143,10 +143,9 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
         Some(path) => Some(read_signature(path, io)?),
         None => None,
     };
-    let input = read_input(request.file, io)?;
     let message = match digest {
-        Some(digest) => hash(digest, &input),
-        None => input,
+        Some(digest) => hash_input(digest, request.file, io)?,
+        None => read_input(request.file, io)?,
     };
     let name = request.file.unwrap_or(b"stdin");
     let result = match (key, signature) {
@@ -188,14 +187,35 @@ fn fail(io: &mut Io<'_>, line: impl AsRef<[u8]>) -> u8 {
     1
 }
 
-/// The digest of `input` under `digest`.
-fn hash(digest: Algorithm, input: &[u8]) -> Vec<u8> {
+/// The digest under `digest` of the input, read in pieces however long it
+/// is: stdin, or a file, which must be a regular file because the oracle
+/// maps it into memory.
+fn hash_input(digest: Algorithm, path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
     let mut hasher = Hasher::new(digest);
-    hasher.update(input);
+    match path {
+        None => feed(&mut hasher, &mut io.stdin).map_err(|_| fail(io, "Read error in stdin"))?,
+        Some(path) => {
+            let mut file = open_mapped(path, io)?;
+            feed(&mut hasher, &mut file).map_err(|_| fail(io, MAP_FAILED))?;
+        }
+    }
     let mut out = vec![0; digest.output_len()];
     match hasher.finalize_into(&mut out) {
-        Ok(()) => out,
-        Err(_) => Vec::new(),
+        Ok(()) => Ok(out),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+/// Hashes what `reader` holds, a piece at a time.
+fn feed(hasher: &mut Hasher, reader: &mut dyn Read) -> std::io::Result<()> {
+    let mut piece = vec![0; 1 << 16];
+    loop {
+        match reader.read(&mut piece) {
+            Ok(0) => return Ok(()),
+            Ok(read) => hasher.update(piece.get(..read).unwrap_or_default()),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
     }
 }
 
@@ -219,34 +239,55 @@ fn load_key(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
 }
 
 /// The `-signature` file. The oracle tells a file that does not open from
-/// one it cannot read, and an empty file is one it cannot read.
+/// one it cannot read, and an empty file is one it cannot read. It reads
+/// no more of the file than the key's signatures take, so a longer file,
+/// `/dev/zero` among them, holds a signature that does not verify: past 16
+/// MiB this one is read as empty, which verifies under no key.
 fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
-    let mut file = std::fs::File::open(opts::path(path))
+    let file = std::fs::File::open(opts::path(path))
         .map_err(|_| fail(io, [b"Error opening signature file ", path].concat()))?;
-    let mut signature = Vec::new();
-    match file.read_to_end(&mut signature) {
-        Ok(read) if read > 0 => Ok(signature),
+    let size = file.metadata().map_or(0, |meta| meta.len());
+    match read_capped(file, size) {
+        Ok(signature) if !signature.is_empty() => Ok(signature),
+        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Ok(Vec::new()),
         _ => Err(fail(io, [b"Error reading signature file ", path].concat())),
     }
 }
 
-/// The whole input: stdin, or a file, which must be a regular file because
-/// the oracle maps it into memory.
+/// What the oracle says of an input file it cannot map into memory.
+const MAP_FAILED: &str = "Error: failed to use memory-mapped file";
+
+/// The whole input, for an algorithm that signs the message itself: stdin,
+/// which past 16 MiB, or on a read error, ends the command with no message
+/// but the oracle's error stack, as 4.1.1's does, or a file, which
+/// [`read_mapped`] reads.
 fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
-    let mut message = Vec::new();
-    let Some(path) = path else {
-        return io
-            .stdin
-            .read_to_end(&mut message)
-            .map(|_| message)
-            .map_err(|_| fail(io, "Read error in stdin"));
-    };
-    let mut file = std::fs::File::open(opts::path(path))
-        .map_err(|error| fail(io, [path, b": ", strerror(&error).as_bytes()].concat()))?;
-    if !file.metadata().is_ok_and(|meta| meta.is_file()) || file.read_to_end(&mut message).is_err()
-    {
-        return Err(fail(io, "Error: failed to use memory-mapped file"));
+    match path {
+        None => read_capped(&mut io.stdin, 0).map_err(|_| 1),
+        Some(path) => {
+            let file = open_mapped(path, io)?;
+            read_mapped(file).map_err(|_| fail(io, MAP_FAILED))
+        }
     }
+}
+
+/// Opens an input file, which must be a regular file because the oracle
+/// maps it into memory.
+fn open_mapped(path: &[u8], io: &mut Io<'_>) -> Result<std::fs::File, u8> {
+    let file = std::fs::File::open(opts::path(path))
+        .map_err(|error| fail(io, [path, b": ", strerror(&error).as_bytes()].concat()))?;
+    if file.metadata().is_ok_and(|meta| meta.is_file()) {
+        Ok(file)
+    } else {
+        Err(fail(io, MAP_FAILED))
+    }
+}
+
+/// The whole of a regular file, which the oracle maps into memory whole:
+/// its length bounds the read.
+fn read_mapped(mut file: std::fs::File) -> std::io::Result<Vec<u8>> {
+    let mut message = Vec::new();
+    file.read_to_end(&mut message)?;
     Ok(message)
 }
 
@@ -302,5 +343,59 @@ mod tests {
             style: Style::Coreutils,
         };
         assert_eq!(render(&[0xab], coreutils, "", b"stdin"), b"ab *stdin\n");
+    }
+
+    /// A signature file past 16 MiB holds a signature that does not
+    /// verify, as one past the key's signature length does in 4.1.1, which
+    /// reads no more; the read stops at the bound.
+    #[test]
+    fn a_long_signature_file_does_not_verify() {
+        use crate::commands::testing::run;
+        use crate::keys::file::flood;
+
+        const KEYS: &str = "../../rust/app-cases/files/keys";
+        let (public, msg) = (format!("{KEYS}/ED25519.pub"), format!("{KEYS}/msg.txt"));
+        let signature = std::fs::read(format!("{KEYS}/ED25519.sig")).expect("fixture");
+        let big = flood::oversized("dgst-signature", &signature);
+        let verify = |file: &str| run(&["dgst", "-verify", &public, "-signature", file, &msg], b"");
+        let failed = (1, "Verification failure\n".to_string(), String::new());
+        let ran = verify(&big.to_string_lossy());
+        flood::remove(&big);
+        assert_eq!(ran, failed);
+        #[cfg(unix)]
+        {
+            let (fifo, writer) = flood::fifo("dgst-signature");
+            let ran = verify(&fifo.to_string_lossy());
+            let written = writer.join().unwrap_or_default();
+            flood::remove(&fifo);
+            assert_eq!(ran, failed);
+            assert!(
+                written < 2 * crate::stream::MAX_INPUT,
+                "{written} bytes written"
+            );
+        }
+    }
+
+    /// An algorithm that signs the message itself takes stdin up to 16 MiB,
+    /// and past that ends with only the oracle's error stack, as 4.1.1
+    /// does; one that signs a digest hashes stdin however long it is.
+    #[test]
+    fn stdin_is_bounded_only_where_the_message_is_signed_whole() {
+        use crate::keys::file::flood::{self, FLOOD, TAKEN};
+
+        const KEYS: &str = "../../rust/app-cases/files/keys";
+        let (code, out, err, taken) =
+            flood::run(&["dgst", "-sign", &format!("{KEYS}/ED25519.pem")]);
+        assert_eq!((code, out.as_str(), err.as_str()), (1, "", ""));
+        assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        let (code, out, err, taken) = flood::run(&[
+            "dgst",
+            "-sha256",
+            "-sign",
+            &format!("{KEYS}/P-256.pem"),
+            "-hex",
+        ]);
+        assert_eq!((code, err.as_str(), taken), (0, "", FLOOD));
+        assert!(out.starts_with("SHA2-256(stdin)= "), "{out}");
     }
 }

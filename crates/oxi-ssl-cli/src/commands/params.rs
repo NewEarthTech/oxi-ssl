@@ -20,10 +20,9 @@
 //! value that does not read gives `Parameter error 'TEXT'`, both with the
 //! text as given.
 
-use std::io::Read;
-
 use zeroize::Zeroizing;
 
+use crate::keys::file::read_secret_capped;
 use crate::opts;
 use crate::stream::Stdin;
 
@@ -311,19 +310,26 @@ fn env(name: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
     }
 }
 
-/// `keyfile:path`: the whole file is the key.
+/// The longest key file the oracle reads, as 4.1.1 does: a longer one,
+/// `/dev/zero` included, is refused, `File F is too long`.
+pub const KEY_FILE_MAX: u64 = 2048;
+
+/// `keyfile:path`: the whole file is the key, of at most [`KEY_FILE_MAX`]
+/// bytes.
 fn key_file(path: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
     if path.is_empty() {
         return Err(b"Empty key file name".to_vec());
     }
-    let mut file =
+    let file =
         std::fs::File::open(opts::path(path)).map_err(|_| [b"Can't open file ", path].concat())?;
     let len = file.metadata().map_or(0, |meta| meta.len());
-    let mut key = Zeroizing::new(Vec::with_capacity(
-        usize::try_from(len).unwrap_or(0).saturating_add(1),
-    ));
-    file.read_to_end(&mut key)
-        .map_err(|_| [b"Can't read file ", path].concat())?;
+    let key = read_secret_capped(file, len, KEY_FILE_MAX).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::FileTooLarge {
+            [b"File ", path, b" is too long"].concat()
+        } else {
+            [b"Can't read file ", path].concat()
+        }
+    })?;
     if key.is_empty() {
         return Err([b"File ", path, b" is empty"].concat());
     }

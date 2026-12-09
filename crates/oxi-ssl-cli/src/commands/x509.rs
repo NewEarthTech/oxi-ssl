@@ -9,8 +9,6 @@
 //! the certificate (docs/research/cli-x509.md has the order and every
 //! message).
 
-use std::io::Read;
-
 use oxi_ssl::asn1::{BitString, DateTime, ObjectIdentifier, Reader, Tag, Writer};
 use oxi_ssl::hash::{Algorithm as Digest, Hasher};
 use oxi_ssl::pkcs::{PrivateKey, PublicKey};
@@ -737,35 +735,14 @@ fn load_public(
 }
 
 /// The bytes of `-in`, or stdin, or the oracle's message naming `what`.
+/// Each is read up to 16 MiB: a longer file does not open, `File too
+/// large`, and longer input on stdin is input that holds nothing, where
+/// the oracle reads `/dev/zero` for as long as it lasts.
 fn read_input(path: Option<&[u8]>, what: &str, io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
     match path {
-        None | Some(b"-") => {
-            let mut bytes = Vec::new();
-            let _ = io.stdin.read_to_end(&mut bytes);
-            Ok(bytes)
-        }
-        Some(name) => {
-            let path = opts::path(name);
-            if path.is_dir() {
-                return Ok(Vec::new());
-            }
-            std::fs::read(&path).map_err(|error| {
-                let reason = if error.kind() == std::io::ErrorKind::PermissionDenied {
-                    String::new()
-                } else {
-                    format!(": {}", strerror(&error))
-                };
-                say!(
-                    io.stderr,
-                    "Could not open file or uri for loading ",
-                    what,
-                    " from ",
-                    name,
-                    reason
-                );
-                Stop(1)
-            })
-        }
+        None | Some(b"-") => Ok(file::read_capped(&mut io.stdin, 0).unwrap_or_default()),
+        Some(name) => crate::verification::read_file(&opts::path(name), name, what, io)
+            .map_err(|crate::verification::Stop(code)| Stop(code)),
     }
 }
 
@@ -862,8 +839,9 @@ fn load_all(
 
 fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateRequest, Stop> {
     let (path, format) = (request.input, request.inform);
+    // A folder, and a file past 16 MiB, hold no request.
     let bytes = match path {
-        Some(name) if name != b"-" => match std::fs::read(opts::path(name)) {
+        Some(name) if name != b"-" => match file::read_file_or_empty(&opts::path(name)) {
             Ok(bytes) => bytes,
             Err(error) => {
                 say!(
@@ -894,7 +872,7 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
         if format == Some(FileFormat::Der) {
             say!(io.stderr, "Unable to load certificate request input");
         } else {
-            let name = path.unwrap_or(b"stdin");
+            let name = path.unwrap_or(b"(null)");
             say!(
                 io.stderr,
                 "error: unable to load certificate request input from file '",
@@ -1060,8 +1038,9 @@ fn ca_serial(request: &Request<'_>, io: &mut Io<'_>) -> Result<SerialNumber, Sto
             [base, b".srl"].concat()
         }
     };
+    // A folder, and a file past 16 MiB, hold no number.
     let path = opts::path(&file);
-    let serial = match std::fs::read(&path) {
+    let serial = match file::read_file_or_empty(&path) {
         Ok(text) => {
             let digits: Vec<u8> = text
                 .iter()
@@ -1069,7 +1048,7 @@ fn ca_serial(request: &Request<'_>, io: &mut Io<'_>) -> Result<SerialNumber, Sto
                 .take_while(u8::is_ascii_hexdigit)
                 .collect();
             let mut magnitude = hex_digits(&digits).ok_or_else(|| {
-                say!(io.stderr, "unable to load number from ", file);
+                say!(io.stderr, "Unable to load number from ", file);
                 Stop(1)
             })?;
             increment(&mut magnitude);
@@ -2285,5 +2264,114 @@ mod tests {
             out,
             "X509v3 Subject Alternative Name: \n    email:leaf@x.example, DNS:x.example\n"
         );
+    }
+
+    /// A certificate, request or serial file past 16 MiB holds nothing,
+    /// where the oracle reads a long file to its end, finding what this one
+    /// starts with, and `/dev/zero` until its first bytes fail or without
+    /// end; stdin past the bound holds nothing too, and each read stops at
+    /// the bound.
+    #[test]
+    fn long_inputs_hold_nothing() {
+        use crate::keys::file::flood::{self, TAKEN};
+
+        let ca = file("x509/ca.pem");
+        let csr = file("x509/leaf.csr");
+        let key = file("keys/ED25519.pem");
+        let big_ca = flood::oversized("x509-ca", &std::fs::read(&ca).expect("fixture"));
+        let big_csr = flood::oversized("x509-csr", &std::fs::read(&csr).expect("fixture"));
+        let big_serial = flood::oversized("x509-serial", b"02\n");
+        let names =
+            [&big_ca, &big_csr, &big_serial].map(|path| path.to_string_lossy().into_owned());
+        let [ca_name, csr_name, serial_name] = names.clone();
+        let signed = "Certificate request self-signature ok\nsubject=C=US, O=oxi-ssl, CN=leaf, emailAddress=leaf@x.example\n";
+        let mut runs: Vec<(Vec<String>, u8, String)> = Vec::new();
+        for zero in [false, true] {
+            if zero && !cfg!(unix) {
+                continue;
+            }
+            let pick = |name: &str| {
+                if zero {
+                    "/dev/zero".to_string()
+                } else {
+                    name.to_string()
+                }
+            };
+            let (ca_in, csr_in, serial_in) = (pick(&ca_name), pick(&csr_name), pick(&serial_name));
+            runs.extend(
+                [
+                    (
+                        vec!["x509", "-in", &ca_in, "-noout"],
+                        format!("Could not find or decode certificate from {ca_in}\n"),
+                    ),
+                    (
+                        vec![
+                            "x509",
+                            "-in",
+                            &ca,
+                            "-CA",
+                            &ca_in,
+                            "-CAkey",
+                            &key,
+                            "-set_serial",
+                            "1",
+                            "-noout",
+                        ],
+                        format!("Could not find or decode CA certificate from {ca_in}\n"),
+                    ),
+                    (
+                        vec!["x509", "-req", "-in", &csr_in, "-signkey", &key, "-noout"],
+                        format!(
+                            "error: unable to load certificate request input from file '{csr_in}'\n"
+                        ),
+                    ),
+                    (
+                        vec![
+                            "x509",
+                            "-req",
+                            "-in",
+                            &csr,
+                            "-CA",
+                            &ca,
+                            "-CAkey",
+                            &key,
+                            "-CAserial",
+                            &serial_in,
+                            "-noout",
+                        ],
+                        format!("{signed}Unable to load number from {serial_in}\n"),
+                    ),
+                ]
+                .map(|(args, err)| (args.iter().map(|a| a.to_string()).collect(), 1, err)),
+            );
+        }
+        let ran: Vec<(u8, String)> = runs
+            .iter()
+            .map(|(args, _, _)| {
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                let (code, _, err) = run(&args, b"");
+                (code, err)
+            })
+            .collect();
+        let floods = [
+            (
+                flood::run(&["x509", "-noout"]),
+                "Could not find or decode certificate from <stdin>\n",
+            ),
+            (
+                flood::run(&["x509", "-req", "-signkey", &key, "-noout"]),
+                "error: unable to load certificate request input from file '(null)'\n",
+            ),
+        ];
+        for path in [&big_ca, &big_csr, &big_serial] {
+            flood::remove(path);
+        }
+        for ((args, code, err), got) in runs.iter().zip(ran) {
+            assert_eq!(got, (*code, err.clone()), "{args:?}");
+        }
+        for ((code, out, err, taken), want) in floods {
+            assert_eq!((code, out.as_str(), err.as_str()), (1, "", want));
+            assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        }
     }
 }

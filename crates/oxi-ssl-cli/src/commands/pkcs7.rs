@@ -9,8 +9,6 @@
 //! message in PKCS #7's template first, and does not stop the message being
 //! written.
 
-use std::io::Read as _;
-
 use oxi_ssl::cms::{Content, ContentInfo, PKCS7_PEM_LABEL};
 use oxi_ssl::x509::name::NameFlags;
 use oxi_ssl::x509::{CertificateRevocationList, NameContext};
@@ -19,7 +17,7 @@ use super::usage_error;
 use crate::Io;
 use crate::certtext::{self, DateFormat, TextOptions};
 use crate::commands::strerror;
-use crate::keys::file::{Access, create_output};
+use crate::keys::file::{Access, create_output, read_capped, read_file_or_empty};
 use crate::opts::{self, Entry, FileFormat, Spec, Value};
 
 const SPEC: Spec = Spec {
@@ -141,14 +139,12 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     }
 }
 
+/// The bytes of `-in`, or stdin. A folder, and input past 16 MiB, hold
+/// nothing ([`read_file_or_empty`]).
 fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Option<Vec<u8>> {
     match path {
-        None | Some(b"-") => {
-            let mut bytes = Vec::new();
-            let _ = io.stdin.read_to_end(&mut bytes);
-            Some(bytes)
-        }
-        Some(name) => match std::fs::read(opts::path(name)) {
+        None | Some(b"-") => Some(read_capped(&mut io.stdin, 0).unwrap_or_default()),
+        Some(name) => match read_file_or_empty(&opts::path(name)) {
             Ok(bytes) => Some(bytes),
             Err(error) => {
                 say!(
@@ -361,4 +357,63 @@ fn upper_hex(bytes: &[u8]) -> Vec<u8> {
         .iter()
         .flat_map(|byte| format!("{byte:02X}").into_bytes())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::testing::run;
+    use crate::keys::file::flood::{self, TAKEN};
+
+    fn fixture(path: &str) -> Vec<u8> {
+        std::fs::read(format!("../../rust/app-cases/files/{path}")).expect("fixture")
+    }
+
+    /// `pkcs7` and `crl2pkcs7`: a PKCS #7, CRL or certificate file past 16
+    /// MiB holds nothing, where the oracle reads a long file to its end,
+    /// finding what this one starts with, and gives up at the first bytes
+    /// of `/dev/zero`; stdin past the bound holds nothing too, and each
+    /// read stops at the bound.
+    #[test]
+    fn long_inputs_hold_nothing() {
+        let p7 = flood::oversized("pkcs7-p7", &fixture("cms/pkcs7/certs3.pem"));
+        let crl = flood::oversized("pkcs7-crl", &fixture("verify/crl/root-and-crl.pem"));
+        let certs = flood::oversized("pkcs7-certs", &fixture("verify/root.pem"));
+        let empty = certs.with_file_name("empty");
+        std::fs::write(&empty, b"").expect("written");
+        let [p7, crl, certs, empty] =
+            [&p7, &crl, &certs, &empty].map(|path| path.to_string_lossy().into_owned());
+        let no_certificates = run(&["crl2pkcs7", "-nocrl", "-certfile", &empty], b"");
+        let mut names = vec![(p7.clone(), crl.clone(), certs.clone())];
+        if cfg!(unix) {
+            names.push(("/dev/zero".into(), "/dev/zero".into(), "/dev/zero".into()));
+        }
+        let ran: Vec<_> = names
+            .iter()
+            .map(|(p7, crl, certs)| {
+                (
+                    run(&["pkcs7", "-in", p7], b""),
+                    run(&["crl2pkcs7", "-in", crl], b""),
+                    run(&["crl2pkcs7", "-nocrl", "-certfile", certs], b""),
+                )
+            })
+            .collect();
+        let floods = [
+            (flood::run(&["pkcs7"]), "unable to load PKCS7 object\n"),
+            (flood::run(&["crl2pkcs7"]), "unable to load CRL\n"),
+        ];
+        flood::remove(std::path::Path::new(&p7));
+        flood::remove(std::path::Path::new(&crl));
+        flood::remove(std::path::Path::new(&certs));
+        assert_eq!(no_certificates.0, 0, "{}", no_certificates.2);
+        for (pkcs7, crl2pkcs7, certfile) in ran {
+            let unloaded = |line: &str| (1, String::new(), format!("unable to load {line}\n"));
+            assert_eq!(pkcs7, unloaded("PKCS7 object"));
+            assert_eq!(crl2pkcs7, unloaded("CRL"));
+            assert_eq!(certfile, no_certificates);
+        }
+        for ((code, out, err, taken), want) in floods {
+            assert_eq!((code, out.as_str(), err.as_str()), (1, "", want));
+            assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        }
+    }
 }

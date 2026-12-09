@@ -31,9 +31,10 @@ use zeroize::Zeroizing;
 
 mod sign;
 
+use super::params::KEY_FILE_MAX;
 use super::random::{self, RandomState};
 use super::{hex_pair, strerror, usage_error};
-use crate::keys::file::{Access, Output, create_output};
+use crate::keys::file::{Access, Output, create_output, read_secret_capped};
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
 use crate::{Io, Stdin};
@@ -475,17 +476,19 @@ fn env(name: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
     }
 }
 
-/// `-macopt keyfile:path`: the whole file is the key.
+/// `-macopt keyfile:path`: the whole file is the key, of at most
+/// [`KEY_FILE_MAX`] bytes.
 fn key_file(path: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
-    let mut file =
+    let file =
         std::fs::File::open(opts::path(path)).map_err(|_| [b"Can't open file ", path].concat())?;
-    // Sized up front, so growing the buffer leaves no copy of the key behind.
     let len = file.metadata().map_or(0, |meta| meta.len());
-    let mut key = Zeroizing::new(Vec::with_capacity(
-        usize::try_from(len).unwrap_or(0).saturating_add(1),
-    ));
-    file.read_to_end(&mut key)
-        .map_err(|_| [b"Can't read file ", path].concat())?;
+    let key = read_secret_capped(file, len, KEY_FILE_MAX).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::FileTooLarge {
+            [b"File ", path, b" is too long"].concat()
+        } else {
+            [b"Can't read file ", path].concat()
+        }
+    })?;
     if key.is_empty() {
         return Err([b"File ", path, b" is empty"].concat());
     }
@@ -1031,5 +1034,50 @@ mod tests {
                 Some(1024)
             )
         );
+    }
+
+    /// `dgst` and `mac`: a key file of 2,048 bytes is read, and a longer
+    /// one, `/dev/zero` among them, is refused as 4.1.1 refuses it, `File F
+    /// is too long`.
+    #[test]
+    fn key_files_past_2048_bytes_are_too_long() {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-keyfile-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let longest = dir.join("2048");
+        let long = dir.join("2049");
+        std::fs::write(&longest, [b'k'; 2048]).expect("written");
+        std::fs::write(&long, [b'k'; 2049]).expect("written");
+        let msg = "../../rust/app-cases/files/keys/msg.txt";
+        let mac = |file: &str| {
+            let key = format!("keyfile:{file}");
+            [
+                run(
+                    &["dgst", "-sha256", "-mac", "HMAC", "-macopt", &key, msg],
+                    b"",
+                ),
+                run(
+                    &[
+                        "mac", "-digest", "SHA256", "-macopt", &key, "-in", msg, "HMAC",
+                    ],
+                    b"",
+                ),
+            ]
+        };
+        let read = mac(&longest.to_string_lossy());
+        let mut refused = vec![long.to_string_lossy().into_owned()];
+        if cfg!(unix) {
+            refused.push("/dev/zero".into());
+        }
+        let too_long: Vec<_> = refused.iter().map(|file| (file, mac(file))).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        for (code, out, err) in read {
+            assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        }
+        for (file, ran) in too_long {
+            for (code, out, err) in ran {
+                assert_eq!((code, out.as_str()), (1, ""), "{err}");
+                assert_eq!(err, format!("File {file} is too long\n"));
+            }
+        }
     }
 }

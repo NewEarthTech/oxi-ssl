@@ -236,7 +236,8 @@ impl Stapler {
 
     fn read_file(&self, name: &[u8]) -> Option<Vec<u8>> {
         let shown = String::from_utf8_lossy(name);
-        let bytes = match std::fs::read(crate::opts::path(name)) {
+        // A folder, and a file past 16 MiB, hold no response.
+        let bytes = match crate::keys::file::read_file_or_empty(&crate::opts::path(name)) {
             Ok(bytes) => bytes,
             Err(error) => {
                 self.say(format!(
@@ -499,5 +500,51 @@ mod tests {
             String::from_utf8(client_block(tls13, &two)).expect("text"),
             format!("OCSP responses: number of responses: 2\n{text}\n{text}")
         );
+    }
+
+    /// A `-status_file` past 16 MiB, a folder, and one that never ends hold
+    /// no response, as 4.1.1 says of `/dev/zero`, a FIFO, a folder and a
+    /// long file of zeros; the read stops at the bound.
+    #[test]
+    fn long_status_files_hold_no_response() {
+        use super::{Source, Stapler};
+        use crate::keys::file::flood;
+
+        let read = |name: &str| {
+            let stapler = Stapler::new(
+                Source::Files(vec![name.as_bytes().to_vec()]),
+                false,
+                false,
+                &oxi_ssl::x509::TrustStore::new(),
+            );
+            let response = stapler.read_file(name.as_bytes());
+            (response, stapler.take_lines())
+        };
+        let unread = |name: &str| {
+            let line = format!("cert_status: Error reading OCSP response from file {name}");
+            (None, vec![line.into_bytes()])
+        };
+        let big = flood::oversized("status-file", b"");
+        let folder = big
+            .parent()
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let name = big.to_string_lossy().into_owned();
+        let ran = [read(&name), read(&folder)];
+        flood::remove(&big);
+        assert_eq!(ran, [unread(&name), unread(&folder)]);
+        #[cfg(unix)]
+        {
+            let (fifo, writer) = flood::fifo("status-file");
+            let name = fifo.to_string_lossy().into_owned();
+            let ran = read(&name);
+            let written = writer.join().unwrap_or_default();
+            flood::remove(&fifo);
+            assert_eq!(ran, unread(&name));
+            assert!(
+                written < 2 * crate::stream::MAX_INPUT,
+                "{written} bytes written"
+            );
+        }
     }
 }
