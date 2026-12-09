@@ -200,7 +200,11 @@ impl Plan {
         let n = request.qbits;
         let l = match request.method {
             Fips186Method::Fips186_4 => request.pbits,
-            Fips186Method::Fips186_2 => request.pbits.div_ceil(64) * 64,
+            // A length too long to round is longer than any the method takes.
+            Fips186Method::Fips186_2 => request
+                .pbits
+                .checked_next_multiple_of(64)
+                .ok_or(Error::UnsupportedGeneration)?,
         };
         let sizes_ok = match request.method {
             Fips186Method::Fips186_4 => matches!((l, n), (1024, 160) | (2048, 224) | (2048, 256)),
@@ -633,6 +637,18 @@ mod tests {
             }),
             Some(Error::UnsupportedGeneration)
         );
+        // FIPS 186-2 rounds the length up to a multiple of 64; one too long
+        // to round is refused, not wrapped (the test profile checks for
+        // overflow).
+        for pbits in [usize::MAX, usize::MAX - 62] {
+            assert_eq!(
+                refused(Fips186Request {
+                    pbits,
+                    ..Fips186Request::default()
+                }),
+                Some(Error::UnsupportedGeneration)
+            );
+        }
         // A FIPS 186-4 seed whose q is not prime fails; FIPS 186-2 then
         // draws its own.
         let seed = [0x11u8; 28];
