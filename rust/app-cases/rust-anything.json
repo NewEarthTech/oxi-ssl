@@ -5333,6 +5333,12 @@
     "s-client-option-proxy-user": [
       "stderr"
     ],
+    "s-client-option-psk-session": [
+      "stderr"
+    ],
+    "s-client-option-psk-session-unreadable": [
+      "stderr"
+    ],
     "s-client-option-rand": [
       "stderr"
     ],
@@ -5402,10 +5408,22 @@
     "s-server-ciphersuites-bad": [
       "stderr"
     ],
+    "s-server-option-id-prefix": [
+      "stderr"
+    ],
+    "s-server-option-id-prefix-32": [
+      "stderr"
+    ],
     "s-server-option-propquery": [
       "stderr"
     ],
     "s-server-option-provider": [
+      "stderr"
+    ],
+    "s-server-option-psk-session": [
+      "stderr"
+    ],
+    "s-server-option-psk-session-unreadable": [
       "stderr"
     ],
     "s-server-option-rand": [
@@ -14408,6 +14426,17 @@
     "s-server-option-4",
     "s-server-option-6",
     "s-server-option-no-resume-ephemeral",
+    "s-server-no-ticket",
+    "s-server-option-recv-max-early-data",
+    "s-client-option-psk-session",
+    "s-server-option-psk-session",
+    "s-server-option-context",
+    "s-server-option-id-prefix",
+    "s-server-option-no-cache",
+    "s-client-option-psk-session-unreadable",
+    "s-server-option-psk-session-unreadable",
+    "s-server-option-id-prefix-32",
+    "s-server-option-recv-max-early-data-negative",
     "s-server-option-ignore-unexpected-eof",
     "s-server-option-nbio",
     "s-server-option-http-server-binmode",

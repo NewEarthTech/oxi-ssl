@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_server", "-id_prefix", "0123456789abcdef0123456789abcdef", "-psk_session", "nonexistent.pem", "-nocert"]
+status.code = 1
+fs.sandbox = true

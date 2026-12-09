@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["s_server", "-psk_session", "junk.pem", "-nocert"]
+status.code = 1
+fs.sandbox = true
+fs.base = "s-server-option-psk-session-unreadable.in"
