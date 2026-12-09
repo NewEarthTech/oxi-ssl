@@ -1820,11 +1820,12 @@ impl ServerConfig {
         self.common.writer_settings()
     }
 
-    /// The ticket keys, when the server sends tickets; TLS 1.2 issues
-    /// them only to a ticket [`tls12_tickets`](ServerConfig::tls12_tickets)
-    /// reads.
+    /// The ticket keys TLS 1.2 seals its tickets under, which it issues
+    /// only for a ticket extension
+    /// [`tls12_tickets`](ServerConfig::tls12_tickets) reads, whatever
+    /// `num_tickets` says: as OpenSSL's, that count is TLS 1.3's.
     pub(crate) fn ticket_keys(&self) -> Option<&TicketKeys> {
-        self.ticket_keys.as_ref().filter(|_| self.num_tickets > 0)
+        self.ticket_keys.as_ref()
     }
 
     /// Where the server's TLS 1.3 tickets come from, when it sends any:
@@ -2238,10 +2239,11 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// How many NewSessionTickets to send after a full handshake and
-    /// after each post-handshake authentication; 0 sends none. After a
+    /// How many TLS 1.3 NewSessionTickets to send after a full handshake
+    /// and after each post-handshake authentication; 0 sends none. After a
     /// resumption the server sends at most one, as OpenSSL does. 2 unless
-    /// set. A client that sends no `psk_key_exchange_modes`, or none the
+    /// set. TLS 1.2 issues its ticket whatever this says, as OpenSSL's
+    /// does (SSL_CTX_set_num_tickets(3)). A client that sends no `psk_key_exchange_modes`, or none the
     /// server would accept, gets no ticket (§4.3.9).
     pub fn num_tickets(mut self, count: usize) -> Self {
         self.config.num_tickets = count;
@@ -2515,7 +2517,7 @@ impl ServerConfigBuilder {
         config.certificates = Arc::new(certificates);
         let ticket_key = match ticket_key {
             Some(key) => Some(key),
-            None => default_ticket_key(config.num_tickets)?,
+            None => default_ticket_key()?,
         };
         config.ticket_keys = ticket_key.map(TicketKeys::new);
         if config.takes_early_data() && config.anti_replay.is_none() {
@@ -2526,17 +2528,14 @@ impl ServerConfigBuilder {
 }
 
 /// A ticket key from the operating system's generator, for a server that
-/// sends tickets and was given no key.
+/// was given no key.
 #[cfg(feature = "std")]
-fn default_ticket_key(num_tickets: usize) -> Result<Option<TicketKey>, Error> {
-    if num_tickets == 0 {
-        return Ok(None);
-    }
+fn default_ticket_key() -> Result<Option<TicketKey>, Error> {
     TicketKey::generate(&mut oxi_ssl_rand::SystemRng).map(Some)
 }
 
 #[cfg(not(feature = "std"))]
-fn default_ticket_key(_num_tickets: usize) -> Result<Option<TicketKey>, Error> {
+fn default_ticket_key() -> Result<Option<TicketKey>, Error> {
     Ok(None)
 }
 

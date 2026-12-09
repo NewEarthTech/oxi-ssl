@@ -496,9 +496,16 @@ fn a_server_without_a_cache_or_tickets_keeps_no_session() {
     let (client, _) = handshake(&pair, 140);
     assert!(store.is_empty(), "no ID, no ticket");
     assert!(!client.is_resumed());
-    let (pair, store) = resumable12(SUITE, true, |s| s.num_tickets(0).session_cache_size(0));
+    let (pair, store) = resumable12(SUITE, true, |s| {
+        s.stateful_tickets(true).session_cache_size(0)
+    });
     handshake(&pair, 141);
     assert!(store.is_empty());
+    // num_tickets is TLS 1.3's count, as OpenSSL's is: TLS 1.2 still
+    // issues its ticket.
+    let (pair, store) = resumable12(SUITE, true, |s| s.num_tickets(0).session_cache_size(0));
+    handshake(&pair, 142);
+    assert_eq!(store.len(), 1, "a ticket");
 }
 
 #[test]
