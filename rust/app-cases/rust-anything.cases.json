@@ -27829,6 +27829,14 @@
       "digest": "1cd40e53eb3c1833e6834f2e35a52a789112ac5f914be0dbb24ad50bb547ed2e",
       "wild": []
     },
+    "s-client-requestcafile-dev-zero": {
+      "digest": "d79f948b75541d687eb6013eeac4d8496fa6c748fbfcce5346d4b425fbf4b78f",
+      "wild": []
+    },
+    "s-client-requestcafile-folder": {
+      "digest": "676bb9a44f03a8eeccd711e1a6ee7a28801d78e232244b843504304c0b61deae",
+      "wild": []
+    },
     "s-client-servername-and-noservername": {
       "digest": "51659c7e5099569f2cf2f11373f32fd77946106344e47e380ce45bc3f9511b24",
       "wild": []
@@ -27947,6 +27955,14 @@
     },
     "s-server-build-chain-after-stores": {
       "digest": "fb1998ac183a42602cf277fa5f65556169f5efab1f31ec9de2dbd866e45ffbd2",
+      "wild": []
+    },
+    "s-server-cafile-dev-zero-names": {
+      "digest": "ea061ee2d9999c2db192dab189c417dc5bf6749be7fbebe168847477f1bbb46d",
+      "wild": []
+    },
+    "s-server-cafile-folder-names": {
+      "digest": "9440c386c60c835d244c208bbb7a5598d8278a2d29cbb00d98ba95995b951bf2",
       "wild": []
     },
     "s-server-cafile-missing": {

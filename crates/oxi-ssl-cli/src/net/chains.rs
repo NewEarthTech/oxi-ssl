@@ -25,7 +25,7 @@ use oxi_ssl::x509::{Certificate, Continuation, TrustStore, VerifyOptions, verify
 
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::KeySource;
+use crate::keys::file::{KeySource, read_file_or_empty};
 use crate::opts::{Entry, FileFormat, Value};
 use crate::verification::{Stop, Trust, load_certificates, now, read_file, store_path, time_at};
 
@@ -594,14 +594,13 @@ pub fn chain_for(
 
 /// The certificates whose subjects `-requestCAfile`'s file names, in its
 /// order, each subject once: the file's PEM certificates, other blocks and
-/// DER passed over, and none for a folder; `None` for a file that does not
-/// open, as both oracles refuse only that (`Error loading CA names`).
+/// DER passed over; `None` for a file that does not open, as both oracles
+/// refuse only that (`Error loading CA names`). A folder and a file past
+/// 16 MiB name none, as both oracles find none in a folder, `/dev/zero`, a
+/// FIFO of zeros or a long file of zeros; the oracles read a long file to
+/// its end, finding the certificates it starts with.
 pub fn authority_names(name: &[u8]) -> Option<Vec<Certificate>> {
-    let path = crate::opts::path(name);
-    if path.is_dir() {
-        return Some(Vec::new());
-    }
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = read_file_or_empty(&crate::opts::path(name)).ok()?;
     let blocks = oxi_ssl::pem::decode_all(&bytes).unwrap_or_default();
     let mut names: Vec<Certificate> = Vec::new();
     for block in blocks {
@@ -741,6 +740,34 @@ mod tests {
         );
         let _ = std::fs::remove_file(&file);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    /// A folder, a file past 16 MiB, `/dev/zero` and a FIFO of zeros name
+    /// no authority, as both oracles send none for each but the long file,
+    /// which they read to its end, finding the root it starts with; the
+    /// FIFO's read stops at the bound.
+    #[test]
+    fn long_names_files_name_none() {
+        use crate::keys::file::flood;
+
+        let root = fixture("chain/root.pem");
+        let named = |path: &std::path::Path| {
+            super::authority_names(path.to_str().expect("utf-8").as_bytes())
+                .map(|names| names.len())
+        };
+        let long = flood::oversized("names-long", root.to_pem().as_bytes());
+        assert_eq!(named(&long), Some(0));
+        let short = flood::file("names-short", root.to_pem().as_bytes());
+        assert_eq!(named(&short), Some(1));
+        let folder = short.parent().expect("a folder");
+        assert_eq!(named(folder), Some(0));
+        #[cfg(unix)]
+        {
+            assert_eq!(named(std::path::Path::new("/dev/zero")), Some(0));
+            let (fifo, writer) = flood::fifo("names-fifo");
+            assert_eq!(named(&fifo), Some(0));
+            flood::assert_stopped(writer);
+        }
     }
 
     #[test]

@@ -5513,6 +5513,12 @@
     "s-client-requestcafile-before-alpn": [
       "stderr"
     ],
+    "s-client-requestcafile-dev-zero": [
+      "stderr"
+    ],
+    "s-client-requestcafile-folder": [
+      "stderr"
+    ],
     "s-client-servername-empty": [
       "stderr"
     ],
@@ -5559,6 +5565,12 @@
       "stderr"
     ],
     "s-server-build-chain-after-stores": [
+      "stderr"
+    ],
+    "s-server-cafile-dev-zero-names": [
+      "stderr"
+    ],
+    "s-server-cafile-folder-names": [
       "stderr"
     ],
     "s-server-cafile-missing": [
@@ -14899,6 +14911,10 @@
     "s-client-chaincastore-after-verifycastore",
     "s-client-requestcafile-before-alpn",
     "s-client-build-chain-refused",
-    "s-server-build-chain-after-stores"
+    "s-server-build-chain-after-stores",
+    "s-client-requestcafile-dev-zero",
+    "s-client-requestcafile-folder",
+    "s-server-cafile-dev-zero-names",
+    "s-server-cafile-folder-names"
   ]
 }

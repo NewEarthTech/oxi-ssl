@@ -8443,3 +8443,7 @@
 {"name": "s_client-requestCAfile-before-alpn", "args": ["s_client", "-alpn", "", "-requestCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
 {"name": "s_client-build_chain-refused", "args": ["s_client", "-build_chain", "-cert", "x509/ca.pem", "-key", "keys/ED25519.pem", "-no-CAfile", "-no-CApath", "-connect", "127.0.0.1:1"]}
 {"name": "s_server-build_chain-after-stores", "args": ["s_server", "-build_chain", "-cert", "x509/ca.pem", "-key", "keys/ED25519.pem", "-verifyCAfile", "nonexistent.pem"]}
+{"name": "s_client-requestCAfile-dev-zero", "args": ["s_client", "-requestCAfile", "/dev/zero", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-requestCAfile-folder", "args": ["s_client", "-requestCAfile", "x509", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-CAfile-dev-zero-names", "args": ["s_server", "-verify", "1", "-CAfile", "/dev/zero", "-nocert"]}
+{"name": "s_server-CAfile-folder-names", "args": ["s_server", "-verify", "1", "-CAfile", "x509", "-nocert"]}

@@ -33,14 +33,14 @@ use oxi_ssl::tls::{
     ServerConfig, SignatureScheme, UnknownName,
 };
 use oxi_ssl::x509::name::NameOptions;
-use oxi_ssl::x509::{Purpose, TrustStore};
+use oxi_ssl::x509::{Certificate, Purpose, TrustStore};
 
 use super::params::Providers;
 use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::KeySource;
+use crate::keys::file::{KeySource, read_file_or_empty};
 use crate::keys::pass;
 use crate::net::address::{self, Family, HostPort};
 use crate::net::chains::{self, Chains, Given};
@@ -965,6 +965,18 @@ fn certified_key(given: Given, store: &TrustStore, io: &mut Io<'_>) -> Result<Ce
     })
 }
 
+/// The certificates whose subjects a certificate request names: those of
+/// `-CAfile`, as the oracle's request names them. A folder and a file past
+/// 16 MiB name none. The trust store reads the file first, and both oracles
+/// stop there, as this does, for a folder, `/dev/zero`, a FIFO of zeros and
+/// a long file of zeros; they read a long file to its end, finding the
+/// certificates it starts with, where this stops at the store too.
+fn requested_authorities(name: &[u8]) -> Vec<Certificate> {
+    read_file_or_empty(&store_path(name))
+        .map(|bytes| certificates(&bytes))
+        .unwrap_or_default()
+}
+
 fn prepare(
     request: &Request<'_>,
     random: &RandomState,
@@ -1228,8 +1240,7 @@ fn prepare(
         let authorities = request
             .trust
             .ca_file
-            .and_then(|name| std::fs::read(store_path(name)).ok())
-            .map(|bytes| certificates(&bytes))
+            .map(requested_authorities)
             .unwrap_or_default();
         if !authorities.is_empty() {
             builder = builder.certificate_authorities(&authorities);
@@ -2397,6 +2408,56 @@ mod tests {
                 "Could not open file or uri for loading server certificate private key from /nonexistent/x.pem: No such file or directory\n"
             )
         );
+    }
+
+    /// `-CAfile` past 16 MiB, a folder, `/dev/zero` and a FIFO of zeros
+    /// name no authority, each read stopping at the bound. The command
+    /// stops before that at the trust store, as both oracles stop there for
+    /// each (`verify depth is 1`, then their error stack, and no `ACCEPT`),
+    /// though they find the root a long file starts with.
+    #[test]
+    fn long_ca_files_name_no_authorities() {
+        use crate::keys::file::flood;
+
+        let root = std::fs::read(fixture("chain/root.pem")).expect("fixture");
+        let long = flood::oversized("server-names-long", &root);
+        let short = flood::file("server-names-short", &root);
+        let folder = short.parent().expect("a folder").to_path_buf();
+        let named = |path: &std::path::Path| {
+            super::requested_authorities(path.to_str().expect("utf-8").as_bytes()).len()
+        };
+        assert_eq!(named(&short), 1);
+        assert_eq!(named(&long), 0);
+        assert_eq!(named(&folder), 0);
+        #[cfg(unix)]
+        {
+            assert_eq!(named(std::path::Path::new("/dev/zero")), 0);
+            let (fifo, writer) = flood::fifo("server-names-fifo");
+            assert_eq!(named(&fifo), 0);
+            flood::assert_stopped(writer);
+        }
+        let device = cfg!(unix).then(|| "/dev/zero".to_string());
+        let refused = [long.name(), folder.to_string_lossy().into_owned()]
+            .into_iter()
+            .chain(device);
+        for ca in refused {
+            let (sent, received) = mpsc::channel();
+            let given = ca.clone();
+            std::thread::spawn(move || {
+                let _ = sent.send(run(
+                    &["s_server", "-verify", "1", "-CAfile", &given, "-nocert"],
+                    b"",
+                ));
+            });
+            let (code, out, err) = received
+                .recv_timeout(Duration::from_secs(60))
+                .expect("refused before it listens");
+            assert_eq!(
+                (code, out.as_str(), err.as_str()),
+                (1, "", "verify depth is 1\n"),
+                "{ca}"
+            );
+        }
     }
 
     /// The TLS fixtures of `scripts/tls-fixtures.sh`.

@@ -283,3 +283,5 @@
 {"name": "ocsp-index-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
 {"name": "ocsp-index-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "pkcs8-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "s-client-requestcafile-dev-zero", "only": "unix", "why": "it reads /dev/zero, which Windows lacks"}
+{"name": "s-server-cafile-dev-zero-names", "only": "unix", "why": "it reads /dev/zero, which Windows lacks"}
