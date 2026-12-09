@@ -917,35 +917,32 @@ fn long_files_hold_nothing() {
     let index = std::fs::read(fixture("inputs/index.txt")).expect("fixture");
     let big = flood::oversized("ocsp-index", &index);
     let mut args = index_args();
-    args[1] = big.to_string_lossy().into_owned();
-    let request = fixture("requests/plain.der");
-    args.extend(["-reqin".into(), request, "-resp_text".into()]);
+    args[1] = big.name();
+    args.extend([
+        "-reqin".into(),
+        fixture("requests/plain.der"),
+        "-resp_text".into(),
+    ]);
     let (code, out, err) = ocsp(&strings(&args));
-    flood::remove(&big);
     assert_eq!((code, err.as_str()), (0, ""));
     assert!(
         out.contains("Cert Status: unknown") && !out.contains("Cert Status: good"),
         "{out}"
     );
-    let zeros = flood::oversized("ocsp-zeros", b"");
-    let name = zeros.to_string_lossy().into_owned();
-    let unreadable = [
-        ocsp(&["-reqin", &name, "-req_text"]),
-        ocsp(&["-respin", &name, "-resp_text", "-noverify"]),
-    ];
-    flood::remove(&zeros);
     let expected = |what: &str| (1, String::new(), format!("Error reading OCSP {what}\n"));
-    assert_eq!(unreadable, [expected("request"), expected("response")]);
+    let long = flood::oversized("ocsp-long", b"");
+    assert_eq!(
+        ocsp(&["-reqin", &long.name(), "-req_text"]),
+        expected("request")
+    );
+    assert_eq!(
+        ocsp(&["-respin", &long.name(), "-resp_text", "-noverify"]),
+        expected("response")
+    );
     #[cfg(unix)]
     for (option, what) in [("-reqin", "request"), ("-respin", "response")] {
         let (fifo, writer) = flood::fifo(&format!("ocsp{option}"));
-        let ran = ocsp(&[option, &fifo.to_string_lossy(), "-noverify"]);
-        let written = writer.join().unwrap_or_default();
-        flood::remove(&fifo);
-        assert_eq!(ran, expected(what));
-        assert!(
-            written < 2 * crate::stream::MAX_INPUT,
-            "{written} bytes written"
-        );
+        assert_eq!(ocsp(&[option, &fifo.name(), "-noverify"]), expected(what));
+        flood::assert_stopped(writer);
     }
 }

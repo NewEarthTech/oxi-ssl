@@ -378,41 +378,28 @@ mod tests {
         let p7 = flood::oversized("pkcs7-p7", &fixture("cms/pkcs7/certs3.pem"));
         let crl = flood::oversized("pkcs7-crl", &fixture("verify/crl/root-and-crl.pem"));
         let certs = flood::oversized("pkcs7-certs", &fixture("verify/root.pem"));
-        let empty = certs.with_file_name("empty");
-        std::fs::write(&empty, b"").expect("written");
-        let [p7, crl, certs, empty] =
-            [&p7, &crl, &certs, &empty].map(|path| path.to_string_lossy().into_owned());
-        let no_certificates = run(&["crl2pkcs7", "-nocrl", "-certfile", &empty], b"");
-        let mut names = vec![(p7.clone(), crl.clone(), certs.clone())];
-        if cfg!(unix) {
-            names.push(("/dev/zero".into(), "/dev/zero".into(), "/dev/zero".into()));
-        }
-        let ran: Vec<_> = names
-            .iter()
-            .map(|(p7, crl, certs)| {
-                (
-                    run(&["pkcs7", "-in", p7], b""),
-                    run(&["crl2pkcs7", "-in", crl], b""),
-                    run(&["crl2pkcs7", "-nocrl", "-certfile", certs], b""),
-                )
-            })
-            .collect();
-        let floods = [
-            (flood::run(&["pkcs7"]), "unable to load PKCS7 object\n"),
-            (flood::run(&["crl2pkcs7"]), "unable to load CRL\n"),
-        ];
-        flood::remove(std::path::Path::new(&p7));
-        flood::remove(std::path::Path::new(&crl));
-        flood::remove(std::path::Path::new(&certs));
-        assert_eq!(no_certificates.0, 0, "{}", no_certificates.2);
-        for (pkcs7, crl2pkcs7, certfile) in ran {
-            let unloaded = |line: &str| (1, String::new(), format!("unable to load {line}\n"));
-            assert_eq!(pkcs7, unloaded("PKCS7 object"));
-            assert_eq!(crl2pkcs7, unloaded("CRL"));
-            assert_eq!(certfile, no_certificates);
-        }
-        for ((code, out, err, taken), want) in floods {
-            assert_eq!((code, out.as_str(), err.as_str()), (1, "", want));
+        let empty = flood::file("pkcs7-empty", b"");
+        let none = run(&["crl2pkcs7", "-nocrl", "-certfile", &empty.name()], b"");
+        assert_eq!(none.0, 0, "{}", none.2);
+        let unloaded = |line: &str| (1, String::new(), format!("unable to load {line}\n"));
+        let check = |p7: &str, crl: &str, certs: &str| {
+            assert_eq!(run(&["pkcs7", "-in", p7], b""), unloaded("PKCS7 object"));
+            assert_eq!(run(&["crl2pkcs7", "-in", crl], b""), unloaded("CRL"));
+            assert_eq!(run(&["crl2pkcs7", "-nocrl", "-certfile", certs], b""), none);
+        };
+        check(&p7.name(), &crl.name(), &certs.name());
+        #[cfg(unix)]
+        check("/dev/zero", "/dev/zero", "/dev/zero");
+        for (args, err) in [
+            (&["pkcs7"][..], "unable to load PKCS7 object\n"),
+            (&["crl2pkcs7"], "unable to load CRL\n"),
+        ] {
+            let (code, out, said, taken) = flood::run(args);
+            assert_eq!(
+                (code, out.as_str(), said.as_str()),
+                (1, "", err),
+                "{args:?}"
+            );
             assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
         }
     }

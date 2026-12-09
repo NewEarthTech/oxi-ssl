@@ -634,22 +634,19 @@ mod tests {
     fn long_input_holds_no_key() {
         use crate::keys::file::flood::{self, TAKEN};
 
+        let refused = (1, String::new(), "Error decrypting key\n".to_string());
         let key = std::fs::read("../../rust/app-cases/files/keys/ED25519.pem").expect("fixture");
         let big = flood::oversized("pkcs8", &key);
-        let mut names = vec![big.to_string_lossy().into_owned()];
-        if cfg!(unix) {
-            names.push("/dev/zero".into());
-        }
-        let ran: Vec<_> = names
-            .iter()
-            .map(|name| run(&["pkcs8", "-in", name, "-nocrypt"], b""))
-            .collect();
+        assert_eq!(
+            run(&["pkcs8", "-in", &big.name(), "-nocrypt"], b""),
+            refused
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            run(&["pkcs8", "-in", "/dev/zero", "-nocrypt"], b""),
+            refused
+        );
         let (code, out, err, taken) = flood::run(&["pkcs8", "-nocrypt"]);
-        flood::remove(&big);
-        let refused = (1, String::new(), "Error decrypting key\n".to_string());
-        for ran in ran {
-            assert_eq!(ran, refused);
-        }
         assert_eq!((code, out, err), refused);
         assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
     }

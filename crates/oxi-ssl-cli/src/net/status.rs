@@ -525,26 +525,17 @@ mod tests {
             (None, vec![line.into_bytes()])
         };
         let big = flood::oversized("status-file", b"");
+        assert_eq!(read(&big.name()), unread(&big.name()));
         let folder = big
             .parent()
             .map(|dir| dir.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let name = big.to_string_lossy().into_owned();
-        let ran = [read(&name), read(&folder)];
-        flood::remove(&big);
-        assert_eq!(ran, [unread(&name), unread(&folder)]);
+        assert_eq!(read(&folder), unread(&folder));
         #[cfg(unix)]
         {
-            let (fifo, writer) = flood::fifo("status-file");
-            let name = fifo.to_string_lossy().into_owned();
-            let ran = read(&name);
-            let written = writer.join().unwrap_or_default();
-            flood::remove(&fifo);
-            assert_eq!(ran, unread(&name));
-            assert!(
-                written < 2 * crate::stream::MAX_INPUT,
-                "{written} bytes written"
-            );
+            let (fifo, writer) = flood::fifo("status-file-fifo");
+            assert_eq!(read(&fifo.name()), unread(&fifo.name()));
+            flood::assert_stopped(writer);
         }
     }
 }

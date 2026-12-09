@@ -1075,82 +1075,62 @@ mod tests {
             .flat_map(|path| std::fs::read(path).expect("fixture"))
             .collect();
         let crl = std::fs::read(format!("{FILES}/crl/root-and-crl.pem")).expect("fixture");
-        let big_chain = flood::oversized("verification-chain", &chain);
-        let big_crl = flood::oversized("verification-crl", &crl);
-        let chain_name = big_chain.to_string_lossy().into_owned();
-        let crl_name = big_crl.to_string_lossy().into_owned();
         let unfound = format!(
             "C=US, O=oxi-ssl, CN=int\nerror 20 at 1 depth lookup: unable to get local issuer certificate\nerror {leaf}: verification failed\n"
         );
-        let mut runs: Vec<(Vec<String>, u8, String)> = Vec::new();
-        for name in [chain_name.as_str(), "/dev/zero"] {
-            if name == "/dev/zero" && !cfg!(unix) {
-                continue;
+        // Each named file read as the chain, then as the CRL.
+        let check = |chain: &str, crl: &str| {
+            let runs = [
+                (
+                    vec!["verify", "-CAfile", chain, "-untrusted", &int, &leaf],
+                    1,
+                    format!("Error loading file {chain}\n"),
+                ),
+                (
+                    vec!["verify", "-CAstore", chain, "-untrusted", &int, &leaf],
+                    2,
+                    unfound.clone(),
+                ),
+                (
+                    vec!["verify", "-CAfile", &root, "-untrusted", chain, &leaf],
+                    1,
+                    format!("Could not find or decode untrusted certificates from {chain}\n"),
+                ),
+                (
+                    vec!["verify", "-CAfile", &root, chain],
+                    2,
+                    format!("Could not find or decode certificate file from {chain}\n"),
+                ),
+                (
+                    vec!["crl", "-in", crl, "-noout"],
+                    1,
+                    format!("Could not find or decode CRL from {crl}\n"),
+                ),
+            ];
+            for (args, code, err) in runs {
+                let (got, _, said) = run(&args, b"");
+                assert_eq!((got, said), (code, err), "{args:?}");
             }
-            let file = |text: &str| format!("{text}{name}\n");
-            runs.extend(
-                [
-                    (
-                        vec!["verify", "-CAfile", name, "-untrusted", &int, &leaf],
-                        1,
-                        file("Error loading file "),
-                    ),
-                    (
-                        vec!["verify", "-CAstore", name, "-untrusted", &int, &leaf],
-                        2,
-                        unfound.clone(),
-                    ),
-                    (
-                        vec!["verify", "-CAfile", &root, "-untrusted", name, &leaf],
-                        1,
-                        file("Could not find or decode untrusted certificates from "),
-                    ),
-                    (
-                        vec!["verify", "-CAfile", &root, name],
-                        2,
-                        file("Could not find or decode certificate file from "),
-                    ),
-                ]
-                .map(|(args, code, err)| (args.iter().map(|a| a.to_string()).collect(), code, err)),
-            );
-        }
-        for name in [crl_name.as_str(), "/dev/zero"] {
-            if name == "/dev/zero" && !cfg!(unix) {
-                continue;
-            }
-            runs.push((
-                ["crl", "-in", name, "-noout"].map(String::from).to_vec(),
-                1,
-                format!("Could not find or decode CRL from {name}\n"),
-            ));
-        }
-        let ran: Vec<(u8, String)> = runs
-            .iter()
-            .map(|(args, _, _)| {
-                let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                let (code, _, err) = run(&args, b"");
-                (code, err)
-            })
-            .collect();
-        let floods = [
+        };
+        let big_chain = flood::oversized("verification-chain", &chain);
+        let big_crl = flood::oversized("verification-crl", &crl);
+        check(&big_chain.name(), &big_crl.name());
+        #[cfg(unix)]
+        check("/dev/zero", "/dev/zero");
+        for (args, code, err) in [
             (
-                flood::run(&["verify", "-CAfile", &root]),
+                &["verify", "-CAfile", &root][..],
                 2,
                 "Could not find or decode certificate file from <stdin>\n",
             ),
             (
-                flood::run(&["crl", "-noout"]),
+                &["crl", "-noout"],
                 1,
                 "Could not find or decode CRL from <stdin>\n",
             ),
-        ];
-        flood::remove(&big_chain);
-        flood::remove(&big_crl);
-        for ((args, code, err), got) in runs.iter().zip(ran) {
-            assert_eq!(got, (*code, err.clone()), "{args:?}");
-        }
-        for ((code, _, err, taken), want_code, want_err) in floods {
-            assert_eq!((code, err.as_str()), (want_code, want_err));
+        ] {
+            let (got, _, said, taken) = flood::run(args);
+            assert_eq!((got, said.as_str()), (code, err), "{args:?}");
             assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
         }
     }

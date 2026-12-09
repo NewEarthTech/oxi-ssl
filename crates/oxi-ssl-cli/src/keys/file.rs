@@ -329,7 +329,7 @@ pub fn read_secret_capped(
     most: u64,
 ) -> std::io::Result<Zeroizing<Vec<u8>>> {
     let hint = usize::try_from(size.min(most)).unwrap_or(0);
-    within(read_secret(&mut reader.take(most + 1), hint)?, most)
+    within(read_secret(&mut reader.take(most.saturating_add(1)), hint)?, most)
 }
 
 /// `bytes`, or [`too_large`] when they are more than `most`.
@@ -713,27 +713,65 @@ pub(crate) mod flood {
         dir
     }
 
+    /// A file a test made in a folder of its own, deleted with the folder
+    /// when it is dropped, by a test that fails too.
+    pub struct Made(PathBuf);
+
+    impl Made {
+        /// The file's name, as a command line gives it.
+        pub fn name(&self) -> String {
+            self.0.to_string_lossy().into_owned()
+        }
+    }
+
+    impl std::ops::Deref for Made {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Made {
+        fn drop(&mut self) {
+            if let Some(dir) = self.0.parent() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    }
+
+    /// A file of `bytes` in a folder of `test`'s own.
+    pub fn file(test: &str, bytes: &[u8]) -> Made {
+        let path = folder(test).join("file");
+        std::fs::write(&path, bytes).expect("written");
+        Made(path)
+    }
+
     /// A file of `text` and then newlines, one byte past [`MAX_INPUT`]: what
     /// a command reads whole is refused, where the oracle finds `text` in
-    /// it. It is in a folder of `test`'s own, which [`remove`] deletes.
-    pub fn oversized(test: &str, text: &[u8]) -> PathBuf {
+    /// it.
+    pub fn oversized(test: &str, text: &[u8]) -> Made {
         let path = folder(test).join("big");
         let mut bytes = text.to_vec();
         bytes.resize(usize::try_from(MAX_INPUT + 1).expect("fits"), b'\n');
         std::fs::write(&path, bytes).expect("written");
-        path
+        Made(path)
     }
 
-    /// A FIFO, in a folder of `test`'s own, that gives [`FLOOD`] zero bytes
-    /// to the first reader to open it, and the thread writing them, which
-    /// returns how many it wrote before the reader closed it. A reader that
-    /// stops at the bound leaves that well under twice [`MAX_INPUT`], the
-    /// pipe's buffer included. `mkfifo` makes it, so this is for Unix.
+    /// A FIFO that gives [`FLOOD`] zero bytes to the first reader to open
+    /// it, and the thread writing them, which returns how many it wrote
+    /// before the reader closed it. A reader that stops at the bound leaves
+    /// that well under twice [`MAX_INPUT`], the pipe's buffer included.
+    /// `mkfifo` makes it, so this is for Unix.
     #[cfg(unix)]
-    pub fn fifo(test: &str) -> (PathBuf, std::thread::JoinHandle<u64>) {
+    pub fn fifo(test: &str) -> (Made, std::thread::JoinHandle<u64>) {
         let path = folder(test).join("fifo");
-        let made = std::process::Command::new("mkfifo").arg(&path).status();
-        assert!(made.is_ok_and(|status| status.success()), "mkfifo");
+        let mut mkfifo = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .spawn()
+            .expect("mkfifo");
+        let made = within_deadline(|| mkfifo.try_wait().ok().flatten());
+        assert!(made.is_some_and(|status| status.success()), "mkfifo");
         let writing = path.clone();
         let writer = std::thread::spawn(move || {
             let Ok(mut fifo) = std::fs::OpenOptions::new().write(true).open(&writing) else {
@@ -749,14 +787,33 @@ pub(crate) mod flood {
             }
             written
         });
-        (path, writer)
+        (Made(path), writer)
     }
 
-    /// Deletes the folder of a file [`oversized`] or [`fifo`] made.
-    pub fn remove(path: &std::path::Path) {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::remove_dir_all(dir);
+    /// Asserts that a read of a [`fifo`] stopped at the bound: the writer
+    /// wrote less than twice [`MAX_INPUT`] before the reader closed it.
+    #[cfg(unix)]
+    pub fn assert_stopped(writer: std::thread::JoinHandle<u64>) {
+        assert!(
+            within_deadline(|| writer.is_finished().then_some(())).is_some(),
+            "the writer ends"
+        );
+        let written = writer.join().unwrap_or_default();
+        assert!(written < 2 * MAX_INPUT, "{written} bytes written");
+    }
+
+    /// What `ready` gives once it gives something, polled for up to a
+    /// minute, which a loaded machine needs.
+    #[cfg(unix)]
+    fn within_deadline<T>(mut ready: impl FnMut() -> Option<T>) -> Option<T> {
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_secs(60) {
+            if let Some(value) = ready() {
+                return Some(value);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        None
     }
 }
 

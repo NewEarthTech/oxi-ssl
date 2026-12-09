@@ -405,39 +405,35 @@ mod tests {
     fn long_inputs_hold_no_parameters() {
         use crate::keys::file::flood::{self, TAKEN};
 
+        let failed = |line: &str| (1, String::new(), line.to_string());
+        let check = |name: &str| {
+            assert_eq!(
+                run(&["dhparam", "-in", name, "-noout"], b""),
+                failed("Error, unable to load parameters\n")
+            );
+            assert_eq!(
+                run(&["pkeyparam", "-in", name, "-noout"], b""),
+                failed("Error reading parameters\n")
+            );
+        };
         let text = std::fs::read("../../rust/app-cases/files/keys/DH.params.pem").expect("fixture");
         let big = flood::oversized("dhparam", &text);
-        let mut names = vec![big.to_string_lossy().into_owned()];
-        if cfg!(unix) {
-            names.push("/dev/zero".into());
-        }
-        let ran: Vec<_> = names
-            .iter()
-            .map(|name| {
-                (
-                    run(&["dhparam", "-in", name, "-noout"], b""),
-                    run(&["pkeyparam", "-in", name, "-noout"], b""),
-                )
-            })
-            .collect();
-        let floods = [
+        check(&big.name());
+        #[cfg(unix)]
+        check("/dev/zero");
+        for (args, err) in [
             (
-                flood::run(&["dhparam", "-noout"]),
+                &["dhparam", "-noout"][..],
                 "Error, unable to load parameters\n",
             ),
-            (
-                flood::run(&["pkeyparam", "-noout"]),
-                "Error reading parameters\n",
-            ),
-        ];
-        flood::remove(&big);
-        for (dhparam, pkeyparam) in ran {
-            let failed = |line: &str| (1, String::new(), line.to_string());
-            assert_eq!(dhparam, failed("Error, unable to load parameters\n"));
-            assert_eq!(pkeyparam, failed("Error reading parameters\n"));
-        }
-        for ((code, out, err, taken), want) in floods {
-            assert_eq!((code, out.as_str(), err.as_str()), (1, "", want));
+            (&["pkeyparam", "-noout"], "Error reading parameters\n"),
+        ] {
+            let (code, out, said, taken) = flood::run(args);
+            assert_eq!(
+                (code, out.as_str(), said.as_str()),
+                (1, "", err),
+                "{args:?}"
+            );
             assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
         }
     }

@@ -356,23 +356,15 @@ mod tests {
         const KEYS: &str = "../../rust/app-cases/files/keys";
         let (public, msg) = (format!("{KEYS}/ED25519.pub"), format!("{KEYS}/msg.txt"));
         let signature = std::fs::read(format!("{KEYS}/ED25519.sig")).expect("fixture");
-        let big = flood::oversized("dgst-signature", &signature);
         let verify = |file: &str| run(&["dgst", "-verify", &public, "-signature", file, &msg], b"");
         let failed = (1, "Verification failure\n".to_string(), String::new());
-        let ran = verify(&big.to_string_lossy());
-        flood::remove(&big);
-        assert_eq!(ran, failed);
+        let big = flood::oversized("dgst-signature", &signature);
+        assert_eq!(verify(&big.name()), failed);
         #[cfg(unix)]
         {
-            let (fifo, writer) = flood::fifo("dgst-signature");
-            let ran = verify(&fifo.to_string_lossy());
-            let written = writer.join().unwrap_or_default();
-            flood::remove(&fifo);
-            assert_eq!(ran, failed);
-            assert!(
-                written < 2 * crate::stream::MAX_INPUT,
-                "{written} bytes written"
-            );
+            let (fifo, writer) = flood::fifo("dgst-signature-fifo");
+            assert_eq!(verify(&fifo.name()), failed);
+            flood::assert_stopped(writer);
         }
     }
 

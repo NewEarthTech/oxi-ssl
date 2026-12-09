@@ -2278,99 +2278,78 @@ mod tests {
         let ca = file("x509/ca.pem");
         let csr = file("x509/leaf.csr");
         let key = file("keys/ED25519.pem");
+        let signed = "Certificate request self-signature ok\nsubject=C=US, O=oxi-ssl, CN=leaf, emailAddress=leaf@x.example\n";
+        let check = |ca_in: &str, csr_in: &str, serial_in: &str| {
+            let runs = [
+                (
+                    vec!["x509", "-in", ca_in, "-noout"],
+                    format!("Could not find or decode certificate from {ca_in}\n"),
+                ),
+                (
+                    vec![
+                        "x509",
+                        "-in",
+                        &ca,
+                        "-CA",
+                        ca_in,
+                        "-CAkey",
+                        &key,
+                        "-set_serial",
+                        "1",
+                        "-noout",
+                    ],
+                    format!("Could not find or decode CA certificate from {ca_in}\n"),
+                ),
+                (
+                    vec!["x509", "-req", "-in", csr_in, "-signkey", &key, "-noout"],
+                    format!(
+                        "error: unable to load certificate request input from file '{csr_in}'\n"
+                    ),
+                ),
+                (
+                    vec![
+                        "x509",
+                        "-req",
+                        "-in",
+                        &csr,
+                        "-CA",
+                        &ca,
+                        "-CAkey",
+                        &key,
+                        "-CAserial",
+                        serial_in,
+                        "-noout",
+                    ],
+                    format!("{signed}Unable to load number from {serial_in}\n"),
+                ),
+            ];
+            for (args, err) in runs {
+                let (code, _, said) = run(&args, b"");
+                assert_eq!((code, said), (1, err), "{args:?}");
+            }
+        };
         let big_ca = flood::oversized("x509-ca", &std::fs::read(&ca).expect("fixture"));
         let big_csr = flood::oversized("x509-csr", &std::fs::read(&csr).expect("fixture"));
         let big_serial = flood::oversized("x509-serial", b"02\n");
-        let names =
-            [&big_ca, &big_csr, &big_serial].map(|path| path.to_string_lossy().into_owned());
-        let [ca_name, csr_name, serial_name] = names.clone();
-        let signed = "Certificate request self-signature ok\nsubject=C=US, O=oxi-ssl, CN=leaf, emailAddress=leaf@x.example\n";
-        let mut runs: Vec<(Vec<String>, u8, String)> = Vec::new();
-        for zero in [false, true] {
-            if zero && !cfg!(unix) {
-                continue;
-            }
-            let pick = |name: &str| {
-                if zero {
-                    "/dev/zero".to_string()
-                } else {
-                    name.to_string()
-                }
-            };
-            let (ca_in, csr_in, serial_in) = (pick(&ca_name), pick(&csr_name), pick(&serial_name));
-            runs.extend(
-                [
-                    (
-                        vec!["x509", "-in", &ca_in, "-noout"],
-                        format!("Could not find or decode certificate from {ca_in}\n"),
-                    ),
-                    (
-                        vec![
-                            "x509",
-                            "-in",
-                            &ca,
-                            "-CA",
-                            &ca_in,
-                            "-CAkey",
-                            &key,
-                            "-set_serial",
-                            "1",
-                            "-noout",
-                        ],
-                        format!("Could not find or decode CA certificate from {ca_in}\n"),
-                    ),
-                    (
-                        vec!["x509", "-req", "-in", &csr_in, "-signkey", &key, "-noout"],
-                        format!(
-                            "error: unable to load certificate request input from file '{csr_in}'\n"
-                        ),
-                    ),
-                    (
-                        vec![
-                            "x509",
-                            "-req",
-                            "-in",
-                            &csr,
-                            "-CA",
-                            &ca,
-                            "-CAkey",
-                            &key,
-                            "-CAserial",
-                            &serial_in,
-                            "-noout",
-                        ],
-                        format!("{signed}Unable to load number from {serial_in}\n"),
-                    ),
-                ]
-                .map(|(args, err)| (args.iter().map(|a| a.to_string()).collect(), 1, err)),
-            );
-        }
-        let ran: Vec<(u8, String)> = runs
-            .iter()
-            .map(|(args, _, _)| {
-                let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                let (code, _, err) = run(&args, b"");
-                (code, err)
-            })
-            .collect();
-        let floods = [
+        check(&big_ca.name(), &big_csr.name(), &big_serial.name());
+        #[cfg(unix)]
+        check("/dev/zero", "/dev/zero", "/dev/zero");
+        for (args, err) in [
             (
-                flood::run(&["x509", "-noout"]),
+                &["x509", "-noout"][..],
                 "Could not find or decode certificate from <stdin>\n",
             ),
             (
-                flood::run(&["x509", "-req", "-signkey", &key, "-noout"]),
+                &["x509", "-req", "-signkey", &key, "-noout"],
                 "error: unable to load certificate request input from file '(null)'\n",
             ),
-        ];
-        for path in [&big_ca, &big_csr, &big_serial] {
-            flood::remove(path);
-        }
-        for ((args, code, err), got) in runs.iter().zip(ran) {
-            assert_eq!(got, (*code, err.clone()), "{args:?}");
-        }
-        for ((code, out, err, taken), want) in floods {
-            assert_eq!((code, out.as_str(), err.as_str()), (1, "", want));
+        ] {
+            let (code, out, said, taken) = flood::run(args);
+            assert_eq!(
+                (code, out.as_str(), said.as_str()),
+                (1, "", err),
+                "{args:?}"
+            );
             assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
         }
     }

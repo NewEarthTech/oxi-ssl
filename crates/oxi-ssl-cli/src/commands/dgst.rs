@@ -1041,12 +1041,10 @@ mod tests {
     /// is too long`.
     #[test]
     fn key_files_past_2048_bytes_are_too_long() {
-        let dir = std::env::temp_dir().join(format!("oxi-ssl-keyfile-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let longest = dir.join("2048");
-        let long = dir.join("2049");
-        std::fs::write(&longest, [b'k'; 2048]).expect("written");
-        std::fs::write(&long, [b'k'; 2049]).expect("written");
+        use crate::keys::file::flood;
+
+        let longest = flood::file("keyfile-2048", &[b'k'; 2048]);
+        let long = flood::file("keyfile-2049", &[b'k'; 2049]);
         let msg = "../../rust/app-cases/files/keys/msg.txt";
         let mac = |file: &str| {
             let key = format!("keyfile:{file}");
@@ -1063,21 +1061,17 @@ mod tests {
                 ),
             ]
         };
-        let read = mac(&longest.to_string_lossy());
-        let mut refused = vec![long.to_string_lossy().into_owned()];
-        if cfg!(unix) {
-            refused.push("/dev/zero".into());
-        }
-        let too_long: Vec<_> = refused.iter().map(|file| (file, mac(file))).collect();
-        let _ = std::fs::remove_dir_all(&dir);
-        for (code, out, err) in read {
+        for (code, out, err) in mac(&longest.name()) {
             assert_eq!((code, err.as_str()), (0, ""), "{out}");
         }
-        for (file, ran) in too_long {
-            for (code, out, err) in ran {
+        let too_long = |file: &str| {
+            for (code, out, err) in mac(file) {
                 assert_eq!((code, out.as_str()), (1, ""), "{err}");
                 assert_eq!(err, format!("File {file} is too long\n"));
             }
-        }
+        };
+        too_long(&long.name());
+        #[cfg(unix)]
+        too_long("/dev/zero");
     }
 }
