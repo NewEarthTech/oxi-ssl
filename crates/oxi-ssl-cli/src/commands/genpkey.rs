@@ -398,10 +398,7 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
 /// that holds no PEM DH, DHX, or EC parameters, a folder included. A file
 /// is read up to [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes, so that
 /// `/dev/zero` holds no parameters; the oracle gives up on it after 8 MB.
-fn read_paramfiles(
-    request: &GenpkeyRequest<'_>,
-    io: &mut Io<'_>,
-) -> Result<Option<ParamFile>, u8> {
+fn read_paramfiles(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<Option<ParamFile>, u8> {
     let mut found = None;
     for &path in &request.paramfiles {
         let Ok(file) = std::fs::File::open(crate::opts::path(path)) else {
@@ -425,18 +422,24 @@ fn decode_paramfile(bytes: &[u8]) -> Option<ParamFile> {
     if let Some(parameters) = pkeyparam::decode(bytes) {
         return Some(ParamFile::Usable(parameters));
     }
-    oxi_ssl::pem::decode_all(bytes).ok()?.iter().find_map(|block| {
-        let (_, algorithm) = pkeyparam::LABELS
-            .iter()
-            .find(|(label, _)| *label == block.label())?;
-        match DhParameters::from_der_with(*algorithm, block.contents(), &DecodeOptions::default())
-        {
-            Err(PkcsError::InvalidParameters | PkcsError::Dh(_)) => {
-                Some(ParamFile::Unusable(*algorithm))
+    oxi_ssl::pem::decode_all(bytes)
+        .ok()?
+        .iter()
+        .find_map(|block| {
+            let (_, algorithm) = pkeyparam::LABELS
+                .iter()
+                .find(|(label, _)| *label == block.label())?;
+            match DhParameters::from_der_with(
+                *algorithm,
+                block.contents(),
+                &DecodeOptions::default(),
+            ) {
+                Err(PkcsError::InvalidParameters | PkcsError::Dh(_)) => {
+                    Some(ParamFile::Unusable(*algorithm))
+                }
+                _ => None,
             }
-            _ => None,
-        }
-    })
+        })
 }
 
 /// A key on the parameters `-paramfile` read. A DH key ignores the file's

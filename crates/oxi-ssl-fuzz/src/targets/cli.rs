@@ -116,9 +116,9 @@ fn costly_paramgen(args: &[Vec<u8>]) -> bool {
         arg.strip_prefix(b"pbits:")
             .or_else(|| arg.strip_prefix(b"dh_paramgen_prime_len:"))
     });
-    let short = bits.is_some_and(|bits| {
-        matches!(signed_magnitude(bits), Some((false, bits)) if bits <= MAX_PARAMGEN_BITS)
-    });
+    let short = bits.is_some_and(
+        |bits| matches!(signed_magnitude(bits), Some((false, bits)) if bits <= MAX_PARAMGEN_BITS),
+    );
     !named && !short
 }
 
@@ -418,16 +418,24 @@ mod tests {
     #[test]
     fn long_dh_parameter_generation_does_not_run() {
         assert!(!runs(&args("genpkey -genparam -algorithm DH")));
-        assert!(!runs(&args("genpkey -genparam -algorithm DHX -pkeyopt pbits:2048")));
+        assert!(!runs(&args(
+            "genpkey -genparam -algorithm DHX -pkeyopt pbits:2048"
+        )));
         assert!(!runs(&args(
             "genpkey -genparam -algorithm DH -pkeyopt pbits:512 -pkeyopt pbits:4096"
         )));
-        assert!(runs(&args("genpkey -genparam -algorithm DH -pkeyopt pbits:512")));
+        assert!(runs(&args(
+            "genpkey -genparam -algorithm DH -pkeyopt pbits:512"
+        )));
         assert!(runs(&args(
             "genpkey -genparam -algorithm DH -pkeyopt group:ffdhe2048"
         )));
-        assert!(runs(&args("genpkey -genparam -algorithm EC -pkeyopt group:P-256")));
-        assert!(runs(&args("genpkey -algorithm DH -pkeyopt group:ffdhe2048")));
+        assert!(runs(&args(
+            "genpkey -genparam -algorithm EC -pkeyopt group:P-256"
+        )));
+        assert!(runs(&args(
+            "genpkey -algorithm DH -pkeyopt group:ffdhe2048"
+        )));
     }
 
     #[test]

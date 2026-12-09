@@ -409,7 +409,12 @@ fn a_prompt_takes_4095_bytes_with_each_oracle() {
         let ours = run(oxi_ssl(), answer);
         assert_eq!(ours.0, answer == 4095, "oxi-ssl, {answer} bytes");
         for oracle in &oracles {
-            assert_eq!(run(&oracle.path, answer), ours, "{}, {answer} bytes", oracle.version);
+            assert_eq!(
+                run(&oracle.path, answer),
+                ours,
+                "{}, {answer} bytes",
+                oracle.version
+            );
         }
     }
 }

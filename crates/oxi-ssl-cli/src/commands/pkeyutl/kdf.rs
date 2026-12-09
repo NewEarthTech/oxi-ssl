@@ -593,12 +593,9 @@ impl Agreement {
     }
 
     fn x942_derive(&self, secret: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
-        let len = usize::try_from(self.outlen).ok()?;
+        let len = x942_outlen(self.outlen)?;
         if len == 0 {
             return Some(Zeroizing::new(Vec::new()));
-        }
-        if len > MAX_X942_OUTLEN {
-            return None;
         }
         let digest = self.digest?;
         let wrap = self
@@ -620,9 +617,26 @@ impl Agreement {
 /// refuses a longer one with `Key derivation failed` (found by bisection).
 const MAX_X942_OUTLEN: usize = 1 << 30;
 
+/// The length of `kdf-outlen` bytes of X9.42 output, or `None` past
+/// [`MAX_X942_OUTLEN`].
+fn x942_outlen(outlen: u64) -> Option<usize> {
+    usize::try_from(outlen)
+        .ok()
+        .filter(|len| *len <= MAX_X942_OUTLEN)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Context, Lookup, lookup};
+    use super::{Context, Lookup, lookup, x942_outlen};
+
+    /// The X9.42 KDF derives up to 2^30 bytes, a length no test can afford
+    /// to derive, and refuses one more.
+    #[test]
+    fn the_x942_kdf_stops_at_2_to_the_30_bytes() {
+        assert_eq!(x942_outlen(1 << 30), Some(1 << 30));
+        assert_eq!(x942_outlen((1 << 30) + 1), None);
+        assert_eq!(x942_outlen(u64::MAX), None);
+    }
 
     fn context(name: &[u8], settings: &[(&[u8], &[u8])]) -> Context {
         let Lookup::Found(mut context) = lookup(name) else {
@@ -640,7 +654,10 @@ mod tests {
     #[test]
     fn an_impossible_output_fails_before_it_is_allocated() {
         for mode in [&b"EXTRACT_AND_EXPAND"[..], b"EXPAND_ONLY"] {
-            let hkdf = context(b"HKDF", &[(b"md", b"SHA256"), (b"key", b"k"), (b"mode", mode)]);
+            let hkdf = context(
+                b"HKDF",
+                &[(b"md", b"SHA256"), (b"key", b"k"), (b"mode", mode)],
+            );
             assert!(hkdf.derive(usize::MAX).is_none());
             assert!(hkdf.derive(255 * 32 + 1).is_none());
             assert_eq!(hkdf.derive(255 * 32).map(|out| out.len()), Some(255 * 32));
@@ -648,7 +665,12 @@ mod tests {
         // N = 2^16 with r = 1 breaks RFC 7914's N < 2^(16 r).
         let scrypt = context(
             b"scrypt",
-            &[(b"pass", b"p"), (b"salt", b"s"), (b"N", b"65536"), (b"r", b"1")],
+            &[
+                (b"pass", b"p"),
+                (b"salt", b"s"),
+                (b"N", b"65536"),
+                (b"r", b"1"),
+            ],
         );
         assert!(scrypt.derive(isize::MAX as usize + 1).is_none());
     }

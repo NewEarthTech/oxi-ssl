@@ -105,7 +105,9 @@ fn key_written_back(read: Result<DhParameters, oxi_ssl_pkcs::Error>) -> Outcome 
         &mut FixedRng(Rng::new(0)),
     ) {
         Ok(again) => again,
-        Err(error) => return Outcome::Mismatch(format!("PrivateKey wrote DER it refuses: {error}")),
+        Err(error) => {
+            return Outcome::Mismatch(format!("PrivateKey wrote DER it refuses: {error}"));
+        }
     };
     let public = key.public_key();
     let public_der = public.to_der();

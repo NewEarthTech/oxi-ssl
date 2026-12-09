@@ -429,11 +429,7 @@ mod tests {
                     "-content",
                     "/dev/zero"
                 ]),
-                (
-                    2,
-                    true,
-                    "Can't read content file /dev/zero\n".to_string()
-                )
+                (2, true, "Can't read content file /dev/zero\n".to_string())
             );
         }
         assert_eq!(

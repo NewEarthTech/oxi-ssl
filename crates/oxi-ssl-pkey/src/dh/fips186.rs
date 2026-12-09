@@ -598,6 +598,27 @@ mod tests {
         );
     }
 
+    /// The counter runs to 4L: 4.1.1 finds `p` from this seed at counter
+    /// 2,278 of 4,096 for (1024, 160), past the half (found by trying
+    /// seeds `SHA-1("oxi-ssl seed N")`, N = 17,897).
+    #[test]
+    fn a_counter_past_2l_finds_the_oracles_parameters() {
+        let seed = hex("138ebbb4813149f026708903ad3b5055bbecf03c");
+        let request = Fips186Request {
+            method: Fips186Method::Fips186_4,
+            pbits: 1024,
+            qbits: 160,
+            seed: Some(&seed),
+            ..Fips186Request::default()
+        };
+        let found = Params::generate_fips186(&request, &mut TestRng(5)).expect("found");
+        assert_eq!(found.counter, 2278);
+        assert_eq!(
+            found.params.q(),
+            Some(hex("95d241df9461b3f1748b13887b234f38c5e60fc5"))
+        );
+    }
+
     #[test]
     fn sizes_and_hashes_outside_the_methods_are_refused() {
         let refused =

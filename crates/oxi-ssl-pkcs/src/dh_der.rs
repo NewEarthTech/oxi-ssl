@@ -451,7 +451,11 @@ pub(crate) fn decode(
             };
             let extras = extras.into_vec();
             fields.finish()?;
-            let (p, g, q) = (bounded(magnitude(p)?, options)?, magnitude(g)?, magnitude(q)?);
+            let (p, g, q) = (
+                bounded(magnitude(p)?, options)?,
+                magnitude(g)?,
+                magnitude(q)?,
+            );
             let j = j.map(magnitude).transpose()?;
             counter.map(magnitude).transpose()?;
             let params = dh::Params::new(p, g, Some(q)).map_err(Error::Dh)?;

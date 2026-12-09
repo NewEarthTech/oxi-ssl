@@ -64,9 +64,12 @@ struct Key {
 fn key() -> Option<&'static Key> {
     static KEY: OnceLock<Option<Key>> = OnceLock::new();
     KEY.get_or_init(|| {
-        let key =
-            PrivateKey::from_der_with(RSA_DER, &DecodeOptions::default(), &mut FixedRng(Rng::new(0)))
-                .ok()?;
+        let key = PrivateKey::from_der_with(
+            RSA_DER,
+            &DecodeOptions::default(),
+            &mut FixedRng(Rng::new(0)),
+        )
+        .ok()?;
         Some(Key {
             private: key.rsa_decryption_key()?.clone(),
             public: key.public_key(),
