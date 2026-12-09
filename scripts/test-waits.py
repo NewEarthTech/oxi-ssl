@@ -7,9 +7,10 @@ answers.
 
 Reads every Rust file of test code, or the FILEs given: the files under a
 crate's tests/ and benches/, the conformance crate's src/ (test support),
-and the part of any other file under crates/ from its first #[cfg(test)]
-on. Prints each wait it finds as FILE:LINE: TEXT and exits 1, or exits 0
-when there is none. A wait is:
+and the part of any other file under crates/ from its #[cfg(test)]
+module on. Comments and string literals are not code. Prints each wait it
+finds as FILE:LINE: REASON: TEXT and exits 1, or exits 0 when there is
+none. A wait is:
 
 - std's waits on a child: Command's .output() and .status() (a call that
   follows a Command builder in the same statement), and Child's .wait()
@@ -54,6 +55,8 @@ STREAM = re.compile(
     r"(\b(TcpStream|UnixStream)::connect(_timeout)?\(|\.accept\(\))"
 )
 FN = re.compile(r"^\s*(pub(\([\w:]+\))?\s+)?(const\s+)?fn\s+\w+")
+RAW = re.compile(r'r(#*)"')
+CHAR = re.compile(r"'(\\.[^']{0,8}|[^\\])'")
 OWN_WAIT = re.compile(r"\bfn\s+wait\s*\(\s*&(mut\s+)?self\s*\)")
 
 
@@ -114,15 +117,60 @@ def statement(lines, index):
     return text
 
 
+def blank_literals(text):
+    """`text` with the insides of its comments and string literals, raw ones
+    included, turned to spaces, newlines kept, so a wait quoted in a string
+    is not code."""
+    out = list(text)
+    at, size = 0, len(text)
+
+    def blank(start, end):
+        for index in range(start, end):
+            if out[index] != "\n":
+                out[index] = " "
+
+    while at < size:
+        char = text[at]
+        if text.startswith("//", at):
+            end = text.find("\n", at)
+            end = size if end < 0 else end
+            blank(at, end)
+            at = end
+        elif text.startswith("/*", at):
+            end = text.find("*/", at + 2)
+            end = size if end < 0 else end + 2
+            blank(at, end)
+            at = end
+        elif char == "r" and RAW.match(text, at) and not (at and (text[at - 1].isalnum() or text[at - 1] == "_")):
+            hashes = len(RAW.match(text, at).group(1))
+            body = at + 2 + hashes
+            end = text.find('"' + "#" * hashes, body)
+            end = size if end < 0 else end
+            blank(body, end)
+            at = end + 1 + hashes
+        elif char == '"':
+            index = at + 1
+            while index < size and text[index] != '"':
+                index += 2 if text[index] == "\\" else 1
+            blank(at + 1, min(index, size))
+            at = index + 1
+        elif char == "'" and CHAR.match(text, at):
+            at = CHAR.match(text, at).end()
+        else:
+            at += 1
+    return "".join(out)
+
+
 def waits(path, text):
+    original = text.split("\n")
+    text = blank_literals(text)
     lines = text.split("\n")
     first = test_region(path, lines)
     if first is None:
         return
     own_wait = bool(OWN_WAIT.search(text))
     for index in range(first, len(lines)):
-        line = lines[index]
-        code = line.split("//", 1)[0]
+        code = lines[index]
         if not code.strip():
             continue
         found = []
@@ -149,7 +197,7 @@ def waits(path, text):
             if reads_unbounded("\n".join(lines[index + 1 : end]), stream.group(1)):
                 found.append("reads a socket with no deadline")
         for reason in dict.fromkeys(found):
-            yield index + 1, reason, line.strip()
+            yield index + 1, reason, original[index].strip()
 
 
 def main():
@@ -161,8 +209,9 @@ def main():
             continue
         with open(full, encoding="utf-8", errors="replace") as f:
             text = f.read()
-        for number, reason, line in waits(os.path.relpath(full, ROOT), text):
-            print(f"{os.path.relpath(full, ROOT)}:{number}: {reason}: {line}")
+        relative = os.path.relpath(full, ROOT).replace(os.sep, "/")
+        for number, reason, line in waits(relative, text):
+            print(f"{relative}:{number}: {reason}: {line}")
             count += 1
     if count:
         print(f"test-waits: {count} waits with no deadline", file=sys.stderr)

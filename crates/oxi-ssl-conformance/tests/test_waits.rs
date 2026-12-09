@@ -60,6 +60,18 @@ fn run(mut server: Process) {
         &["12: waits on a child with no deadline"],
     ),
     (
+        "quoted.rs",
+        r##"fn run() {
+    // let _ = child.wait();
+    let text = "child.wait() and listener.accept()";
+    let raw = r#"lines.recv()"#;
+    let quote = '"';
+    let _ = child.wait();
+}
+"##,
+        &["6: waits on a child with no deadline"],
+    ),
+    (
         "channel.rs",
         r#"fn run(lines: Receiver<String>) {
     let line = lines.recv();
