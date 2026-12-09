@@ -843,7 +843,7 @@ mod tests {
     use std::io::{ErrorKind, Read};
 
     use super::flood::{FLOOD, Zeros};
-    use super::{read_capped, read_secret, read_secret_capped};
+    use super::{read_capped, read_mapped, read_secret, read_secret_capped};
     use crate::stream::MAX_INPUT;
 
     /// Input of exactly the bound reads whole; one byte more is refused as
@@ -913,5 +913,30 @@ mod tests {
         };
         let read = read_secret(&mut reader, 0).map(|buf| buf.to_vec());
         assert_eq!((read.ok(), reader.smallest), (Some(data), 8 * 1024));
+    }
+
+    /// A regular file is read whole, however long, as the oracle maps one;
+    /// a folder and a FIFO are refused unread.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_regular_file_is_read_whole() {
+        use super::flood;
+
+        let long = flood::oversized("mapped", b"x");
+        let read = read_mapped(std::fs::File::open(&*long).expect("opens")).map(|b| b.len() as u64);
+        assert_eq!(read.ok(), Some(MAX_INPUT + 1));
+        let folder = long.parent().expect("folder");
+        let refused = read_mapped(std::fs::File::open(folder).expect("opens"));
+        assert_eq!(
+            refused.map_err(|e| e.kind()).err(),
+            Some(ErrorKind::InvalidInput)
+        );
+        let (fifo, writer) = flood::fifo("mapped-fifo");
+        let refused = read_mapped(std::fs::File::open(&*fifo).expect("opens"));
+        assert_eq!(
+            refused.map_err(|e| e.kind()).err(),
+            Some(ErrorKind::InvalidInput)
+        );
+        flood::assert_stopped(writer);
     }
 }
