@@ -817,14 +817,15 @@ pub(crate) fn ticket_session(
 ) -> Option<SessionState> {
     if let Ok(id) = <[u8; SESSION_ID_LEN]>::try_from(identity) {
         let cache = config.session_cache()?;
-        let found = cache.get(&id, now);
+        let Cached::Tls13(state) = cache.get(&id, now)? else {
+            return None;
+        };
+        // Only a TLS 1.3 session goes, so that a TLS 1.2 session ID offered
+        // as a ticket cannot push its session out.
         if config.takes_early_data() {
             cache.remove(&id);
         }
-        return match found? {
-            Cached::Tls13(state) => Some(state),
-            Cached::Tls12(_) => None,
-        };
+        return Some(state);
     }
     let state = SessionState::open(config.ticket_openers()?, identity)?;
     state.is_valid_at(now).then_some(state)

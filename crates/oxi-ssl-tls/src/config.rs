@@ -1820,11 +1820,11 @@ impl ServerConfig {
         self.common.writer_settings()
     }
 
-    /// The ticket keys, when the server sends sealed tickets.
+    /// The ticket keys, when the server sends tickets; TLS 1.2 issues
+    /// them only to a ticket [`tls12_tickets`](ServerConfig::tls12_tickets)
+    /// reads.
     pub(crate) fn ticket_keys(&self) -> Option<&TicketKeys> {
-        self.ticket_keys
-            .as_ref()
-            .filter(|_| self.num_tickets > 0 && !self.stateful_tickets)
+        self.ticket_keys.as_ref().filter(|_| self.num_tickets > 0)
     }
 
     /// Where the server's TLS 1.3 tickets come from, when it sends any:

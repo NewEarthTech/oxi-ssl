@@ -441,6 +441,11 @@ fn keys_of_both_versions_put_sha_256_first_on_a_server_without_a_certificate() {
     // key, the SHA-384 one, which it looks up first, fails as a wrong key.
     let pair = psk384_pair(false, true, |c| c.cipher_suites(&sha384_first));
     assert_eq!(outcome(&pair, 650), Some(51), "decrypt_error");
+    // With a certificate the client's SHA-384 suite serves, and the TLS
+    // 1.3 key, looked up first, resumes.
+    let pair = psk384_pair(true, true, |c| c.cipher_suites(&sha384_first));
+    let (client, _) = run(&pair, 655);
+    assert!(client.is_resumed());
     // A preference, not a filter: a client of SHA-384 alone gets it, and
     // the SHA-256 key fails as a wrong one.
     let pair = psk_pair(

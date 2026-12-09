@@ -1083,4 +1083,16 @@ fn a_session_id_never_opens_a_tls_1_3_session_nor_the_reverse() {
         crate::server::ticket_session(&pair.server, &[9; 32], NOW).is_none(),
         "a TLS 1.2 session ID offered as a TLS 1.3 ticket"
     );
+    // Nor does it push the TLS 1.2 session out of the cache of a server
+    // that takes stateful tickets once.
+    let (pair, _) = resumable12(SUITE, false, |s| {
+        s.stateful_tickets(true).max_early_data(1024)
+    });
+    let server_cache = pair.server.session_cache().expect("a cache");
+    let Some(Cached::Tls12(session)) = cache.get(&[9; 32], NOW) else {
+        panic!("kept");
+    };
+    server_cache.put([9; 32], Cached::Tls12(session));
+    assert!(crate::server::ticket_session(&pair.server, &[9; 32], NOW).is_none());
+    assert!(server_cache.contains(&[9; 32]), "still kept");
 }
