@@ -56,11 +56,15 @@ pub fn load(
     password: Option<&[u8]>,
     io: &mut Io<'_>,
 ) -> Result<Vec<Stored>, Stop> {
-    let bytes = std::fs::read(store_path(name))
-        .ok()
-        .filter(|bytes| Pfx::from_der(bytes, &Limits::default()).is_ok());
-    let Some(bytes) = bytes else {
-        let found = verification::load_certificates(name, what, io)?;
+    // Read once, through the capped reader: a folder, or a file or FIFO
+    // past 16 MiB, holds nothing, and a FIFO cannot be opened again.
+    let bytes = verification::read_file(&store_path(name), name, what, io)?;
+    if Pfx::from_der(&bytes, &Limits::default()).is_err() {
+        let found = verification::certificates(&bytes);
+        if found.is_empty() {
+            say!(io.stderr, "Could not find or decode ", what, " from ", name);
+            return Err(Stop(1));
+        }
         return Ok(found
             .into_iter()
             .map(|certificate| Stored {
@@ -69,7 +73,7 @@ pub fn load(
                 local_key_id: None,
             })
             .collect());
-    };
+    }
     let found: Vec<Stored> = open(&bytes, password, io)
         .unwrap_or_default()
         .iter()

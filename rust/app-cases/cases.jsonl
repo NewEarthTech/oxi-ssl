@@ -5681,6 +5681,9 @@
 {"name": "pkcs12-read-truncated", "args": ["pkcs12", "-in", "pkcs12/trunc.p12", "-passin", "pass:oxi-ssl fixture passphrase"]}
 {"name": "pkcs12-read-empty", "args": ["pkcs12", "-in", "pkcs12/empty.p12", "-passin", "pass:oxi-ssl fixture passphrase"]}
 {"name": "pkcs12-read-folder", "args": ["pkcs12", "-in", "pkcs12/ca", "-passin", "pass:oxi-ssl fixture passphrase"]}
+{"name": "pkcs12-in-dev-zero", "args": ["pkcs12", "-in", "/dev/zero", "-passin", "pass:x", "-noout"]}
+{"name": "pkcs12-export-in-folder", "args": ["pkcs12", "-export", "-in", "pkcs12/ca", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-folder", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/ca", "-nomac", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-read-pem", "args": ["pkcs12", "-in", "pkcs12/pem.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout"]}
 {"name": "pkcs12-wrong-password", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:wrong"]}
 {"name": "pkcs12-wrong-password-info", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:wrong", "-info", "-noout"]}
@@ -8372,7 +8375,7 @@
 {"name": "enc-null-upper", "args": ["enc", "-NULL", "-K", "00", "-in", "enc/16.bin"]}
 {"name": "enc-null-d-a", "args": ["enc", "-null", "-d", "-a", "-K", "00"], "stdin": "Zmlyc3QgbGluZQo=\n"}
 {"name": "enc-null-p-nosalt", "args": ["enc", "-null", "-K", "00", "-iv", "00", "-p", "-nosalt", "-in", "enc/text.txt"]}
-{"name": "enc-null-P-nosalt", "args": ["enc", "-null", "-K", "00", "-P", "-nosalt"]}
+{"name": "enc-null-print-only-nosalt", "args": ["enc", "-null", "-K", "00", "-P", "-nosalt"]}
 {"name": "enc-null-nopad-v", "args": ["enc", "-null", "-K", "00", "-nopad", "-v", "-in", "enc/text.txt"]}
 {"name": "enc-null-pbkdf2-S-p", "args": ["enc", "-null", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-p", "-in", "enc/text.txt"]}
 {"name": "enc-null-pbkdf2-d-p", "args": ["enc", "-null", "-d", "-pbkdf2", "-k", "secret", "-p"], "stdin": "Salted__ABCDEFGHnull data\n"}

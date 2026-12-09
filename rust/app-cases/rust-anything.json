@@ -3325,6 +3325,9 @@
     "pkcs12-export-caname-outside-bmp": [
       "stderr"
     ],
+    "pkcs12-export-certfile-folder": [
+      "stderr"
+    ],
     "pkcs12-export-certfile-not-certificates": [
       "stderr"
     ],
@@ -3367,6 +3370,9 @@
     "pkcs12-export-chain-cafile-missing": [
       "stderr"
     ],
+    "pkcs12-export-in-folder": [
+      "stderr"
+    ],
     "pkcs12-export-in-not-certificates": [
       "stderr"
     ],
@@ -3392,6 +3398,9 @@
       "stderr"
     ],
     "pkcs12-export-untrusted-not-certificates": [
+      "stderr"
+    ],
+    "pkcs12-in-dev-zero": [
       "stderr"
     ],
     "pkcs12-key-pem-prompt-after-import": [
@@ -12081,6 +12090,9 @@
     "pkcs12-read-truncated",
     "pkcs12-read-empty",
     "pkcs12-read-folder",
+    "pkcs12-in-dev-zero",
+    "pkcs12-export-in-folder",
+    "pkcs12-export-certfile-folder",
     "pkcs12-read-pem",
     "pkcs12-wrong-password",
     "pkcs12-wrong-password-info",
@@ -14772,7 +14784,7 @@
     "enc-null-upper",
     "enc-null-d-a",
     "enc-null-p-nosalt",
-    "enc-null-p-nosalt-8375",
+    "enc-null-print-only-nosalt",
     "enc-null-nopad-v",
     "enc-null-pbkdf2-s-p",
     "enc-null-pbkdf2-d-p",

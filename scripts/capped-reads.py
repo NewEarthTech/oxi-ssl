@@ -37,9 +37,6 @@ EXCEPTIONS = {
     ("net/session.rs", "read"): "takes at most MOST (1 MiB) + 1 bytes, which no session reaches",
     ("commands/s_client.rs", "connection"): "-early_data; s_client.rs belongs to its own unit",
     ("commands/s_server.rs", "prepare"): "-CAfile's names for a certificate request; s_server.rs belongs to its own unit",
-    ("commands/pkcs12/store.rs", "load"): "the cipher fix round caps the PKCS #12 store",
-    ("commands/pkcs12/import.rs", "read_input"): "the cipher fix round caps pkcs12's input",
-    ("commands/pkcs12/export.rs", "input_certificates"): "the cipher fix round caps pkcs12's input",
 }
 
 

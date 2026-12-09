@@ -10625,10 +10625,6 @@
       "digest": "0507fcd75455af641f356b48c76b430faa474e401e2c6e19ec5b7ce7d74b9521",
       "wild": []
     },
-    "enc-null-p-nosalt-8375": {
-      "digest": "5bb4935e4d3b24f58ca552b0c04132876718c8d85f337f3835fd339b8458a889",
-      "wild": []
-    },
     "enc-null-pbkdf2-d-p": {
       "digest": "1fffc5d87d9d4a8dd664e66281916e475e514fc37280a5cd44adef959b018ff9",
       "wild": []
@@ -10639,6 +10635,10 @@
     },
     "enc-null-pbkdf2-s-p": {
       "digest": "1fe988129b756eda44524f49026635e8ca53e87e66d914674c1293fbc10d97d8",
+      "wild": []
+    },
+    "enc-null-print-only-nosalt": {
+      "digest": "5bb4935e4d3b24f58ca552b0c04132876718c8d85f337f3835fd339b8458a889",
       "wild": []
     },
     "enc-null-prompt": {
@@ -17157,6 +17157,10 @@
       "digest": "5fab727f0ca81b202fa3c5052f328bce2a4959fecfb59ebdec0770b55dc1a6e3",
       "wild": []
     },
+    "pkcs12-export-certfile-folder": {
+      "digest": "22f0af83e92933279f99a60994ded40d6521679aa4ddaeaf21eeb3903a5c2d4e",
+      "wild": []
+    },
     "pkcs12-export-certfile-missing": {
       "digest": "fadebb1d86166c32704dfe2957020c88bf8a51e3042c8a100ceebcdec769677c",
       "wild": []
@@ -17331,6 +17335,10 @@
     },
     "pkcs12-export-in-der": {
       "digest": "66a84bd15fe569cbcb61d6d06b9073257061e132e4d3b3d109a1d275691bafbd",
+      "wild": []
+    },
+    "pkcs12-export-in-folder": {
+      "digest": "6536a3b60e2899b5282df23fe4a89a22e1172ca1b9c339b292f6898762d2ff5e",
       "wild": []
     },
     "pkcs12-export-in-key": {
@@ -17647,6 +17655,10 @@
     },
     "pkcs12-help": {
       "digest": "1694ef25c1d31258d01e8de8c44fcf2a86eddb4dcc1ac1cdef94cfe6e87917f6",
+      "wild": []
+    },
+    "pkcs12-in-dev-zero": {
+      "digest": "0076e8cd1d34eaf135617ac71b7abd84bb2be8228f727cbeacb90471a80f0892",
       "wild": []
     },
     "pkcs12-iter-negative": {

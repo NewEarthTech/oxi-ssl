@@ -76,6 +76,9 @@
 {"name": "crl-verify-then-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "kdf-out-dir-no-keylen", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "pkcs12-read-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkcs12-in-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}
+{"name": "pkcs12-export-in-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkcs12-export-certfile-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "x509-extfile-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "x509-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "req-dev-zero-newkey-ec", "only": "unix", "why": "it reads /dev/zero"}

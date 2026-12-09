@@ -624,7 +624,6 @@ mod tests {
     use std::path::Path;
 
     use super::Pbe;
-    #[cfg(unix)]
     use crate::commands::testing::run;
     use oxi_ssl::pkcs::Pbes2Cipher;
     use oxi_ssl::pkcs::pkcs12::Pkcs12PbeCipher;
@@ -785,5 +784,75 @@ mod tests {
             exported.2,
             read.2
         );
+    }
+    /// pkcs12 reads its input, -export's certificates from stdin, and a
+    /// -certfile store through the capped reader: past 16 MiB each holds
+    /// nothing, as 4.1.1 finds nothing in a 17 MiB file of zeros or a FIFO
+    /// of them, and gives 4.1.1's own line, or for pkcs12 -in only its error
+    /// stack, as for any file that is not PKCS #12; each read stops at the
+    /// bound.
+    #[test]
+    fn long_inputs_hold_nothing() {
+        use crate::keys::file::flood::{self, TAKEN};
+
+        fn strs(args: &[String]) -> Vec<&str> {
+            args.iter().map(String::as_str).collect()
+        }
+
+        let cert = fixture(&["keys", "P-256", "cert.pem"]);
+        let key = fixture(&["keys", "P-256", "key.pem"]);
+        let p12 = std::fs::read(fixture(&["files", "2des-3des.p12"])).expect("fixture");
+        let pem = std::fs::read(&cert).expect("fixture");
+        let big_p12 = flood::oversized("pkcs12-long-in", &p12);
+        let big_pem = flood::oversized("pkcs12-long-certs", &pem);
+        let out = flood::file("pkcs12-long-out", b"");
+        let export = |input: Option<&str>, certfile: Option<&str>| {
+            let mut args = vec!["pkcs12", "-export", "-inkey", &key, "-nomac"];
+            args.extend(input.map_or(vec![], |input| vec!["-in", input]));
+            args.extend(certfile.map_or(vec![], |file| vec!["-certfile", file]));
+            args.extend([
+                "-passout",
+                "pass:x",
+                "-out",
+                out.to_str().unwrap_or_default(),
+            ]);
+            args.into_iter().map(str::to_string).collect::<Vec<_>>()
+        };
+        let import = |name: &str| run(&["pkcs12", "-in", name, "-passin", "pass:x", "-noout"], b"");
+        let undecodable = (1, String::new(), String::new());
+        let none_from = |what: &str, name: &str| {
+            let line = format!("Could not find or decode {what} from {name}\n");
+            (1, String::new(), line)
+        };
+        assert_eq!(import(&big_p12.name()), undecodable);
+        let (code, stdout, stderr, taken) = flood::run(&["pkcs12", "-passin", "pass:x", "-noout"]);
+        assert_eq!((code, stdout, stderr), undecodable);
+        assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        let certs = "certificates from -in file";
+        let extra = "extra certificates from -certfile";
+        assert_eq!(
+            run(&strs(&export(Some(&big_pem.name()), None)), b""),
+            none_from(certs, &big_pem.name())
+        );
+        assert_eq!(
+            run(&strs(&export(Some(&cert), Some(&big_pem.name()))), b""),
+            none_from(extra, &big_pem.name())
+        );
+        let (code, stdout, stderr, taken) = flood::run(&strs(&export(None, None)));
+        assert_eq!((code, stdout, stderr), none_from(certs, "<stdin>"));
+        assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        #[cfg(unix)]
+        {
+            assert_eq!(import("/dev/zero"), undecodable);
+            let certfile = export(Some(&cert), Some("/dev/zero"));
+            assert_eq!(run(&strs(&certfile), b""), none_from(extra, "/dev/zero"));
+            let (fifo, writer) = flood::fifo("pkcs12-long-fifo-in");
+            assert_eq!(import(&fifo.name()), undecodable);
+            flood::assert_stopped(writer);
+            let (fifo, writer) = flood::fifo("pkcs12-long-fifo-certfile");
+            let certfile = export(Some(&cert), Some(&fifo.name()));
+            assert_eq!(run(&strs(&certfile), b""), none_from(extra, &fifo.name()));
+            flood::assert_stopped(writer);
+        }
     }
 }

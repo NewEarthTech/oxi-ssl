@@ -18,9 +18,10 @@ use zeroize::Zeroizing;
 
 use super::{OutputCipher, Passwords, Request, SPEC, text};
 use crate::Io;
-use crate::keys::file::{Access, Input, create_output, open_input, read_secret};
+use crate::keys::file::{Access, Input, create_output, open_input, read_secret_capped};
 use crate::keys::pass::{self, Passphrase};
 use crate::keys::write::{self, Encoding};
+use crate::stream::MAX_INPUT;
 
 /// The most bytes a prompt's answer may hold.
 const PROMPT_MAX: usize = 1024;
@@ -89,13 +90,15 @@ pub(super) fn run(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) 
 
 /// The file's bytes, from `-in` or stdin, in a buffer wiped on drop: a
 /// file of keys in the clear is a secret. A file that opens but does not
-/// read, such as a folder on Unix, gets only the oracle's error stack.
+/// read, such as a folder on Unix, gets only the oracle's error stack, and
+/// so does one past 16 MiB, `/dev/zero` among them, where the oracle reads
+/// only the outer element's header of a file of zeros before it fails.
 fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Failed> {
     let read = match open_input(path, io).map_err(|_| Failed)? {
-        Input::Stdin { .. } => read_secret(&mut io.stdin, 0),
-        Input::File(mut file) => {
+        Input::Stdin { .. } => read_secret_capped(&mut io.stdin, 0, MAX_INPUT),
+        Input::File(file) => {
             let len = file.metadata().map_or(0, |meta| meta.len());
-            read_secret(&mut file, usize::try_from(len).unwrap_or(0))
+            read_secret_capped(file, len, MAX_INPUT)
         }
     };
     read.map_err(|_| Failed)
