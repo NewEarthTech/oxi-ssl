@@ -40,7 +40,7 @@ use oxi_ssl::rand::{Rng, SystemRng};
 use subtle::{Choice, ConditionallySelectable, ConstantTimeLess};
 use zeroize::Zeroizing;
 
-use self::base64::{Decoder, Encoder};
+use self::base64::{BLOCK, Decoder, Encoder};
 use self::cipher::{Cipher, Engine, LISTED, Lookup};
 use super::random::{self, RandomState};
 use super::{hex_pair, usage_error};
@@ -781,7 +781,10 @@ fn print_keys(salt: Option<&[u8]>, key: &[u8], iv: &[u8], io: &mut Io<'_>) {
 }
 
 /// Where the data comes from: the input, through the base64 decoder when
-/// decrypting with `-a`. Decoded bytes wait in a zeroizing buffer.
+/// decrypting with `-a`. Decoded bytes wait in a zeroizing buffer. The
+/// decoder is fed the input a block at a time, as the oracle reads it, and
+/// only when the bytes waiting run out, so that the input has ended
+/// exactly when it has for the oracle.
 struct Source {
     /// The input file, or `None` for stdin.
     file: Option<std::fs::File>,
@@ -790,6 +793,8 @@ struct Source {
     decoded: Zeroizing<Vec<u8>>,
     /// Where the unread decoded bytes start.
     at: usize,
+    /// Whether the input has ended: a read found its end, or, decoding, a
+    /// block came up short or the base64 ended.
     ended: bool,
     /// Bytes read from the input, for `-v`.
     read: u64,
@@ -806,7 +811,7 @@ impl Source {
                 Input::Stdin { .. } => None,
             },
             decoder,
-            raw: Zeroizing::new(vec![0u8; if decoding { size } else { 0 }]),
+            raw: Zeroizing::new(vec![0u8; if decoding { BLOCK } else { 0 }]),
             decoded: Zeroizing::new(Vec::with_capacity(if decoding { size + 4096 } else { 0 })),
             at: 0,
             ended: false,
@@ -838,15 +843,15 @@ impl Source {
             self.decoded.clear();
             self.at = 0;
             let mut raw = core::mem::take(&mut self.raw);
-            let n = self.read_raw(&mut raw, stdin);
+            let n = self.read_block(&mut raw, stdin);
             let (Some(decoder), Some(chunk)) = (self.decoder.as_mut(), raw.get(..n)) else {
                 return 0;
             };
-            if n == 0 {
+            decoder.update(chunk, &mut self.decoded);
+            if n < BLOCK {
                 decoder.finish(&mut self.decoded);
                 self.ended = true;
             } else {
-                decoder.update(chunk, &mut self.decoded);
                 self.ended = decoder.done();
             }
             self.raw = raw;
@@ -886,6 +891,22 @@ impl Source {
             && !rest.is_empty()
         {
             let n = self.read(rest, stdin);
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        filled
+    }
+
+    /// Fills `buf` from the input as far as it goes, as the oracle's reads
+    /// of its input do; the count read, short only at the end.
+    fn read_block(&mut self, buf: &mut [u8], stdin: &mut dyn Read) -> usize {
+        let mut filled = 0;
+        while let Some(rest) = buf.get_mut(filled..)
+            && !rest.is_empty()
+        {
+            let n = self.read_raw(rest, stdin);
             if n == 0 {
                 break;
             }
@@ -983,7 +1004,8 @@ impl Run<'_> {
         let mut engine = engine;
         // A cipher that takes whole messages sees each read as the oracle
         // reads, filling the buffer unless the input ends; a key wrap, which
-        // refuses a read that fills it, reads the whole `-bufsize`.
+        // refuses a read that fills it while the input goes on, reads the
+        // whole `-bufsize`.
         let whole = engine.as_ref().is_some_and(Engine::takes_pieces);
         let streams = engine.as_ref().is_none_or(Engine::streams);
         let size = if streams {
@@ -1006,7 +1028,7 @@ impl Run<'_> {
             let Some(data) = input.get(..n).filter(|data| !data.is_empty()) else {
                 break;
             };
-            if !streams && n == request.bufsize {
+            if !streams && n == request.bufsize && !self.source.ended {
                 say!(io.stderr, UNSTREAMABLE);
                 return Err(1);
             }
