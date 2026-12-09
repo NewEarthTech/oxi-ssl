@@ -243,6 +243,16 @@ mod der {
     }
 
     #[test]
+    fn first_subidentifiers_at_each_root_boundary_print_their_roots() {
+        let printed = [0x27, 0x28, 0x4f, 0x50].map(|first| {
+            ObjectIdentifier::decode(&[first])
+                .map(|o| o.to_string())
+                .unwrap_or_default()
+        });
+        assert_eq!(printed, ["0.39", "1.0", "1.39", "2.0"]);
+    }
+
+    #[test]
     fn empty_contents_are_invalid() {
         assert_eq!(ObjectIdentifier::decode(&[]), Err(Error::InvalidOid));
     }
