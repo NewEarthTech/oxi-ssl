@@ -13,9 +13,11 @@ Every record carries tcId, result (valid, invalid, or acceptable), flags
 or pss), n and e (big-endian hex, without leading zero bytes), sha
 (Wycheproof's hash name), msg, and sig; PSS records add mgfSha and sLen. A
 decryption record adds padding (oaep or pkcs1), the private key as n, e, d,
-p, q, dp, dq, and qinv (big-endian hex, without leading zero bytes), msg,
-and ct; OAEP records add sha, mgfSha, and label. The DER, PEM, and JWK
-copies of each key are dropped.
+p, q, dp, dq, and qinv (big-endian hex, without leading zero bytes), and for
+a key of more primes, r3, d3, and t3 for the third, r4, d4, and t4 for the
+fourth, and so on (otherPrimeInfos, RFC 8017 appendix A.1.2), then msg and
+ct; OAEP records add sha, mgfSha, and label. The DER, PEM, and JWK copies
+of each key are dropped.
 """
 
 import json
@@ -71,6 +73,12 @@ def main():
             key = group["privateKey"]
             fields = [("padding", padding)]
             fields += [(field, integer(key[source])) for field, source in PRIVATE_FIELDS]
+            for index, (prime, exponent, coefficient) in enumerate(key.get("otherPrimeInfos", []), 3):
+                fields += [
+                    (f"r{index}", integer(prime)),
+                    (f"d{index}", integer(exponent)),
+                    (f"t{index}", integer(coefficient)),
+                ]
             if padding == "oaep":
                 if group["mgf"] != "MGF1":
                     raise SystemExit(f"{name}: unexpected mask function {group['mgf']}")
