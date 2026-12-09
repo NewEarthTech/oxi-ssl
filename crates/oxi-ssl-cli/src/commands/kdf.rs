@@ -14,8 +14,10 @@
 //! TLS13-KDF, TLS1-PRF, PBKDF2, scrypt, SSKDF, X963KDF, X942KDF-ASN1, KBKDF
 //! over HMAC, CMAC and KMAC, SSHKDF, IKEV2KDF, SNMPKDF, SRTPKDF, KRB5KDF,
 //! HMAC-DRBG-KDF, and Argon2; and oxi-ssl-pkcs's PKCS12KDF, the derivation
-//! of PKCS #12 files. Not here: KRB5KDF over a cipher mode other than CBC
-//! and ECB, and the provider options other than `-provider default`,
+//! of PKCS #12 files. KRB5KDF and KBKDF's CMAC take the stitched
+//! AES-CBC-HMAC names as their AES-CBC cipher, as the oracle does
+//! (ADR 0013). Not here: KRB5KDF over a cipher mode other than CBC and
+//! ECB, and the provider options other than `-provider default`,
 //! `-provider-path` and `-provparam`.
 
 use oxi_ssl::hash::argon2::{self, Variant, Version};
@@ -1067,10 +1069,11 @@ const IKEV2_DIGESTS: [Algorithm; 5] = [
     Algorithm::Sha512,
 ];
 
-/// A cipher `enc` knows, by any of its names; `None` for any other, which
-/// the oracle fails to fetch as the parameter is set.
+/// A cipher `enc` knows, by any of its names, or the AES-CBC cipher a
+/// stitched name stands for (ADR 0013); `None` for any other, which the
+/// oracle fails to fetch as the parameter is set.
 fn known_cipher(name: &[u8]) -> Option<&'static Cipher> {
-    match Lookup::find(name) {
+    match super::mac::unstitched(name) {
         Lookup::Cipher(cipher) => Some(cipher),
         _ => None,
     }

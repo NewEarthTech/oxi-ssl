@@ -80,7 +80,8 @@ fn ids(line: &str) -> Vec<&str> {
 }
 
 /// Ciphers no oxi-ssl library implements: SM4, the legacy provider's,
-/// single DES and DESX, the stitched AES-CBC-HMAC ciphers, and NULL.
+/// single DES and DESX, and NULL. The stitched AES-CBC-HMAC names are
+/// listed, as names CMAC and KRB5KDF take (ADR 0013).
 fn cipher_missing(id: &str) -> bool {
     let id = id.to_ascii_uppercase();
     [
@@ -92,7 +93,6 @@ fn cipher_missing(id: &str) -> bool {
             "DES", "DES-CBC", "DES-CFB", "DES-CFB1", "DES-CFB8", "DES-ECB", "DES-OFB", "NULL",
         ]
         .contains(&id.as_str())
-        || id.contains("CBC-HMAC")
 }
 
 /// What a table leaves out of the oracle's, by an id of the entry.

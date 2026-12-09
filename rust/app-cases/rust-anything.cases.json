@@ -13485,6 +13485,18 @@
       "digest": "b642633704cff4ca403206c8f8868d24b9c7ac223132a9dcb50c5dbeacc3fa97",
       "wild": []
     },
+    "kdf-kbkdf-cmac-aes-128-cbc-hmac-sha1": {
+      "digest": "0e2928dd01e1123c8f32df95e2881844dd1acb4c6cd02c7f49db886188ac731e",
+      "wild": []
+    },
+    "kdf-kbkdf-cmac-aes-256-cbc-hmac-sha1-short-key": {
+      "digest": "3058bcda602fdb66f1f1b8e56eba3ec5ad111428e1104e8c45db5c714efc412b",
+      "wild": []
+    },
+    "kdf-kbkdf-cmac-aes-256-cbc-hmac-sha256": {
+      "digest": "af66a71e85ba25011dbe9bc15661495a1cebb9a68987077ceb9263707c6f425e",
+      "wild": []
+    },
     "kdf-kbkdf-cmac-aria": {
       "digest": "1aeaccaad454fd8968514cccd8ad673cb1577a573cd9a86ccfeb20ac23430e8c",
       "wild": []
@@ -13667,6 +13679,30 @@
     },
     "kdf-keylen-neg": {
       "digest": "ee2500b944da89dc55b06de108377663cc23aba7dbfcd88ce390d300cc18710b",
+      "wild": []
+    },
+    "kdf-krb5kdf-aes-128-cbc-hmac-sha1": {
+      "digest": "5ab4faa576c6644b018c0b0e7e3107436b012a78a540c1261e095ca23a727908",
+      "wild": []
+    },
+    "kdf-krb5kdf-aes-128-cbc-hmac-sha256": {
+      "digest": "360c1289f9e4d01037915a6f310c0ae40a21aa189f74d70d7fec5f9d500fbcba",
+      "wild": []
+    },
+    "kdf-krb5kdf-aes-192-cbc-hmac-sha1": {
+      "digest": "44f5bf4f1803e03df7aff7ba5fe5d018db885e5841c345bc5a5622f1018ee543",
+      "wild": []
+    },
+    "kdf-krb5kdf-aes-256-cbc-hmac-sha1": {
+      "digest": "5e503e19051c318e354271b77e36c5b677b9cb4d2543cb2b2eb16c72d7d409ce",
+      "wild": []
+    },
+    "kdf-krb5kdf-aes-256-cbc-hmac-sha1-short-key": {
+      "digest": "f4c252fbf383244e4d78e55bcc6df6ba372922d1dc070e119c5812209ca7307b",
+      "wild": []
+    },
+    "kdf-krb5kdf-aes-256-cbc-hmac-sha256": {
+      "digest": "335d5de3dd873f8dbd80c94bc3c8c856d730fd5f748ec61b857bd3023bfa5553",
       "wild": []
     },
     "kdf-krb5kdf-aes128": {
@@ -14103,6 +14139,10 @@
     },
     "kdf-snmpkdf-xof": {
       "digest": "3fb0b9225507d79af7bd673dcbf242cc89baf1c9a2e64109ac8a531d1e1335fb",
+      "wild": []
+    },
+    "kdf-srtpkdf-aes-128-cbc-hmac-sha1": {
+      "digest": "a427148ae5c055067b41c8dabb95d69397b059aba9f1a58f43addbcf5e1d9538",
       "wild": []
     },
     "kdf-srtpkdf-aes-256": {
@@ -14585,6 +14625,14 @@
       "digest": "8eae466c46a482e5d97ffedeabb004624658bfbcc2f5a4e2b534ef98b1f4b8dd",
       "wild": []
     },
+    "list-cipher-aes-128-cbc-hmac-sha1": {
+      "digest": "a597429713e5209b33dfab8d8bf52d4b4a99f2c179b5453965d92f42247517c6",
+      "wild": []
+    },
+    "list-cipher-aes-128-cbc-hmac-sha256": {
+      "digest": "a99cbe66137643d3a0f389e7987d146caf7be84fda34de9884181988ad473299",
+      "wild": []
+    },
     "list-cipher-aes-128-gcm": {
       "digest": "72753dd676e67cec45a013357e8131252813b06c86a53f300cc374cbb22f8516",
       "wild": []
@@ -14599,6 +14647,18 @@
     },
     "list-cipher-aes-128-xts": {
       "digest": "0038dfe1e649f7fa226de0ff22f92eff9e66bd0c9b98d4d619e9243aabebff88",
+      "wild": []
+    },
+    "list-cipher-aes-256-cbc-hmac-sha1": {
+      "digest": "28d4c5e4a94d7057fbcf816f16bb2db6cf0549a37653da66b0b33b5603e3ff0d",
+      "wild": []
+    },
+    "list-cipher-aes-256-cbc-hmac-sha1-lower": {
+      "digest": "8d716e5d78d8281d1b00fd22f824441835c7674d27c893be504eedefb63c2b2f",
+      "wild": []
+    },
+    "list-cipher-aes-256-cbc-hmac-sha256": {
+      "digest": "43152a161b4ec679775ec74c8a3cc3dc033447a8ded4009885e0b1f14c784037",
       "wild": []
     },
     "list-cipher-aes-256-cfb1": {
@@ -15221,6 +15281,22 @@
       "digest": "2ac8441bc28633f333aeef0a3d9f7fc2ff02d9577d5890849e00439b93291601",
       "wild": []
     },
+    "mac-cmac-aes-128-cbc-hmac-sha1": {
+      "digest": "04297453153d31ae022a71e4994d355988309bf7e6e6dda972a2b91d7af83b87",
+      "wild": []
+    },
+    "mac-cmac-aes-128-cbc-hmac-sha256": {
+      "digest": "e7800f21ff8c45b488f6cf948ae432b919f9016c8473a15485a007364a8c799b",
+      "wild": []
+    },
+    "mac-cmac-aes-128-cbc-hmac-sha256-lower": {
+      "digest": "b25e4dac5ce3e70604e24ce4c245161c92045c9315465729263604b08ebc8c95",
+      "wild": []
+    },
+    "mac-cmac-aes-128-cbc-hmac-sha384": {
+      "digest": "4500fca965faf4a017c77fc5326b6a943040040f83d7324ff6ba6d4d32ec3237",
+      "wild": []
+    },
     "mac-cmac-aes-128-cbc-lower": {
       "digest": "9fd34dcf1f661345be744105c735e7403b173f593352bebe9d92241062c4a9ef",
       "wild": []
@@ -15241,8 +15317,24 @@
       "digest": "0439351e1d1e866e71011f56f01543c31e4ac8cdc861103624e56af2bb3afd9a",
       "wild": []
     },
+    "mac-cmac-aes-192-cbc-hmac-sha1": {
+      "digest": "1ecea4b65fce79a254afe9e84f366ec03a1b9d8e48d2da0d872a6550a802d85b",
+      "wild": []
+    },
     "mac-cmac-aes-256-cbc": {
       "digest": "89f12d00221ea9269bb054289d6e35dbb3456e6482bb78785910a88006aa553f",
+      "wild": []
+    },
+    "mac-cmac-aes-256-cbc-hmac-sha1": {
+      "digest": "87ec6d58312a8e8624b4b430fa67c17db466e4edf778225d388a6dadd3079321",
+      "wild": []
+    },
+    "mac-cmac-aes-256-cbc-hmac-sha1-short-key": {
+      "digest": "7b2d1cf8d472eac2f480e90ee45249bdc5557ca080498b755a3f807d8cd914b5",
+      "wild": []
+    },
+    "mac-cmac-aes-256-cbc-hmac-sha256": {
+      "digest": "33abf5dd2d1f92eae3912619a19047dc65a69c1a05ce8908c418e9864dbf3f74",
       "wild": []
     },
     "mac-cmac-aes128": {
@@ -15317,6 +15409,10 @@
       "digest": "39d4fa40bc34c989b9a8bd7cfba8a299a04b8eb9f2704a33e7bf6fc617835210",
       "wild": []
     },
+    "mac-cmac-macopt-cipher-stitched": {
+      "digest": "8743eeb32be36afebe96f210de496c99fde59e4a1dc6f490bacd7df286ccbc2d",
+      "wild": []
+    },
     "mac-cmac-no-cipher": {
       "digest": "affa32bfe316aab38771355e71f3b8923a18e604cad9218fc31fed71fa8b614d",
       "wild": []
@@ -15339,6 +15435,10 @@
     },
     "mac-gmac-aes-128-cbc": {
       "digest": "4f6f931c4a7e1f23a5309789fc5a5d81159801751b3835ec705a21e75a4921b6",
+      "wild": []
+    },
+    "mac-gmac-aes-128-cbc-hmac-sha1": {
+      "digest": "3827343be205610e3eb55cc1f485b2e006a7293a843dfbabe2e9f42a077d359d",
       "wild": []
     },
     "mac-gmac-aes-128-gcm": {

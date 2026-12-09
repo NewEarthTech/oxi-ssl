@@ -8346,3 +8346,28 @@
 {"name": "asn1parse-genstr-oid-arc-2-128", "args": ["asn1parse", "-genstr", "OID:1.2.340282366920938463463374607431768211456"]}
 {"name": "asn1parse-genstr-oid-root-2-past-u128", "args": ["asn1parse", "-genstr", "OID:2.340282366920938463463374607431768211456"]}
 {"name": "asn1parse-genstr-oid-arc-79-digits", "args": ["asn1parse", "-genstr", "OID:1.3.9999999999999999999999999999999999999999999999999999999999999999999999999999999.0099"]}
+{"name": "mac-cmac-aes-128-cbc-hmac-sha1", "args": ["mac", "-cipher", "AES-128-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-128-cbc-hmac-sha256", "args": ["mac", "-cipher", "AES-128-CBC-HMAC-SHA256", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-256-cbc-hmac-sha1", "args": ["mac", "-cipher", "AES-256-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-256-cbc-hmac-sha256", "args": ["mac", "-cipher", "AES-256-CBC-HMAC-SHA256", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-128-cbc-hmac-sha256-lower", "args": ["mac", "-cipher", "aes-128-cbc-hmac-sha256", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-256-cbc-hmac-sha1-short-key", "args": ["mac", "-cipher", "AES-256-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-macopt-cipher-stitched", "args": ["mac", "-macopt", "cipher:AES-256-CBC-HMAC-SHA256", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-192-cbc-hmac-sha1", "args": ["mac", "-cipher", "AES-192-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f0001020304050607", "CMAC"], "stdin": "hello"}
+{"name": "mac-cmac-aes-128-cbc-hmac-sha384", "args": ["mac", "-cipher", "AES-128-CBC-HMAC-SHA384", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-gmac-aes-128-cbc-hmac-sha1", "args": ["mac", "-cipher", "AES-128-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-macopt", "hexiv:000102030405060708090a0b", "GMAC"], "stdin": "hello"}
+{"name": "kdf-krb5kdf-aes-128-cbc-hmac-sha1", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-128-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-128-cbc-hmac-sha256", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-128-CBC-HMAC-SHA256", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-256-cbc-hmac-sha1", "args": ["kdf", "-keylen", "32", "-kdfopt", "cipher:AES-256-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-256-cbc-hmac-sha256", "args": ["kdf", "-keylen", "32", "-kdfopt", "cipher:aes-256-cbc-hmac-sha256", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-256-cbc-hmac-sha1-short-key", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-256-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-krb5kdf-aes-192-cbc-hmac-sha1", "args": ["kdf", "-keylen", "24", "-kdfopt", "cipher:AES-192-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f0001020304050607", "-kdfopt", "hexconstant:01", "KRB5KDF"]}
+{"name": "kdf-kbkdf-cmac-aes-128-cbc-hmac-sha1", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-128-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "KBKDF"]}
+{"name": "kdf-kbkdf-cmac-aes-256-cbc-hmac-sha256", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-256-CBC-HMAC-SHA256", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f", "-kdfopt", "salt:label", "KBKDF"]}
+{"name": "kdf-kbkdf-cmac-aes-256-cbc-hmac-sha1-short-key", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-256-CBC-HMAC-SHA1", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "KBKDF"]}
+{"name": "kdf-srtpkdf-aes-128-cbc-hmac-sha1", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:AES-128-CBC-HMAC-SHA1", "-kdfopt", "hexkey:E1F97A0D3E018BE0D64FA32C06DE4139", "-kdfopt", "hexsalt:0EC675AD498AFEEBB6960B3AABE6", "SRTPKDF"]}
+{"name": "list-cipher-aes-128-cbc-hmac-sha1", "args": ["list", "-cipher-algorithms", "-select", "AES-128-CBC-HMAC-SHA1"]}
+{"name": "list-cipher-aes-128-cbc-hmac-sha256", "args": ["list", "-cipher-algorithms", "-select", "AES-128-CBC-HMAC-SHA256"]}
+{"name": "list-cipher-aes-256-cbc-hmac-sha1", "args": ["list", "-cipher-algorithms", "-select", "AES-256-CBC-HMAC-SHA1"]}
+{"name": "list-cipher-aes-256-cbc-hmac-sha256", "args": ["list", "-cipher-algorithms", "-select", "AES-256-CBC-HMAC-SHA256"]}
+{"name": "list-cipher-aes-256-cbc-hmac-sha1-lower", "args": ["list", "-cipher-algorithms", "-select", "aes-256-cbc-hmac-sha1"]}

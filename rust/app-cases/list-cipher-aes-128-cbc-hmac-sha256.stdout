@@ -1,0 +1,5 @@
+Legacy:
+  AES-128-CBC-HMAC-SHA256
+Provided:
+  AES-128-CBC-HMAC-SHA256 @ default
+[..]

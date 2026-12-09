@@ -2527,6 +2527,9 @@
     "kdf-kbkdf-bogus-mac": [
       "stderr"
     ],
+    "kdf-kbkdf-cmac-aes-256-cbc-hmac-sha1-short-key": [
+      "stderr"
+    ],
     "kdf-kbkdf-cmac-ecb": [
       "stderr"
     ],
@@ -2567,6 +2570,12 @@
       "stderr"
     ],
     "kdf-kbkdf-siphash": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-aes-192-cbc-hmac-sha1": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-aes-256-cbc-hmac-sha1-short-key": [
       "stderr"
     ],
     "kdf-krb5kdf-bogus-cipher": [
@@ -2690,6 +2699,9 @@
       "stderr"
     ],
     "kdf-snmpkdf-short-pass": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-aes-128-cbc-hmac-sha1": [
       "stderr"
     ],
     "kdf-srtpkdf-aria-ctr": [
@@ -2896,6 +2908,9 @@
     "mac-blake2s-size-65": [
       "stderr"
     ],
+    "mac-cmac-aes-128-cbc-hmac-sha384": [
+      "stderr"
+    ],
     "mac-cmac-aes-128-ctr": [
       "stderr"
     ],
@@ -2903,6 +2918,12 @@
       "stderr"
     ],
     "mac-cmac-aes-128-gcm": [
+      "stderr"
+    ],
+    "mac-cmac-aes-192-cbc-hmac-sha1": [
+      "stderr"
+    ],
+    "mac-cmac-aes-256-cbc-hmac-sha1-short-key": [
       "stderr"
     ],
     "mac-cmac-chacha20": [
@@ -2924,6 +2945,9 @@
       "stderr"
     ],
     "mac-gmac-aes-128-cbc": [
+      "stderr"
+    ],
+    "mac-gmac-aes-128-cbc-hmac-sha1": [
       "stderr"
     ],
     "mac-gmac-empty-iv": [
@@ -14598,6 +14622,31 @@
     "x509-text-reads-arc-2-128-ext-parse",
     "asn1parse-genstr-oid-arc-2-128",
     "asn1parse-genstr-oid-root-2-past-u128",
-    "asn1parse-genstr-oid-arc-79-digits"
+    "asn1parse-genstr-oid-arc-79-digits",
+    "mac-cmac-aes-128-cbc-hmac-sha1",
+    "mac-cmac-aes-128-cbc-hmac-sha256",
+    "mac-cmac-aes-256-cbc-hmac-sha1",
+    "mac-cmac-aes-256-cbc-hmac-sha256",
+    "mac-cmac-aes-128-cbc-hmac-sha256-lower",
+    "mac-cmac-aes-256-cbc-hmac-sha1-short-key",
+    "mac-cmac-macopt-cipher-stitched",
+    "mac-cmac-aes-192-cbc-hmac-sha1",
+    "mac-cmac-aes-128-cbc-hmac-sha384",
+    "mac-gmac-aes-128-cbc-hmac-sha1",
+    "kdf-krb5kdf-aes-128-cbc-hmac-sha1",
+    "kdf-krb5kdf-aes-128-cbc-hmac-sha256",
+    "kdf-krb5kdf-aes-256-cbc-hmac-sha1",
+    "kdf-krb5kdf-aes-256-cbc-hmac-sha256",
+    "kdf-krb5kdf-aes-256-cbc-hmac-sha1-short-key",
+    "kdf-krb5kdf-aes-192-cbc-hmac-sha1",
+    "kdf-kbkdf-cmac-aes-128-cbc-hmac-sha1",
+    "kdf-kbkdf-cmac-aes-256-cbc-hmac-sha256",
+    "kdf-kbkdf-cmac-aes-256-cbc-hmac-sha1-short-key",
+    "kdf-srtpkdf-aes-128-cbc-hmac-sha1",
+    "list-cipher-aes-128-cbc-hmac-sha1",
+    "list-cipher-aes-128-cbc-hmac-sha256",
+    "list-cipher-aes-256-cbc-hmac-sha1",
+    "list-cipher-aes-256-cbc-hmac-sha256",
+    "list-cipher-aes-256-cbc-hmac-sha1-lower"
   ]
 }

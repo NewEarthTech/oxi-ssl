@@ -13,7 +13,9 @@
 //! GMAC with no IV draws a random one, as the oracle does.
 //!
 //! CMAC runs over the CBC ciphers `enc` knows: AES, ARIA and Camellia, and
-//! Triple DES with three keys or two, over its 8-byte blocks.
+//! Triple DES with three keys or two, over its 8-byte blocks. It takes the
+//! stitched AES-CBC-HMAC names as their AES-CBC cipher, as the oracle does
+//! (ADR 0013): there is no stitched cipher here, only the name.
 //!
 //! Not here: the provider options other than `-provider default`,
 //! `-provider-path` and `-provparam`.
@@ -349,6 +351,25 @@ enum Start {
     Blake2(Mac, Zeroizing<Vec<u8>>, Vec<u8>, Vec<u8>),
 }
 
+/// The stitched AES-CBC-HMAC ciphers, by name, with the AES-CBC cipher
+/// each one stands for where CMAC and KRB5KDF take a cipher (ADR 0013).
+pub(super) const STITCHED: [(&str, &str); 4] = [
+    ("AES-128-CBC-HMAC-SHA1", "AES-128-CBC"),
+    ("AES-128-CBC-HMAC-SHA256", "AES-128-CBC"),
+    ("AES-256-CBC-HMAC-SHA1", "AES-256-CBC"),
+    ("AES-256-CBC-HMAC-SHA256", "AES-256-CBC"),
+];
+
+/// What `name` names, in any case, with a stitched name read as its
+/// AES-CBC cipher.
+pub(super) fn unstitched(name: &[u8]) -> Lookup {
+    let aes_cbc = STITCHED
+        .iter()
+        .find(|(stitched, _)| stitched.as_bytes().eq_ignore_ascii_case(name))
+        .map_or(name, |(_, aes_cbc)| aes_cbc.as_bytes());
+    Lookup::find(aes_cbc)
+}
+
 /// A block cipher CMAC or GMAC runs over, by family and key length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Cipher {
@@ -357,9 +378,10 @@ struct Cipher {
 }
 
 impl Cipher {
-    /// The CBC cipher CMAC takes, by any name `enc` knows for it.
+    /// The CBC cipher CMAC takes, by any name `enc` knows for it or a
+    /// stitched name.
     fn cbc(name: &[u8]) -> Option<Self> {
-        match Lookup::find(name) {
+        match unstitched(name) {
             Lookup::Cipher(cipher)
                 if cipher.mode == Mode::Cbc && cipher.family != Family::ChaCha20 =>
             {
