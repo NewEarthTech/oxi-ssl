@@ -1,0 +1,2 @@
+Call to SSL_CONF_cmd(-no_resumption_on_reneg, <NULL>) failed
+[..]

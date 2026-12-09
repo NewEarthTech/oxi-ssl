@@ -9,6 +9,7 @@ mod grease;
 mod hello_retry;
 mod message_callback;
 mod post_handshake;
+mod preference;
 mod psk13;
 mod record_limit;
 mod record_settings;

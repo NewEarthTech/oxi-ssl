@@ -14,9 +14,14 @@
 //! and the full output prints it. `-reconnect` makes five more connections
 //! first, which resume when the protocol allows it.
 //!
+//! The socket is TCP, or a Unix-domain socket with `-unix`, reached
+//! through an HTTP proxy's `CONNECT` with `-proxy`; `-starttls` runs the
+//! protocol's own dialogue on it before the handshake (`net/starttls.rs`),
+//! and `-nbio` makes it non-blocking. Everything a peer sends before TLS
+//! is read through `net/plain.rs`'s bounds.
+//!
 //! What the TLS library does not expose is left out and listed in
-//! docs/research/cli-s-client-server.md: renegotiation and the server's CA
-//! names.
+//! docs/research/cli-s-client-server.md: renegotiation.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -29,13 +34,15 @@ use oxi_ssl::tls::{
 use oxi_ssl::x509::name::NameOptions;
 use oxi_ssl::x509::{Certificate, Purpose};
 
+use super::params::Providers;
+use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::KeySource;
 use crate::keys::file::read_secret;
 use crate::keys::pass;
-use crate::net::address::{self, HostPort};
+use crate::net::address::{self, Family, HostPort};
 use crate::net::hello;
 use crate::net::input::{self, Event};
 use crate::net::keylog::KeyLogFile;
@@ -43,7 +50,10 @@ use crate::net::link::{self, Link};
 use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
+use crate::net::proxy;
 use crate::net::session::{self, Arrivals, Session};
+use crate::net::socket::Socket;
+use crate::net::starttls::{self, Protocol};
 use crate::net::status::{self, Required};
 use crate::net::summary;
 use crate::net::verifier::{Checker, Detail, Verdict};
@@ -59,7 +69,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 83] = [
+const HEAD: [Entry; 111] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -70,6 +80,24 @@ const HEAD: [Entry; 83] = [
         Value::Str,
         "TCP/IP where to connect; default: 4433)",
     ),
+    Entry::opt(
+        "proxy",
+        Value::Str,
+        "Connect to via specified proxy to the real server",
+    ),
+    Entry::opt("proxy_user", Value::Str, "UserID for proxy authentication"),
+    Entry::opt(
+        "proxy_pass",
+        Value::Str,
+        "Proxy authentication password source",
+    ),
+    Entry::opt(
+        "unix",
+        Value::Str,
+        "Connect over the specified Unix-domain socket",
+    ),
+    Entry::flag("4", "Use IPv4 only"),
+    Entry::flag("6", "Use IPv6 only"),
     Entry::Section("Identity options"),
     Entry::opt("cert", Value::InFile, "Client certificate file to use"),
     Entry::opt(
@@ -125,6 +153,11 @@ const HEAD: [Entry; 83] = [
     ),
     Entry::opt("psk_identity", Value::Str, "PSK identity"),
     Entry::opt("psk", Value::Str, "PSK in hex (without 0x)"),
+    Entry::opt(
+        "name",
+        Value::Str,
+        "Hostname to use for \"-starttls lmtp\", \"-starttls smtp\" or \"-starttls xmpp[-server]\"",
+    ),
     Entry::Section("Session options"),
     Entry::flag(
         "reconnect",
@@ -137,9 +170,24 @@ const HEAD: [Entry; 83] = [
     Entry::flag("quiet", "No s_client output"),
     Entry::flag("ign_eof", "Ignore input eof (default when -quiet)"),
     Entry::flag("no_ign_eof", "Don't ignore input eof"),
+    Entry::opt(
+        "starttls",
+        Value::Str,
+        "Use the appropriate STARTTLS command before starting TLS",
+    ),
+    Entry::opt(
+        "xmpphost",
+        Value::Str,
+        "Alias of -name option for \"-starttls xmpp[-server]\"",
+    ),
     Entry::flag(
         "brief",
         "Restrict output to brief summary of connection parameters",
+    ),
+    Entry::flag("prexit", "Print session information when the program exits"),
+    Entry::flag(
+        "no-interactive",
+        "Don't run the client in the interactive mode",
     ),
     Entry::Section("OCSP stapling options"),
     Entry::flag(
@@ -174,6 +222,7 @@ const HEAD: [Entry; 83] = [
         "Export len bytes of keying material; default 20",
     ),
     Entry::flag("nocommands", "Do not use interactive command letters"),
+    Entry::flag("adv", "Advanced command mode"),
     Entry::opt(
         "servername",
         Value::Str,
@@ -183,11 +232,16 @@ const HEAD: [Entry; 83] = [
         "noservername",
         "Do not send the server name (SNI) extension in the ClientHello",
     ),
+    Entry::flag(
+        "ignore_unexpected_eof",
+        "Do not treat lack of close_notify from a peer as an error",
+    ),
     Entry::opt(
         "alpn",
         Value::Str,
         "Enable ALPN extension, considering named protocols supported (comma-separated list)",
     ),
+    Entry::flag("nbio", "Use non-blocking IO"),
     Entry::Section("Protocol and version options"),
     Entry::flag("tls1", "Just use TLSv1"),
     Entry::flag("tls1_1", "Just use TLSv1.1"),
@@ -195,17 +249,49 @@ const HEAD: [Entry; 83] = [
     Entry::flag("tls1_3", "Just use TLSv1.3"),
     Entry::opt("early_data", Value::InFile, "File to send as early data"),
     Entry::flag("enable_pha", "Enable post-handshake-authentication"),
+    Entry::Section("Random state options"),
+    random::RAND,
+    random::WRITERAND,
     Entry::Section("TLS/SSL options"),
     Entry::flag("no_ssl3", "Just disable SSLv3"),
     Entry::flag("no_tls1", "Just disable TLSv1"),
     Entry::flag("no_tls1_1", "Just disable TLSv1.1"),
     Entry::flag("no_tls1_2", "Just disable TLSv1.2"),
     Entry::flag("no_tls1_3", "Just disable TLSv1.3"),
+    Entry::flag("bugs", "Turn on SSL bug compatibility"),
+    Entry::flag(
+        "no_tx_cert_comp",
+        "Disable sending TLSv1.3 compressed certificates",
+    ),
+    Entry::flag(
+        "no_rx_cert_comp",
+        "Disable receiving TLSv1.3 compressed certificates",
+    ),
     Entry::flag("no_ticket", "Disable use of TLS session tickets"),
+    Entry::flag("serverpref", "Use server's cipher preferences"),
+    Entry::flag("no_renegotiation", "Disable all renegotiation."),
+    Entry::flag(
+        "no_resumption_on_reneg",
+        "Disallow session resumption on renegotiation",
+    ),
+    Entry::flag(
+        "no_legacy_server_connect",
+        "Disallow initial connection to servers that don't support RI",
+    ),
     Entry::opt(
         "sigalgs",
         Value::Str,
         "Signature algorithms to support (colon-separated list)",
+    ),
+    Entry::opt(
+        "client_sigalgs",
+        Value::Str,
+        "Signature algorithms to support for client certificate authentication (colon-separated list)",
+    ),
+    Entry::opt(
+        "named_curve",
+        Value::Str,
+        "Elliptic curve used for ECDHE (server-side only)",
     ),
     Entry::opt(
         "groups",
@@ -280,10 +366,18 @@ const HEAD: [Entry; 83] = [
         "prefer_no_dhe_kex",
         "In TLSv1.3 prefer non-(ec)dhe over (ec)dhe-based key exchange on resumption",
     ),
+    Entry::flag(
+        "prioritize_chacha",
+        "Prioritize ChaCha ciphers when preferred by clients",
+    ),
+    Entry::flag(
+        "strict",
+        "Enforce strict certificate checks as per TLS standard",
+    ),
     Entry::Section("Validation options"),
 ];
 
-const TAIL: [Entry; 5] = [
+const TAIL: [Entry; 9] = [
     Entry::opt("CRL", Value::InFile, "CRL file to use"),
     Entry::opt(
         "CRLform",
@@ -295,10 +389,26 @@ const TAIL: [Entry; 5] = [
         "Close connection on verification error",
     ),
     Entry::flag("verify_quiet", "Restrict verify output to errors"),
+    Entry::Section("Provider options"),
+    Entry::opt(
+        "provider-path",
+        Value::Str,
+        "Provider load path (must be before 'provider' argument if required)",
+    ),
+    Entry::opt(
+        "provider",
+        Value::Str,
+        "Provider to load (can be specified multiple times)",
+    ),
+    Entry::opt(
+        "propquery",
+        Value::Str,
+        "Property query used when fetching algorithms",
+    ),
     Entry::Param("host:port", "Where to connect; same as -connect option"),
 ];
 
-const ENTRIES: [Entry; 114] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 146] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,6 +424,27 @@ enum Output {
 /// An `s_client` command line.
 struct Request<'a> {
     target: HostPort,
+    /// `-connect` or a `host:port` parameter, which `-proxy` needs.
+    connect_given: bool,
+    /// An option that names an internet address (`-connect`, `-host`,
+    /// `-port`, `-4`, `-6`, or the parameter), which `-unix` excludes.
+    internet: bool,
+    /// `-unix`.
+    unix: Option<&'a [u8]>,
+    /// `-4` or `-6`.
+    family: Family,
+    /// Both `-4` and `-6`.
+    both_families: bool,
+    proxy: Option<&'a [u8]>,
+    proxy_user: Option<&'a [u8]>,
+    proxy_pass: Option<&'a [u8]>,
+    starttls: Option<Protocol>,
+    /// `-name` or `-xmpphost`.
+    name: Option<&'a [u8]>,
+    prexit: bool,
+    no_interactive: bool,
+    adv: bool,
+    providers: Providers,
     servername: Option<&'a [u8]>,
     noservername: bool,
     cert: Option<&'a [u8]>,
@@ -364,33 +495,59 @@ impl Request<'_> {
         self.ign_eof.unwrap_or(self.quiet)
     }
 
-    /// Whether a line's first letter is a command: in the basic mode, as
-    /// the oracle's, which `-ign_eof`, `-quiet` and `-nocommands` leave.
+    /// Whether stdin carries commands, in the basic mode (a line's first
+    /// letter) or with `-adv` the advanced one (`{cmd}`), as the oracle's
+    /// does when interactive, which `-ign_eof`, `-quiet` and
+    /// `-nocommands` leave.
     fn commands(&self) -> bool {
         !self.ign_eof() && !self.quiet && !self.nocommands
     }
 }
 
-/// Runs `s_client`.
+/// Runs `s_client`, then writes `-writerand`'s file, whatever the exit.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    let mut request = match parse(args, io) {
+    let mut random = RandomState::default();
+    let code = client(args, &mut random, io);
+    random.finish(code, io)
+}
+
+fn client(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> u8 {
+    let mut request = match parse(args, random, io) {
         Ok(request) => request,
         Err(Stop(code)) => return code,
     };
     let msg = request.msg.log();
-    let setup = match prepare(&request, msg, io) {
+    let setup = match prepare(&request, random, msg, io) {
         Ok(setup) => setup,
         Err(Stop(code)) => return code,
     };
     session(&request, &setup, io)
 }
 
-fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> {
+fn parse<'a>(
+    args: &'a [Vec<u8>],
+    random: &mut RandomState,
+    io: &mut Io<'_>,
+) -> Result<Request<'a>, Stop> {
     let mut request = Request {
         target: HostPort {
             host: "localhost".to_string(),
             port: address::DEFAULT_PORT.to_string(),
         },
+        connect_given: false,
+        internet: false,
+        unix: None,
+        family: Family::Any,
+        both_families: false,
+        proxy: None,
+        proxy_user: None,
+        proxy_pass: None,
+        starttls: None,
+        name: None,
+        prexit: false,
+        no_interactive: false,
+        adv: false,
+        providers: Providers::default(),
         servername: None,
         noservername: false,
         cert: None,
@@ -433,12 +590,19 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
             }
             Err(error) => return Err(usage(&error, io)),
         };
+        if random.take(name, Some(value)) {
+            continue;
+        }
         option(&mut request, name, value, io)?;
     }
     let params = parser.params();
     match params.as_slice() {
         [] => {}
-        [target] => request.target = target_of(target, &request.target),
+        [target] => {
+            request.target = target_of(target, &request.target);
+            request.connect_given = true;
+            request.internet = true;
+        }
         [first, ..] => return Err(usage(&ParseError::Extra(first.to_vec()), io)),
     }
     Ok(request)
@@ -464,10 +628,21 @@ fn option<'a>(
             return Err(Stop(1));
         }
     }
-    if request.validation.option("s_client", name, value, io)?
-        || request.trust.option(name, value)
-        || request.tls.option(name, value)
+    if request.validation.option("s_client", name, value, io)? || request.trust.option(name, value)
     {
+        return Ok(());
+    }
+    // A key that is not hex is refused as the option is read.
+    if name == "psk" && !value.iter().all(u8::is_ascii_hexdigit) {
+        say!(io.stderr, b"Not a hex number '", value, b"'");
+        return Err(Stop(1));
+    }
+    if request.tls.option(name, value) {
+        // Conflicting protocol flags end the command as the second is read.
+        if let Some(line) = request.tls.conflict() {
+            say!(io.stderr, line);
+            return Err(Stop(1));
+        }
         return Ok(());
     }
     match name {
@@ -485,9 +660,48 @@ fn option<'a>(
                 }
             }
         }
-        "connect" => request.target = target_of(value, &request.target),
-        "host" => request.target.host = String::from_utf8_lossy(value).into_owned(),
-        "port" => request.target.port = String::from_utf8_lossy(value).into_owned(),
+        "connect" => {
+            request.target = target_of(value, &request.target);
+            request.connect_given = true;
+            request.internet = true;
+        }
+        "host" => {
+            request.target.host = String::from_utf8_lossy(value).into_owned();
+            request.internet = true;
+        }
+        "port" => {
+            request.target.port = String::from_utf8_lossy(value).into_owned();
+            request.internet = true;
+        }
+        "4" | "6" => {
+            let family = if name == "4" { Family::V4 } else { Family::V6 };
+            request.both_families |= request.family != Family::Any && request.family != family;
+            request.family = family;
+            request.internet = true;
+        }
+        "unix" => request.unix = Some(value),
+        "proxy" => request.proxy = Some(value),
+        "proxy_user" => request.proxy_user = Some(value),
+        "proxy_pass" => request.proxy_pass = Some(value),
+        "starttls" => {
+            let Some(protocol) = Protocol::parse(value) else {
+                say!(io.stderr, "s_client: Value must be one of:");
+                for (known, _) in starttls::PROTOCOLS {
+                    say!(io.stderr, "\t", known);
+                }
+                return Err(Stop(1));
+            };
+            request.starttls = Some(protocol);
+        }
+        "name" | "xmpphost" => request.name = Some(value),
+        "prexit" => request.prexit = true,
+        "no-interactive" => request.no_interactive = true,
+        "adv" => request.adv = true,
+        "provider" => request
+            .providers
+            .load("s_client", value, io)
+            .map_err(Stop)?,
+        "propquery" => request.providers.query(value),
         "cert" => request.cert = Some(value),
         "cert_chain" => request.cert_chain = Some(value),
         "key" => request.key = Some(value),
@@ -533,7 +747,9 @@ fn option<'a>(
             request.status = true;
             request.ocsp_check = Some(Required::All);
         }
-        // `-certform` and `-CRLform` change nothing: both read PEM or DER.
+        // `-certform` and `-CRLform` change nothing: both read PEM or DER,
+        // and `-provider-path` names where providers that oxi-ssl does not
+        // load would be.
         _ => {}
     }
     Ok(())
@@ -541,6 +757,8 @@ fn option<'a>(
 
 /// What the connections share once the command line is set up.
 struct Setup {
+    /// `-proxy_pass`'s password.
+    proxy_password: Option<zeroize::Zeroizing<Vec<u8>>>,
     /// `None` when the flags leave no version oxi-ssl speaks: the oracle
     /// fails such a handshake with "no protocols available", once it has
     /// connected, and so does `s_client`.
@@ -566,13 +784,31 @@ fn drain(setup: &Setup, io: &mut Io<'_>) {
 /// the oracle does, in its order.
 fn prepare(
     request: &Request<'_>,
+    random: &RandomState,
     msg: Option<Arc<MsgLog>>,
     io: &mut Io<'_>,
 ) -> Result<Setup, Stop> {
-    if let Some(line) = request.tls.conflict() {
-        say!(io.stderr, line);
+    if request.both_families {
+        say!(io.stderr, "s_client: Can't use both -4 and -6");
+        say!(io.stderr, "s_client: Use -help for summary.");
         return Err(Stop(1));
     }
+    if request.unix.is_some() && request.internet {
+        say!(
+            io.stderr,
+            "s_client: Intermixed protocol flags (unix and internet domains)"
+        );
+        return Err(Stop(1));
+    }
+    if request.proxy.is_some() && request.unix.is_none() && !request.connect_given {
+        say!(
+            io.stderr,
+            "s_client: -proxy requires use of -connect or target parameter"
+        );
+        say!(io.stderr, "s_client: Use -help for summary.");
+        return Err(Stop(1));
+    }
+    random.load(io).map_err(Stop)?;
     if request.servername.is_some() && request.noservername {
         say!(
             io.stderr,
@@ -581,6 +817,20 @@ fn prepare(
         say!(io.stderr, "s_client: Use -help for summary.");
         return Err(Stop(1));
     }
+    let proxy_password = match request.proxy_pass {
+        Some(source) => {
+            pass::fetch(
+                "s_client",
+                Some(source),
+                None,
+                "Error getting proxy password",
+                io,
+            )
+            .map_err(|_| Stop(1))?
+            .input
+        }
+        None => None,
+    };
     let psk = request.tls.psk_key(b"Client_identity").map_err(|line| {
         if let Some(line) = line {
             say!(io.stderr, line);
@@ -633,6 +883,11 @@ fn prepare(
     let mut trust_crls = Vec::new();
     for name in &request.crls {
         trust_crls.push(load_crls(name, "CRL", io)?);
+    }
+    // The oracle makes its TLS context here, which fails with no line of
+    // its own when the providers loaded hold none of its algorithms.
+    if !request.providers.fetch() {
+        return Err(Stop(1));
     }
     let settings = request.tls.settings().map_err(|line| {
         say!(io.stderr, line);
@@ -753,6 +1008,7 @@ fn prepare(
         })?))
     };
     Ok(Setup {
+        proxy_password,
         config,
         checker,
         sni,
@@ -825,6 +1081,8 @@ fn load_certificate(name: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certific
 enum Ended {
     /// Go on with the next connection of `-reconnect`.
     Reconnect,
+    /// `-adv`'s `{reconnect}`: make another connection, resuming.
+    Again,
     /// The command is done, with this exit code.
     Done(u8),
 }
@@ -834,17 +1092,24 @@ fn session(request: &Request<'_>, setup: &Setup, io: &mut Io<'_>) -> u8 {
     let mut pumping = false;
     let mut pending = VecDeque::new();
     let connections = if request.reconnect { 6 } else { 1 };
-    for id in 0..connections {
-        if id > 0 && request.output() == Output::Full {
+    let mut id = 0u64;
+    loop {
+        if id > 0 && id < connections && request.output() == Output::Full {
             say!(io.stdout, "drop connection and then reconnect");
         }
-        let socket = match address::connect(&request.target) {
+        let mut socket = match open_socket(request) {
             Ok(socket) => socket,
             Err(error) => {
                 say!(io.stderr, format!("connect:errno={}", error.errno));
+                if request.prexit {
+                    unstarted_summary(request, setup, (0, 0), io);
+                }
                 return 1;
             }
         };
+        if request.tls.nbio && socket.set_nonblocking(true).is_err() {
+            return 1;
+        }
         // Stdin is read from a descriptor of its own, opened once the
         // first socket has the descriptor the oracle's gets.
         if !pumping {
@@ -852,46 +1117,153 @@ fn session(request: &Request<'_>, setup: &Setup, io: &mut Io<'_>) -> u8 {
             pumping = true;
         }
         if request.output() == Output::Full {
-            if let Ok(peer) = socket.peer_addr() {
-                say!(io.stderr, format!("Connecting to {}", peer.ip()));
+            if let Some(peer) = socket.peer_ip() {
+                say!(io.stderr, format!("Connecting to {peer}"));
             }
-            say!(io.stdout, format!("CONNECTED({:08X})", descriptor(&socket)));
+            say!(io.stdout, format!("CONNECTED({:08X})", socket.descriptor()));
         }
+        let (counts, echo) = match before_tls(request, setup, &mut socket, io) {
+            Ok(done) => done,
+            Err(counts) => {
+                unstarted_summary(request, setup, counts, io);
+                if request.prexit {
+                    unstarted_summary(request, setup, counts, io);
+                }
+                return 1;
+            }
+        };
         let Ok(reader) = socket.try_clone() else {
             return 1;
         };
-        let last = id + 1 == connections;
+        let last = id + 1 >= connections;
         let ended = std::thread::scope(|scope| {
             input::pump_socket(scope, id, reader, events.clone());
             let mut link = Link::new(id, socket, &received, std::mem::take(&mut pending));
-            let ended = connection(request, setup, &mut link, id, last, io);
+            link.count_before_tls(counts.0, counts.1);
+            let ended = connection(request, setup, &mut link, id, last, &echo, io);
             pending = link.into_pending();
             ended
         });
+        id += 1;
         match ended {
-            Ended::Reconnect => {}
+            Ended::Reconnect | Ended::Again => {}
             Ended::Done(code) => return code,
         }
     }
-    0
 }
 
-/// The socket's descriptor, as `CONNECTED(...)` prints it.
-#[cfg(unix)]
-fn descriptor(socket: &std::net::TcpStream) -> u64 {
-    use std::os::fd::AsRawFd;
-    u64::try_from(socket.as_raw_fd()).unwrap_or(0)
+/// Connects as the command line asks: to the Unix-domain socket `-unix`
+/// names, or to `-proxy`'s address or the server's, of `-4`'s or `-6`'s
+/// family.
+fn open_socket(request: &Request<'_>) -> Result<Socket, address::ConnectError> {
+    if let Some(path) = request.unix {
+        return address::connect_unix(&crate::opts::path(path));
+    }
+    let target = match request.proxy {
+        Some(proxy) => HostPort::parse(proxy).ok_or(address::ConnectError { errno: 22 })?,
+        None => request.target.clone(),
+    };
+    address::connect(&target, request.family)
 }
 
-#[cfg(windows)]
-fn descriptor(socket: &std::net::TcpStream) -> u64 {
-    use std::os::windows::io::AsRawSocket;
-    socket.as_raw_socket()
+/// The socket as [`crate::net::plain::Plain`] reads and writes it: through a non-blocking
+/// socket's refusals.
+struct Waiting<'s>(&'s mut Socket);
+
+impl std::io::Read for Waiting<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.0.receive(buffer)
+    }
 }
 
-#[cfg(not(any(unix, windows)))]
-fn descriptor(_socket: &std::net::TcpStream) -> u64 {
-    0
+impl std::io::Write for Waiting<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.send_all(bytes).map(|()| bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        std::io::Write::flush(self.0)
+    }
+}
+
+/// The bytes read and written before the handshake.
+type Counts = (usize, usize);
+
+/// What comes before the handshake: the proxy's tunnel, then the STARTTLS
+/// dialogue. Gives the bytes read and written, which the oracle counts
+/// among the handshake's, and the dialogue's buffer the oracle prints
+/// again at the end; `Err` with the counts when either failed, after the
+/// oracle's lines.
+fn before_tls(
+    request: &Request<'_>,
+    setup: &Setup,
+    socket: &mut Socket,
+    io: &mut Io<'_>,
+) -> Result<(Counts, Vec<u8>), Counts> {
+    let mut counts = (0, 0);
+    if request.proxy.is_some() && request.unix.is_none() {
+        let connect = proxy::request(
+            &request.target.host,
+            &request.target.port,
+            request.proxy_user,
+            setup.proxy_password.as_deref().map(Vec::as_slice),
+        );
+        let tunnel = proxy::open(&mut Waiting(socket), &connect);
+        counts = (tunnel.read, tunnel.written);
+        if let Some(why) = tunnel.refused {
+            say!(io.stderr, b"s_client: HTTP CONNECT failed, ", why);
+            return Err(counts);
+        }
+    }
+    let Some(protocol) = request.starttls else {
+        return Ok((counts, Vec::new()));
+    };
+    let host = request.target.host.as_bytes();
+    let dialogue = starttls::run(
+        protocol,
+        &mut Waiting(socket),
+        request.name,
+        host,
+        &mut *io.stderr,
+    );
+    counts = (counts.0 + dialogue.read, counts.1 + dialogue.written);
+    if dialogue.proceed {
+        Ok((counts, dialogue.echo))
+    } else {
+        Err(counts)
+    }
+}
+
+/// The full summary of a connection whose handshake never began, as the
+/// oracle prints it when a proxy or a STARTTLS dialogue failed, and for
+/// `-prexit` when the connect failed: no peer, no suite, and TLS 1.3's
+/// lines whatever the versions asked for.
+fn unstarted_summary(
+    request: &Request<'_>,
+    setup: &Setup,
+    counts: (usize, usize),
+    io: &mut Io<'_>,
+) {
+    if request.output() != Output::Full {
+        return;
+    }
+    let Some(config) = &setup.config else {
+        return;
+    };
+    let Ok(connection) = Connection::client(config.clone(), Box::new(SystemRng), link::now())
+    else {
+        return;
+    };
+    // The ClientHello it made is never sent, so its `-msg` lines go nowhere.
+    msg::drain(setup.msg.as_deref(), &mut std::io::sink());
+    let verdict = Verdict::default();
+    let summary = Summary {
+        verdict: &verdict,
+        first: true,
+        session: None,
+        unstarted: true,
+    };
+    full_summary(request, &connection, counts, &summary, io);
 }
 
 /// One connection: the handshake, its summary, and the data that
@@ -902,6 +1274,7 @@ fn connection(
     link: &mut Link<'_>,
     id: u64,
     last: bool,
+    echo: &[u8],
     io: &mut Io<'_>,
 ) -> Ended {
     let output = request.output();
@@ -942,10 +1315,15 @@ fn connection(
         verdict: &verdict,
         first: id == 0,
         session: arrived(request, setup, io).pop(),
+        unstarted: false,
     };
+    let counts = (link.handshake_read, link.handshake_written);
     if result.is_err() {
         if output == Output::Full {
-            full_summary(request, &connection, link, &summary, io);
+            full_summary(request, &connection, counts, &summary, io);
+            if request.prexit {
+                full_summary(request, &connection, counts, &summary, io);
+            }
         }
         return Ended::Done(1);
     }
@@ -955,7 +1333,7 @@ fn connection(
         let _ = std::io::Write::write_all(io.stdout, &block);
     }
     match output {
-        Output::Full => full_summary(request, &connection, link, &summary, io),
+        Output::Full => full_summary(request, &connection, counts, &summary, io),
         Output::Brief => brief_summary(request, &connection, &verdict, io),
         Output::Quiet => {}
     }
@@ -965,7 +1343,12 @@ fn connection(
         drain(setup, io);
         return Ended::Reconnect;
     }
-    Ended::Done(data(request, setup, &mut connection, link, io))
+    let ended = data(request, setup, &mut connection, link, echo, io);
+    // `-prexit` prints the session again as the command ends.
+    if request.prexit && output == Output::Full && matches!(ended, Ended::Done(_)) {
+        full_summary(request, &connection, counts, &summary, io);
+    }
+    ended
 }
 
 /// What the full summary prints besides the connection's own values.
@@ -976,6 +1359,9 @@ struct Summary<'a> {
     first: bool,
     /// The TLS 1.2 session the handshake made or resumed.
     session: Option<Session>,
+    /// Whether the handshake never began, which the oracle summarizes in
+    /// TLS 1.3's lines whatever the versions asked for.
+    unstarted: bool,
 }
 
 /// `-brief`'s summary, on stderr.
@@ -1075,7 +1461,7 @@ fn suite_name(connection: &Connection) -> &'static str {
 fn full_summary(
     request: &Request<'_>,
     connection: &Connection,
-    link: &Link<'_>,
+    (handshake_read, handshake_written): (usize, usize),
     summary: &Summary<'_>,
     io: &mut Io<'_>,
 ) {
@@ -1085,9 +1471,10 @@ fn full_summary(
     let peer = connection.peer_certificates();
     let connected = connection.is_connected();
     let version = connection.protocol_version().unwrap_or(
-        if settings
-            .as_ref()
-            .is_some_and(|s| s.versions.first() == Some(&ProtocolVersion::Tls12))
+        if !summary.unstarted
+            && settings
+                .as_ref()
+                .is_some_and(|s| s.versions.first() == Some(&ProtocolVersion::Tls12))
         {
             ProtocolVersion::Tls12
         } else {
@@ -1131,7 +1518,7 @@ fn full_summary(
                 say!(io.stdout, "---");
             }
         }
-        say!(io.stdout, "No client certificate CA names sent");
+        authority_lines(connection, flags, io);
         requested_lines(connection, settings.as_ref(), io);
         if let Some(scheme) = connection.peer_signature_scheme() {
             if scheme.digest().is_some() {
@@ -1159,8 +1546,7 @@ fn full_summary(
         say!(
             io.stdout,
             format!(
-                "SSL handshake has read {} bytes and written {} bytes",
-                link.handshake_read, link.handshake_written
+                "SSL handshake has read {handshake_read} bytes and written {handshake_written} bytes"
             )
         );
     }
@@ -1291,6 +1677,29 @@ fn full_summary(
     say!(io.stdout, "---");
 }
 
+/// The certificate authorities the server's CertificateRequest named, by
+/// their names, or the oracle's line for none.
+fn authority_lines(
+    connection: &Connection,
+    flags: oxi_ssl::x509::name::NameFlags,
+    io: &mut Io<'_>,
+) {
+    let names: Vec<oxi_ssl::x509::Name> = connection
+        .requested_certificate_authorities()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|der| oxi_ssl::x509::Name::from_der(der).ok())
+        .collect();
+    if names.is_empty() {
+        say!(io.stdout, "No client certificate CA names sent");
+        return;
+    }
+    say!(io.stdout, "Acceptable client certificate CA names");
+    for name in &names {
+        say!(io.stdout, summary::name(name, flags));
+    }
+}
+
 /// The lines about the server's CertificateRequest: in TLS 1.2 the
 /// certificate types, then the schemes it asked for and those of them the
 /// client signs with (`-sigalgs`, or every scheme the TLS library has).
@@ -1345,19 +1754,44 @@ fn certificate_type(kind: u8) -> String {
 #[derive(PartialEq, Eq)]
 enum Next {
     Go,
-    Stop(u8),
+    /// The connection ended; the oracle prints `DONE` when `done`.
+    Stop {
+        code: u8,
+        done: bool,
+    },
+    /// `-adv`'s `{reconnect}`.
+    Reconnect,
+}
+
+impl Next {
+    const fn stop(code: u8) -> Self {
+        Self::Stop { code, done: false }
+    }
+
+    const DONE: Self = Self::Stop {
+        code: 0,
+        done: true,
+    };
 }
 
 /// Passes stdin to the server and the server's data to stdout until one
-/// of them ends, and returns the exit code.
+/// of them ends, and returns how the session ended. The dialogue's `echo`
+/// goes to stderr at the end, before `DONE`, as the oracle prints it.
 fn data(
     request: &Request<'_>,
     setup: &Setup,
     connection: &mut Connection,
     link: &mut Link<'_>,
+    echo: &[u8],
     io: &mut Io<'_>,
-) -> u8 {
-    let mut stdin_open = true;
+) -> Ended {
+    // `-no-interactive` reads no stdin: it closes at once, and reads what
+    // the server sends until it closes too.
+    let mut stdin_open = !request.no_interactive;
+    if request.no_interactive {
+        let _ = connection.close();
+        let _ = link.flush(connection);
+    }
     tickets(request, setup, io);
     deliver(connection, io);
     loop {
@@ -1370,10 +1804,7 @@ fn data(
                     link.push(&bytes);
                     Next::Go
                 }
-                Event::NetEnd(_) => {
-                    let _ = connection.end_of_input();
-                    server_closed(request, io)
-                }
+                Event::NetEnd(_) => net_end(request, connection, io),
                 Event::Input(bytes) => input_chunk(request, connection, link, &bytes, io),
                 Event::InputEnd => {
                     stdin_open = false;
@@ -1382,18 +1813,44 @@ fn data(
                     } else {
                         let _ = connection.close();
                         let _ = link.flush(connection);
-                        say!(io.stderr, "DONE");
-                        Next::Stop(0)
+                        Next::DONE
                     }
                 }
             },
         };
         drain(setup, io);
-        if let Next::Stop(code) = next {
-            let _ = io.stdout.flush();
-            return code;
+        match next {
+            Next::Go => {}
+            Next::Reconnect => {
+                let _ = connection.close();
+                let _ = link.flush(connection);
+                drain(setup, io);
+                return Ended::Again;
+            }
+            Next::Stop { code, done } => {
+                if !echo.is_empty() {
+                    let _ = io.stderr.write_all(echo);
+                }
+                if done {
+                    say!(io.stderr, "DONE");
+                }
+                let _ = io.stdout.flush();
+                return Ended::Done(code);
+            }
         }
     }
+}
+
+/// The server ended the stream: a close, when it sent `close_notify` or
+/// `-ignore_unexpected_eof` takes its absence as one, and otherwise the
+/// oracle's `unexpected eof` failure, which prints nothing but its error
+/// stack.
+fn net_end(request: &Request<'_>, connection: &mut Connection, io: &mut Io<'_>) -> Next {
+    let ended = connection.end_of_input();
+    if ended.is_err() && !request.tls.ignore_unexpected_eof && !connection.peer_closed() {
+        return Next::stop(1);
+    }
+    server_closed(request, io)
 }
 
 /// One record from the server: its `-msg` lines, the tickets it carried,
@@ -1410,12 +1867,12 @@ fn received(
     let flushed = link.flush(connection);
     drain(setup, io);
     if flushed.is_err() {
-        return Next::Stop(1);
+        return Next::stop(1);
     }
     tickets(request, setup, io);
     deliver(connection, io);
     match result {
-        Err(_) => Next::Stop(1),
+        Err(_) => Next::stop(1),
         Ok(()) if connection.peer_closed() => {
             let _ = connection.close();
             let _ = link.flush(connection);
@@ -1458,10 +1915,11 @@ fn server_closed(request: &Request<'_>, io: &mut Io<'_>) -> Next {
     if request.output() == Output::Full {
         say!(io.stdout, "closed");
     }
-    Next::Stop(0)
+    Next::stop(0)
 }
 
-/// A chunk of stdin: a command when it starts with one, or data.
+/// A chunk of stdin: a command when it starts with one, or data; with
+/// `-adv`, data with `{command}`s anywhere in it.
 fn input_chunk(
     request: &Request<'_>,
     connection: &mut Connection,
@@ -1469,13 +1927,15 @@ fn input_chunk(
     bytes: &[u8],
     io: &mut Io<'_>,
 ) -> Next {
+    if request.commands() && request.adv {
+        return advanced(request, connection, link, bytes, io);
+    }
     if request.commands() {
         match bytes.first() {
             Some(b'Q') => {
                 let _ = connection.close();
                 let _ = link.flush(connection);
-                say!(io.stderr, "DONE");
-                return Next::Stop(0);
+                return Next::DONE;
             }
             Some(&letter @ (b'k' | b'K')) => {
                 say!(io.stderr, "KEYUPDATE");
@@ -1486,6 +1946,19 @@ fn input_chunk(
             }
             _ => {}
         }
+    }
+    send_data(request, connection, link, bytes)
+}
+
+/// Sends `bytes` to the server, with `-crlf`'s carriage returns.
+fn send_data(
+    request: &Request<'_>,
+    connection: &mut Connection,
+    link: &mut Link<'_>,
+    bytes: &[u8],
+) -> Next {
+    if bytes.is_empty() {
+        return Next::Go;
     }
     let data: Vec<u8> = if request.crlf {
         bytes
@@ -1502,9 +1975,131 @@ fn input_chunk(
         bytes.to_vec()
     };
     if connection.send(&data).is_err() || link.flush(connection).is_err() {
-        return Next::Stop(1);
+        return Next::stop(1);
     }
     Next::Go
+}
+
+/// `-adv`'s help, for the version in use: TLS 1.3 updates keys, TLS 1.2
+/// renegotiates.
+fn advanced_help(tls13: bool, io: &mut Io<'_>) {
+    for line in [
+        "Enter text to send to the peer followed by <enter>",
+        "To issue a command insert {cmd} or {cmd:arg} anywhere in the text",
+        "Entering {{ will send { to the peer",
+        "The following commands are available",
+        "  {help}: Get this help text",
+        "  {quit}: Close the connection to the peer",
+        "  {reconnect}: Reconnect to the peer",
+    ] {
+        say!(io.stderr, line);
+    }
+    if tls13 {
+        for line in [
+            "  {keyup:req|noreq}: Send a Key Update message",
+            "                     Arguments:",
+            "                     req   = peer update requested (default)",
+            "                     noreq = peer update not requested",
+        ] {
+            say!(io.stderr, line);
+        }
+    } else {
+        say!(io.stderr, "  {reneg}: Attempt to renegotiate");
+    }
+    say!(io.stderr, "");
+}
+
+/// A chunk of stdin in `-adv`'s mode (openssl-s_client(1), "Connected
+/// commands (advanced)"): its text goes to the server, `{{` as `{`, and each
+/// `{cmd}` or `{cmd:arg}` runs where it stands; a chunk that is one command
+/// and its line end sends no line end. A `{` with no `}` after it on the
+/// chunk drops the rest of the chunk.
+fn advanced(
+    request: &Request<'_>,
+    connection: &mut Connection,
+    link: &mut Link<'_>,
+    bytes: &[u8],
+    io: &mut Io<'_>,
+) -> Next {
+    let tls13 = connection.protocol_version() != Some(ProtocolVersion::Tls12);
+    let mut text = Vec::new();
+    let mut at = 0;
+    let mut commands = 0usize;
+    while let Some(&byte) = bytes.get(at) {
+        if byte != b'{' {
+            text.push(byte);
+            at += 1;
+            continue;
+        }
+        if bytes.get(at + 1) == Some(&b'{') {
+            text.push(b'{');
+            at += 2;
+            continue;
+        }
+        let rest = bytes.get(at..).unwrap_or_default();
+        let Some(close) = rest.iter().position(|&byte| byte == b'}') else {
+            let next = send_data(request, connection, link, &std::mem::take(&mut text));
+            if next != Next::Go {
+                return next;
+            }
+            let _ = io
+                .stderr
+                .write_all(b"ERROR PROCESSING COMMAND. REST OF LINE IGNORED: ");
+            let _ = io.stderr.write_all(rest);
+            if !rest.ends_with(b"\n") {
+                say!(io.stderr, "");
+            }
+            return Next::Go;
+        };
+        let next = send_data(request, connection, link, &std::mem::take(&mut text));
+        if next != Next::Go {
+            return next;
+        }
+        commands += 1;
+        let inner = rest.get(1..close).unwrap_or_default();
+        let (name, argument) = match inner.iter().position(|&byte| byte == b':') {
+            Some(colon) => (
+                inner.get(..colon).unwrap_or_default(),
+                Some(inner.get(colon + 1..).unwrap_or_default()),
+            ),
+            None => (inner, None),
+        };
+        at += close + 1;
+        match name {
+            b"help" => advanced_help(tls13, io),
+            b"quit" => {
+                let _ = connection.close();
+                let _ = link.flush(connection);
+                return Next::DONE;
+            }
+            b"reconnect" => {
+                say!(io.stderr, "RECONNECTING");
+                return Next::Reconnect;
+            }
+            b"keyup" if tls13 => {
+                let request_update = match argument {
+                    None | Some(b"req") => true,
+                    Some(b"noreq") => false,
+                    Some(other) => {
+                        say!(io.stderr, b"BAD ARGUMENT (COMMAND IGNORED): ", other);
+                        continue;
+                    }
+                };
+                say!(io.stderr, "KEYUPDATE");
+                if connection.update_keys(request_update).is_ok() {
+                    let _ = link.flush(connection);
+                }
+            }
+            _ => say!(io.stderr, b"UNRECOGNISED COMMAND (IGNORED): ", name),
+        }
+    }
+    // A chunk that held one command and nothing but its line end sends no
+    // line end.
+    let only_command = commands == 1 && text.iter().all(|&byte| byte == b'\n' || byte == b'\r');
+    if only_command {
+        text.clear();
+    }
+    send_data(request, connection, link, &text)
 }
 
 #[cfg(test)]
@@ -1533,5 +2128,51 @@ mod tests {
             (code, err.as_str()),
             (1, "Call to SSL_CONF_cmd(-cipher, BOGUS) failed\n")
         );
+    }
+
+    #[test]
+    fn the_network_options_are_checked_as_the_oracle_checks_them() {
+        for (args, said) in [
+            (
+                &["-4", "-6"][..],
+                "s_client: Can't use both -4 and -6\ns_client: Use -help for summary.\n",
+            ),
+            (
+                &["-unix", "x", "-4"],
+                "s_client: Intermixed protocol flags (unix and internet domains)\n",
+            ),
+            (
+                &["-proxy", "127.0.0.1:1"],
+                "s_client: -proxy requires use of -connect or target parameter\ns_client: Use -help for summary.\n",
+            ),
+            (
+                &["-serverpref", "-cipher", "BOGUS"],
+                "Call to SSL_CONF_cmd(-serverpref, <NULL>) failed\n",
+            ),
+            (
+                &["-named_curve", "P-256"],
+                "Call to SSL_CONF_cmd(-named_curve, P-256) failed\n",
+            ),
+            (
+                &["-tls1_2", "-tls1_3", "-psk", "zz"],
+                "Cannot supply multiple protocol flags\n",
+            ),
+            (
+                &["-psk", "zz", "-tls1_2", "-tls1_3"],
+                "Not a hex number 'zz'\n",
+            ),
+        ] {
+            let mut all = vec!["s_client"];
+            all.extend_from_slice(args);
+            let (code, _, err) = run(&all, b"");
+            assert_eq!((code, err.as_str()), (1, said), "{args:?}");
+        }
+        let (code, _, err) = run(&["s_client", "-starttls", "SMTP"], b"");
+        assert_eq!(code, 1);
+        assert!(
+            err.starts_with("s_client: Value must be one of:\n\tsmtp\n\tpop3\n"),
+            "{err}"
+        );
+        assert!(err.ends_with("\tsieve\n\tldap\n"), "{err}");
     }
 }

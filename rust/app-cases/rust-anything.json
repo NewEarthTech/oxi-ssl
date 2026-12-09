@@ -5072,16 +5072,34 @@
     "s-client-no-dhe-kex": [
       "stderr"
     ],
+    "s-client-no-interactive": [
+      "stderr"
+    ],
     "s-client-ocsp-check-all": [
       "stderr"
     ],
     "s-client-ocsp-check-leaf": [
       "stderr"
     ],
+    "s-client-option-4": [
+      "stderr"
+    ],
+    "s-client-option-6": [
+      "stderr"
+    ],
+    "s-client-option-adv": [
+      "stderr"
+    ],
+    "s-client-option-bugs": [
+      "stderr"
+    ],
     "s-client-option-fallback-scsv": [
       "stderr"
     ],
     "s-client-option-grease": [
+      "stderr"
+    ],
+    "s-client-option-ignore-unexpected-eof": [
       "stderr"
     ],
     "s-client-option-keymatexport": [
@@ -5096,13 +5114,61 @@
     "s-client-option-maxfraglen": [
       "stderr"
     ],
+    "s-client-option-name": [
+      "stderr"
+    ],
+    "s-client-option-nbio": [
+      "stderr"
+    ],
+    "s-client-option-no-legacy-server-connect": [
+      "stderr"
+    ],
+    "s-client-option-no-renegotiation": [
+      "stderr"
+    ],
+    "s-client-option-no-rx-cert-comp": [
+      "stderr"
+    ],
+    "s-client-option-no-tx-cert-comp": [
+      "stderr"
+    ],
+    "s-client-option-prexit": [
+      "stderr"
+    ],
+    "s-client-option-propquery": [
+      "stderr"
+    ],
+    "s-client-option-provider": [
+      "stderr"
+    ],
+    "s-client-option-provider-path": [
+      "stderr"
+    ],
+    "s-client-option-proxy": [
+      "stderr"
+    ],
+    "s-client-option-proxy-user": [
+      "stderr"
+    ],
+    "s-client-option-rand": [
+      "stderr"
+    ],
     "s-client-option-read-buf": [
       "stderr"
     ],
     "s-client-option-split-send-frag": [
       "stderr"
     ],
+    "s-client-option-strict": [
+      "stderr"
+    ],
+    "s-client-option-writerand": [
+      "stderr"
+    ],
     "s-client-option-x509-strict": [
+      "stderr"
+    ],
+    "s-client-option-xmpphost": [
       "stderr"
     ],
     "s-client-policy-bad": [
@@ -5151,6 +5217,18 @@
       "stderr"
     ],
     "s-server-ciphersuites-bad": [
+      "stderr"
+    ],
+    "s-server-option-propquery": [
+      "stderr"
+    ],
+    "s-server-option-provider": [
+      "stderr"
+    ],
+    "s-server-option-rand": [
+      "stderr"
+    ],
+    "s-server-option-writerand": [
       "stderr"
     ],
     "sess-id-context-too-long-after-missing-in": [
@@ -14107,6 +14185,66 @@
     "ocsp-issuer-pkcs12-empty-password",
     "ocsp-issuer-pkcs12-password",
     "ocsp-issuer-pkcs12-nocerts",
-    "genrsa-cipher-ecb"
+    "genrsa-cipher-ecb",
+    "s-server-www",
+    "s-server-http",
+    "s-client-no-interactive",
+    "s-client-option-proxy-user",
+    "s-client-option-proxy-pass",
+    "s-client-option-unix",
+    "s-client-option-4",
+    "s-client-option-6",
+    "s-client-option-name",
+    "s-client-option-starttls",
+    "s-client-option-xmpphost",
+    "s-client-option-prexit",
+    "s-client-option-adv",
+    "s-client-option-ignore-unexpected-eof",
+    "s-client-option-nbio",
+    "s-client-option-rand",
+    "s-client-option-writerand",
+    "s-client-option-bugs",
+    "s-client-option-no-tx-cert-comp",
+    "s-client-option-no-rx-cert-comp",
+    "s-client-option-serverpref",
+    "s-client-option-no-renegotiation",
+    "s-client-option-no-resumption-on-reneg",
+    "s-client-option-no-legacy-server-connect",
+    "s-client-option-prioritize-chacha",
+    "s-client-option-strict",
+    "s-client-option-client-sigalgs",
+    "s-client-option-named-curve",
+    "s-client-option-provider-path",
+    "s-client-option-provider",
+    "s-client-option-propquery",
+    "s-server-option-unix",
+    "s-server-option-unlink",
+    "s-server-option-4",
+    "s-server-option-6",
+    "s-server-option-no-resume-ephemeral",
+    "s-server-option-ignore-unexpected-eof",
+    "s-server-option-nbio",
+    "s-server-option-http-server-binmode",
+    "s-server-option-no-ca-names",
+    "s-server-option-no-dhe",
+    "s-server-option-proxy",
+    "s-server-option-no-proxy",
+    "s-server-option-rand",
+    "s-server-option-writerand",
+    "s-server-option-bugs",
+    "s-server-option-no-tx-cert-comp",
+    "s-server-option-no-rx-cert-comp",
+    "s-server-option-serverpref",
+    "s-server-option-no-renegotiation",
+    "s-server-option-no-resumption-on-reneg",
+    "s-server-option-no-legacy-server-connect",
+    "s-server-option-prioritize-chacha",
+    "s-server-option-strict",
+    "s-server-option-client-sigalgs",
+    "s-server-option-named-curve",
+    "s-server-option-provider-path",
+    "s-server-option-provider",
+    "s-server-option-propquery",
+    "s-client-option-proxy"
   ]
 }

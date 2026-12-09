@@ -45,7 +45,7 @@ Within those commands, an option is in 1.0 unless ADR 0012 places it after 1.0 o
 
 ### Progress
 
-Recorded command lines measure each command. The 8,124 lines in `rust/app-cases/cases.jsonl` were recorded from `openssl` 4.1.1, and `cargo test` replays each one against `oxi-ssl` byte for byte (`crates/oxi-ssl-cli/tests/corpus.rs`), 236 of them only on the platforms `platforms.jsonl` names. The 525 lines in `pending.jsonl` still differ, each with its reason: work that 1.0 still needs, a difference kept on purpose with its rule, or a line that ADR 0012 places after 1.0 or out. The `cli_pending` test runs every pending line against both oracles and fails on a line that no longer differs. `docs/ROADMAP.md` lists the work left.
+Recorded command lines measure each command. The 8,184 lines in `rust/app-cases/cases.jsonl` were recorded from `openssl` 4.1.1, and `cargo test` replays each one against `oxi-ssl` byte for byte (`crates/oxi-ssl-cli/tests/corpus.rs`), 236 of them only on the platforms `platforms.jsonl` names. The 465 lines in `pending.jsonl` still differ, each with its reason: work that 1.0 still needs, a difference kept on purpose with its rule, or a line that ADR 0012 places after 1.0 or out. The `cli_pending` test runs every pending line against both oracles and fails on a line that no longer differs. `docs/ROADMAP.md` lists the work left.
 
 ## How parity is measured
 

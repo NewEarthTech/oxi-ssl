@@ -398,14 +398,18 @@ impl WaitClientHello {
                     },
                     choice.scheme_order,
                 );
+                let by_server = config.others_by_server();
                 let (certified, scheme) = candidates
                     .into_iter()
                     .find_map(|certified| {
-                        certified
-                            .choose_scheme(preference, |scheme| {
+                        let scheme = if by_server {
+                            certified.choose_scheme(preference, |scheme| {
                                 choice.schemes.contains(scheme.code())
                             })
-                            .map(|scheme| (certified, scheme))
+                        } else {
+                            certified.choose_scheme_by_peer(preference, choice.scheme_order.iter())
+                        };
+                        scheme.map(|scheme| (certified, scheme))
                     })
                     .ok_or(Error::NoCommonSignatureScheme)?;
                 Some((certified, scheme, chosen.by_name))
@@ -533,7 +537,8 @@ impl WaitClientHello {
         if verifier.is_some() {
             let request = encode_certificate_request(
                 &[],
-                config.signature_schemes().iter().map(|s| s.code()),
+                config.requested_schemes().iter().map(|s| s.code()),
+                config.certificate_authorities(),
             )?;
             send(cx, &mut transcript, &request);
         }
@@ -604,7 +609,7 @@ impl WaitClientHello {
                 finish,
                 verifier,
                 required,
-                schemes: config.signature_schemes().to_vec(),
+                schemes: config.requested_schemes().to_vec(),
             }),
             None => server_phase(WaitClientFinished { finish }),
         })
@@ -855,13 +860,27 @@ fn choose<'h>(
         Some(_) => return Err(Error::IllegalParameter),
         // A server without a certificate runs on its external keys, whose
         // hash is SHA-256.
-        None => config
-            .cipher_suites()
-            .iter()
-            .copied()
-            .filter(|suite| config.certified() || suite.hash() == EXTERNAL_PSK_SUITE.hash())
-            .find(|suite| suites.contains(suite.code()))
-            .ok_or(Error::NoCommonCipherSuite)?,
+        None => {
+            let usable: Vec<CipherSuite> = config
+                .cipher_suites()
+                .iter()
+                .copied()
+                .filter(|suite| config.certified() || suite.hash() == EXTERNAL_PSK_SUITE.hash())
+                .collect();
+            let mut ordered = crate::config::in_order(
+                &usable,
+                |suite| suite.code(),
+                hello.cipher_suites.iter(),
+                config.suite_by_server(),
+            );
+            let chacha = CipherSuite::ChaCha20Poly1305Sha256;
+            if config.prioritize_chacha()
+                && hello.cipher_suites.iter().next() == Some(chacha.code())
+            {
+                ordered.sort_by_key(|&suite| suite != chacha);
+            }
+            ordered.first().copied().ok_or(Error::NoCommonCipherSuite)?
+        }
     };
     let scheme_order = read_scheme_list(
         extensions
@@ -885,7 +904,13 @@ fn choose<'h>(
     };
     let group = match retry {
         Some(retry) => retry.group,
-        None => choose_group(config, listed.iter(), &groups, &shares)?,
+        None => choose_group(
+            config,
+            listed.iter(),
+            &groups,
+            &shares,
+            config.others_by_server(),
+        )?,
     };
     let alpn = match extensions.get(ALPN) {
         Some(data) if !config.alpn_protocols().is_empty() => {
@@ -962,16 +987,29 @@ fn choose<'h>(
 /// first listed group, which a HelloRetryRequest asks a share for. A share
 /// in a weaker tuple never wins over a stronger group the client lists.
 /// The client's shares are each for a listed group ([`check_shares`]).
+/// In the server's order (`by_server`, `s_server -serverpref`), the
+/// tuple's first group the client sent a share for, or else its first the
+/// client listed.
 fn choose_group(
     config: &ServerConfig,
     listed: impl Iterator<Item = u16>,
     groups: &CodeSet,
     shares: &[KeyShareEntry<'_>],
+    by_server: bool,
 ) -> Result<NamedGroup, Error> {
     let tuple = config
         .group_tuples()
         .find(|tuple| tuple.iter().any(|group| groups.contains(group.code())))
         .ok_or(Error::NoCommonGroup)?;
+    if by_server {
+        let shared = |group: &&NamedGroup| shares.iter().any(|share| share.group == group.code());
+        return tuple
+            .iter()
+            .find(shared)
+            .or_else(|| tuple.iter().find(|group| groups.contains(group.code())))
+            .copied()
+            .ok_or(Error::NoCommonGroup);
+    }
     let in_tuple = |code: u16| tuple.iter().copied().find(|group| group.code() == code);
     shares
         .iter()

@@ -332,10 +332,12 @@ pub(crate) fn encode_key_update(request: KeyUpdateRequest) -> Result<Vec<u8>, Er
 }
 
 /// Writes a CertificateRequest (§4.4.2) asking for a certificate that
-/// signs with one of `schemes`.
+/// signs with one of `schemes`, issued under one of `authorities` (DER
+/// names) when there are any.
 pub(crate) fn encode_certificate_request(
     context: &[u8],
     schemes: impl IntoIterator<Item = u16>,
+    authorities: &[Vec<u8>],
 ) -> Result<Vec<u8>, Error> {
     encode(kind::CERTIFICATE_REQUEST, |w| {
         w.vec8(|w| w.bytes(context));
@@ -343,8 +345,36 @@ pub(crate) fn encode_certificate_request(
             crate::extension::write(w, crate::extension::SIGNATURE_ALGORITHMS, |w| {
                 crate::extension::write_u16_list(w, schemes);
             });
+            if !authorities.is_empty() {
+                crate::extension::write(w, crate::extension::CERTIFICATE_AUTHORITIES, |w| {
+                    crate::extension::write_authorities(w, authorities);
+                });
+            }
         });
     })
+}
+
+/// The names of a CertificateRequest's `certificate_authorities`, when it
+/// has the extension. An empty list, which RFC 9846 §4.2.4 does not allow,
+/// is taken as none: OpenSSL's server sends one under `-no_ca_names`, and
+/// its client takes it.
+///
+/// # Errors
+///
+/// [`Error::DecodeError`] when the extension does not parse.
+pub(crate) fn requested_authorities(
+    request: &CertificateRequest<'_>,
+) -> Result<Option<Vec<Vec<u8>>>, Error> {
+    let Some(data) = request
+        .extensions
+        .get(crate::extension::CERTIFICATE_AUTHORITIES)
+    else {
+        return Ok(None);
+    };
+    let mut reader = Reader::new(data);
+    let list = Reader::new(reader.vec16(0, 0xffff)?);
+    reader.finish()?;
+    crate::extension::read_authorities(list).map(Some)
 }
 
 /// EndOfEarlyData (§4.6), which has an empty body.

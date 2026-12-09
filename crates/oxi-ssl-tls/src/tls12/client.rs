@@ -655,12 +655,14 @@ impl WaitRequestOrDone {
         cx: &mut Context<'_>,
     ) -> Result<Phase, Error> {
         let request = CertificateRequest12::decode(body)?;
+        let authorities = request.authorities.clone();
         let request = Request {
             certificate_types: request.certificate_types.to_vec(),
             schemes: request.schemes.iter().collect(),
         };
         cx.session.requested_schemes = Some(request.schemes.clone());
         cx.session.requested_certificate_types = Some(request.certificate_types.clone());
+        cx.session.requested_authorities = Some(authorities);
         self.exchange.shared.messages.extend_from_slice(encoded);
         Ok(client_phase(WaitServerHelloDone {
             exchange: self.exchange,
@@ -701,8 +703,10 @@ fn client_flight(
         {
             return None;
         }
-        let scheme = certified
-            .choose_scheme_tls12(config.signature_schemes(), request.schemes.iter().copied())?;
+        let scheme = certified.choose_scheme_tls12(
+            config.client_signature_schemes(),
+            request.schemes.iter().copied(),
+        )?;
         Some((certified, scheme))
     });
     if request.is_some() {

@@ -148,6 +148,9 @@ pub(crate) struct Session {
     /// On a client of TLS 1.2, the certificate types of the server's
     /// CertificateRequest.
     pub(crate) requested_certificate_types: Option<Vec<u8>>,
+    /// On a client, the certificate authorities the server's
+    /// CertificateRequest named, as DER.
+    pub(crate) requested_authorities: Option<Vec<Vec<u8>>>,
 }
 
 /// The record version of a client's first ClientHello (§5.1). Every other
@@ -972,7 +975,7 @@ impl Connection {
         };
         let mut transcript = transcript.clone();
         let schemes: Vec<u16> = config
-            .signature_schemes()
+            .requested_schemes()
             .iter()
             .map(|scheme| scheme.code())
             .collect();
@@ -980,11 +983,13 @@ impl Connection {
         if self.rng.fill_bytes(&mut context).is_err() {
             return self.settle(Err(Error::Random));
         }
-        let result = encode_certificate_request(&context, schemes).and_then(|request| {
-            transcript.add(&request);
-            self.writer.handshake(&request);
-            self.writer.flush()
-        });
+        let authorities = config.certificate_authorities();
+        let result =
+            encode_certificate_request(&context, schemes, authorities).and_then(|request| {
+                transcript.add(&request);
+                self.writer.handshake(&request);
+                self.writer.flush()
+            });
         self.pending_auth = Some(Box::new(PendingAuth {
             context,
             transcript,
@@ -1096,6 +1101,17 @@ impl Connection {
     /// server, and on a client the server asked for no certificate.
     pub fn requested_certificate_types(&self) -> Option<&[u8]> {
         self.session.requested_certificate_types.as_deref()
+    }
+
+    /// On a client, the certificate authorities the server's
+    /// CertificateRequest named (TLS 1.3's `certificate_authorities`, RFC
+    /// 9846 §4.2.4; TLS 1.2's `certificate_authorities`, RFC 5246 §7.4.4),
+    /// each the DER of a Name, in the server's order, as `s_client` prints
+    /// them under "Acceptable client certificate CA names". `None` on a
+    /// server, on a client the server asked for no certificate, and for a
+    /// TLS 1.3 request without the extension.
+    pub fn requested_certificate_authorities(&self) -> Option<&[Vec<u8>]> {
+        self.session.requested_authorities.as_deref()
     }
 
     /// The certificates the peer sent, end-entity first, once verified; in
@@ -1570,6 +1586,7 @@ impl Connection {
         )?;
         let schemes: CodeSet = list.iter().collect();
         self.session.requested_schemes = Some(list.iter().collect());
+        self.session.requested_authorities = crate::message::requested_authorities(&request)?;
         let Phase::Connected(traffic) = &mut self.phase else {
             return Err(Error::UnexpectedMessage);
         };
@@ -1580,7 +1597,7 @@ impl Connection {
         transcript.add(encoded);
         let certified = config.certificate().and_then(|certified| {
             certified
-                .choose_scheme(config.signature_schemes(), |scheme| {
+                .choose_scheme(config.client_signature_schemes(), |scheme| {
                     schemes.contains(scheme.code())
                 })
                 .map(|scheme| (certified, scheme))
@@ -1668,7 +1685,7 @@ impl Connection {
             (AuthStage::CertificateVerify { chain, key }, kind::CERTIFICATE_VERIFY) => {
                 let scheme = server::check_client_signature(
                     body,
-                    config.signature_schemes(),
+                    config.requested_schemes(),
                     &key,
                     &auth.transcript,
                 )?;

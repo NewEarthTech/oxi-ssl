@@ -15,12 +15,15 @@
 //! endless line costs a line's memory, and `-www` answers the first line
 //! that starts with `GET ` without waiting for the rest of the request.
 //!
+//! `-WWW` and `-HTTP` serve the files of the folder it started in, and
+//! none outside it (`net/files.rs`). It listens on TCP, or with `-unix` on
+//! a Unix-domain socket, and with `-nbio` its connections do not block.
+//!
 //! What the TLS library does not expose is left out and listed in
 //! docs/research/cli-s-client-server.md: the session block's random
 //! fields, renegotiation, the session cache counters, and stateful
 //! tickets.
 
-use std::net::TcpListener;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,12 +35,15 @@ use oxi_ssl::tls::{
 use oxi_ssl::x509::Purpose;
 use oxi_ssl::x509::name::NameOptions;
 
+use super::params::Providers;
+use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::KeySource;
 use crate::keys::pass;
-use crate::net::address::{self, HostPort};
+use crate::net::address::{self, Family, HostPort};
+use crate::net::files::{self, Answer, Root};
 use crate::net::hello::{self, Listed, Offer};
 use crate::net::input::{self, Event};
 use crate::net::keylog::KeyLogFile;
@@ -45,6 +51,7 @@ use crate::net::link::{self, Link};
 use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
+use crate::net::socket::Listener;
 use crate::net::status::{Source, Stapler};
 use crate::net::summary;
 use crate::net::verifier::{Checker, Detail, Verdict};
@@ -60,7 +67,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 98] = [
+const HEAD: [Entry; 127] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -74,6 +81,10 @@ const HEAD: [Entry; 98] = [
         Value::Str,
         "TCP/IP optional host and port to listen on for connections (default is *:4433)",
     ),
+    Entry::opt("unix", Value::Str, "Unix domain socket to accept on"),
+    Entry::flag("4", "Use IPv4 only"),
+    Entry::flag("6", "Use IPv6 only"),
+    Entry::flag("unlink", "For -unix, unlink existing socket first"),
     Entry::Section("Identity options"),
     Entry::opt(
         "CAfile",
@@ -188,6 +199,23 @@ const HEAD: [Entry; 98] = [
     ),
     Entry::flag("crlf", "Convert LF from terminal into CRLF"),
     Entry::flag("quiet", "No server output"),
+    Entry::flag(
+        "no_resume_ephemeral",
+        "Disable caching and tickets if ephemeral (EC)DH is used",
+    ),
+    Entry::flag("WWW", "Respond to a 'GET with the file ./path"),
+    Entry::flag("HTTP", "Like -WWW but ./path includes HTTP headers"),
+    Entry::flag(
+        "http_server_binmode",
+        "opening files in binary mode when acting as http server (-WWW and -HTTP)",
+    ),
+    Entry::flag("no_ca_names", "Disable TLS Extension CA Names"),
+    Entry::flag("no_dhe", "Disable ephemeral DH"),
+    Entry::flag(
+        "ignore_unexpected_eof",
+        "Do not treat lack of close_notify from a peer as an error",
+    ),
+    Entry::flag("nbio", "Use non-blocking IO"),
     Entry::flag("www", "Respond to a 'GET /' with a status page"),
     Entry::opt("CRL", Value::InFile, "CRL file to use"),
     Entry::opt(
@@ -221,6 +249,17 @@ const HEAD: [Entry; 98] = [
         "Status request responder timeout",
     ),
     Entry::opt("status_url", Value::Str, "Status request fallback URL"),
+    Entry::opt(
+        "proxy",
+        Value::Str,
+        "[http[s]://]host[:port][/path] of HTTP(S) proxy to use; path is ignored",
+    ),
+    Entry::opt(
+        "no_proxy",
+        Value::Str,
+        "List of addresses of servers not to use HTTP(S) proxy for",
+    ),
+    Entry::Note("Default from environment variable 'no_proxy', else 'NO_PROXY', else none"),
     Entry::opt(
         "status_file",
         Value::InFile,
@@ -285,13 +324,43 @@ const HEAD: [Entry; 98] = [
         Value::Str,
         "Set the advertised protocols for the ALPN extension (comma-separated list)",
     ),
+    Entry::Section("Random state options"),
+    random::RAND,
+    random::WRITERAND,
     Entry::Section("TLS/SSL options"),
     Entry::flag("no_ssl3", "Just disable SSLv3"),
     Entry::flag("no_tls1", "Just disable TLSv1"),
     Entry::flag("no_tls1_1", "Just disable TLSv1.1"),
     Entry::flag("no_tls1_2", "Just disable TLSv1.2"),
     Entry::flag("no_tls1_3", "Just disable TLSv1.3"),
+    Entry::flag("bugs", "Turn on SSL bug compatibility"),
+    Entry::flag(
+        "no_tx_cert_comp",
+        "Disable sending TLSv1.3 compressed certificates",
+    ),
+    Entry::flag(
+        "no_rx_cert_comp",
+        "Disable receiving TLSv1.3 compressed certificates",
+    ),
     Entry::flag("no_ticket", "Disable use of TLS session tickets"),
+    Entry::flag("serverpref", "Use server's cipher preferences"),
+    Entry::flag("no_renegotiation", "Disable all renegotiation."),
+    Entry::flag(
+        "no_resumption_on_reneg",
+        "Disallow session resumption on renegotiation",
+    ),
+    Entry::flag(
+        "no_legacy_server_connect",
+        "Disallow initial connection to servers that don't support RI",
+    ),
+    Entry::flag(
+        "prioritize_chacha",
+        "Prioritize ChaCha ciphers when preferred by clients",
+    ),
+    Entry::flag(
+        "strict",
+        "Enforce strict certificate checks as per TLS standard",
+    ),
     Entry::opt(
         "max_send_frag",
         Value::Positive,
@@ -321,6 +390,16 @@ const HEAD: [Entry; 98] = [
         "sigalgs",
         Value::Str,
         "Signature algorithms to support (colon-separated list)",
+    ),
+    Entry::opt(
+        "client_sigalgs",
+        Value::Str,
+        "Signature algorithms to support for client certificate authentication (colon-separated list)",
+    ),
+    Entry::opt(
+        "named_curve",
+        Value::Str,
+        "Elliptic curve used for ECDHE (server-side only)",
     ),
     Entry::opt(
         "groups",
@@ -366,7 +445,26 @@ const HEAD: [Entry; 98] = [
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 124] = join(&[&HEAD, &VALIDATION]);
+const TAIL: [Entry; 4] = [
+    Entry::Section("Provider options"),
+    Entry::opt(
+        "provider-path",
+        Value::Str,
+        "Provider load path (must be before 'provider' argument if required)",
+    ),
+    Entry::opt(
+        "provider",
+        Value::Str,
+        "Provider to load (can be specified multiple times)",
+    ),
+    Entry::opt(
+        "propquery",
+        Value::Str,
+        "Property query used when fetching algorithms",
+    ),
+];
+
+const ENTRIES: [Entry; 157] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -379,6 +477,23 @@ enum Output {
 /// An `s_server` command line.
 struct Request<'a> {
     target: HostPort,
+    /// `-unix`.
+    unix: Option<&'a [u8]>,
+    /// `-unlink`.
+    unlink: bool,
+    /// `-4` or `-6`, the last given.
+    family: Family,
+    /// `-WWW` or `-HTTP`.
+    files: Option<files::Mode>,
+    /// `-http_server_binmode`.
+    binmode: bool,
+    /// `-no_ca_names`.
+    no_ca_names: bool,
+    /// `-no_dhe`.
+    no_dhe: bool,
+    /// `-no_resume_ephemeral`.
+    no_resume_ephemeral: bool,
+    providers: Providers,
     cert: Option<&'a [u8]>,
     key: Option<&'a [u8]>,
     cert2: Option<&'a [u8]>,
@@ -435,6 +550,9 @@ struct StatusOptions<'a> {
     timeout: Option<i64>,
     url: Option<crate::http::Url>,
     files: Vec<&'a [u8]>,
+    /// `-proxy` and `-no_proxy`, which alone do not turn stapling on.
+    proxy: Option<&'a [u8]>,
+    no_proxy: Option<&'a [u8]>,
 }
 
 impl Request<'_> {
@@ -447,9 +565,18 @@ impl Request<'_> {
             Output::Full
         }
     }
+
+    /// What a connection that completed its handshake prints: under
+    /// `-rev` the oracle's full output prints the `-brief` lines.
+    fn connection_output(&self) -> Output {
+        match self.output() {
+            Output::Full if self.rev => Output::Brief,
+            output => output,
+        }
+    }
 }
 
-/// Runs `s_server`.
+/// Runs `s_server`, then writes `-writerand`'s file, whatever the exit.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     start(args, None, io)
 }
@@ -457,21 +584,39 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
 /// Runs `s_server` on a listener the caller has bound, as the tests do, so
 /// no other program can take the port between its choice and the bind.
 #[cfg(test)]
-fn serve_on(listener: TcpListener, args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    start(args, Some(listener), io)
+fn serve_on(listener: std::net::TcpListener, args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
+    start(args, Some(Listener::Tcp(listener)), io)
 }
 
-fn start(args: &[Vec<u8>], listener: Option<TcpListener>, io: &mut Io<'_>) -> u8 {
-    let mut request = match parse(args, io) {
+fn start(args: &[Vec<u8>], listener: Option<Listener>, io: &mut Io<'_>) -> u8 {
+    let mut random = RandomState::default();
+    let code = server(args, listener, &mut random, io);
+    random.finish(code, io)
+}
+
+fn server(
+    args: &[Vec<u8>],
+    listener: Option<Listener>,
+    random: &mut RandomState,
+    io: &mut Io<'_>,
+) -> u8 {
+    let mut request = match parse(args, random, io) {
         Ok(request) => request,
         Err(Stop(code)) => return code,
     };
     let msg = request.msg.log();
-    let setup = match prepare(&request, msg, io) {
+    let setup = match prepare(&request, random, msg, io) {
         Ok(setup) => setup,
         Err(Stop(code)) => return code,
     };
-    match listener.map_or_else(|| address::listen(&request.target), Ok) {
+    let bound = listener.map_or_else(
+        || match request.unix {
+            Some(path) => address::listen_unix(&crate::opts::path(path), request.unlink),
+            None => address::listen(&request.target, request.family),
+        },
+        Ok,
+    );
+    match bound {
         Ok(listener) => serve(&request, &setup, &listener, io),
         Err(error) => {
             // The oracle prints only its error stack, which says the same.
@@ -489,12 +634,25 @@ fn start(args: &[Vec<u8>], listener: Option<TcpListener>, io: &mut Io<'_>) -> u8
     }
 }
 
-fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> {
+fn parse<'a>(
+    args: &'a [Vec<u8>],
+    random: &mut RandomState,
+    io: &mut Io<'_>,
+) -> Result<Request<'a>, Stop> {
     let mut request = Request {
         target: HostPort {
             host: String::new(),
             port: address::DEFAULT_PORT.to_string(),
         },
+        unix: None,
+        unlink: false,
+        family: Family::Any,
+        files: None,
+        binmode: false,
+        no_ca_names: false,
+        no_dhe: false,
+        no_resume_ephemeral: false,
+        providers: Providers::default(),
         cert: None,
         key: None,
         cert2: None,
@@ -517,7 +675,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         crls: Vec::new(),
         return_error: false,
         verify_quiet: false,
-        tls: Tls::default(),
+        tls: Tls::server(),
         msg: MsgOptions::default(),
         psk_hint: None,
         crlf: false,
@@ -545,6 +703,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
             }
             Err(error) => return Err(usage(&error, io)),
         };
+        if random.take(name, Some(value)) {
+            continue;
+        }
         option(&mut request, name, value, io)?;
     }
     if let Some(extra) = parser.params().first() {
@@ -567,14 +728,40 @@ fn option<'a>(
             return Err(Stop(1));
         }
     }
-    if request.validation.option("s_server", name, value, io)?
-        || request.trust.option(name, value)
-        || request.tls.option(name, value)
+    if request.validation.option("s_server", name, value, io)? || request.trust.option(name, value)
     {
+        return Ok(());
+    }
+    // A key that is not hex is refused as the option is read.
+    if name == "psk" && !value.iter().all(u8::is_ascii_hexdigit) {
+        say!(io.stderr, b"Not a hex number '", value, b"'");
+        return Err(Stop(1));
+    }
+    if request.tls.option(name, value) {
+        // Conflicting protocol flags end the command as the second is read.
+        if let Some(line) = request.tls.conflict() {
+            say!(io.stderr, line);
+            return Err(Stop(1));
+        }
         return Ok(());
     }
     let number = || crate::verification::number(value);
     match name {
+        "unix" => request.unix = Some(value),
+        "unlink" => request.unlink = true,
+        "4" => request.family = Family::V4,
+        "6" => request.family = Family::V6,
+        "WWW" => request.files = Some(files::Mode::Www),
+        "HTTP" => request.files = Some(files::Mode::Http),
+        "http_server_binmode" => request.binmode = true,
+        "no_ca_names" => request.no_ca_names = true,
+        "no_dhe" => request.no_dhe = true,
+        "no_resume_ephemeral" => request.no_resume_ephemeral = true,
+        "provider" => request
+            .providers
+            .load("s_server", value, io)
+            .map_err(Stop)?,
+        "propquery" => request.providers.query(value),
         "port" => request.target.port = String::from_utf8_lossy(value).into_owned(),
         "accept" => {
             request.target = match HostPort::parse(value) {
@@ -658,6 +845,8 @@ fn option<'a>(
                 Stop(1)
             })?);
         }
+        "proxy" => request.status.proxy = Some(value),
+        "no_proxy" => request.status.no_proxy = Some(value),
         "status_file" => {
             request.status.on = true;
             request.status.files.push(value);
@@ -679,6 +868,8 @@ struct Setup {
     msg: Option<Arc<MsgLog>>,
     /// `-status`'s stapler.
     stapler: Option<Arc<Stapler>>,
+    /// The folder `-WWW` and `-HTTP` serve.
+    root: Option<Root>,
 }
 
 /// An anti-replay record that takes every ClientHello, for
@@ -747,13 +938,11 @@ fn identity(
 
 fn prepare(
     request: &Request<'_>,
+    random: &RandomState,
     msg: Option<Arc<MsgLog>>,
     io: &mut Io<'_>,
 ) -> Result<Setup, Stop> {
-    if let Some(line) = request.tls.conflict() {
-        say!(io.stderr, line);
-        return Err(Stop(1));
-    }
+    random.load(io).map_err(Stop)?;
     let psk = request.tls.psk_key(b"Client_identity").map_err(|line| {
         if let Some(line) = line {
             say!(io.stderr, line);
@@ -828,6 +1017,11 @@ fn prepare(
     for name in &request.crls {
         crls.push(load_crls(name, "CRL", io)?);
     }
+    // The oracle makes its TLS context here, which fails with no line of
+    // its own when the providers loaded hold none of its algorithms.
+    if !request.providers.fetch() {
+        return Err(Stop(1));
+    }
     let settings = request.tls.settings().map_err(|line| {
         say!(io.stderr, line);
         Stop(1)
@@ -850,7 +1044,9 @@ fn prepare(
         crls,
     };
     let store = trust.load().map_err(|_| Stop(1))?;
-    if request.output() == Output::Full {
+    // `-no_dhe` loads no DH parameters; DHE still runs in the RFC 7919
+    // groups, as the oracle's does, so the line alone goes.
+    if request.output() == Output::Full && !request.no_dhe {
         say!(io.stdout, "Using default temp DH parameters");
     }
     let stapler = request.status.on.then(|| {
@@ -861,6 +1057,8 @@ fn prepare(
                     .status
                     .timeout
                     .map(|seconds| Duration::from_secs(u64::try_from(seconds).unwrap_or(0))),
+                proxy: request.status.proxy.map(<[u8]>::to_vec),
+                no_proxy: request.status.no_proxy.map(<[u8]>::to_vec),
             }
         } else {
             Source::Files(
@@ -951,6 +1149,20 @@ fn prepare(
     if let Some(tickets) = request.num_tickets {
         builder = builder.num_tickets(usize::try_from(tickets).unwrap_or(0));
     }
+    // A request for a client certificate names the authorities of
+    // `-CAfile`, as the oracle's does, unless `-no_ca_names`.
+    if request.verify.is_some() && !request.no_ca_names {
+        let authorities = request
+            .trust
+            .ca_file
+            .and_then(|name| std::fs::read(store_path(name)).ok())
+            .map(|bytes| certificates(&bytes))
+            .unwrap_or_default();
+        if !authorities.is_empty() {
+            builder = builder.certificate_authorities(&authorities);
+        }
+    }
+    builder = builder.resume_ephemeral(!request.no_resume_ephemeral);
     if request.early_data {
         let most = request.max_early_data.unwrap_or(16384);
         builder = builder.max_early_data(u32::try_from(most).unwrap_or(u32::MAX));
@@ -977,6 +1189,14 @@ fn prepare(
             return Err(Stop(1));
         }
     };
+    let root = match request.files {
+        Some(_) => Some(
+            std::env::current_dir()
+                .and_then(Root::new)
+                .map_err(|_| Stop(1))?,
+        ),
+        None => None,
+    };
     Ok(Setup {
         config,
         checker,
@@ -984,6 +1204,7 @@ fn prepare(
         own_schemes,
         msg,
         stapler,
+        root,
     })
 }
 
@@ -1015,13 +1236,13 @@ impl Counters {
     }
 }
 
-fn serve(request: &Request<'_>, setup: &Setup, listener: &TcpListener, io: &mut Io<'_>) -> u8 {
+fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<'_>) -> u8 {
     let output = request.output();
     if output == Output::Full {
         if request.target.port.parse::<u16>().ok() == Some(0) {
             match listener.local_addr() {
-                Ok(address) => say!(io.stdout, format!("ACCEPT {address}")),
-                Err(_) => say!(io.stdout, "ACCEPT"),
+                Some(address) => say!(io.stdout, format!("ACCEPT {address}")),
+                None => say!(io.stdout, "ACCEPT"),
             }
         } else {
             say!(io.stdout, "ACCEPT");
@@ -1037,7 +1258,10 @@ fn serve(request: &Request<'_>, setup: &Setup, listener: &TcpListener, io: &mut 
         if request.naccept.is_some_and(|most| served >= most) {
             break 0;
         }
-        let socket = accept(|| listener.accept().map(|(socket, _)| socket));
+        let socket = accept(|| listener.accept());
+        if request.tls.nbio && socket.set_nonblocking(true).is_err() {
+            break 1;
+        }
         served += 1;
         id += 1;
         let Ok(reader) = socket.try_clone() else {
@@ -1132,8 +1356,22 @@ fn connection(
         return Ended::Next;
     }
     counters.finished += 1;
+    if let (Some(mode), Some(root)) = (request.files, &setup.root) {
+        let early = early_data(&mut connection);
+        let counted: &Counters = counters;
+        let stats = |connection: &Connection| {
+            status_page(request, connection, &offer, verdict.as_ref(), counted)
+        };
+        let served = Served {
+            mode,
+            root,
+            binary: request.binmode,
+        };
+        return serve_file(&served, &mut connection, link, stats, &early, log, io);
+    }
     // The echo and the page say when a connection starts and ends.
     let framed = request.rev || request.www;
+    let output = request.connection_output();
     if framed && output == Output::Brief {
         say!(io.stderr, "CONNECTION ESTABLISHED");
     }
@@ -1422,8 +1660,7 @@ fn exchange(
     log: Option<&MsgLog>,
     io: &mut Io<'_>,
 ) -> Ended {
-    let output = request.output();
-    let mut lines = Lines::default();
+    let mut lines = Lines::new(LINE);
     let mut stdin_open = !request.rev;
     loop {
         msg::drain(log, io.stdout);
@@ -1439,15 +1676,7 @@ fn exchange(
                     if let Some(line) = lines.take(byte) {
                         let body = without_line_end(&line);
                         if body == b"CLOSE" {
-                            return finish(
-                                output,
-                                request.rev,
-                                connection,
-                                link,
-                                log,
-                                io,
-                                Ended::Next,
-                            );
+                            return finish(request, connection, link, log, io, Ended::Next, false);
                         }
                         let mut reply: Vec<u8> = body.iter().rev().copied().collect();
                         reply.push(b'\n');
@@ -1461,31 +1690,34 @@ fn exchange(
         }
         let _ = io.stdout.flush();
         if connection.peer_closed() {
-            return finish(output, request.rev, connection, link, log, io, Ended::Next);
+            return finish(request, connection, link, log, io, Ended::Next, false);
         }
         // A record that has come is read before the next event, as the
         // oracle reads one record at a time.
         if let Some(record) = link.next_record() {
             let result = connection.receive(&record, link::now());
             if link.flush(connection).is_err() || result.is_err() {
-                return finish(output, request.rev, connection, link, log, io, Ended::Next);
+                return finish(request, connection, link, log, io, Ended::Next, true);
             }
             continue;
         }
         match link.next(stdin_open) {
             Event::Net(_, bytes) => link.push(&bytes),
             Event::NetEnd(_) => {
-                return finish(output, request.rev, connection, link, log, io, Ended::Next);
+                let failed = connection.end_of_input().is_err()
+                    && !connection.peer_closed()
+                    && !request.tls.ignore_unexpected_eof;
+                return finish(request, connection, link, log, io, Ended::Next, failed);
             }
             Event::Input(bytes) => match command(&bytes, connection, link, log, io) {
                 Command::End(ended) => {
-                    return finish(output, request.rev, connection, link, log, io, ended);
+                    return finish(request, connection, link, log, io, ended, false);
                 }
                 Command::Done => {}
                 Command::Data => {
                     let data = if request.crlf { crlf(&bytes) } else { bytes };
                     if connection.send(&data).is_err() || link.flush(connection).is_err() {
-                        return finish(output, request.rev, connection, link, log, io, Ended::Next);
+                        return finish(request, connection, link, log, io, Ended::Next, true);
                     }
                 }
             },
@@ -1566,23 +1798,26 @@ fn command(
 
 /// A connection's end: the full output's closing lines around the
 /// server's `close_notify`, which it sends here as the oracle does after
-/// `shutting down SSL`; `-brief` reports the end of a `-rev` or `-www`
-/// connection (`framed`) on stderr.
+/// `shutting down SSL`, with `ERROR` where `DONE` goes when the connection
+/// `failed` (a record it refused, or a stream that ended with no
+/// `close_notify`, unless `-ignore_unexpected_eof`); `-brief` reports the
+/// end of a `-rev` connection on stderr.
 fn finish(
-    output: Output,
-    framed: bool,
+    request: &Request<'_>,
     connection: &mut Connection,
     link: &mut Link<'_>,
     log: Option<&MsgLog>,
     io: &mut Io<'_>,
     ended: Ended,
+    failed: bool,
 ) -> Ended {
+    let output = request.connection_output();
     msg::drain(log, io.stdout);
-    if framed && output == Output::Brief {
+    if request.rev && output == Output::Brief {
         say!(io.stderr, "CONNECTION CLOSED");
     }
     if output == Output::Full {
-        say!(io.stdout, "DONE");
+        say!(io.stdout, if failed { "ERROR" } else { "DONE" });
         say!(io.stdout, "shutting down SSL");
     }
     let _ = connection.close();
@@ -1599,16 +1834,25 @@ fn finish(
 /// its own, as both oracles read it.
 const LINE: usize = 16 * 1024;
 
-/// The client's data as `-rev` and `-www` read it: lines of at most
-/// [`LINE`] bytes.
-#[derive(Default)]
-struct Lines(Vec<u8>);
+/// The client's data as `-rev`, `-www`, `-WWW` and `-HTTP` read it: lines
+/// of at most `limit` bytes.
+struct Lines {
+    line: Vec<u8>,
+    limit: usize,
+}
 
 impl Lines {
+    const fn new(limit: usize) -> Self {
+        Self {
+            line: Vec::new(),
+            limit,
+        }
+    }
+
     /// Takes the next byte, and gives back the line it ends.
     fn take(&mut self, byte: u8) -> Option<Vec<u8>> {
-        self.0.push(byte);
-        (byte == b'\n' || self.0.len() == LINE).then(|| std::mem::take(&mut self.0))
+        self.line.push(byte);
+        (byte == b'\n' || self.line.len() == self.limit).then(|| std::mem::take(&mut self.line))
     }
 }
 
@@ -1636,7 +1880,7 @@ fn www(
     io: &mut Io<'_>,
 ) -> Ended {
     let output = request.output();
-    let mut lines = Lines::default();
+    let mut lines = Lines::new(LINE);
     let mut asks = |data: &[u8]| {
         data.iter().any(|&byte| {
             lines
@@ -1673,6 +1917,104 @@ fn www(
     let _ = connection.close();
     let _ = link.flush(connection);
     www_end(output, log, io)
+}
+
+/// What `-WWW` and `-HTTP` serve, and how.
+struct Served<'a> {
+    mode: files::Mode,
+    root: &'a Root,
+    /// `-http_server_binmode`.
+    binary: bool,
+}
+
+/// `-WWW` and `-HTTP`: reads the request a line at a time, the 0-RTT data
+/// `early` first, and answers the first line that asks for a file, then
+/// closes; a client that closes first gets nothing. Lines are at most
+/// [`files::LINE`] bytes, so an endless line costs a line's memory, and a
+/// file goes out a chunk at a time.
+fn serve_file(
+    served: &Served<'_>,
+    connection: &mut Connection,
+    link: &mut Link<'_>,
+    stats: impl Fn(&Connection) -> Vec<u8>,
+    early: &[u8],
+    log: Option<&MsgLog>,
+    io: &mut Io<'_>,
+) -> Ended {
+    let mut lines = Lines::new(files::LINE);
+    let mut asked = None;
+    let mut take = |data: &[u8], asked: &mut Option<Vec<u8>>| {
+        for &byte in data {
+            if asked.is_some() {
+                return;
+            }
+            if let Some(line) = lines.take(byte).filter(|line| files::is_request(line)) {
+                *asked = Some(line);
+            }
+        }
+    };
+    take(early, &mut asked);
+    let mut buffer = vec![0u8; input::CHUNK];
+    while asked.is_none() {
+        let read = connection.read(&mut buffer);
+        if read > 0 {
+            take(buffer.get(..read).unwrap_or_default(), &mut asked);
+            continue;
+        }
+        if connection.peer_closed() {
+            break;
+        }
+        if let Some(record) = link.next_record() {
+            let result = connection.receive(&record, link::now());
+            if link.flush(connection).is_err() || result.is_err() {
+                msg::drain(log, io.stdout);
+                return Ended::Next;
+            }
+            continue;
+        }
+        match link.next(false) {
+            Event::Net(_, bytes) => link.push(&bytes),
+            _ => {
+                msg::drain(log, io.stdout);
+                return Ended::Next;
+            }
+        }
+    }
+    if let Some(line) = asked {
+        match files::answer(served.mode, served.root, &line, served.binary) {
+            Answer::Stats => {
+                let _ = connection.send(&stats(connection));
+            }
+            Answer::Refused(text) => {
+                let _ = connection.send(&[files::TEXT_HEAD, &text].concat());
+            }
+            Answer::File {
+                head,
+                mut file,
+                name,
+            } => {
+                say!(io.stderr, b"FILE:", name);
+                let _ = connection.send(head);
+                loop {
+                    let read = match std::io::Read::read(&mut file, &mut buffer) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => read,
+                    };
+                    if connection
+                        .send(buffer.get(..read).unwrap_or_default())
+                        .is_err()
+                        || link.flush(connection).is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    let _ = connection.close();
+    let _ = link.flush(connection);
+    msg::drain(log, io.stdout);
+    Ended::Next
 }
 
 /// The end of a `-www` connection, which only `-brief` reports.

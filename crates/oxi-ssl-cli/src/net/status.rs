@@ -131,7 +131,22 @@ pub enum Source {
         /// `-status_timeout`: how long connecting and the exchange may
         /// take; for ever without it, as in the oracles.
         timeout: Option<Duration>,
+        /// `-proxy`: the proxy to reach a responder through, else the
+        /// environment's ([`crate::http::Proxy`]).
+        proxy: Option<Vec<u8>>,
+        /// `-no_proxy`: the hosts reached directly, else the
+        /// environment's list.
+        no_proxy: Option<Vec<u8>>,
     },
+}
+
+/// How the stapler asks a responder: [`Source::Responder`]'s settings.
+#[derive(Clone, Copy)]
+struct Ask<'a> {
+    fallback: Option<&'a Url>,
+    timeout: Option<Duration>,
+    proxy: Option<&'a [u8]>,
+    no_proxy: Option<&'a [u8]>,
 }
 
 /// `s_server`'s stapler. What it says goes to stderr once the handshake
@@ -198,9 +213,22 @@ impl Stapler {
                 .take(files_read)
                 .map(|name| self.read_file(name).map(Some))
                 .collect(),
-            Source::Responder { fallback, timeout } => Some(
+            Source::Responder {
+                fallback,
+                timeout,
+                proxy,
+                no_proxy,
+            } => Some(
                 (0..count)
-                    .map(|index| self.ask_responder(chain, index, fallback.as_ref(), *timeout))
+                    .map(|index| {
+                        let ask = Ask {
+                            fallback: fallback.as_ref(),
+                            timeout: *timeout,
+                            proxy: proxy.as_deref(),
+                            no_proxy: no_proxy.as_deref(),
+                        };
+                        self.ask_responder(chain, index, &ask)
+                    })
                     .collect(),
             ),
         }
@@ -230,13 +258,10 @@ impl Stapler {
         Some(bytes)
     }
 
-    fn ask_responder(
-        &self,
-        chain: &[Certificate],
-        index: usize,
-        fallback: Option<&Url>,
-        timeout: Option<Duration>,
-    ) -> Option<Vec<u8>> {
+    fn ask_responder(&self, chain: &[Certificate], index: usize, ask: &Ask<'_>) -> Option<Vec<u8>> {
+        let Ask {
+            fallback, timeout, ..
+        } = *ask;
         let certificate = chain.get(index)?;
         let named = responder_url(certificate);
         let url = match named
@@ -284,7 +309,7 @@ impl Stapler {
             path: &url.path,
             host_header: &host_header,
             headers: &[],
-            proxy: None,
+            proxy: crate::http::Proxy::new(ask.proxy, ask.no_proxy).for_host(&url.host),
             timeout,
         };
         match post

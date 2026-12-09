@@ -1096,9 +1096,50 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        ClientError, Line, Lines, MAX_LINE, MAX_RESPONSE_LINE, Received, Url, read_request_from,
-        read_response,
+        ClientError, Line, Lines, MAX_LINE, MAX_RESPONSE_LINE, Proxy, Received, Url,
+        read_request_from, read_response,
     };
+
+    /// With both lists given, the environment is not read.
+    #[test]
+    fn the_proxy_is_its_host_and_port_unless_the_host_is_listed() {
+        let at = |host: &str, port| Some((host.to_string(), port));
+        let pick =
+            |proxy: &[u8], hosts: &[u8], host| Proxy::new(Some(proxy), Some(hosts)).for_host(host);
+        assert_eq!(pick(b"proxy:3128", b"", "ocsp.example"), at("proxy", 3128));
+        assert_eq!(
+            pick(
+                b"http://user:pass@proxy/path?query#part",
+                b"",
+                "ocsp.example"
+            ),
+            at("proxy", 80)
+        );
+        assert_eq!(
+            pick(b"https://proxy", b"", "ocsp.example"),
+            at("proxy", 443)
+        );
+        assert_eq!(pick(b"[::1]:8080", b"", "ocsp.example"), at("::1", 8080));
+        assert_eq!(pick(b"proxy:", b"", "ocsp.example"), None);
+        assert_eq!(
+            pick(b"proxy", b"a.example, ocsp.example", "ocsp.example"),
+            None
+        );
+        assert_eq!(
+            pick(b"proxy", b"a.example, OCSP.example", "ocsp.example"),
+            at("proxy", 80),
+            "a listed host matches case and all, as both oracles match it"
+        );
+        assert_eq!(
+            pick(b"proxy", b"a.example\tocsp.example", "ocsp.example"),
+            None
+        );
+        assert_eq!(
+            pick(b"proxy", b"example,ocsp", "ocsp.example"),
+            at("proxy", 80),
+            "a listed host matches whole"
+        );
+    }
 
     fn url(text: &str) -> Option<(bool, String, u16, String)> {
         Url::parse(text.as_bytes()).map(|url| (url.tls, url.host, url.port, url.path))
