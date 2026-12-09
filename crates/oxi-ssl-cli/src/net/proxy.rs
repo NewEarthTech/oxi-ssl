@@ -12,7 +12,9 @@
 
 use std::io::{Read, Write};
 
-use super::plain::{Plain, TooMuch};
+use zeroize::Zeroizing;
+
+use super::plain::{Plain, TooMuch, c_str};
 
 /// The most bytes a proxy may answer with, as many as the OCSP client
 /// takes of a response (`crate::http::MAX_RESPONSE`). The oracle reads as
@@ -21,26 +23,40 @@ pub const BUDGET: usize = crate::http::MAX_RESPONSE;
 
 /// The `CONNECT` request for `host` and `port`, an IPv6 address in
 /// brackets, with Basic credentials for `user` and `password` (empty
-/// without `-proxy_pass`) when a user is given.
-pub fn request(host: &str, port: &str, user: Option<&[u8]>, password: Option<&[u8]>) -> Vec<u8> {
+/// without `-proxy_pass`) when a user is given. It holds their Base64, so
+/// it is wiped when dropped.
+pub fn request(
+    host: &str,
+    port: &str,
+    user: Option<&[u8]>,
+    password: Option<&[u8]>,
+) -> Zeroizing<Vec<u8>> {
     let host = if host.contains(':') {
         format!("[{host}]")
     } else {
         host.to_string()
     };
-    let mut request =
-        format!("CONNECT {host}:{port} HTTP/1.0\r\nProxy-Connection: Keep-Alive\r\n").into_bytes();
-    if let Some(user) = user {
-        let credentials =
-            zeroize::Zeroizing::new([user, b":", password.unwrap_or_default()].concat());
-        let encoded = zeroize::Zeroizing::new(oxi_ssl::pem::base64::encode(&credentials));
-        request.extend_from_slice(b"Proxy-Authorization: Basic ");
+    let head = format!("CONNECT {host}:{port} HTTP/1.0\r\nProxy-Connection: Keep-Alive\r\n");
+    let encoded = user.map(|user| {
+        let credentials = Zeroizing::new([user, b":", password.unwrap_or_default()].concat());
+        Zeroizing::new(oxi_ssl::pem::base64::encode(&credentials))
+    });
+    // Sized up front: a buffer that grew would leave an unwiped copy.
+    let authorization = encoded
+        .as_ref()
+        .map_or(0, |encoded| AUTHORIZATION.len() + encoded.len() + 2);
+    let mut request = Zeroizing::new(Vec::with_capacity(head.len() + authorization + 2));
+    request.extend_from_slice(head.as_bytes());
+    if let Some(encoded) = encoded {
+        request.extend_from_slice(AUTHORIZATION);
         request.extend_from_slice(encoded.as_bytes());
         request.extend_from_slice(b"\r\n");
     }
     request.extend_from_slice(b"\r\n");
     request
 }
+
+const AUTHORIZATION: &[u8] = b"Proxy-Authorization: Basic ";
 
 /// What the tunnel's setup read and wrote, which the oracle counts among
 /// the handshake's bytes.
@@ -105,11 +121,11 @@ pub fn check_status(line: &[u8]) -> Result<(), Vec<u8>> {
         return Err(b"non-HTTP response".to_vec());
     }
     if line.get(5..7) != Some(b"1.") {
-        let version = line.get(5..line.len().min(8)).unwrap_or_default();
+        let version = c_str(line.get(5..line.len().min(8)).unwrap_or_default());
         return Err([b"bad HTTP version ".as_slice(), version].concat());
     }
     if line.get(9) != Some(&b'2') {
-        let reason = line.get(9..).unwrap_or_default();
+        let reason = c_str(line.get(9..).unwrap_or_default());
         let end = reason
             .iter()
             .rposition(|&byte| byte != b'\n' && byte != b'\r')
@@ -154,11 +170,11 @@ mod tests {
     #[test]
     fn the_request_is_the_oracle_s() {
         assert_eq!(
-            request("example.com", "443", None, None),
+            *request("example.com", "443", None, None),
             b"CONNECT example.com:443 HTTP/1.0\r\nProxy-Connection: Keep-Alive\r\n\r\n"
         );
         assert_eq!(
-            request("::1", "443", Some(b"alice"), Some(b"s3cret")),
+            *request("::1", "443", Some(b"alice"), Some(b"s3cret")),
             b"CONNECT [::1]:443 HTTP/1.0\r\nProxy-Connection: Keep-Alive\r\nProxy-Authorization: Basic YWxpY2U6czNjcmV0\r\n\r\n"
         );
         assert!(
@@ -191,6 +207,11 @@ mod tests {
             (b"HTTP/1.0 407\r\n", b"reason=407"),
             (b"HTTP/1.0  200 OK\r\n", b"reason= 200 OK"),
             (b"HTTP/1.0 100 Continue\r\n", b"reason=100 Continue"),
+            // What follows a NUL is not printed, as both oracles print it.
+            (b"HTTP/1.0 407 a\0b\r\n", b"reason=407 a"),
+            (b"HTTP/1.0 4\x0007 x\r\n", b"reason=4"),
+            (b"HTTP/1\0 200 OK\r\n", b"bad HTTP version 1"),
+            (b"HTTP/\x001.0 200\r\n", b"bad HTTP version "),
         ] {
             assert_eq!(check_status(line), Err(said.to_vec()), "{line:?}");
         }
