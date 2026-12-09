@@ -46,7 +46,7 @@ The `enc` cases read `enc/`, which `enc_fixtures` in `scripts/cli-cases.sh` make
 
 - `text.txt` (three lines), `16.bin` and `17.bin` (bytes counting up from 0), `bytes.bin` (every byte value four times), `big.bin` (100,000 bytes of an AES-128-CTR keystream under the zero key and IV), and `empty.bin`.
 - For each cipher `enc` runs: `<cipher>.legacy` and `<cipher>.pbkdf2`, `text.txt` encrypted under the passphrase `secret` and the salt `01 02 ... 08` by the legacy derivation and by PBKDF2, each after `Salted__` and the salt, as encrypting with a random salt writes them; `<cipher>.raw`, `text.txt` under the key `00 01 ...` and the IV `a0 a1 ...`; and `<cipher>.legacy.b64`, the first in base64.
-- `aes-128-cbc.big` with `.big.b64` and `.big.b64A`, `big.bin` under the passphrase, in base64 lines and on one line; `aes-128-cbc.badpad`, a block whose padding is wrong; `aes-128-cbc.short`, 15 bytes; `nomagic.bin`; and `kw8184.b64` and `kw8176.b64`, the first 8,184 and 8,176 bytes of `big.bin` wrapped under `id-aes128-wrap` and the key `00 01 ... 0f`, in base64, the second without padding.
+- `aes-128-cbc.big` with `.big.b64` and `.big.b64A`, `big.bin` under the passphrase, in base64 lines and on one line; `aes-128-cbc.badpad`, a block whose padding is wrong; `aes-128-cbc.short`, 15 bytes; `nomagic.bin`; and `kw8184.b64` and `kw8176.b64`, the first 8,184 and 8,176 bytes of `big.bin` wrapped under `id-aes128-wrap` and the key `00 01 ... 0f`, in base64, the second without padding; and `kw8176-dash.b64`, the second, then a `-` that ends the base64 and 3,000 bytes after it.
 
 ## Verify fixtures
 

@@ -10161,6 +10161,10 @@
       "digest": "4f024496d3f4f30558257009a4b42bc784de20a38657319bbf635e57ca69cae6",
       "wild": []
     },
+    "enc-kw-base64-8176-bufsize-8000": {
+      "digest": "9674c21b72ef8a24fcdc96838a978a8d9fbb7770202faabf8c85ee84b866c34e",
+      "wild": []
+    },
     "enc-kw-base64-8176-bufsize-8184": {
       "digest": "72a786e46f25a515e53af35226fca9202285f18813a7e74a1fd07d5f476c53e7",
       "wild": []
@@ -10183,6 +10187,14 @@
     },
     "enc-kw-base64-8184-bufsize-8191": {
       "digest": "7ffd563d27e21807e81fee852099c0021cccf99b5601d964e915b63833f0d477",
+      "wild": []
+    },
+    "enc-kw-base64-dash-bufsize-7536": {
+      "digest": "c3f4e56f21052fd4fa660a09c66c75449876b78047dd3621c86dd3f553c80549",
+      "wild": []
+    },
+    "enc-kw-base64-dash-bufsize-7537": {
+      "digest": "48dd232303692e9f0128d153ad28dbfa1139909e71dd21ff49c542ee34f4b3da",
       "wild": []
     },
     "enc-md-blake2b512": {

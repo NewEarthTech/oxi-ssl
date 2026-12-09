@@ -1136,7 +1136,9 @@ ber_fixtures() {
 #   bytes; nomagic.bin, 16 bytes that do not start with `Salted__`.
 # - kw8184.b64 and kw8176.b64: the first 8,184 and 8,176 bytes of big.bin
 #   wrapped under id-aes128-wrap and the key 00 01 ... 0f, in base64, the
-#   second without padding, for the key wraps' unstreamable reads.
+#   second without padding, for the key wraps' unstreamable reads;
+#   kw8176-dash.b64, the second, a `-` that ends the base64, and 3,000
+#   bytes after it.
 enc_fixtures() {
   local dir=$1 cipher key iv salt=0102030405060708 len
   mkdir -p "$dir"
@@ -1177,6 +1179,7 @@ enc_fixtures() {
   "$oracle" enc -id-aes128-wrap -K "$(hexseq 16)" -in kw8176.key -out kw8176.wrap
   "$oracle" enc -a -in kw8176.wrap -out kw8176.b64
   rm kw8176.key kw8176.wrap
+  { cat kw8176.b64; printf -- '-\n'; head -c 3000 /dev/zero | tr '\0' j; } >kw8176-dash.b64
   head -c 15 aes-128-cbc.raw >aes-128-cbc.short
   cp 16.bin nomagic.bin
   cd - >/dev/null

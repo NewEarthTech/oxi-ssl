@@ -1660,6 +1660,9 @@
     "enc-in-missing-before-pass": [
       "stderr"
     ],
+    "enc-kw-base64-8176-bufsize-8000": [
+      "stderr"
+    ],
     "enc-kw-base64-8184-bufsize-7537": [
       "stderr"
     ],
@@ -1667,6 +1670,9 @@
       "stderr"
     ],
     "enc-kw-base64-8184-bufsize-8191": [
+      "stderr"
+    ],
+    "enc-kw-base64-dash-bufsize-7537": [
       "stderr"
     ],
     "enc-md-shake-pbkdf2": [
@@ -14271,6 +14277,9 @@
     "enc-kw-base64-8184-bufsize-7537",
     "enc-kw-base64-8184-bufsize-7536",
     "enc-kw-base64-8176-bufsize-8184",
+    "enc-kw-base64-8176-bufsize-8000",
+    "enc-kw-base64-dash-bufsize-7536",
+    "enc-kw-base64-dash-bufsize-7537",
     "enc-aes128-wrap-stdin-p",
     "enc-aes128-wrap-stdin-bad-key",
     "enc-aes128-wrap-bufsize-full",

@@ -8075,6 +8075,9 @@
 {"name": "enc-kw-base64-8184-bufsize-7537", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "7537", "-in", "enc/kw8184.b64", "-out", "out.bin"]}
 {"name": "enc-kw-base64-8184-bufsize-7536", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "7536", "-in", "enc/kw8184.b64", "-out", "out.bin"]}
 {"name": "enc-kw-base64-8176-bufsize-8184", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "8184", "-in", "enc/kw8176.b64", "-out", "out.bin"]}
+{"name": "enc-kw-base64-8176-bufsize-8000", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "8000", "-in", "enc/kw8176.b64", "-out", "out.bin"]}
+{"name": "enc-kw-base64-dash-bufsize-7536", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "7536", "-in", "enc/kw8176-dash.b64", "-out", "out.bin"]}
+{"name": "enc-kw-base64-dash-bufsize-7537", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "7537", "-in", "enc/kw8176-dash.b64", "-out", "out.bin"]}
 {"name": "enc-aes128-wrap-stdin-P", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "0102030405060708", "-P", "-nosalt"], "stdin": "sixteen bytes!!\n"}
 {"name": "enc-aes128-wrap-stdin-bad-key", "args": ["enc", "-aes128-wrap", "-K", "zz"], "stdin": "sixteen bytes!!\n"}
 {"name": "enc-aes128-wrap-bufsize-full", "args": ["enc", "-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "16", "-in", "enc/16.bin"]}
