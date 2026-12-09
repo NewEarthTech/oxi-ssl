@@ -1147,6 +1147,78 @@ mod tests {
         run(&args, b"")
     }
 
+    /// KRB5KDF and KBKDF's CMAC take a stitched AES-CBC-HMAC name as its
+    /// AES-CBC cipher (ADR 0013); SRTPKDF, which needs AES-CTR, does not.
+    #[test]
+    fn stitched_names_derive_as_aes_cbc() {
+        let key = "hexkey:000102030405060708090a0b0c0d0e0f";
+        for (cipher, kdf_name, extra) in [
+            ("AES-128-CBC-HMAC-SHA256", "KRB5KDF", "hexconstant:01"),
+            ("AES-128-CBC-HMAC-SHA1", "KBKDF", "mac:CMAC"),
+        ] {
+            let derive = |cipher: &str| {
+                let cipher = format!("cipher:{cipher}");
+                kdf(&[
+                    "-keylen", "16", "-kdfopt", &cipher, "-kdfopt", key, "-kdfopt", extra, kdf_name,
+                ])
+            };
+            let aes = derive("AES-128-CBC");
+            assert_eq!(aes.0, 0, "{kdf_name}");
+            assert_eq!(derive(cipher), aes, "{kdf_name} {cipher}");
+        }
+        let srtp = kdf(&[
+            "-keylen",
+            "16",
+            "-kdfopt",
+            "cipher:AES-128-CBC-HMAC-SHA1",
+            "-kdfopt",
+            "hexkey:E1F97A0D3E018BE0D64FA32C06DE4139",
+            "-kdfopt",
+            "hexsalt:0EC675AD498AFEEBB6960B3AABE6",
+            "SRTPKDF",
+        ]);
+        assert_eq!((srtp.0, srtp.1.as_str()), (1, ""));
+    }
+
+    /// A properties parameter is matched against the default provider's
+    /// properties when the digest is fetched.
+    #[test]
+    fn properties_match_the_default_provider() {
+        let hkdf = |properties: &str| {
+            kdf(&[
+                "-keylen",
+                "16",
+                "-kdfopt",
+                properties,
+                "-kdfopt",
+                "digest:SHA256",
+                "-kdfopt",
+                "key:k",
+                "HKDF",
+            ])
+        };
+        let plain = kdf(&[
+            "-keylen",
+            "16",
+            "-kdfopt",
+            "digest:SHA256",
+            "-kdfopt",
+            "key:k",
+            "HKDF",
+        ]);
+        for query in [
+            "properties:provider=default",
+            "properties:fips=no",
+            "properties:",
+        ] {
+            assert_eq!(hkdf(query), plain, "{query}");
+        }
+        assert_eq!(
+            hkdf("properties:fips=yes"),
+            (1, String::new(), "KDF parameter error\n".to_string())
+        );
+    }
+
     #[test]
     fn hkdf_prints_colon_hex_and_a_blank_line() {
         assert_eq!(

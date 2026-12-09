@@ -564,7 +564,38 @@ impl Given {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, TextError, Value, from_text};
+    use super::{Kind, Providers, TextError, Value, from_text};
+    use crate::commands::testing::with_io;
+
+    /// What `Providers::take` makes of one option: whether it was a
+    /// provider option, or the exit code once it said why not.
+    fn take(opt: &str, value: &str) -> Result<bool, u8> {
+        with_io(b"", |io| {
+            Providers::default().take("cmd", opt, value.as_bytes(), io)
+        })
+        .0
+    }
+
+    #[test]
+    fn provider_options_are_taken_as_adr_0012_places_them() {
+        for (opt, value) in [
+            ("provider", "default"),
+            ("provider", "base"),
+            ("provider-path", "anything"),
+            ("propquery", "x"),
+            ("provparam", "a=b"),
+        ] {
+            assert_eq!(take(opt, value), Ok(true), "-{opt} {value}");
+        }
+        assert_eq!(take("in", "file"), Ok(false));
+        for (opt, value) in [
+            ("provider", "legacy"),
+            ("provparam", "x"),
+            ("provparam", "bogus:a=b"),
+        ] {
+            assert_eq!(take(opt, value), Err(1), "-{opt} {value}");
+        }
+    }
 
     const SETTABLE: &[super::Settable] = &[
         ("key", Kind::Octets),

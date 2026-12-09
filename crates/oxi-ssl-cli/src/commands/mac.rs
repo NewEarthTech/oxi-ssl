@@ -838,6 +838,38 @@ mod tests {
 
     const KEY: &str = "hexkey:000102030405060708090a0b0c0d0e0f";
 
+    /// The stitched AES-CBC-HMAC names run CMAC as the AES-CBC cipher of
+    /// their key length (ADR 0013), in any case; names that are not
+    /// stitched ciphers, and a key of the other length, are refused.
+    #[test]
+    fn stitched_names_run_cmac_as_aes_cbc() {
+        let long = "hexkey:000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f";
+        let cmac = |cipher: &str, key: &str| {
+            run(
+                &["mac", "-cipher", cipher, "-macopt", key, "CMAC"],
+                b"hello",
+            )
+        };
+        for (stitched, aes, key) in [
+            ("AES-128-CBC-HMAC-SHA1", "AES-128-CBC", KEY),
+            ("aes-128-cbc-hmac-sha256", "AES-128-CBC", KEY),
+            ("AES-256-CBC-HMAC-SHA1", "AES-256-CBC", long),
+            ("AES-256-CBC-HMAC-SHA256", "AES-256-CBC", long),
+        ] {
+            let tag = cmac(aes, key);
+            assert_eq!(tag.0, 0, "{aes}");
+            assert_eq!(cmac(stitched, key), tag, "{stitched}");
+        }
+        for (refused, key) in [
+            ("AES-192-CBC-HMAC-SHA1", KEY),
+            ("AES-128-CBC-HMAC-SHA384", KEY),
+            ("AES-256-CBC-HMAC-SHA1", KEY),
+        ] {
+            let (code, out, _) = cmac(refused, key);
+            assert_eq!((code, out.as_str()), (1, ""), "{refused}");
+        }
+    }
+
     #[test]
     fn every_mac_runs_on_stdin() {
         let cases: &[(&[&str], &str)] = &[

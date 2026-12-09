@@ -767,4 +767,32 @@ mod tests {
         table.load(b"1.2.3.4 sn countryName\n");
         assert_eq!(table.name(&[0x2a, 3, 4]), None);
     }
+
+    /// The generator finds a name the way the oracle looks one up: short
+    /// names, the file's and the built-in table's, before long names, and
+    /// names before numbers.
+    #[test]
+    fn generator_names_find_the_oid_files_objects() {
+        let oid =
+            |table: &OidTable, name: &str| table.object(name.as_bytes()).map(|oid| oid.to_string());
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.4 myShort My Long Name\n");
+        assert_eq!(oid(&table, "myShort").as_deref(), Some("1.2.3.4"));
+        assert_eq!(oid(&table, "My Long Name").as_deref(), Some("1.2.3.4"));
+        assert_eq!(oid(&table, "myshort"), None);
+        assert_eq!(oid(&table, "CN").as_deref(), Some("2.5.4.3"));
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.5 y x\n1.2.3.4 x Foo\n");
+        assert_eq!(oid(&table, "x").as_deref(), Some("1.2.3.4"));
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.4 commonName bar\n");
+        assert_eq!(oid(&table, "commonName").as_deref(), Some("1.2.3.4"));
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.4 foo CN\n");
+        assert_eq!(oid(&table, "CN").as_deref(), Some("2.5.4.3"));
+        let mut table = OidTable::default();
+        table.load(b"1.2.3.4 1.2.3.9 Long\n");
+        assert_eq!(oid(&table, "1.2.3.9").as_deref(), Some("1.2.3.4"));
+        assert_eq!(oid(&table, "1.2.3.8").as_deref(), Some("1.2.3.8"));
+    }
 }
