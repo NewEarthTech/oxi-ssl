@@ -7,8 +7,10 @@
 #                                           seconds, the fuzzer's and its
 #                                           children's together; more
 #                                           options go to `oxi-ssl-fuzz run`
-#   scripts/fuzz.sh all <seconds>           every target, one after another,
-#                                           each for that many CPU seconds
+#   scripts/fuzz.sh all <seconds> [K/N]     every target, one after another,
+#                                           each for that many CPU seconds;
+#                                           with K/N, the K-th of N shards of
+#                                           the targets in list order
 #   scripts/fuzz.sh coverage <target>       regions the target's corpus
 #                                           covers, through llvm-cov
 #   scripts/fuzz.sh cmin <target> [dir]     adds to the committed corpus the
@@ -33,15 +35,23 @@ RUSTFLAGS="${RUSTFLAGS:-} -C instrument-coverage -C debug-assertions -C overflow
 export LLVM_PROFILE_FILE="$build/parent-%p.profraw"
 trap 'rm -f "$build"/parent-*.profraw' EXIT
 
-usage() { echo "usage: scripts/fuzz.sh list | <target> <seconds> [options] | all <seconds> | coverage <target> | cmin <target> [dir]" >&2; exit 2; }
+usage() { echo "usage: scripts/fuzz.sh list | <target> <seconds> [options] | all <seconds> [K/N] | coverage <target> | cmin <target> [dir]" >&2; exit 2; }
 
 case "${1:-}" in
   "" ) usage ;;
   list ) "$bin" list ;;
   all )
-    [ $# -eq 2 ] || usage
+    [ $# -eq 2 ] || [ $# -eq 3 ] || usage
+    shard=${3:-1/1}
+    case "$shard" in [0-9]*/[0-9]*) ;; *) usage ;; esac
+    index=${shard%/*} count=${shard#*/}
+    case "$index$count" in *[!0-9]*) usage ;; esac
+    [ "$count" -ge 1 ] && [ "$index" -ge 1 ] && [ "$index" -le "$count" ] || usage
     failed=""
+    n=0
     for target in $("$bin" list | cut -d' ' -f1); do
+      n=$((n + 1))
+      [ $(((n - 1) % count + 1)) -eq "$index" ] || continue
       echo "== $target"
       "$bin" run "$target" --cpu-seconds "$2" || failed="$failed $target"
     done
