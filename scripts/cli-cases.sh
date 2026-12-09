@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Records rust/app-cases/ from the oracle: every case in
 # rust/app-cases/cases.jsonl, run twice by `rust-anything app record`.
+# rust-anything is pinned at 5.1.1: 5.2.0 refuses a normalizer that can match
+# the empty string, and `stack` below matches at the end of every stream by
+# design, so each stream ends in one `[..]` whether or not it printed a stack.
 #
 #   scripts/cli-cases.sh [ORACLE]    ORACLE defaults to `openssl` on PATH
 #   scripts/cli-cases.sh --fixtures DIR [ORACLE]
@@ -1932,7 +1935,7 @@ pkcs12_fixtures "$work/pkcs12" </dev/null
 ocsp_fixtures "$work/ocsp"
 "$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
   -sigfile "$work/keys/P-256.sig" >/dev/null
-rust-anything app record "$work" --no-traps \
+npx --yes -p rust-anything@5.1.1 rust-anything app record "$work" --no-traps \
   --inputs "$PWD/$cases/cases.jsonl" \
   --fresh keys \
   --fresh enc \
