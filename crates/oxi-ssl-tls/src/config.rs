@@ -996,7 +996,8 @@ impl ClientConfig {
                 .any(|suite| suite.key_exchange().uses_dhe())
     }
 
-    pub(crate) fn key_shares(&self) -> &[NamedGroup] {
+    /// The groups the client sends key shares for, first first.
+    pub fn key_shares(&self) -> &[NamedGroup] {
         &self.key_shares
     }
 

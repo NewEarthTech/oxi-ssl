@@ -28,9 +28,9 @@ use std::sync::Arc;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    Alert, AlertDescription, CertifiedKey, ClientConfig, Connection, ContentType, Direction,
-    EarlyData, Error as TlsError, ExtendedCertificate, Message, MessageCallback, MessageKind,
-    ProtocolVersion, SavedSession, SignatureScheme, write_plaintext,
+    Alert, AlertDescription, CertifiedKey, CipherSuite, ClientConfig, Connection, ContentType,
+    Direction, EarlyData, Error as TlsError, ExtendedCertificate, Message, MessageCallback,
+    MessageKind, NamedGroup, ProtocolVersion, SavedSession, SignatureScheme, write_plaintext,
 };
 use oxi_ssl::x509::name::NameOptions;
 use oxi_ssl::x509::{Certificate, Purpose};
@@ -815,10 +815,8 @@ struct Setup {
     /// The verify result of the last connection's chain, which the
     /// sessions it gives carry, as the oracle's do.
     verify_result: std::sync::atomic::AtomicU64,
-    /// Whether `-sess_in`'s session allows 0-RTT data and was made for a
-    /// name the server acknowledged other than the one sent, under which
-    /// the oracle refuses `-early_data` (RFC 9846 §4.6.1).
-    early_data_misnamed: bool,
+    /// `-sess_in`'s TLS 1.3 session, which `-early_data` sends under.
+    early_session: Option<EarlySession>,
     /// The certificate of `-psk_session`'s session, which the oracle
     /// prints as the server's when the server takes the session's key.
     psk_peer: Option<Certificate>,
@@ -1089,14 +1087,17 @@ fn prepare(
         None => request.target.sni().map(String::from),
     };
     let sessions = Arc::new(Arrivals::new());
-    let mut early_data_misnamed = false;
+    let mut early_session = None;
     // A session the TLS library will not resume (a failed verification,
     // no extended master secret, a TLS 1.3 external PSK) leaves a full
     // handshake, where the oracle resumes.
     if let Some(Ok(saved)) = saved.as_deref().map(|pem| SavedSession::from_pem(pem)) {
         if let SavedSession::Tls13(ticket) = &saved {
-            early_data_misnamed =
-                ticket.max_early_data() > 0 && !ticket.early_data_goes_to(sni.as_deref());
+            early_session = Some(EarlySession {
+                suite: ticket.suite(),
+                peer: ticket.server_certificates().first().cloned(),
+                misnamed: ticket.max_early_data() > 0 && !ticket.early_data_goes_to(sni.as_deref()),
+            });
         }
         sessions.load(sni.as_deref(), saved);
     }
@@ -1194,7 +1195,7 @@ fn prepare(
         sessions,
         msg,
         verify_result: std::sync::atomic::AtomicU64::new(0),
-        early_data_misnamed,
+        early_session,
         psk_verify_result: psk_session.as_ref().map_or(0, Session::verify_result),
         psk_peer: psk_session.and_then(|session| session.peer().cloned()),
         names_too_long: matches!(requested_names, Some(chains::Requested::TooLong)),
@@ -1452,6 +1453,7 @@ fn unstarted_summary(
         session: None,
         unstarted: true,
         held: None,
+        early: None,
     };
     full_summary(request, &connection, counts, &summary, io);
 }
@@ -1496,7 +1498,10 @@ fn connection(
         // A session made for another name: the oracle refuses its 0-RTT
         // data before the ClientHello, which it never sends, and sends
         // internal_error in the clear instead.
-        let misnamed = setup.early_data_misnamed;
+        let misnamed = setup
+            .early_session
+            .as_ref()
+            .is_some_and(|session| session.misnamed);
         let mut counts = (link.handshake_read, link.handshake_written);
         if misnamed {
             drop(connection.take_output());
@@ -1514,9 +1519,22 @@ fn connection(
             // allows, with internal_error under the 0-RTT keys.
             say!(io.stderr, "Error writing early data");
             let _ = link.flush(&mut connection);
+            if !misnamed {
+                counts = (link.handshake_read, link.written());
+            }
             drain(setup, io);
             if request.output() == Output::Full {
                 let verdict = Verdict::default();
+                // The oracle's summary describes the session the data went
+                // under, and the group of its first key share.
+                let early = setup.early_session.as_ref().map(|session| EarlySummary {
+                    session,
+                    group: setup
+                        .config
+                        .as_deref()
+                        .and_then(|config| config.key_shares().first().copied()),
+                    rejected: !misnamed,
+                });
                 let summary = Summary {
                     verdict: &verdict,
                     psk_peer: None,
@@ -1524,6 +1542,7 @@ fn connection(
                     session: None,
                     unstarted: false,
                     held: None,
+                    early,
                 };
                 full_summary(request, &connection, counts, &summary, io);
             }
@@ -1571,6 +1590,7 @@ fn connection(
         session: arrived(request, setup, io).pop(),
         unstarted: false,
         held,
+        early: None,
     };
     let counts = (link.handshake_read, link.handshake_written);
     if result.is_err() {
@@ -1623,6 +1643,28 @@ struct Summary<'a> {
     /// The scheme the certificate `-strict` held back would have signed
     /// with, which 4.1.1's `-brief` names as its own.
     held: Option<SignatureScheme>,
+    /// The session of `-early_data` that failed before the handshake.
+    early: Option<EarlySummary<'a>>,
+}
+
+/// `-sess_in`'s TLS 1.3 session: its suite and the server's certificate,
+/// and whether it allows 0-RTT data but was made for a name the server
+/// acknowledged other than the one sent, under which the oracle refuses
+/// `-early_data` (RFC 9846 §4.6.1).
+struct EarlySession {
+    suite: CipherSuite,
+    peer: Option<Certificate>,
+    misnamed: bool,
+}
+
+/// What the oracle's summary of a failed `-early_data` names: the session
+/// the data went under, as for a resumption, the group of the client's
+/// first key share, and whether the server could have refused the data,
+/// which a chunk past what the session allows was sent after.
+struct EarlySummary<'a> {
+    session: &'a EarlySession,
+    group: Option<NamedGroup>,
+    rejected: bool,
 }
 
 /// `-brief`'s summary, on stderr.
@@ -1789,8 +1831,10 @@ fn full_summary(
     let (verdict, first) = (summary.verdict, summary.first);
     let flags = request.names.flags();
     let settings = request.tls.settings().ok();
+    let early = summary.early.as_ref();
     let peer = summary
         .psk_peer
+        .or_else(|| early.and_then(|early| early.session.peer.as_ref()))
         .map_or(connection.peer_certificates(), core::slice::from_ref);
     let connected = connection.is_connected();
     let version = connection.protocol_version().unwrap_or(
@@ -1811,13 +1855,14 @@ fn full_summary(
         && version == ProtocolVersion::Tls12
         && verdict.refused_chain.is_empty()
         && !peer.is_empty();
+    let described = connected || past_chain || early.is_some();
     if first {
         say!(io.stdout, "---");
         match peer.first() {
-            Some(leaf) if connected || past_chain => {
+            Some(leaf) if described => {
                 // A resumption receives no chain; the session keeps the
                 // server's certificate alone.
-                if !connection.is_resumed() {
+                if !connection.is_resumed() && early.is_none() {
                     say!(io.stdout, "Certificate chain");
                     for line in summary::chain(peer, flags, request.showcerts) {
                         say!(io.stdout, line);
@@ -1860,10 +1905,13 @@ fn full_summary(
             }
             say!(io.stdout, "Peer signature type: ", scheme.name());
         }
-        match connection.group() {
-            // The server chose the group, but its share was refused, so
-            // there is no key of the peer's to describe.
-            Some(group) if connection.error() == Some(TlsError::InvalidKeyShare) => {
+        match connection.group().or(early.and_then(|early| early.group)) {
+            // The server chose the group, but its share was refused, or
+            // never answered the share: there is no key of the peer's to
+            // describe.
+            Some(group)
+                if connection.error() == Some(TlsError::InvalidKeyShare) || early.is_some() =>
+            {
                 say!(io.stdout, "Negotiated TLS1.3 group: ", group.name());
             }
             Some(group) => say!(io.stdout, names::key_exchange_line(group)),
@@ -1893,22 +1941,24 @@ fn full_summary(
     // A TLS 1.2 handshake that ended at the server's Certificate has no
     // suite in use yet, so the oracle names neither it nor its version.
     let refused12 = version == ProtocolVersion::Tls12 && !verdict.refused_chain.is_empty();
-    let version_name = if (connected || connection.protocol_version().is_some()) && !refused12 {
+    let version_name = if (connected || connection.protocol_version().is_some() || early.is_some())
+        && !refused12
+    {
         names::version_name(version)
     } else {
         "(NONE)"
     };
-    let suite = if refused12 {
-        "(NONE)"
-    } else {
-        suite_name(connection)
+    let suite = match early {
+        _ if refused12 => "(NONE)",
+        Some(early) => early.session.suite.name(),
+        None => suite_name(connection),
     };
     say!(
         io.stdout,
         format!("{new}, {version_name}, Cipher is {suite}")
     );
     say!(io.stdout, "Protocol: ", names::version_name(version));
-    if (connected || past_chain)
+    if described
         && first
         && let Some(Ok(key)) = peer.first().map(Certificate::public_key)
     {
@@ -1993,12 +2043,13 @@ fn full_summary(
         say!(io.stdout, "    Extended master secret: ", ems);
     }
     if version == ProtocolVersion::Tls13 {
-        let early = match connection.early_data() {
+        let line = match connection.early_data() {
             EarlyData::Accepted => "Early data was accepted",
             EarlyData::Rejected => "Early data was rejected",
+            _ if early.is_some_and(|early| early.rejected) => "Early data was rejected",
             _ => "Early data was not sent",
         };
-        say!(io.stdout, early);
+        say!(io.stdout, line);
         say!(io.stdout, format!("Verify return code: {code} ({text})"));
     }
     for line in request.tls.keying_material(connection) {

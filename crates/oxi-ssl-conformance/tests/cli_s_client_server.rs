@@ -194,6 +194,13 @@ const DIFFERENCES: &[Difference] = &[
     ),
     differs("early/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
     differs(
+        "early-full/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
+    differs(
         "not-tls/*",
         Role::Client,
         Part::Bytes,
@@ -8727,6 +8734,58 @@ fn sessions_review_fixes() {
             saving(trusted(&[]), "over-session.pem"),
             Client::new(
                 trusted(&["-sess_in", "over-session.pem", "-early_data", &over]),
+                None,
+            ),
+        ],
+        both: true,
+        listening: true,
+    });
+    // The same two failures in full output: the summary names the
+    // session the data went under, its suite and certificate, the group of
+    // the client's first share, and, for a chunk too many, a refusal; the
+    // first client pins the suite, which oxi-ssl's would otherwise choose
+    // otherwise.
+    let full = |extra: &[&str]| {
+        let mut args = trusting("ecdsa_secp256r1_sha256");
+        args.extend(strings(&["-ciphersuites", "TLS_AES_256_GCM_SHA384"]));
+        args.extend(strings(extra));
+        args
+    };
+    let mut server = brief(
+        "ecdsa_secp256r1_sha256",
+        &["-early_data", "-servername", "foo.example"],
+    );
+    server.extend(second.iter().cloned());
+    cases.push(Case {
+        name: "early-full/other-name".to_string(),
+        server,
+        clients: vec![
+            saving(full(&["-servername", "foo.example"]), "sni-full.pem"),
+            Client::new(
+                full(&[
+                    "-servername",
+                    "bar.example",
+                    "-sess_in",
+                    "sni-full.pem",
+                    "-early_data",
+                    &early,
+                ]),
+                None,
+            ),
+        ],
+        both: true,
+        listening: true,
+    });
+    cases.push(Case {
+        name: "early-full/201-of-200".to_string(),
+        server: brief(
+            "ecdsa_secp256r1_sha256",
+            &["-early_data", "-max_early_data", "200"],
+        ),
+        clients: vec![
+            saving(full(&[]), "over-full.pem"),
+            Client::new(
+                full(&["-sess_in", "over-full.pem", "-early_data", &over]),
                 None,
             ),
         ],
