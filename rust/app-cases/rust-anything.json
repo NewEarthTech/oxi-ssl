@@ -289,6 +289,12 @@
     "cms-data-out-not-data": [
       "stderr"
     ],
+    "cms-decrypt-aes-cfb-pwri": [
+      "stderr"
+    ],
+    "cms-decrypt-aes-ofb-kek-wrong": [
+      "stderr"
+    ],
     "cms-decrypt-aria-cfb-pwri": [
       "stderr"
     ],
@@ -302,6 +308,9 @@
       "stderr"
     ],
     "cms-decrypt-aria128-gcm-wrong-key": [
+      "stderr"
+    ],
+    "cms-decrypt-camellia-ofb-pwri-wrong": [
       "stderr"
     ],
     "cms-decrypt-cofactor-wrong-key": [
@@ -359,6 +368,33 @@
       "stderr"
     ],
     "cms-econtent-type-bad": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ctr-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-gcm-pwri-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-xts-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-256-ccm-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-ccm-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-cfb1-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-gcm-pwri-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-camellia-cfb8-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-chacha-pwri-refused": [
       "stderr"
     ],
     "cms-encrypt-cofactor-mode-1-kem": [
@@ -6086,6 +6122,12 @@
     "smime-decrypt-wrong-key-debug": [
       "stderr"
     ],
+    "smime-encrypt-aria-ccm-refused": [
+      "stderr"
+    ],
+    "smime-encrypt-aria-cfb1-refused": [
+      "stderr"
+    ],
     "smime-encrypt-aria-gcm-refused": [
       "stderr"
     ],
@@ -6912,48 +6954,6 @@
       "stderr"
     ],
     "x509-x509toreq-extfile": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-xts-refused": [
-      "stderr"
-    ],
-    "cms-encrypt-aria-gcm-pwri-refused": [
-      "stderr"
-    ],
-    "cms-decrypt-aes-cfb-pwri": [
-      "stderr"
-    ],
-    "smime-encrypt-aria-ccm-refused": [
-      "stderr"
-    ],
-    "cms-decrypt-aes-ofb-kek-wrong": [
-      "stderr"
-    ],
-    "cms-decrypt-camellia-ofb-pwri-wrong": [
-      "stderr"
-    ],
-    "cms-encrypt-aria-cfb1-refused": [
-      "stderr"
-    ],
-    "cms-encrypt-aria-256-ccm-refused": [
-      "stderr"
-    ],
-    "smime-encrypt-aria-cfb1-refused": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ctr-refused": [
-      "stderr"
-    ],
-    "cms-encrypt-chacha-pwri-refused": [
-      "stderr"
-    ],
-    "cms-encrypt-camellia-cfb8-refused": [
-      "stderr"
-    ],
-    "cms-encrypt-aria-ccm-refused": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-gcm-pwri-refused": [
       "stderr"
     ]
   },
