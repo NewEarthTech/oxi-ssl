@@ -2025,9 +2025,10 @@ mod tests {
 
     use super::{
         Direction, EncryptedPrivateKeyInfo, Mode, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf,
-        ScryptParameters, WRAP_PARAMETERS, run_keyed,
+        ScryptParameters, WRAP_PARAMETERS, des3_unwrap, des3_wrap, run_keyed,
     };
     use crate::{AlgorithmIdentifier, Error};
+    use oxi_ssl_symm::DesEde3;
 
     fn parameters(cipher: Pbes2Cipher, prf: Pbkdf2Prf) -> Pbes2Parameters {
         Pbes2Parameters {
@@ -2294,6 +2295,45 @@ mod tests {
                 Err(Error::InvalidParameters),
                 "{iv_len}"
             );
+        }
+        let mut scrypt = ScryptParameters {
+            salt: vec![1; 16],
+            params: oxi_ssl_hash::scrypt::Params { n: 16, r: 1, p: 1 },
+            cipher: Pbes2Cipher::DesEde3Wrap,
+            iv: vec![2; 8],
+        };
+        let sealed = scrypt.encrypt(&[1; 8], b"p").expect("encrypts");
+        assert_eq!(sealed.len(), 24);
+        let limits = oxi_ssl_hash::scrypt::Limits::default();
+        scrypt.iv.clear();
+        assert_eq!(scrypt.check(&sealed, &limits), Ok(()));
+        let (opened, padding) = scrypt.decrypt(&sealed, b"p", &limits);
+        assert!(bool::from(padding.ends_at(8)));
+        assert_eq!(opened.as_slice(), [1; 8]);
+        assert_eq!(scrypt.encrypt(&[1; 8], b"p"), Err(Error::InvalidParameters));
+    }
+
+    /// The Triple DES unwrap's padding checks exactly when the key's
+    /// checksum does, and ends the key where it ends: a wrong key or any
+    /// changed byte of the wrapping leaves it unchecked, whatever the bytes
+    /// it returns would parse as.
+    #[test]
+    fn the_triple_des_unwrap_checks_its_checksum() {
+        let key: Vec<u8> = (0..24).collect();
+        let right = DesEde3::new(&[0x25; 24]);
+        let wrapped = des3_wrap(&right, &[9; 8], &key);
+        assert_eq!(wrapped.len(), 40);
+        let (plaintext, padding) = des3_unwrap(&right, &wrapped);
+        assert_eq!(plaintext.as_slice(), key);
+        assert!(bool::from(padding.ends_at(24)));
+        assert!(!bool::from(padding.ends_at(23)));
+        let (_, padding) = des3_unwrap(&DesEde3::new(&[0x26; 24]), &wrapped);
+        assert!(!bool::from(padding.ends_at(24)));
+        for at in 0..wrapped.len() {
+            let mut changed = wrapped.clone();
+            changed[at] ^= 1;
+            let (_, padding) = des3_unwrap(&right, &changed);
+            assert!(!bool::from(padding.ends_at(24)), "byte {at}");
         }
     }
 
