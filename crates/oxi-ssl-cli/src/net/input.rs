@@ -124,7 +124,7 @@ fn process_stdin() -> Option<std::fs::File> {
 
 /// How long the thread reading a socket waits in one read before it looks
 /// again at whether to stop.
-const TICK: Duration = Duration::from_millis(100);
+pub const TICK: Duration = Duration::from_millis(100);
 
 /// When the thread reading a connection's socket stops, short of the
 /// peer's end: at the instant the connection sets, which the thread looks
