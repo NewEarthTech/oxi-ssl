@@ -711,6 +711,78 @@ fn the_responder_stands_up_to_hostile_clients() {
     server.stop();
 }
 
+/// Clients that send more than the request, as one whose request is
+/// refused unread does, against oxi-ssl's responder. Closing a connection
+/// with input unread resets it, and on Windows the reset discards an
+/// answer the client has not read yet, so the server reads on after each
+/// answer until the client closes, for a while, or for so many bytes.
+///
+/// The first client sends more a tenth of a second after its answer, a
+/// tenth of the server's wait, then closes. The second sends without end,
+/// and the server stops reading it after the bound, long before its time
+/// is up. The third never closes, and its answer is the last, after which
+/// the server ends. The first and the third must end without a reset, the
+/// third once the server has ended.
+#[test]
+fn the_responder_reads_what_is_left_before_it_closes() {
+    let server = Server::start(oxi_ssl(), &["-nrequest", "3"]);
+    let more = [good_request(), vec![b'x'; 32 << 10]].concat();
+    let connect = || {
+        let stream = TcpStream::connect(("127.0.0.1", server.port)).expect("connects");
+        stream.set_read_timeout(Some(DEADLINE)).expect("timeout");
+        stream.set_write_timeout(Some(DEADLINE)).expect("timeout");
+        stream
+    };
+    let answer = |stream: &mut TcpStream| {
+        let mut reply = Vec::new();
+        stream
+            .read_to_end(&mut reply)
+            .expect("the answer comes whole");
+        assert!(reply.starts_with(b"HTTP/1.0 200 OK\r\n"));
+    };
+
+    let mut first = connect();
+    first.write_all(&more).expect("sends");
+    answer(&mut first);
+    std::thread::sleep(Duration::from_millis(100));
+    first.write_all(&more).expect("sends after the answer");
+    let _ = first.shutdown(std::net::Shutdown::Write);
+
+    let mut flood = connect();
+    let mut pump = flood.try_clone().expect("clones");
+    let (sender, sent) = mpsc::channel();
+    std::thread::spawn(move || {
+        let chunk = vec![b'x'; 64 << 10];
+        let mut total = 0;
+        if pump.write_all(&good_request()).is_ok() {
+            while let Ok(written) = pump.write(&chunk) {
+                total += written;
+            }
+        }
+        let _ = sender.send(total);
+    });
+    let _ = flood.read_to_end(&mut Vec::new());
+    let total = sent
+        .recv_timeout(DEADLINE)
+        .expect("the server stops reading");
+    // The sockets' buffers, a few MiB, take what the server does not read.
+    assert!(total < 64 << 20, "{total} bytes went in");
+
+    let mut last = connect();
+    last.write_all(&more).expect("sends");
+    answer(&mut last);
+    let (code, _, _) = server.finish();
+    assert_eq!(code, Some(0));
+    assert!(
+        first.take_error().expect("error").is_none(),
+        "the first connection was reset"
+    );
+    assert!(
+        last.take_error().expect("error").is_none(),
+        "the last connection was reset"
+    );
+}
+
 /// A TLS responder on loopback that answers up to `connections` requests,
 /// one per connection, each with `response` in a `200` answer, under the
 /// delegated Ed25519 responder's certificate, which no client is given to

@@ -24,6 +24,7 @@
 //! fields, renegotiation, and the cache counters other than its sessions,
 //! hits and misses.
 
+use std::net::Shutdown;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,6 +40,7 @@ use super::params::Providers;
 use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
+use crate::http::{LINGER, LINGER_BYTES};
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{KeySource, read_file_or_empty};
 use crate::keys::pass;
@@ -2375,6 +2377,7 @@ fn www(
     }
     let _ = connection.close();
     let _ = link.flush(connection);
+    linger(link);
     www_end(output, log, io)
 }
 
@@ -2472,8 +2475,36 @@ fn serve_file(
     }
     let _ = connection.close();
     let _ = link.flush(connection);
+    linger(link);
     msg::drain(log, io.stdout);
     Ended::Next
+}
+
+/// Once an answer and the close have gone out, shuts the sending side and
+/// drops what the client still sends, until it closes, [`LINGER`] passes,
+/// or [`LINGER_BYTES`] have come: closing with input unread resets the
+/// connection, and on Windows the reset discards the answer before the
+/// client reads it. At [`LINGER`] a timer shuts the socket, which ends its
+/// reader.
+fn linger(link: &mut Link<'_>) {
+    let Ok(socket) = link.socket().try_clone() else {
+        return;
+    };
+    let _ = socket.shutdown(Shutdown::Write);
+    let (done, finished) = std::sync::mpsc::channel::<()>();
+    let timer = std::thread::spawn(move || {
+        if finished.recv_timeout(LINGER) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+    });
+    let mut left = LINGER_BYTES;
+    while left > 0
+        && let Event::Net(_, bytes) = link.next(false)
+    {
+        left = left.saturating_sub(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+    }
+    drop(done);
+    let _ = timer.join();
 }
 
 /// The end of a `-www` connection, which only `-brief` reports.
@@ -3050,6 +3081,16 @@ mod tests {
     /// own client, then ends the socket's sending side, and returns what
     /// the server sent until it closed.
     fn request(port: u16, request: &[u8]) -> Vec<u8> {
+        request_keeping(port, request, true).0
+    }
+
+    /// [`request`], ending the sending side only with `close`, and the
+    /// socket, or the error that ended the reading.
+    fn request_keeping(
+        port: u16,
+        request: &[u8],
+        close: bool,
+    ) -> (Vec<u8>, std::io::Result<TcpStream>) {
         let mut socket = TcpStream::connect(("127.0.0.1", port)).expect("connects");
         socket.set_read_timeout(Some(DEADLINE)).expect("timeout");
         socket.set_write_timeout(Some(DEADLINE)).expect("timeout");
@@ -3059,7 +3100,9 @@ mod tests {
         let mut tls =
             Connection::client(Arc::new(config), Box::new(SystemRng), link::now()).expect("client");
         let mut buffer = vec![0u8; 1 << 16];
-        let read_socket = |socket: &mut TcpStream, buffer: &mut [u8]| match socket.read(buffer) {
+        let mut failed = None;
+        let mut read_socket = |socket: &mut TcpStream, buffer: &mut [u8]| match socket.read(buffer)
+        {
             Ok(read) => read,
             Err(error)
                 if matches!(
@@ -3069,7 +3112,10 @@ mod tests {
             {
                 panic!("the server sent nothing within {DEADLINE:?}")
             }
-            Err(_) => 0,
+            Err(error) => {
+                failed = Some(error);
+                0
+            }
         };
         socket.write_all(&tls.take_output()).expect("sends");
         while tls.is_handshaking() {
@@ -3081,7 +3127,9 @@ mod tests {
         }
         tls.send(request).expect("sends");
         socket.write_all(&tls.take_output()).expect("sends");
-        socket.shutdown(Shutdown::Write).expect("ends");
+        if close {
+            socket.shutdown(Shutdown::Write).expect("ends");
+        }
         let mut received = Vec::new();
         let mut plain = vec![0u8; 1 << 16];
         loop {
@@ -3104,7 +3152,7 @@ mod tests {
                 break;
             }
         }
-        received
+        (received, failed.map_or(Ok(socket), Err))
     }
 
     fn strings(args: &[&str]) -> Vec<String> {
@@ -3818,6 +3866,35 @@ mod tests {
             [false, false, false, true],
             "exit {code}\n{out}\n{err}"
         );
+    }
+
+    /// A client that sends more than the server reads before it answers
+    /// gets the page, and the connection ends without a reset: closing
+    /// with input unread resets it, and on Windows the reset discards the
+    /// page before the client reads it. The server reads on until the
+    /// client closes, or for a second when it never does.
+    #[test]
+    fn www_reads_what_is_left_before_it_closes() {
+        let mut asked = b"GET / HTTP/1.0\r\n".to_vec();
+        while asked.len() < 1 << 20 {
+            asked.extend(b"X-Padding: ");
+            asked.extend([b'a'; 1000]);
+            asked.extend(b"\r\n");
+        }
+        for (mode, close) in [("-www", true), ("-WWW", true), ("-www", false)] {
+            let running = Server::start(&server(EC, &[mode, "-quiet"]), 1, &[]);
+            let (answer, socket) = request_keeping(running.port, &asked, close);
+            let ran = running.finish();
+            assert!(
+                answer.starts_with(b"HTTP/1.0 200 ok\r\n"),
+                "{mode}: {ran:?}"
+            );
+            let socket = socket.unwrap_or_else(|error| panic!("{mode}: {error}"));
+            assert!(
+                socket.take_error().expect("error").is_none(),
+                "{mode}: the connection was reset"
+            );
+        }
     }
 
     #[test]

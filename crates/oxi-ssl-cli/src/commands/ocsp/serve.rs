@@ -29,6 +29,15 @@
 //! most [`MAX_REQUEST`](crate::http::MAX_REQUEST) bytes. Where the oracles
 //! fork a process per `-multi`, this runs threads; the index is read again
 //! when its file changes, as the oracles' children do.
+//!
+//! After each answer the server shuts its side and reads on, dropping
+//! what comes, until the client closes, [`LINGER`] passes, or
+//! [`LINGER_BYTES`] have come, and only then closes: closing with input
+//! unread resets the connection, and on Windows the reset discards the
+//! answer before the client reads it. Both oracles close with the input
+//! unread. The reader of a request lingers once it is answered, so the
+//! responder waits on no client, but the responder lingers itself after
+//! the answer that ends the server, since the process ends next.
 
 use std::io::Write as _;
 use std::net::{TcpListener, TcpStream};
@@ -43,10 +52,16 @@ use super::{
     ResponderFiles, Settings, emit, request_text, responder_error, response_text, write_file,
 };
 use crate::Io;
-use crate::http::{MALFORMED, REQUEST_TIME, Received, Timed, read_request, response_message};
+use crate::http::{
+    LINGER, LINGER_BYTES, MALFORMED, REQUEST_TIME, Received, Timed, read_request, response_message,
+};
 use crate::keys::file::Output;
 use crate::opts;
 use crate::verification::Stop;
+
+/// A request read whole, its connection, and the way the connection goes
+/// back to its reader once answered.
+type Handed = (TcpStream, Received, SyncSender<TcpStream>);
 
 /// The requests a server reads at once without `-multi`.
 pub const READERS: usize = 32;
@@ -135,7 +150,7 @@ fn start_accepting(
     readers: usize,
     time: Duration,
     stop: &Arc<AtomicBool>,
-) -> Option<Receiver<(TcpStream, Received)>> {
+) -> Option<Receiver<Handed>> {
     listener.set_nonblocking(true).ok()?;
     let listener = listener.try_clone().ok()?;
     let (sender, receiver) = sync_channel(0);
@@ -152,7 +167,7 @@ fn start_accepting(
 /// return for a connection already gone.
 fn accept_loop(
     listener: &TcpListener,
-    sender: &SyncSender<(TcpStream, Received)>,
+    sender: &SyncSender<Handed>,
     readers: usize,
     time: Duration,
     stop: &AtomicBool,
@@ -185,10 +200,11 @@ fn accept_loop(
     }
 }
 
-/// Reads one request from `stream` and hands it to the responder; a client
-/// that sends nothing within [`FIRST_BYTE`], or no whole request within
-/// `time`, is closed without one.
-fn read_one(mut stream: TcpStream, sender: &SyncSender<(TcpStream, Received)>, time: Duration) {
+/// Reads one request from `stream`, hands it to the responder, and
+/// lingers once it is answered; a client that sends nothing within
+/// [`FIRST_BYTE`], or no whole request within `time`, is closed without
+/// an answer.
+fn read_one(mut stream: TcpStream, sender: &SyncSender<Handed>, time: Duration) {
     let deadline = Instant::now() + time;
     let waits = stream.set_nonblocking(false).is_ok()
         && stream.set_read_timeout(Some(FIRST_BYTE.min(time))).is_ok()
@@ -197,8 +213,14 @@ fn read_one(mut stream: TcpStream, sender: &SyncSender<(TcpStream, Received)>, t
         return;
     }
     let received = read_request(&mut stream, deadline);
-    if received != Received::Nothing {
-        let _ = sender.send((stream, received));
+    if received == Received::Nothing {
+        return;
+    }
+    let (back, answered) = sync_channel(1);
+    if sender.send((stream, received, back)).is_ok()
+        && let Ok(stream) = answered.recv()
+    {
+        linger(stream);
     }
 }
 
@@ -207,7 +229,7 @@ fn read_one(mut stream: TcpStream, sender: &SyncSender<(TcpStream, Received)>, t
 fn respond(
     settings: &Settings<'_>,
     files: &mut ResponderFiles,
-    receiver: &Receiver<(TcpStream, Received)>,
+    receiver: &Receiver<Handed>,
     time: Duration,
     out: &mut Output<'_>,
     io: &mut Io<'_>,
@@ -215,7 +237,7 @@ fn respond(
     let mut read_whole = false;
     let mut count = 0u64;
     let mut index_time = modified(files);
-    for (mut stream, received) in receiver {
+    for (mut stream, received, back) in receiver {
         let status = match received {
             Received::Request { first_line, der } => {
                 say!(io.stderr, "ocsp: received request, 1st line: ", first_line);
@@ -265,14 +287,20 @@ fn respond(
         // Under `-multi` each oracle child ends after `-nrequest` requests
         // or a failed one, and its parent starts another, so the server
         // runs until it is stopped.
-        if settings.multi.is_none() {
-            if failed && !settings.ignore_err {
-                return 1;
-            }
-            if settings.nrequest.is_some_and(|most| count >= most) {
-                return 0;
-            }
+        let end = if settings.multi.is_some() {
+            None
+        } else if failed && !settings.ignore_err {
+            Some(1)
+        } else if settings.nrequest.is_some_and(|most| count >= most) {
+            Some(0)
+        } else {
+            None
+        };
+        if let Some(code) = end {
+            linger(stream);
+            return code;
         }
+        let _ = back.send(stream);
     }
     0
 }
@@ -329,6 +357,18 @@ fn send(stream: &mut TcpStream, bytes: &[u8], time: Duration) {
     let _ = timed.write_all(bytes);
     let _ = timed.flush();
     let _ = stream.shutdown(std::net::Shutdown::Write);
+}
+
+/// Reads and drops what the client sends after its answer, until it
+/// closes, [`LINGER`] passes, or [`LINGER_BYTES`] have come, then closes
+/// the connection, with nothing unread unless a bound was reached.
+fn linger(mut stream: TcpStream) {
+    let mut timed = Timed {
+        stream: &mut stream,
+        deadline: Some(Instant::now() + LINGER),
+    };
+    let mut left = std::io::Read::take(&mut timed, LINGER_BYTES);
+    let _ = std::io::copy(&mut left, &mut std::io::sink());
 }
 
 /// When the index file last changed, if the system says.

@@ -39,6 +39,13 @@ pub const MAX_REQUEST: usize = 1 << 20;
 /// How long the server waits for a whole request when `-timeout` sets no
 /// time. Both oracles wait for ever, so one silent client stops them.
 pub const REQUEST_TIME: Duration = Duration::from_secs(30);
+/// How long a server reads on after its answer, waiting for the client to
+/// close: closing with input unread resets the connection, and on Windows
+/// the reset discards the answer before the client reads it.
+pub const LINGER: Duration = Duration::from_secs(1);
+/// The most a server reads on after its answer: what is left of a request
+/// refused unread, a line or a body of [`MAX_REQUEST`] bytes, fits.
+pub const LINGER_BYTES: u64 = 2 * MAX_REQUEST as u64;
 /// How deep the indefinite lengths of a request may nest, as deep as
 /// `oxi_ssl::ocsp` reads them.
 pub const MAX_DEPTH: usize = 32;
