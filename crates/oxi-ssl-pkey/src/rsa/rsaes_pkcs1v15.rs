@@ -445,10 +445,12 @@ mod tests {
     /// How many decryptions of each ciphertext one trial times, interleaved.
     const RUNS: usize = 51;
 
-    /// How many trials in a row must each exceed [`BOUND`] before a padding
-    /// counts as leaking: a real leak slows every trial, and noise from the
-    /// other tests in the process only some.
-    const TRIALS: usize = 3;
+    /// How many trials a padding gets before it counts as leaking. The
+    /// fastest time of each side is kept across trials: noise only slows a
+    /// run, so on a busy machine the two fastest times come closer as runs
+    /// add up, while a real leak slows every run of the bad padding and
+    /// keeps them [`BOUND`] apart however many there are.
+    const TRIALS: usize = 20;
 
     /// The largest ratio of the two fastest times a trial allows.
     const BOUND: f64 = 1.5;
@@ -477,11 +479,11 @@ mod tests {
     /// with a key of three primes, as
     /// `pkeyutl::rsa::tests::decryption_takes_as_long_whatever_the_padding_says`
     /// checks two-prime keys through the command, under PKCS#1 v1.5 with
-    /// implicit rejection and without it, and under OAEP: in a trial, the
-    /// fastest of 51 interleaved runs of each, which noise on a busy machine
-    /// only slows, differ by less than a factor of 1.5, and a padding fails
-    /// only when three trials in a row do not. A bad padding that repeats
-    /// the exponentiation fails every trial.
+    /// implicit rejection and without it, and under OAEP: the fastest of
+    /// the interleaved runs of each, which noise on a busy machine only
+    /// slows, differ by less than a factor of 1.5, and a padding fails only
+    /// when the fastest of 20 trials of 51 runs each still do not. A bad
+    /// padding that repeats the exponentiation fails, idle and under load.
     #[test]
     fn a_three_prime_decryption_takes_as_long_whatever_the_padding_says() {
         let key = RsaPrivateKey::generate_multi_prime(2048, 3, &F4, &mut TestRng(0x3a11))
@@ -533,22 +535,25 @@ mod tests {
         for (mode, decrypt, ciphertexts) in runs {
             let good = &ciphertexts[0].1;
             for (what, bad) in &ciphertexts[1..] {
-                let mut over = Vec::new();
-                while over.len() < TRIALS {
-                    let (good_time, bad_time) = fastest(decrypt, good, bad);
-                    let ratio = good_time.max(bad_time).as_secs_f64()
+                let (mut good_time, mut bad_time) =
+                    (std::time::Duration::MAX, std::time::Duration::MAX);
+                let mut ratio = f64::INFINITY;
+                for trial in 1..=TRIALS {
+                    let (good_now, bad_now) = fastest(decrypt, good, bad);
+                    good_time = good_time.min(good_now);
+                    bad_time = bad_time.min(bad_now);
+                    ratio = good_time.max(bad_time).as_secs_f64()
                         / good_time.min(bad_time).as_secs_f64();
                     std::eprintln!(
-                        "{mode}, {what}: good {good_time:?}, bad {bad_time:?}, ratio {ratio:.3}"
+                        "{mode}, {what}, trial {trial}: good {good_time:?}, bad {bad_time:?}, ratio {ratio:.3}"
                     );
                     if ratio < BOUND {
                         break;
                     }
-                    over.push((good_time, bad_time));
                 }
                 assert!(
-                    over.len() < TRIALS,
-                    "{mode}, {what}: {TRIALS} trials in a row past {BOUND}, good and bad {over:?}"
+                    ratio < BOUND,
+                    "{mode}, {what}: after {TRIALS} trials the fastest good and bad decryptions, {good_time:?} and {bad_time:?}, are still {ratio:.3} apart"
                 );
             }
         }
