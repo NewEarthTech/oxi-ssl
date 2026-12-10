@@ -7625,7 +7625,7 @@ fn extended_certificates() {
         (
             "plain-strict-tls1_2",
             vec![
-                "-verify".to_string(),
+                "-Verify".to_string(),
                 "5".into(),
                 "-CAfile".into(),
                 ocsp_path("certs/ca.pem"),

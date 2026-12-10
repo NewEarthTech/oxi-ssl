@@ -709,3 +709,39 @@ fn a_tls12_chain_its_key_cannot_sign_for_is_valid_and_never_chosen() {
     assert!(result.is_err());
     assert_eq!(checks.valid(), [true]);
 }
+
+#[test]
+fn a_strict_tls13_client_sends_an_rsassa_pss_certificate() {
+    // A TLS 1.3 request names no certificate type, and both oracles check
+    // none for an RSASSA-PSS key: under -strict the certificate is valid
+    // and sent, where an RSA or EC one is not.
+    let PrivateKey::Rsa(rsa) = super::rsa_key(2048) else {
+        unreachable!("an rsaEncryption key")
+    };
+    let pss = PrivateKey::RsaPss {
+        key: rsa,
+        parameters: None,
+    };
+    let certificate = self_signed(&pss, 5);
+    let checks = Arc::new(Reported::default());
+    let client = ClientConfig::builder(Arc::new(AnyChain))
+        .extended_client_certificates(
+            alloc::vec![extended(pss, alloc::vec![certificate], Vec::new())],
+            checks.clone(),
+        )
+        .strict(true)
+        .build()
+        .expect("client");
+    let (default, _) = identity(p256_key(9), 99);
+    let server = ServerConfig::builder(alloc::vec![default])
+        .client_auth(ClientAuth::Required(Arc::new(AnyChain)))
+        .build()
+        .expect("server");
+    let mut client =
+        Connection::client(Arc::new(client), Box::new(TestRng::new(1)), NOW).expect("starts");
+    let mut server = Connection::server(Arc::new(server), Box::new(TestRng::new(2)));
+    pump(&mut client, &mut server).expect("handshake");
+    let check = checks.checks.lock().expect("lock")[0].1;
+    assert!(check.valid && check.certificate_type, "{check:?}");
+    assert_eq!(server.peer_certificates().len(), 1);
+}
