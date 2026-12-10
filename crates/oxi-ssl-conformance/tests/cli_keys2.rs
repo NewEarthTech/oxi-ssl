@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 
+use oxi_ssl::asn1::{Reader, Tag};
 use oxi_ssl::pkcs::PemCipher;
 use oxi_ssl_conformance::{CommandDeadline, Oracle, oracles};
 
@@ -393,20 +394,53 @@ fn generated_keys_pass_both_ways() {
     }
 }
 
-/// `asn1parse`'s lines with every OCTET STRING's value dropped: the
-/// structure, the identifiers, the integers, and every length, without the
-/// bytes a fresh salt or IV changes, which `asn1parse` prints as a hex dump
-/// or, when they happen to be printable, as text.
-fn shape(parsed: &[u8]) -> String {
-    const OCTETS: &str = "OCTET STRING";
-    String::from_utf8_lossy(parsed)
-        .lines()
-        .map(|line| match line.find(OCTETS) {
-            Some(at) => &line[..at + OCTETS.len()],
-            None => line.trim_end(),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+/// The shape of the DER `der`: every element's tag and length, and every
+/// primitive's contents but an OCTET STRING's, so the structure, the
+/// identifiers and the integers, without the bytes a fresh salt or IV
+/// changes. It is read from the DER, not from `asn1parse`'s lines, which
+/// print an OCTET STRING whose bytes happen to be printable as text, a
+/// newline in a salt included, and so break a line where no element ends.
+fn shape(der: &[u8]) -> Vec<String> {
+    let mut lines = Vec::new();
+    walk(der, 0, &mut lines);
+    lines
+}
+
+fn walk(der: &[u8], depth: usize, lines: &mut Vec<String>) {
+    let mut reader = Reader::new(der);
+    while !reader.is_empty() {
+        let Ok(element) = reader.read_element() else {
+            lines.push(format!("{depth}: not DER"));
+            return;
+        };
+        let (tag, contents) = (element.tag(), element.contents());
+        if tag.is_constructed() {
+            lines.push(format!("{depth}: {tag:?}, {} bytes", contents.len()));
+            walk(contents, depth + 1, lines);
+        } else if tag == Tag::OCTET_STRING {
+            lines.push(format!("{depth}: OCTET STRING, {} bytes", contents.len()));
+        } else {
+            lines.push(format!("{depth}: {tag:?} {contents:02x?}"));
+        }
+    }
+}
+
+/// A salt or IV that holds a newline, or bytes asn1parse would print as
+/// text, leaves the shape as it is.
+#[test]
+fn a_shape_does_not_see_the_octets_of_a_salt() {
+    let salted = |salt: &[u8]| {
+        let mut der = vec![0x30, u8::try_from(salt.len() + 5).expect("short")];
+        der.extend_from_slice(&[0x04, u8::try_from(salt.len()).expect("short")]);
+        der.extend_from_slice(salt);
+        der.extend_from_slice(&[0x02, 0x01, 0x07]);
+        der
+    };
+    let shape_of = |salt: &[u8]| shape(&salted(salt));
+    assert_eq!(shape_of(b"ab\ncd\n\n"), shape_of(&[0x9c; 7]));
+    assert_eq!(shape_of(b"printable"), shape_of(&[0; 9]));
+    assert_ne!(shape_of(b"short"), shape_of(b"longer"));
+    assert_eq!(shape_of(b"x").len(), 3);
 }
 
 #[test]
@@ -493,9 +527,21 @@ fn pkcs8_schemes_pass_both_ways() {
                     let mut shapes = Vec::new();
                     for side in [writer, reader] {
                         side.stdout(dir, &args);
-                        let parsed = Side::Oracle(&oracle)
-                            .stdout(dir, &["asn1parse", "-in", "k.p8", "-inform", outform]);
-                        shapes.push(shape(&parsed));
+                        Side::Oracle(&oracle).stdout(
+                            dir,
+                            &[
+                                "asn1parse",
+                                "-in",
+                                "k.p8",
+                                "-inform",
+                                outform,
+                                "-noout",
+                                "-out",
+                                "k.der",
+                            ],
+                        );
+                        let der = fs::read(dir.join("k.der")).expect("k.der");
+                        shapes.push(shape(&der));
                     }
                     assert_eq!(shapes[0], shapes[1], "{options:?} {outform}");
                     trips += 1;

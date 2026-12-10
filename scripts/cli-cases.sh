@@ -939,6 +939,9 @@ PEM
 #   RSA.trail.msblob and RSA.trail.pvk, the first and the last with three
 #   bytes after them, which both read; RSA.salt16.pvk, the PVK file with a
 #   salt length of 16 and no salt, which neither reads.
+# - RSA.sha256.trail.sig, ED25519.trail.sig, ML-DSA-44.trail.sig and
+#   P-256.msg.trail.sig: those signatures with bytes after them, of which
+#   dgst reads only as many as the key's longest signature.
 # - P-256.p8-3des.pem, RSA.p8-2des.pem, P-256.p8-scrypt.pem,
 #   ED25519.p8-sha512.pem, P-256.p8-md5des.pem: encrypted PKCS#8 under
 #   PBE-SHA1-3DES, PBE-SHA1-2DES (1,000 iterations), scrypt (N 1024),
@@ -999,6 +1002,10 @@ key_command_fixtures() {
   "$oracle" rsa -in RSA.pem -outform PVK -pvk-none -out RSA.pvk 2>/dev/null
   { cat RSA.msblob; printf '\000\001\002'; } >RSA.trail.msblob
   { cat RSA.pvk; printf '\000\001\002'; } >RSA.trail.pvk
+  { cat RSA.sha256.sig; printf 'xyz'; } >RSA.sha256.trail.sig
+  { cat ED25519.sig; printf '\000'; } >ED25519.trail.sig
+  { cat ML-DSA-44.sig; printf 'xyz'; } >ML-DSA-44.trail.sig
+  { cat P-256.msg.sig; printf '\000'; } >P-256.msg.trail.sig
   { head -c 16 RSA.pvk; printf '\020\000\000\000'; tail -c +21 RSA.pvk; } >RSA.salt16.pvk
   cat >P-256.p8-3des.pem <<'PEM'
 -----BEGIN ENCRYPTED PRIVATE KEY-----
@@ -1946,7 +1953,9 @@ EOF2
 # recording again makes the same files: the Ed25519 root (ca), a second
 # root (ca2) and ca-bundle.pem, the intermediate (int), the leaves 16 to
 # 18, delegated responders and their keys, index.txt, requests, responses
-# signed by -index runs, and crafted ones. Every response either has no
+# signed by -index runs, and crafted ones; requests/plain.trail.der and
+# responses/ca.trail.der, a request and a response with bytes after them,
+# which -reqin and -respin leave unread. Every response either has no
 # nextUpdate or one in 2036, so the cases verify alike until then.
 ocsp_fixtures() {
   local dir=$1 src=crates/oxi-ssl-conformance/vectors/oracle/4.1.1/ocsp file
@@ -1967,6 +1976,8 @@ ocsp_fixtures() {
   for file in bad-signature revoked-reason-7 certid-no-params critical-false-signed-der; do
     cp "$src/crafted/$file.der" "$dir/crafted/"
   done
+  { cat "$src/requests/plain.der"; printf 'xyz'; } >"$dir/requests/plain.trail.der"
+  { cat "$src/responses/ca.der"; printf '\000'; } >"$dir/responses/ca.trail.der"
   cp "$src/inputs/index.txt" "$dir/index.txt"
 }
 

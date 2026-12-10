@@ -47,7 +47,7 @@ Lists and option tables (`help`, `list`, `ciphers`, `ecparam -list_curves`, and 
 
 ### Progress
 
-Recorded command lines measure each command. The 8,763 lines in `rust/app-cases/cases.jsonl` were recorded from `openssl` 4.1.1, and `cargo test` replays each one against `oxi-ssl` byte for byte (`crates/oxi-ssl-cli/tests/corpus.rs`), 299 of them only on the platforms `platforms.jsonl` names. The 439 lines in `pending.jsonl` still differ, and each reason cites the ruling that keeps its line there:
+Recorded command lines measure each command. The 8,849 lines in `rust/app-cases/cases.jsonl` were recorded from `openssl` 4.1.1, and `cargo test` replays each one against `oxi-ssl` byte for byte (`crates/oxi-ssl-cli/tests/corpus.rs`), 301 of them only on the platforms `platforms.jsonl` names. The 439 lines in `pending.jsonl` still differ, and each reason cites the ruling that keeps its line there:
 
 - work that 1.0 still needs, citing its item in the roadmap's punch list or the decision that puts it in 1.0;
 - a difference kept on purpose, marked `deliberate` with its rule;

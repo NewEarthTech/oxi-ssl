@@ -11,8 +11,8 @@ Black-box behavior of `openssl` 4.1.1, found by running the binary, behind four 
 ## CMS content under ARIA
 
 - `cms -encrypt` and `smime -encrypt` take ARIA in CBC, ECB, CFB (128-bit), OFB, CTR and GCM mode, at 128, 192 and 256 bits, and refuse CFB1, CFB8 (`unsupported content encryption algorithm`) and CCM. `-aria128`, `-aria192` and `-aria256` name the CBC ciphers.
-- The identifiers are RFC 5794's (1.2.410.200046.1.1.1 to .12 for ECB, CBC, CFB and OFB; .34 to .36 for GCM). CBC, CFB, OFB and CTR take the IV as an OCTET STRING, as for Camellia. `cms` writes ECB's parameters as an empty OCTET STRING and `smime`, through OpenSSL's PKCS #7 code, leaves them out; both read either. GCM goes in AuthEnvelopedData with a bare 12-byte nonce for parameters, not RFC 5084's GCMParameters.
-- `oxi-ssl` encrypts and decrypts CBC and ECB, to every recipient kind, and reads both forms of ECB's parameters; each oracle decrypts what it writes, and it decrypts what each oracle writes (`tests/cli_cms_options.rs`). The other modes stay pending.
+- The identifiers are RFC 5794's (1.2.410.200046.1.1.1 to .15 for ECB, CBC, CFB, OFB and CTR; .34 to .36 for GCM). CBC, CFB, OFB and CTR take the IV as an OCTET STRING, as for Camellia. `cms` writes ECB's parameters as an empty OCTET STRING and `smime`, through OpenSSL's PKCS #7 code, leaves them out; both read either. GCM goes in AuthEnvelopedData with RFC 5084's GCMParameters, a 12-byte nonce and the ICV length 16, as for AES-GCM (corrected by the fourth leftovers bundle, `leftovers-b3.md`: this line said a bare nonce).
+- `oxi-ssl` encrypts and decrypts CBC and ECB, to every recipient kind, and reads both forms of ECB's parameters; each oracle decrypts what it writes, and it decrypts what each oracle writes (`tests/cli_cms_options.rs`). The other modes came with the fourth leftovers bundle (`leftovers-b3.md`).
 
 ## The provider options
 

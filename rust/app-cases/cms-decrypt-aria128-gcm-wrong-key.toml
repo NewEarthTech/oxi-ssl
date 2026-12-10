@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128-gcm.der", "-inkey", "cms/keys/rsa2.pem"]
+status.code = 4
+fs.sandbox = true

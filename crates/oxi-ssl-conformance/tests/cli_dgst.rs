@@ -515,6 +515,150 @@ fn the_digests_beyond_the_hash_functions_match_4_1() {
     }
 }
 
+/// A regular file of length 0 that holds bytes, as `/proc/version` does,
+/// is read to its end, as each oracle reads it, by `dgst` signing the
+/// message itself and by `cms -sign`, which give the oracle's bytes; and
+/// `/proc/self/pagemap`, which never ends, fails `dgst` with exit 1 and no
+/// line but the oracle's error stack, as in 4.1.1, where oxi-ssl stops at
+/// 16 MiB.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_of_length_0_is_read_to_its_end() {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("rust")
+        .join("app-cases")
+        .join("files");
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    let key = text(files.join("keys").join("ED25519.pem"));
+    let signer = text(files.join("cms").join("certs").join("ED25519.pem"));
+    let signer_key = text(files.join("cms").join("keys").join("ED25519.pem"));
+    let lines: Vec<Vec<String>> = vec![
+        args(&["dgst", "-sign", &key, "-hex", "/proc/version"]),
+        args(&["dgst", "-sign", &key, "-hex", "/proc/self/pagemap"]),
+        args(&[
+            "cms",
+            "-sign",
+            "-signer",
+            &signer,
+            "-inkey",
+            &signer_key,
+            "-in",
+            "/proc/version",
+            "-nodetach",
+            "-no_signing_time",
+            "-binary",
+            "-outform",
+            "DER",
+        ]),
+    ];
+    let shown = |output: Output| {
+        let errors: Vec<String> = String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .filter(|line| !line.contains(":error:"))
+            .map(str::to_string)
+            .collect();
+        (output.status.code(), output.stdout, errors)
+    };
+    let oracles: Vec<Oracle> = oxi_ssl_conformance::oracles()
+        .into_iter()
+        .filter(|oracle| oracle.at_least(4, 1))
+        .collect();
+    for oracle in &oracles {
+        for line in &lines {
+            let ours = shown(run(oxi_ssl(), line, b""));
+            let theirs = shown(run(&oracle.path, line, b""));
+            assert_eq!(ours, theirs, "{}: {line:?}", oracle.version);
+        }
+    }
+    eprintln!(
+        "files of length 0: {} lines against {} oracles",
+        lines.len(),
+        oracles.len()
+    );
+}
+
+/// A `-signature` file is read no further than the key's longest
+/// signature, by oxi-ssl as by each oracle: an ECDSA signature of the
+/// longest length on each curve, made by the oracle, verifies with a byte
+/// after it, and a shorter one with a byte after it is no DER
+/// ECDSA-Sig-Value, which both call an error verifying, exit 1.
+#[test]
+fn a_byte_after_an_ecdsa_signature_is_read_only_within_the_longest() {
+    let keys = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("rust")
+        .join("app-cases")
+        .join("files")
+        .join("keys");
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli_dgst_trailing");
+    fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let message = text(&keys.join("msg.txt"));
+    let mut compared = 0;
+    for oracle in oxi_ssl_conformance::oracles() {
+        for (curve, longest) in [("P-256", 72), ("P-384", 104), ("P-521", 139)] {
+            let signature = dir.join(format!("{curve}.sig"));
+            let sign = args(&["dgst", "-sha256", "-sign"])
+                .into_iter()
+                .chain([text(&keys.join(format!("{curve}.pem")))])
+                .chain(args(&["-out"]))
+                .chain([text(&signature), message.clone()])
+                .collect::<Vec<_>>();
+            let (mut long, mut short) = (None, None);
+            for _ in 0..400 {
+                assert!(
+                    run(&oracle.path, &sign, b"").status.success(),
+                    "{curve} signs"
+                );
+                let made = fs::read(&signature).expect("signature");
+                if made.len() == longest {
+                    long = long.or(Some(made));
+                } else {
+                    short = short.or(Some(made));
+                }
+                if long.is_some() && short.is_some() {
+                    break;
+                }
+            }
+            for (made, verdict) in [(long, "Verified OK\n"), (short, "")] {
+                let mut made = made.unwrap_or_else(|| panic!("{curve}: no signature of each kind"));
+                made.push(0);
+                let trailing = dir.join(format!("{curve}.trailing.sig"));
+                fs::write(&trailing, &made).expect("written");
+                let verify = args(&["dgst", "-sha256", "-verify"])
+                    .into_iter()
+                    .chain([text(&keys.join(format!("{curve}.pub")))])
+                    .chain(args(&["-signature"]))
+                    .chain([text(&trailing), message.clone()])
+                    .collect::<Vec<_>>();
+                let shown = |output: Output| {
+                    let errors: Vec<String> = String::from_utf8_lossy(&output.stderr)
+                        .lines()
+                        .filter(|line| !line.contains(":error:"))
+                        .map(str::to_string)
+                        .collect();
+                    (output.status.code(), output.stdout, errors)
+                };
+                let ours = shown(run(oxi_ssl(), &verify, b""));
+                let theirs = shown(run(&oracle.path, &verify, b""));
+                assert_eq!(
+                    ours,
+                    theirs,
+                    "{}: {curve}, {} bytes",
+                    oracle.version,
+                    made.len()
+                );
+                assert_eq!(ours.1, verdict.as_bytes(), "{curve}, {} bytes", made.len());
+                compared += 1;
+            }
+        }
+    }
+    eprintln!("ECDSA signatures with a byte after them: {compared} compared");
+}
+
 /// Command lines whose arguments are bytes that are not UTF-8, and files
 /// that do not open, run in a folder of such files. The oracle takes every
 /// argument as the bytes given, so the exit code, stdout, and the readable

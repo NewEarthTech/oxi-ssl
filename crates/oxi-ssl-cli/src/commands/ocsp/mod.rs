@@ -16,10 +16,10 @@
 //!
 //! Every behavior below that no document names comes from running both
 //! oracles (docs/research/cli-ocsp.md). The provider options are read as
-//! ADR 0012 places them (`Providers::take`). Not here: `-url https://`,
-//! which needs TLS in this command; the PKCS #12 forms of the certificate
-//! options; and `-x509_strict`, the Suite B modes and `-allow_proxy_certs`,
-//! which `verify` lacks too.
+//! ADR 0012 places them (`Providers::take`). An `https` responder is
+//! reached over TLS, through a proxy in a `CONNECT` tunnel. Not here: the
+//! PKCS #12 forms of the certificate options; and `-x509_strict`, the
+//! Suite B modes and `-allow_proxy_certs`, which `verify` lacks too.
 
 pub mod index;
 mod serve;
@@ -415,11 +415,18 @@ fn run_inner(
         // that is no OCSPResponse is an error querying the responder; a
         // server that does not speak TLS is named first.
         let sent = post.send(request.to_der());
-        if matches!(sent, Err(crate::http::ClientError::NotTls)) {
-            say!(
+        match &sent {
+            Err(crate::http::ClientError::NotTls) => say!(
                 io.stderr,
                 "The server does not support (a suitable version of) TLS"
-            );
+            ),
+            Err(crate::http::ClientError::TunnelRefused(why)) => {
+                say!(io.stderr, b"ocsp: HTTP CONNECT failed, ", why);
+            }
+            Err(crate::http::ClientError::TunnelSilent) => {
+                say!(io.stderr, "ocsp: HTTP CONNECT timed out");
+            }
+            _ => {}
         }
         match sent.ok().and_then(|der| OcspResponse::from_der(&der).ok()) {
             Some(response) => response,
@@ -1026,10 +1033,13 @@ fn first_certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certifi
     super::pkcs12::store::certificates(file, what, io).map(|mut found| found.swap_remove(0))
 }
 
-/// The bytes of a `-reqin` or `-respin` file. A folder, and a file past 16
-/// MiB, hold no request or response ([`read_file_or_empty`]).
+/// The first element of a `-reqin` or `-respin` file, all of it both
+/// oracles read: what follows the request or response is left unread, as
+/// no signature covers it. Bytes that start no element are given whole, for
+/// the parser to refuse. A folder, and a file past 16 MiB, hold no request
+/// or response ([`read_file_or_empty`]).
 fn read_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
-    read_file_or_empty(&opts::path(file)).map_err(|error| {
+    let mut bytes = read_file_or_empty(&opts::path(file)).map_err(|error| {
         say!(
             io.stderr,
             "Can't open \"",
@@ -1038,7 +1048,11 @@ fn read_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
             super::strerror(&error)
         );
         Stop(1)
-    })
+    })?;
+    if let Ok((_, first)) = oxi_ssl::asn1::ber_to_der_prefix(&bytes, &[], bytes.len()) {
+        bytes.truncate(first);
+    }
+    Ok(bytes)
 }
 
 /// A response read from DER, or the oracle's message.

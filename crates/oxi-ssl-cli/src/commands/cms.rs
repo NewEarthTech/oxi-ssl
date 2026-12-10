@@ -1922,6 +1922,13 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
         }
         builder = builder.recipient(recipient);
     }
+    if flavor == Flavor::Smime && cipher.is_authenticated() {
+        // PKCS #7 has no authenticated content type, so the oracle fails
+        // to write the cipher's parameters into one.
+        say!(io.stderr, "Error creating PKCS#7 structure");
+        reason(io, "digital envelope", "cipher parameter error", "");
+        return Err(Stop(3));
+    }
     let mut stream = builder
         .stream(&mut SystemRng)
         .map_err(|error| write::creation_failed(&error, io))?;
@@ -2516,6 +2523,12 @@ fn decrypt(
     io: &mut Io<'_>,
 ) -> Result<(), Stop> {
     let mut output = open_output(request, io)?;
+    if request.flavor == Flavor::Smime && matches!(message, Content::AuthEnvelopedData(_)) {
+        // PKCS #7 has no AuthEnvelopedData.
+        decrypt_failed(request.flavor, None, io);
+        reason(io, "PKCS7", "wrong content type", "");
+        return Err(Stop(4));
+    }
     let options = {
         let mut options = DecryptOptions::default();
         options.content = detached;

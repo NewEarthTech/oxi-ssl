@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-in", "e.txt", "-nodetach", "-no_signing_time", "-binary", "-outform", "DER"]
+status.code = 0
+fs.sandbox = true
+fs.base = "cms-sign-empty-file.in"
+binary = true

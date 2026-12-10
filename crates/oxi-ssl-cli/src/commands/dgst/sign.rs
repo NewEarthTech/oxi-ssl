@@ -14,8 +14,10 @@
 
 use std::io::Read;
 
+use oxi_ssl::asn1::{Integer, Reader};
 use oxi_ssl::hash::{Algorithm, Hasher, MessageDigest};
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
+use oxi_ssl::pkey::ec::Curve;
 
 use super::{Format, Options, Style, coreutils_name, hex_pair, strerror};
 use crate::Io;
@@ -140,7 +142,7 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
         return Err(fail(io, "Length can only be specified for XOF"));
     }
     let signature = match request.signature {
-        Some(path) => Some(read_signature(path, io)?),
+        Some(path) => Some(read_signature(path, signature_len(&public), io)?),
         None => None,
     };
     let message = match digest {
@@ -154,6 +156,9 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
                 Key::Private(key) => key.public_key(),
                 Key::Public(key) => key,
             };
+            if matches!(public, PublicKey::Ec { .. }) && !ecdsa_sig_value(&signature) {
+                return Err(fail(io, "Error verifying data"));
+            }
             let verified = signature::verify(&public, &params, &message, &signature);
             let line: &[u8] = if verified {
                 b"Verified OK\n"
@@ -238,20 +243,57 @@ fn load_key(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
     key.map_err(|_| 1)
 }
 
-/// The `-signature` file. The oracle tells a file that does not open from
-/// one it cannot read, and an empty file is one it cannot read. It reads
-/// no more of the file than the key's signatures take, so a longer file,
-/// `/dev/zero` among them, holds a signature that does not verify: past 16
-/// MiB this one is read as empty, which verifies under no key.
-fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
+/// The `-signature` file's first `len` bytes, all the oracle reads of it:
+/// the bytes after the longest signature the key makes are left unread,
+/// so a signature followed by other bytes verifies, and `/dev/zero` gives
+/// zeros that verify under no key. The oracle tells a file that does not
+/// open from one it cannot read, and an empty file is one it cannot read.
+fn read_signature(path: &[u8], len: usize, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
     let file = std::fs::File::open(opts::path(path))
         .map_err(|_| fail(io, [b"Error opening signature file ", path].concat()))?;
-    let size = file.metadata().map_or(0, |meta| meta.len());
-    match read_capped(file, size) {
+    match read_capped(file.take(len as u64), len as u64) {
         Ok(signature) if !signature.is_empty() => Ok(signature),
-        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Ok(Vec::new()),
         _ => Err(fail(io, [b"Error reading signature file ", path].concat())),
     }
+}
+
+/// The longest signature `key` makes, which the oracle reads of a
+/// `-signature` file: RSA's is the modulus's length; ECDSA's an
+/// ECDSA-Sig-Value whose two INTEGERs each take a byte more than the
+/// order when its top bit is set, as P-256's and P-384's is; EdDSA's,
+/// ML-DSA's and SLH-DSA's are fixed. A key that signs nothing never gets
+/// here.
+fn signature_len(key: &PublicKey) -> usize {
+    match key {
+        PublicKey::Rsa(key) | PublicKey::RsaPss { key, .. } => key.size(),
+        PublicKey::Ec { key, .. } => match key.curve() {
+            Curve::P256 => 72,
+            Curve::P384 => 104,
+            // P-521's, the longest.
+            _ => 139,
+        },
+        PublicKey::Ed25519(_) => 64,
+        PublicKey::Ed448(_) => 114,
+        PublicKey::MlDsa(key) => key.parameter_set().signature_len(),
+        PublicKey::SlhDsa(key) => key.parameter_set().signature_len(),
+        _ => 0,
+    }
+}
+
+/// Whether `signature` is one DER ECDSA-Sig-Value (X9.62, RFC 5480
+/// section 2.2.3), a SEQUENCE of two INTEGERs neither below zero, with
+/// nothing after it. The oracle reports any other bytes as an error
+/// verifying data, and values out of range as a signature that does not
+/// verify.
+fn ecdsa_sig_value(signature: &[u8]) -> bool {
+    let mut outer = Reader::new(signature);
+    let Ok(mut fields) = outer.read_sequence() else {
+        return false;
+    };
+    let (Ok(r), Ok(s)) = (fields.read::<Integer<'_>>(), fields.read::<Integer<'_>>()) else {
+        return false;
+    };
+    fields.finish().is_ok() && outer.finish().is_ok() && !r.is_negative() && !s.is_negative()
 }
 
 /// What the oracle says of an input file it cannot map into memory.
@@ -260,12 +302,18 @@ const MAP_FAILED: &str = "Error: failed to use memory-mapped file";
 /// The whole input, for an algorithm that signs the message itself: stdin,
 /// which past 16 MiB, or on a read error, ends the command with no message
 /// but the oracle's error stack, as 4.1.1's does, or a file, which
-/// [`read_mapped`] reads.
+/// [`read_mapped`] reads to its length. A regular file of length 0 may
+/// still hold bytes, as `/proc/version` does, which the oracle reads and
+/// signs: it is read as stdin is, so `/proc/self/pagemap` ends the command
+/// at 16 MiB, where the oracle fails on its own.
 fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
     match path {
         None => read_capped(&mut io.stdin, 0).map_err(|_| 1),
         Some(path) => {
             let file = open_mapped(path, io)?;
+            if file.metadata().is_ok_and(|meta| meta.len() == 0) {
+                return read_capped(file, 0).map_err(|_| 1);
+            }
             read_mapped(file).map_err(|_| fail(io, MAP_FAILED))
         }
     }
@@ -337,11 +385,12 @@ mod tests {
         assert_eq!(render(&[0xab], coreutils, "", b"stdin"), b"ab *stdin\n");
     }
 
-    /// A signature file past 16 MiB holds a signature that does not
-    /// verify, as one past the key's signature length does in 4.1.1, which
-    /// reads no more; the read stops at the bound.
+    /// A signature file is read only as far as the key's longest
+    /// signature, as 4.1.1 reads it: a signature followed by bytes past 16
+    /// MiB verifies, and a FIFO of zeros gives zeros that do not, its
+    /// writer stopped once the read ends.
     #[test]
-    fn a_long_signature_file_does_not_verify() {
+    fn a_signature_file_is_read_to_the_keys_longest_signature() {
         use crate::commands::testing::run;
         use crate::keys::file::flood;
 
@@ -349,13 +398,18 @@ mod tests {
         let (public, msg) = (format!("{KEYS}/ED25519.pub"), format!("{KEYS}/msg.txt"));
         let signature = std::fs::read(format!("{KEYS}/ED25519.sig")).expect("fixture");
         let verify = |file: &str| run(&["dgst", "-verify", &public, "-signature", file, &msg], b"");
-        let failed = (1, "Verification failure\n".to_string(), String::new());
         let big = flood::oversized("dgst-signature", &signature);
-        assert_eq!(verify(&big.name()), failed);
+        assert_eq!(
+            verify(&big.name()),
+            (0, "Verified OK\n".to_string(), String::new())
+        );
         #[cfg(unix)]
         {
             let (fifo, writer) = flood::fifo("dgst-signature-fifo");
-            assert_eq!(verify(&fifo.name()), failed);
+            assert_eq!(
+                verify(&fifo.name()),
+                (1, "Verification failure\n".to_string(), String::new())
+            );
             flood::assert_stopped(writer);
         }
     }

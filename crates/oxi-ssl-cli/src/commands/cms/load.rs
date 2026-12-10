@@ -204,11 +204,14 @@ pub fn read_message_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Option
 }
 
 /// Everything `file` holds: a regular file whole, as its length bounds it, and
-/// anything else, a pipe or a device such as `/dev/zero`, which may never end,
-/// up to [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes, or `None` past that,
-/// where the oracle reads on for as long as the input lasts.
+/// anything else, a pipe, a device such as `/dev/zero`, which may never end,
+/// or a regular file of length 0 that may still hold bytes, as
+/// `/proc/version` does, up to [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes,
+/// or `None` past that, where the oracle reads on for as long as the input
+/// lasts, `/proc/self/pagemap` among them.
 fn read_whole(file: std::fs::File) -> std::io::Result<Option<Vec<u8>>> {
-    if file.metadata()?.is_file() {
+    let meta = file.metadata()?;
+    if meta.is_file() && meta.len() > 0 {
         return read_mapped(file).map(Some);
     }
     match read_capped(file, 0) {

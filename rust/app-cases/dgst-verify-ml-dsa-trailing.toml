@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dgst", "-verify", "keys/ML-DSA-44.pub", "-signature", "keys/ML-DSA-44.trail.sig", "keys/msg.txt"]
+status.code = 0
+fs.sandbox = true

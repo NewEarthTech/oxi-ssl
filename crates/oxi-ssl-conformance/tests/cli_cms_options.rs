@@ -12,7 +12,8 @@
 //!   ARIA in CBC and ECB mode and AES in ECB mode, to key transport, key
 //!   agreement, KEK and password recipients, and with cofactor ECDH on each
 //!   curve, and the other decrypts; and the same with `smime` for ARIA to
-//!   key transport.
+//!   key transport. ARIA in CFB, OFB, CTR and GCM mode the same way, at
+//!   each key size, and a GCM message whose tag fails, on both sides.
 //! - RSA-PSS settings: one side signs with each salt length and MGF1
 //!   digest, and the other verifies.
 //! - Malformed receipt requests and receipts, which oxi-ssl builds: both
@@ -552,6 +553,173 @@ fn camellia_aria_ecb_and_cofactor_messages_decrypt_on_each_side() {
                     if opened.status != Some(0) || opened.stdout != content {
                         failed.push(format!("{name}, decrypted by {reader}: {}", opened.stderr));
                     }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+}
+
+/// ARIA in CFB, OFB, CTR and GCM mode at each key size, to key transport,
+/// and in each mode to a key agreement, a KEK and, with an ARIA-CBC
+/// `-kekcipher`, which 3.5 does not have, a password recipient: each
+/// side's message decrypts on both, with `cms` and, for the modes PKCS #7
+/// takes, `smime`.
+#[test]
+fn aria_stream_and_gcm_modes_decrypt_on_each_side() {
+    let modes = ["cfb", "ofb", "ctr", "gcm"];
+    let mut runs: Vec<(&str, String, Vec<&str>, Vec<&str>)> = Vec::new();
+    for mode in modes {
+        for size in ["128", "192", "256"] {
+            let cipher = format!("-aria-{size}-{mode}");
+            runs.push((
+                "cms",
+                cipher.clone(),
+                vec!["certs/RSA.pem"],
+                vec!["-inkey", "keys/RSA.pem"],
+            ));
+            if mode != "gcm" {
+                runs.push((
+                    "smime",
+                    cipher,
+                    vec!["certs/RSA.pem"],
+                    vec!["-inkey", "keys/RSA.pem"],
+                ));
+            }
+        }
+        let cipher = format!("-aria-192-{mode}");
+        runs.push((
+            "cms",
+            cipher.clone(),
+            vec!["-recip", "certs/ecdh.pem"],
+            vec!["-inkey", "keys/ecdh.pem"],
+        ));
+        let kek = vec![
+            "-secretkey",
+            "000102030405060708090a0b0c0d0e0f",
+            "-secretkeyid",
+            "01",
+        ];
+        runs.push(("cms", cipher.clone(), kek.clone(), kek));
+        runs.push((
+            "cms",
+            cipher,
+            vec!["-pwri_password", "fixture", "-kekcipher", "aria-128-cbc"],
+            vec!["-pwri_password", "fixture"],
+        ));
+    }
+    for oracle in live_oracles("aria_stream_and_gcm_modes_decrypt_on_each_side") {
+        let mut failed = Vec::new();
+        let mut opened_count = 0;
+        for (index, (command, cipher, encrypt, decrypt)) in runs.iter().enumerate() {
+            if encrypt.contains(&"-kekcipher") && !oracle.at_least(4, 0) {
+                continue;
+            }
+            for (maker, binary) in sides(&oracle) {
+                let name = format!("aria-{}-{index}-{maker}", oracle.version).replace(' ', "-");
+                let dir = folder(&name);
+                let mut args = vec![
+                    *command,
+                    "-encrypt",
+                    cipher.as_str(),
+                    "-in",
+                    "content.txt",
+                    "-outform",
+                    "DER",
+                    "-out",
+                    "m.der",
+                ];
+                args.extend_from_slice(encrypt);
+                let made = run(&binary, &dir, &args);
+                assert_eq!(made.status, Some(0), "{name} {args:?}: {}", made.stderr);
+                for (reader, other) in sides(&oracle) {
+                    let mut args = vec![*command, "-decrypt", "-inform", "DER", "-in", "m.der"];
+                    args.extend_from_slice(decrypt);
+                    let opened = run(&other, &dir, &args);
+                    let content = fs::read(dir.join("content.txt")).expect("content");
+                    opened_count += 1;
+                    if opened.status != Some(0) || opened.stdout != content {
+                        failed.push(format!(
+                            "{command} {cipher} {encrypt:?} by {maker}, decrypted by {reader}: {}",
+                            opened.stderr
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+        eprintln!("{}: {opened_count} ARIA decryptions", oracle.version);
+    }
+}
+
+/// A decryption that fails gives one error and no content: an ARIA-GCM
+/// message with one bit of its tag flipped, and one whose content key the
+/// wrong RSA key opens, so that the oracle's countermeasure, and
+/// oxi-ssl's, give a random key whose tag does not check. Both sides refuse
+/// each, with the same exit code and lines, and write nothing.
+#[test]
+fn aria_gcm_failures_give_one_error_and_no_content() {
+    for oracle in live_oracles("aria_gcm_failures_give_one_error_and_no_content") {
+        let mut failed = Vec::new();
+        for (maker, binary) in sides(&oracle) {
+            let name = format!("aria-gcm-fail-{}-{maker}", oracle.version).replace(' ', "-");
+            let dir = folder(&name);
+            let made = run(
+                &binary,
+                &dir,
+                &[
+                    "cms",
+                    "-encrypt",
+                    "-aria-256-gcm",
+                    "-in",
+                    "content.txt",
+                    "-outform",
+                    "DER",
+                    "-out",
+                    "m.der",
+                    "certs/RSA.pem",
+                ],
+            );
+            assert_eq!(made.status, Some(0), "{name}: {}", made.stderr);
+            let mut message = fs::read(dir.join("m.der")).expect("m.der");
+            if let Some(last) = message.last_mut() {
+                *last ^= 1;
+            }
+            fs::write(dir.join("tag.der"), &message).expect("tag.der");
+            let tries: [(&str, &str); 2] =
+                [("tag.der", "keys/RSA.pem"), ("m.der", "keys/rsa2.pem")];
+            for (file, key) in tries {
+                let outcomes: Vec<(Option<i32>, Vec<u8>, Vec<String>)> = sides(&oracle)
+                    .iter()
+                    .map(|(_, reader)| {
+                        let opened = run(
+                            reader,
+                            &dir,
+                            &[
+                                "cms", "-decrypt", "-inform", "DER", "-in", file, "-inkey", key,
+                            ],
+                        );
+                        let lines = opened
+                            .lines()
+                            .iter()
+                            .map(|line| (*line).to_string())
+                            .collect();
+                        (opened.status, opened.stdout, lines)
+                    })
+                    .collect();
+                for (side, (status, stdout, _)) in ["oxi-ssl", "oracle"].iter().zip(&outcomes) {
+                    if *status != Some(4) || !stdout.is_empty() {
+                        failed.push(format!(
+                            "{name} {file} {key}, read by {side}: {status:?}, {} bytes out",
+                            stdout.len()
+                        ));
+                    }
+                }
+                if outcomes[0].2 != outcomes[1].2 {
+                    failed.push(format!(
+                        "{name} {file} {key}: lines {:?} and {:?}",
+                        outcomes[0].2, outcomes[1].2
+                    ));
                 }
             }
         }

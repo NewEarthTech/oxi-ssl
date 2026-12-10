@@ -1,7 +1,9 @@
 //! `s_client -proxy`: an HTTP tunnel to the server (RFC 9110 §9.3.6,
 //! RFC 2817 §5.2) through the proxy `-proxy` names, as the oracle asks for
 //! it, with Basic credentials (RFC 7617) for `-proxy_user` and
-//! `-proxy_pass`.
+//! `-proxy_pass`. The OCSP client opens the same tunnel to an `https`
+//! responder (`crate::http`), without credentials, and reads the answer
+//! with [`answer`].
 //!
 //! The proxy's answer comes before TLS from a peer that has not
 //! authenticated itself, so it is read through [`Plain`] and held to
@@ -71,14 +73,17 @@ pub struct Tunnel {
     pub written: usize,
 }
 
-/// Sends `request` over `stream` and reads the proxy's answer.
+/// Sends `request` over `stream` and reads the proxy's answer, as
+/// `s_client` reads it: a proxy that sends nothing gives a status line that
+/// is no HTTP's.
 pub fn open<S: Read + Write>(stream: &mut S, request: &[u8]) -> Tunnel {
     let mut plain = Plain::new(stream, BUDGET);
     plain.send(request);
-    let refused = match answer(&mut plain) {
-        Ok(()) => None,
-        Err(Refusal::Said(line)) => Some(line),
-        Err(Refusal::TooMuch) => Some(b"answer longer than 102400 bytes".to_vec()),
+    let refused = match answer(&mut plain, 1) {
+        Answer::Open => None,
+        Answer::Refused(line) => Some(line),
+        Answer::Silent => Some(b"non-HTTP response".to_vec()),
+        Answer::TooMuch => Some(b"answer longer than 102400 bytes".to_vec()),
     };
     Tunnel {
         refused,
@@ -87,26 +92,45 @@ pub fn open<S: Read + Write>(stream: &mut S, request: &[u8]) -> Tunnel {
     }
 }
 
-enum Refusal {
-    Said(Vec<u8>),
+/// How a proxy answered `CONNECT`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// A status the oracle takes, then header lines up to a blank one;
+    /// the end of the stream ends them too, and the handshake then finds
+    /// it.
+    Open,
+    /// What the oracle says after `HTTP CONNECT failed, ` ([`check_status`]).
+    Refused(Vec<u8>),
+    /// No status line before the stream ended or failed.
+    Silent,
+    /// More than [`BUDGET`] bytes.
     TooMuch,
 }
 
-impl From<TooMuch> for Refusal {
-    fn from(TooMuch: TooMuch) -> Self {
-        Self::TooMuch
+/// Reads the proxy's answer to a `CONNECT` sent over `plain`, its status
+/// line the first line of at least `shortest` bytes, its line end
+/// included: `s_client` takes any line, and the OCSP client skips shorter
+/// ones, as the oracle's does (`crate::http`).
+pub fn answer<S: Read + Write>(plain: &mut Plain<'_, S>, shortest: usize) -> Answer {
+    let status = loop {
+        let Ok(line) = plain.line() else {
+            return Answer::TooMuch;
+        };
+        if line.is_empty() {
+            return Answer::Silent;
+        }
+        if line.len() >= shortest {
+            break line;
+        }
+    };
+    if let Err(said) = check_status(&status) {
+        return Answer::Refused(said);
     }
-}
-
-fn answer<S: Read + Write>(plain: &mut Plain<'_, S>) -> Result<(), Refusal> {
-    let status = plain.line()?;
-    check_status(&status).map_err(Refusal::Said)?;
-    // Header lines, up to a blank one; the end of the stream ends them
-    // too, and the handshake then finds it.
     loop {
-        let line = plain.line()?;
-        if line.is_empty() || line == b"\n" || line == b"\r\n" {
-            return Ok(());
+        match plain.line() {
+            Err(TooMuch) => return Answer::TooMuch,
+            Ok(line) if line.is_empty() || line == b"\n" || line == b"\r\n" => return Answer::Open,
+            Ok(_) => {}
         }
     }
 }
@@ -137,7 +161,7 @@ pub fn check_status(line: &[u8]) -> Result<(), Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_status, open, request};
+    use super::{Answer, BUDGET, Plain, answer, check_status, open, request};
 
     /// A proxy that gives `reads` one per read and keeps what is written.
     struct Proxy {
@@ -215,6 +239,31 @@ mod tests {
         ] {
             assert_eq!(check_status(line), Err(said.to_vec()), "{line:?}");
         }
+    }
+
+    /// The OCSP client's status line is the first line of 13 bytes or
+    /// more; `s_client` takes the first line whatever its length.
+    #[test]
+    fn the_shortest_status_line_is_the_callers() {
+        let answer_to = |bytes: &[u8], shortest| {
+            let mut proxy = Proxy {
+                reads: [bytes.to_vec()].into(),
+                written: Vec::new(),
+            };
+            answer(&mut Plain::new(&mut proxy, BUDGET), shortest)
+        };
+        let refused = |said: &[u8]| Answer::Refused(said.to_vec());
+        let skipped = b"ab\r\nHTTP/1.0 403 Forbidden\r\n\r\n";
+        assert_eq!(answer_to(skipped, 13), refused(b"reason=403 Forbidden"));
+        assert_eq!(answer_to(skipped, 1), refused(b"non-HTTP response"));
+        assert_eq!(answer_to(b"garbage\r\n\r\n", 13), Answer::Silent);
+        assert_eq!(answer_to(b"xxxxxxxxxx\r\n", 13), Answer::Silent);
+        assert_eq!(
+            answer_to(b"xxxxxxxxxxx\r\n", 13),
+            refused(b"non-HTTP response")
+        );
+        assert_eq!(answer_to(b"HTTP/1.1 200\n\n", 13), Answer::Open);
+        assert_eq!(answer_to(b"", 1), Answer::Silent);
     }
 
     #[test]

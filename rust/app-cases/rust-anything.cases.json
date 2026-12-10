@@ -1145,6 +1145,10 @@
       "digest": "96a326c94b6feaaea460288e20eccd774379e3deab338e3162dbda639b4db07f",
       "wild": []
     },
+    "ciphers-propquery-quoted": {
+      "digest": "166af532f36114517e14869f2956926cde8542885f04800d7c7c81ceb8ed2d49",
+      "wild": []
+    },
     "ciphers-provider-default": {
       "digest": "577b78405dbbe99443634856b600fa7acab8d08bbb9c999ccc27195fbdf77976",
       "wild": []
@@ -1537,6 +1541,14 @@
       "digest": "e4bb0008c194822d34695dbfe452f44d9621c9b032bbf5fa6e949844c2723194",
       "wild": []
     },
+    "cms-cmsout-print-aria128-cfb": {
+      "digest": "4663f8c51da92b4775500c7f800c90d4e1ce209ebd63d6c6cdaa5d3e2a16ba84",
+      "wild": []
+    },
+    "cms-cmsout-print-aria128-gcm": {
+      "digest": "912d92a9d5748b58d48b85288dcfcb8e23ea1b94f0792021c12719a27fecea6e",
+      "wild": []
+    },
     "cms-cmsout-print-aria192-ecb": {
       "digest": "882f83910cd4450f734adcc144837f0f3e1d2021ea99e839a4781e3ebe4c1c1d",
       "wild": []
@@ -1697,8 +1709,24 @@
       "digest": "2ad9db2f62d2fe0baeaecf32e853a2cc26ab64fc640a69478b2021b49d3d4b72",
       "wild": []
     },
+    "cms-decrypt-aria-cfb-pwri": {
+      "digest": "9b98f1469633ea0f0e3f6bb22a233e76374f7183ae9576db4235914de386dab4",
+      "wild": []
+    },
     "cms-decrypt-aria-ecb-pwri": {
       "digest": "241adcd9ec5756dc65d794196ab682e4882a751038008b2e22fe4103d1b5d03d",
+      "wild": []
+    },
+    "cms-decrypt-aria-gcm-kari": {
+      "digest": "a72c4b130d8940e0a11dd49981ebdc1c87dbec6e98cac040fe235a3c4368412c",
+      "wild": []
+    },
+    "cms-decrypt-aria-gcm-kek": {
+      "digest": "d5b4ddfcbc95794406bf8c7d5cf3b6c5aeea2f863af19009def5740f1af2ad6f",
+      "wild": []
+    },
+    "cms-decrypt-aria-gcm-kek-wrong": {
+      "digest": "b6c4838470ac3c47d6e6d40c4b53bfc09510cd829a4bc098a523242cb5f9c5fb",
       "wild": []
     },
     "cms-decrypt-aria-kari": {
@@ -1725,12 +1753,36 @@
       "digest": "9d8c6be95ac40ee6d0588a6842c6defdcc0c8e146680494333a775d4caadd33a",
       "wild": []
     },
+    "cms-decrypt-aria128-cfb": {
+      "digest": "9c530bcc57ef0fda36585d17f159305155ad625d088fd1a7631fa6f3c1f32a9c",
+      "wild": []
+    },
+    "cms-decrypt-aria128-cfb-out": {
+      "digest": "9f8b04e2d0e97e645809de5b52406de385b82a7663188935aff0e201c039a812",
+      "wild": []
+    },
+    "cms-decrypt-aria128-gcm": {
+      "digest": "62dc29aadd096baf2aa9add12bdfccf80dbe352090857ff1c6bf56e0db0549b9",
+      "wild": []
+    },
+    "cms-decrypt-aria128-gcm-wrong-key": {
+      "digest": "1a1b968d3e1984b3db04aafbf08e60eee44f59c59ac746dad1218fe01506dd95",
+      "wild": []
+    },
     "cms-decrypt-aria192-ecb": {
       "digest": "df185fae2b2a3082212f8da4ba8e2db5b011b0c7e8c5774b31135c1ee5385bb2",
       "wild": []
     },
+    "cms-decrypt-aria192-ofb": {
+      "digest": "fc77433041a0ac649126add6f4af1f24f1392706eb55bf013e30c41ade9c2883",
+      "wild": []
+    },
     "cms-decrypt-aria256": {
       "digest": "665d09400a084f39d5f6ffdada473c65e062a35bcbaf6a3e1780aa0d963555a7",
+      "wild": []
+    },
+    "cms-decrypt-aria256-ctr": {
+      "digest": "f0cfe1dbf99b591102592fdce5798eca48a5d3d60e6ba2568bca562f0f93c976",
       "wild": []
     },
     "cms-decrypt-camellia-kari": {
@@ -2135,6 +2187,10 @@
     },
     "cms-encrypt-wrap-unknown": {
       "digest": "e6fbf06955a90f291051adbf68f0638b5c4fad9d6f3e0c6fb35ab9129e5de454",
+      "wild": []
+    },
+    "cms-encrypteddata-aria-gcm-refused": {
+      "digest": "b6963e5705ca8c185bf40746b621dc9ece58a3a2b88448a4e37666a922730a49",
       "wild": []
     },
     "cms-encrypteddata-decrypt": {
@@ -2615,6 +2671,10 @@
     },
     "cms-sign-ed448-noattr": {
       "digest": "76a905fdde2d7a9832466e1b8e14d7a1cbabbf339c96721ac04c54eefda4e6d9",
+      "wild": []
+    },
+    "cms-sign-empty-file": {
+      "digest": "1147d1bcb5096e0f0fd2af0911723a8f05a1b09ec2fa8c8a7b48bf92990c23dc",
       "wild": []
     },
     "cms-sign-in-missing": {
@@ -5049,16 +5109,88 @@
       "digest": "58d92dfd97988a17cc2d5c25682db65faa82a6f5a6fbc73aac8ea180a2ff487c",
       "wild": []
     },
+    "dgst-providers-propquery-absent-no": {
+      "digest": "8acaa89069a84cfdfa79028a4762fac2deb65f3ea532aefede82a5e2690d6959",
+      "wild": []
+    },
+    "dgst-providers-propquery-absent-number": {
+      "digest": "1ccc398eb83c55d5c4f0c63b29af70c8ffb87af0e1834e4eaff5447d4859f0ee",
+      "wild": []
+    },
+    "dgst-providers-propquery-bad-octal": {
+      "digest": "7482dd6358b0b8bfef4dce84ff185e732233cc95f2b7455516ca96d41f6fd4d8",
+      "wild": []
+    },
+    "dgst-providers-propquery-double-empty": {
+      "digest": "76458a1c93cbeb3dbe75cd6a9e78615e788b0b7e3f868820f532b12080d44f33",
+      "wild": []
+    },
+    "dgst-providers-propquery-double-quoted": {
+      "digest": "65d4155f7f8124a96e2cb35e6d3e9203a85fb7ebc9184ea5a3de551a4a0cc01f",
+      "wild": []
+    },
     "dgst-providers-propquery-empty": {
       "digest": "085e5fb4ea8bef1714fb7b9e09e5a47f15c675d9a2358e15971e2dddbf1e6781",
+      "wild": []
+    },
+    "dgst-providers-propquery-fips-quoted": {
+      "digest": "819b4a6166181a26f0dadf724d375769302bb53a7391c5c7b92f4f028c34505f",
       "wild": []
     },
     "dgst-providers-propquery-fips-yes": {
       "digest": "ac944b72a4b821d4bf55c8d252d423aac12b5ae07e78ba9afb7b7fc31148e61a",
       "wild": []
     },
+    "dgst-providers-propquery-number": {
+      "digest": "5e29b976b12b54263bb9e1abb7de4fe905fad8709285b03449815692c5bf3e02",
+      "wild": []
+    },
+    "dgst-providers-propquery-number-overflow": {
+      "digest": "81887076106751b441b81c330789769f8bf265120a7e6bf0a383cc7f52ca2d22",
+      "wild": []
+    },
+    "dgst-providers-propquery-present-number": {
+      "digest": "010786aea9661df6837ba1b29f8d923bef042287cafd4865a5d6ed407dcf1398",
+      "wild": []
+    },
     "dgst-providers-propquery-provider": {
       "digest": "684c429e34e336ad1fd6ce99b56bd20f031938b124e808523547a1356f67d618",
+      "wild": []
+    },
+    "dgst-providers-propquery-quoted-case": {
+      "digest": "dd094368ebd9d3d01ef277a732eb6929b8d67f17d95c457434c3225f218e89f9",
+      "wild": []
+    },
+    "dgst-providers-propquery-repeated-name": {
+      "digest": "6c128ff499a4d7ff0685f3bd80670bb86763a609ec376e76a27c23b129cb6fbc",
+      "wild": []
+    },
+    "dgst-providers-propquery-single-empty": {
+      "digest": "6fcbd19acc710d70c1a317522e91be1a021e9334b81d54dce8f3581b3a8eae47",
+      "wild": []
+    },
+    "dgst-providers-propquery-single-quoted": {
+      "digest": "ee42dfbacb56b078e43e0221d615e24f9d13ad36fefaadf5000e9670fb967e47",
+      "wild": []
+    },
+    "dgst-providers-propquery-spaced-prefix": {
+      "digest": "27c45d500423d8619692bfb464cf50be2a6523e03669968908f33c598bdb2afd",
+      "wild": []
+    },
+    "dgst-providers-propquery-trailing-comma": {
+      "digest": "580bb038159dc0401824b996058b003f183d55b0c1741bb3dc7153e0f85da993",
+      "wild": []
+    },
+    "dgst-providers-propquery-unquoted-case": {
+      "digest": "3fd2a2383bdedc744ecb5f698d91e08ad1a31262ec43d7b273ad3f65d1383bdf",
+      "wild": []
+    },
+    "dgst-providers-propquery-unquoted-empty": {
+      "digest": "ec1468dbadee1821457da2a7292ae9ca724644c44f7dcfa9219fba79c27f8bf6",
+      "wild": []
+    },
+    "dgst-providers-propquery-unterminated": {
+      "digest": "839f70c1177b365b7a349a535f06e26b07f5e33646d100788be0527eb42c54a7",
       "wild": []
     },
     "dgst-providers-propquery-x": {
@@ -5075,6 +5207,10 @@
     },
     "dgst-providers-provparam-unloaded": {
       "digest": "5459c9e85eeda377d2268260d61f147773b4246ec8581c3d615875bf33a817cf",
+      "wild": []
+    },
+    "dgst-prverify-ed25519-trailing": {
+      "digest": "6fe4e4026cbae801080d9627b58fd5b03fc1b2992687186535468ab78d872843",
       "wild": []
     },
     "dgst-prverify-encrypted": {
@@ -5701,6 +5837,14 @@
       "digest": "cc1bbde80b4c5fe3c74e5e73ce1397ad5e241c8bd7889fe72147c9c5d2f77584",
       "wild": []
     },
+    "dgst-sign-ed25519-empty-file": {
+      "digest": "cf0beefb3de4523c4094d65ff307fe947f39bba8ff9d95825be0e4ca1064b65b",
+      "wild": []
+    },
+    "dgst-sign-ed25519-pagemap": {
+      "digest": "c65d461c359340210bd583166715c2b8d0d19ef7b34ab03f4aead5b5b0715414",
+      "wild": []
+    },
     "dgst-sign-ed448": {
       "digest": "28b6994dea0b3f005f57c964280db764dcc1ec0be2679934ce70100c00786413",
       "wild": []
@@ -5877,8 +6021,28 @@
       "digest": "421c4eac48df2e6e01b8a06f994ef2249e5cd9001af326bbc0ea3d7ace653b9d",
       "wild": []
     },
+    "dgst-verify-ecdsa-dev-zero": {
+      "digest": "8c3206babc434482d168514c77e6170bde20df701cbca0f8a6fabcd1e7411eac",
+      "wild": []
+    },
+    "dgst-verify-ecdsa-garbage": {
+      "digest": "bc143aae7d7c6aeb2c0320aacaa2647824dfc7fc4c190baae4f771c4342c9969",
+      "wild": []
+    },
+    "dgst-verify-ecdsa-trailing": {
+      "digest": "a0e57a378ef6234c4c8aa2a22fda0977c73ec70b156a94b9e64d04a3c9c18ede",
+      "wild": []
+    },
+    "dgst-verify-ecdsa-wrong-signature": {
+      "digest": "615724b1aa6aa404a367c15425845c57e66c0592fa48cfd11914f7d110222c4b",
+      "wild": []
+    },
     "dgst-verify-ed25519": {
       "digest": "50bfee4db2342fa40bf92e12257a38df6507d5b31ffc565dd8b250012ba6ee3b",
+      "wild": []
+    },
+    "dgst-verify-ed25519-trailing": {
+      "digest": "e3738eb528f25a77b06fe5d1c020cdc8e292d369700c0164cad7bbe7ec6bedd8",
       "wild": []
     },
     "dgst-verify-ed448": {
@@ -5921,6 +6085,10 @@
       "digest": "bca7fb3dddbc5a241307056df881763dada691f1c476f9acce8b25bb386f9c2b",
       "wild": []
     },
+    "dgst-verify-ml-dsa-trailing": {
+      "digest": "3acec1222e9be8f210d0e5876f8397c850d986bb085a29d7578e77eaea757f44",
+      "wild": []
+    },
     "dgst-verify-out": {
       "digest": "fc49dfe6bae96cd5c17387db80397d13bdb041d88b1a217d803eb9f58370f4bd",
       "wild": []
@@ -5935,6 +6103,10 @@
     },
     "dgst-verify-rsa-blake2b512": {
       "digest": "1d86888412c34fbcfeee376325c70ecea2e5df399fce5a2f60715b9b7fa7afa1",
+      "wild": []
+    },
+    "dgst-verify-rsa-trailing": {
+      "digest": "22c251bfa34b4525ce883529f90d4757d1e772ad15392116e0b4c433879cdf27",
       "wild": []
     },
     "dgst-verify-signature-dev-zero": {
@@ -7407,6 +7579,10 @@
     },
     "ecparam-propquery-fips": {
       "digest": "7d09d1b8fdb805bb1c9a4fd34b51062b4844df13c06e58ff38a2cfc58c580c67",
+      "wild": []
+    },
+    "ecparam-propquery-quoted": {
+      "digest": "e648bd181ed93d688a5a630d07edac796d11bdf2c1cc2991031505f014928031",
       "wild": []
     },
     "ecparam-provider-base": {
@@ -10933,6 +11109,22 @@
       "digest": "71bb0654ba9bd38da53bc8d9cde572c75816ee0d1828dc4b36bf6fb7dfd2aca4",
       "wild": []
     },
+    "enc-option-propquery": {
+      "digest": "c97c963da2c0c02bebd488c4f4ab1ad517ddf2f9f858ea6a88b23858dcc07de7",
+      "wild": []
+    },
+    "enc-option-provider": {
+      "digest": "d3c6500eb668e648bb34ef20cc24a6b38b10516bbd6d7625d7fe5eeb1e1994bd",
+      "wild": []
+    },
+    "enc-option-provider-path": {
+      "digest": "a6aaae17be2818a67a8555ce6689871ca2baf6ed76b5f4c1e67a6c36bc7f2d1f",
+      "wild": []
+    },
+    "enc-option-provparam": {
+      "digest": "0c5951fc2afd00ea418e973ee00882e55e253eb24e9eca9736f07c3637293cee",
+      "wild": []
+    },
     "enc-out-after-pass": {
       "digest": "3ad9dac08b20c55067e3991ea523d385c94ea7a06043bc2e9e1a1ebe9acaf990",
       "wild": []
@@ -11003,6 +11195,106 @@
     },
     "enc-prompt-nul-lines-then-answer": {
       "digest": "115d61976b019b38e3a15f974255bcd275afd1c3337365149af9f2b979ad8885",
+      "wild": []
+    },
+    "enc-providers-base": {
+      "digest": "e7f0771ccf76abfd74a6d8df3f1f7de171fd296c4aeaeff06a7aa04801494f6a",
+      "wild": []
+    },
+    "enc-providers-base-base64": {
+      "digest": "ba7412bba314a33db2f3cd7aed68cd918199429f48b6fa21d3a49a34ae97bc75",
+      "wild": []
+    },
+    "enc-providers-base-default": {
+      "digest": "d0c3894bbff2825b3aea5a026a4683506ad80cbd4cdb969c5c31b18f9f7753e4",
+      "wild": []
+    },
+    "enc-providers-base-list": {
+      "digest": "f80bda6dc35c7858daa15a5f14f0525f55d29f613f5ca8cf85c1116c117e41ae",
+      "wild": []
+    },
+    "enc-providers-base-md": {
+      "digest": "9806b97e4dea4a5ca99db615e195ff1204959bee8e00790cdee5af9e2032b2a6",
+      "wild": []
+    },
+    "enc-providers-base-rand": {
+      "digest": "821e5efe622ba732395a7b1806bdf0affb02c29133dcdd64593f645a5a4110cf",
+      "wild": []
+    },
+    "enc-providers-base-rand-first": {
+      "digest": "cc3e2f191b077fe6eaf3674de1f92793a36560a58898cf6183d811b2dc68258b",
+      "wild": []
+    },
+    "enc-providers-base-writerand": {
+      "digest": "4683cde438c921e2da0eb19f4ebd1974b00e34254af61d38e64ac61d20e5fee6",
+      "wild": []
+    },
+    "enc-providers-bogus": {
+      "digest": "29144ed67fec47c39e948f654e64ccb9e82cbf151c2f922b07eaed5dc407ec02",
+      "wild": []
+    },
+    "enc-providers-propquery-aead": {
+      "digest": "69ee4a89881f1b61255ae922fb2faa0a260c8d2fab00380632be7a00c393ec19",
+      "wild": []
+    },
+    "enc-providers-propquery-base64": {
+      "digest": "bd56e81b5b5af2a689b69cea3ad73c18ab5076f98985c88f33273323c9d37e58",
+      "wild": []
+    },
+    "enc-providers-propquery-ciphers": {
+      "digest": "904e312810171e84e0388816e6f6f42c685343dcb76339f76f262b7b80bebffc",
+      "wild": []
+    },
+    "enc-providers-propquery-command": {
+      "digest": "97f1b26e6534650400ba3daeb68d33e0eccfd27a85746dcafd55a590a1ec6bd1",
+      "wild": []
+    },
+    "enc-providers-propquery-empty": {
+      "digest": "524751b01b7a09da479482910ac9528bb7458ee97a0a74f4c6933362d8c7f663",
+      "wild": []
+    },
+    "enc-providers-propquery-fips-no": {
+      "digest": "01859cd1ff84229937ce428d5800efeb85107804b7110f41096d4e4d28259fff",
+      "wild": []
+    },
+    "enc-providers-propquery-fips-yes": {
+      "digest": "302d1c1ab83cba9cb78e9f648892ae72ce0caea47c7e0cdeb7d72a9fef90df0e",
+      "wild": []
+    },
+    "enc-providers-propquery-md": {
+      "digest": "d6f631ec94a439c5149c631621820737b932154410b532701e1cb2349aca6e97",
+      "wild": []
+    },
+    "enc-providers-propquery-provider": {
+      "digest": "2d39605f3f775d591cb84b0b4d200b83af7ec7d8e5a42467de6ed4278f89fbce",
+      "wild": []
+    },
+    "enc-providers-propquery-quoted": {
+      "digest": "f2105d9f31b1e3a77cb766c6f848e2f90d5cd311e6c2dfba8da008df57502c29",
+      "wild": []
+    },
+    "enc-providers-propquery-unparsed": {
+      "digest": "10ea761718131240b3f7b5c3c28b113c99f3d6e3c28e5494d972905cbdacd86b",
+      "wild": []
+    },
+    "enc-providers-propquery-xts": {
+      "digest": "85942b8c5238ffd601ba5e354ae62c1ac90ccb78731ac301150d28182c3f96b8",
+      "wild": []
+    },
+    "enc-providers-provparam-base-unloaded": {
+      "digest": "d67987abe6c3eaa8937d569e57364b6c4947c9817d464b0e2c4e15fbe27bd572",
+      "wild": []
+    },
+    "enc-providers-provparam-default": {
+      "digest": "ccaf89bb99b004e48284cc59a2aec1fe2c9b633dcf282afd66aba2d2b09df2fc",
+      "wild": []
+    },
+    "enc-providers-provparam-malformed": {
+      "digest": "63b78fcd7a7ebd28f7052124e8c7e835990c21cd39d68bd4802286e59a2d5add",
+      "wild": []
+    },
+    "enc-providers-provparam-unloaded": {
+      "digest": "8b1c012928862946a78c080a3ad748fb5cd83ba18c55c5b2675053f5cd993116",
       "wild": []
     },
     "enc-rand-after-extra": {
@@ -13781,6 +14073,10 @@
       "digest": "89acf06583335de53f89961eadc4ddc66a6b8e396d23a78682f8ffad42c75050",
       "wild": []
     },
+    "kdf-hkdf-properties-quoted": {
+      "digest": "c265a810611e44c62c407f64c253103ef849a1d9f62ec584e51cdfc140c261ba",
+      "wild": []
+    },
     "kdf-hkdf-rfc5869": {
       "digest": "f1c468ee9f66818745fcbbfc9504600e4570b4ff30978b25c45dd272a1a967f9",
       "wild": []
@@ -14535,6 +14831,10 @@
     },
     "kdf-propquery-fips": {
       "digest": "0f17b608240a445accfe8505ed3d7a29d4919d31e38396549c1d9223f7abd164",
+      "wild": []
+    },
+    "kdf-propquery-quoted": {
+      "digest": "3e861056b35608566eea0fb0fcba6ba9adcac7458e04a372b06e5b9a3927e197",
       "wild": []
     },
     "kdf-provider-base": {
@@ -16229,6 +16529,10 @@
       "digest": "11de64bbb0c1d5366cc7bb9085dc0745bd0342d14fcf5fcd7e95c1fa2abca272",
       "wild": []
     },
+    "mac-hmac-properties-quoted-case": {
+      "digest": "526eec88ce330c9663da828aa8a056a746102b3698889e592e600eae26925c97",
+      "wild": []
+    },
     "mac-hmac-repeated-digest": {
       "digest": "5d9a2e0edb3c054bcaf09ed7110e72b509eb900efd043f33c1ad72de1712d6d5",
       "wild": []
@@ -16713,6 +17017,10 @@
       "digest": "e28ce35b48c5f8804822b26ce1e3820e3949b28307f58fd54ad6a45d2409a2e1",
       "wild": []
     },
+    "mac-propquery-quoted-binary": {
+      "digest": "d7cbd33fb8485516a48f9f0a36c7f031af376182200b1b512e163e56f8984459",
+      "wild": []
+    },
     "mac-provider-base": {
       "digest": "bd236d61eafd052e795ac0ac1328d7088b264d26f7aaf8759bbbc6c7915f8d60",
       "wild": []
@@ -17141,6 +17449,14 @@
       "digest": "5c0969a469402ba684d6fa5e62781b4f24e515544d1d6615ecfac5e637157a97",
       "wild": []
     },
+    "ocsp-reqin-trailing": {
+      "digest": "511053a7ccdc16070792dbeca877aba55b88f752ede0e96a0b41dca98635c31c",
+      "wild": []
+    },
+    "ocsp-reqin-trailing-reqout": {
+      "digest": "8b30f3b71dd9bb9d9e9ae9deff402ee51ba7f1da7d5f0cac0b98503e01efa2a8",
+      "wild": []
+    },
     "ocsp-reqout-copy": {
       "digest": "8436e4e0ab051e6329431c0a07a0b43dbd9f29155ef7190eea7ce0733f8813e3",
       "wild": []
@@ -17151,6 +17467,14 @@
     },
     "ocsp-respin-folder": {
       "digest": "80d0cc0dfc95fd91ae5c972d4c7ba02005b0a2261c84ea509aff7ac1488da903",
+      "wild": []
+    },
+    "ocsp-respin-trailing": {
+      "digest": "18e1588eca3de652f1dcb90eb0f514f0be29d59249e3bd8b544939b5cef252c4",
+      "wild": []
+    },
+    "ocsp-respin-trailing-respout": {
+      "digest": "fb06bb2160dc0c391ed1f9d5af8b33d6aeaaab07ea154bf519b3448f996b5e4b",
       "wild": []
     },
     "ocsp-respout-copy": {
@@ -17219,6 +17543,10 @@
     },
     "ocsp-verify-ca-other-root": {
       "digest": "a8c53c8b2b3dbadd53c2d088a649d0a9cbc703bb4aedf27284371707a0599fd3",
+      "wild": []
+    },
+    "ocsp-verify-ca-trailing": {
+      "digest": "ece1d13d230b6a88efeef6ad93f268fdd63e6e09bf823f5bb6e2988b1d101723",
       "wild": []
     },
     "ocsp-verify-certid-no-params": {
@@ -29961,8 +30289,20 @@
       "digest": "57d5eaead21f610871fba171fcdd4f25df7d56f8e75bfe0cf0ad68a94644f4c5",
       "wild": []
     },
+    "smime-decrypt-aria128-cfb": {
+      "digest": "123c6b156b12bec6461c74f13bb8d7da30a8b466ea5c74321c4404a9928d6248",
+      "wild": []
+    },
+    "smime-decrypt-aria128-gcm": {
+      "digest": "b4e41f4d75f20c6031a94b40c9ba0e76eda81f7eee8a33d841a93c9dad9109fb",
+      "wild": []
+    },
     "smime-decrypt-aria192-ecb": {
       "digest": "91b4c4dfaed8e1e30aff8ed9bdbcdeaf6fae9eba060fb4ed00188813fed962f7",
+      "wild": []
+    },
+    "smime-decrypt-aria256-ctr": {
+      "digest": "dccad5dc30c15a91729f4a0c2cb1f18cc47280201448196b88609154b646e43d",
       "wild": []
     },
     "smime-decrypt-cms": {
@@ -29983,6 +30323,10 @@
     },
     "smime-decrypt-wrong-key-debug": {
       "digest": "11aa12dd58d6eb9aac42a817af30285348a4f60aafe3764dfaca3d93b1103195",
+      "wild": []
+    },
+    "smime-encrypt-aria-gcm-refused": {
+      "digest": "d2fbb63ffaeb9b0a3222952ee94c501eb2a1bd0707ff848bbc8189f058980896",
       "wild": []
     },
     "smime-encrypt-ec-refused": {
