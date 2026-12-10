@@ -6730,6 +6730,7 @@
 {"name": "ecparam-propquery-fips", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-propquery", "fips=yes"]}
 {"name": "ecparam-provparam", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provparam", "x=1"]}
 {"name": "ecparam-provparam-bad", "args": ["ecparam", "-name", "P-256", "-text", "-noout", "-provparam", "bogus"]}
+{"name": "ecparam-propquery-quoted", "args": ["ecparam", "-name", "prime256v1", "-propquery", "fips='no'"]}
 {"name": "pkcs8-help", "args": ["pkcs8", "-help"]}
 {"name": "pkcs8-plain-no-nocrypt", "args": ["pkcs8", "-in", "keys/P-256.pem"]}
 {"name": "pkcs8-nocrypt", "args": ["pkcs8", "-in", "keys/P-256.pem", "-nocrypt"]}
@@ -8384,6 +8385,8 @@
 {"name": "enc-providers-base-writerand", "args": ["enc", "-provider", "base", "-a", "-in", "enc/text.txt", "-writerand", "seed.bin"]}
 {"name": "enc-providers-bogus-writerand", "args": ["enc", "-writerand", "seed.bin", "-provider", "bogus", "-a", "-in", "enc/text.txt"]}
 {"name": "enc-providers-propquery-command", "args": ["aes-128-cbc", "-propquery", "x", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-propquery-quoted", "args": ["enc", "-aes-128-cbc", "-propquery", "provider='default'", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-propquery-unparsed", "args": ["enc", "-aes-128-cbc", "-propquery", "fips=yes x", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
 {"name": "pkcs12-export-certfile-store-sm4-key", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/sm4-key.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-export-certfile-store-twopass-key", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/twopass-key.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-export-certfile-store-twopass-key-passcerts", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/twopass-key.p12", "-passcerts", "pass:x", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
@@ -8493,6 +8496,24 @@
 {"name": "dgst-providers-provparam", "args": ["dgst", "-provparam", "a=b", "-sha256", "keys/msg.txt"]}
 {"name": "dgst-providers-provparam-malformed", "args": ["dgst", "-provparam", "x", "-sha256", "keys/msg.txt"]}
 {"name": "dgst-providers-provparam-unloaded", "args": ["dgst", "-provparam", "bogus:a=b", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-single-quoted", "args": ["dgst", "-propquery", "provider='default'", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-double-quoted", "args": ["dgst", "-propquery", "provider=\"default\"", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-fips-quoted", "args": ["dgst", "-propquery", "fips='no'", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-quoted-case", "args": ["dgst", "-propquery", "provider='DEFAULT'", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-unquoted-case", "args": ["dgst", "-propquery", "PROVIDER=DEFAULT", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-single-empty", "args": ["dgst", "-propquery", "provider=''", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-double-empty", "args": ["dgst", "-propquery", "provider=\"\"", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-unquoted-empty", "args": ["dgst", "-propquery", "fips!=", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-unterminated", "args": ["dgst", "-propquery", "fips=yes,provider='default", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-trailing-comma", "args": ["dgst", "-propquery", "fips=yes,", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-repeated-name", "args": ["dgst", "-propquery", "fips=yes,FIPS=no", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-bad-octal", "args": ["dgst", "-propquery", "fips=08", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-number-overflow", "args": ["dgst", "-propquery", "provider=9223372036854775808", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-number", "args": ["dgst", "-propquery", "provider=9223372036854775807", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-absent-no", "args": ["dgst", "-propquery", "foo.bar=no", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-absent-number", "args": ["dgst", "-propquery", "fips!=1", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-present-number", "args": ["dgst", "-propquery", "provider!=0x1", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-providers-propquery-spaced-prefix", "args": ["dgst", "-propquery", "fips=yes,? x", "-sha256", "keys/msg.txt"]}
 {"name": "rand-providers-default", "args": ["rand", "-provider", "default", "-hex", "4"]}
 {"name": "rand-providers-base", "args": ["rand", "-provider", "base", "-hex", "4"]}
 {"name": "rand-providers-default-base", "args": ["rand", "-provider", "default", "-provider", "base", "-hex", "4"]}
@@ -8668,15 +8689,20 @@
 {"name": "ciphers-providers-provparam", "args": ["ciphers", "-provparam", "a=b", "-ciphersuites", "", "AES128-SHA"]}
 {"name": "ciphers-providers-provparam-malformed", "args": ["ciphers", "-provparam", "x", "-ciphersuites", "", "AES128-SHA"]}
 {"name": "ciphers-providers-provparam-unloaded", "args": ["ciphers", "-provparam", "bogus:a=b", "-ciphersuites", "", "AES128-SHA"]}
+{"name": "ciphers-propquery-quoted", "args": ["ciphers", "-ciphersuites", "", "-propquery", "provider=\"default\"", "AES128-SHA"]}
 {"name": "kdf-properties-default-digest", "args": ["kdf", "-keylen", "16", "-kdfopt", "properties:provider=default", "-kdfopt", "digest:SHA256", "-kdfopt", "key:k", "HKDF"]}
 {"name": "kdf-properties-fips-no-digest", "args": ["kdf", "-keylen", "16", "-kdfopt", "digest:SHA256", "-kdfopt", "properties:fips=no", "-kdfopt", "key:k", "HKDF"]}
 {"name": "kdf-properties-empty-digest", "args": ["kdf", "-keylen", "16", "-kdfopt", "digest:SHA256", "-kdfopt", "properties:", "-kdfopt", "key:k", "HKDF"]}
 {"name": "kdf-properties-other-digest", "args": ["kdf", "-keylen", "16", "-kdfopt", "properties:fips=yes", "-kdfopt", "digest:SHA256", "-kdfopt", "key:k", "HKDF"]}
 {"name": "kdf-properties-default-kbkdf-cmac", "args": ["kdf", "-keylen", "16", "-kdfopt", "properties:provider=default", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-128-CBC", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "KBKDF"]}
+{"name": "kdf-propquery-quoted", "args": ["kdf", "-propquery", "provider='default'", "-keylen", "16", "-kdfopt", "digest:SHA256", "-kdfopt", "key:k", "HKDF"]}
+{"name": "kdf-hkdf-properties-quoted", "args": ["kdf", "-keylen", "16", "-kdfopt", "digest:SHA256", "-kdfopt", "key:k", "-kdfopt", "properties:provider=\"default\"", "HKDF"]}
 {"name": "mac-properties-default-digest", "args": ["mac", "-macopt", "properties:provider=default", "-macopt", "digest:SHA256", "-macopt", "key:k", "-binary", "HMAC"], "stdin": "hello"}
 {"name": "mac-properties-other-digest", "args": ["mac", "-macopt", "properties:x", "-macopt", "digest:SHA256", "-macopt", "key:k", "HMAC"], "stdin": "hello"}
 {"name": "mac-properties-fips-no-cmac", "args": ["mac", "-macopt", "properties:fips=no", "-cipher", "AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
 {"name": "mac-properties-other-cmac", "args": ["mac", "-macopt", "properties:fips=yes", "-cipher", "AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "CMAC"], "stdin": "hello"}
+{"name": "mac-propquery-quoted-binary", "args": ["mac", "-binary", "-propquery", "provider='default'", "-digest", "SHA256", "-macopt", "key:k", "HMAC"], "stdin": "hello"}
+{"name": "mac-hmac-properties-quoted-case", "args": ["mac", "-binary", "-digest", "SHA256", "-macopt", "properties:provider='Default'", "-macopt", "key:k", "HMAC"], "stdin": "hello"}
 {"name": "help-rand", "args": ["help", "rand"]}
 {"name": "rand-help", "args": ["rand", "-help"]}
 {"name": "pkey-help", "args": ["pkey", "-help"]}

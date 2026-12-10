@@ -470,30 +470,209 @@ impl Providers {
     }
 }
 
-/// Whether a property query (property(7)) matches the default provider:
-/// each clause, split at commas, is `name=value`, `name!=value`, or a
-/// bare `name`, which means `name=yes`; one that starts with `?` is a
-/// preference and `-` drops a property, and neither can fail.
+/// Whether a property query (property(7)) matches the default provider,
+/// as both oracles match it. A query that does not parse, by the man
+/// page's grammar or by naming a property twice, is no query: the oracle
+/// fetches as if none were given. Otherwise every clause but a preference
+/// (`?`) and a dropped property (`-`) must hold. The default provider has
+/// one property, `provider`, the string `default`; any other name it lacks
+/// is read as the string `no`, so `fips=no` holds, and a number never
+/// equals a property it lacks, so `fips!=1` fails while `provider!=1`
+/// holds. A quoted value keeps its case; an unquoted one is lowercased.
 pub fn matches_default(query: &[u8]) -> bool {
-    let has = |name: &[u8], value: &[u8]| {
-        let name = name.trim_ascii();
-        let value = value.trim_ascii();
-        (name.eq_ignore_ascii_case(b"provider") && value.eq_ignore_ascii_case(b"default"))
-            || (name.eq_ignore_ascii_case(b"fips") && value.eq_ignore_ascii_case(b"no"))
+    let Some(clauses) = Query(query).clauses() else {
+        return true;
     };
-    query.split(|&byte| byte == b',').all(|clause| {
-        let clause = clause.trim_ascii();
-        if clause.is_empty() || clause.starts_with(b"?") || clause.starts_with(b"-") {
+    clauses.iter().all(|clause| {
+        let Clause::Test { name, equal, value } = clause else {
             return true;
-        }
-        if let Some(at) = clause.windows(2).position(|pair| pair == b"!=") {
-            return !has(&clause[..at], &clause[at + 2..]);
-        }
-        match clause.iter().position(|&byte| byte == b'=') {
-            Some(at) => has(&clause[..at], &clause[at + 1..]),
-            None => has(clause, b"yes"),
-        }
+        };
+        let held = match (name.as_slice() == b"provider", value) {
+            (true, Some(text)) => text.as_slice() == b"default",
+            (true, None) => false,
+            (false, Some(text)) => text.as_slice() == b"no",
+            (false, None) => return false,
+        };
+        held == *equal
     })
+}
+
+/// One clause of a property query: a test the provider must pass, its
+/// value text or, as `None`, a number; or a clause that cannot fail.
+enum Clause {
+    Test {
+        name: Vec<u8>,
+        equal: bool,
+        value: Option<Vec<u8>>,
+    },
+    Free(Vec<u8>),
+}
+
+impl Clause {
+    fn name(&self) -> &[u8] {
+        match self {
+            Self::Test { name, .. } | Self::Free(name) => name,
+        }
+    }
+}
+
+/// The unread rest of a property query.
+struct Query<'a>(&'a [u8]);
+
+impl Query<'_> {
+    /// The clauses, or `None` where the query does not parse.
+    fn clauses(mut self) -> Option<Vec<Clause>> {
+        let mut clauses: Vec<Clause> = Vec::new();
+        self.skip_space();
+        if self.0.is_empty() {
+            return Some(clauses);
+        }
+        loop {
+            self.skip_space();
+            let clause = match self.0.first() {
+                Some(b'-') => {
+                    self.0 = &self.0[1..];
+                    self.skip_space();
+                    Clause::Free(self.name()?)
+                }
+                Some(b'?') => {
+                    self.0 = &self.0[1..];
+                    self.skip_space();
+                    Clause::Free(self.test()?.name().to_vec())
+                }
+                _ => self.test()?,
+            };
+            if clauses.iter().any(|seen| seen.name() == clause.name()) {
+                return None;
+            }
+            clauses.push(clause);
+            self.skip_space();
+            match self.0.split_first() {
+                None => return Some(clauses),
+                Some((b',', rest)) => self.0 = rest,
+                Some(_) => return None,
+            }
+        }
+    }
+
+    /// `name`, `name=value` or `name!=value`; a bare name tests for `yes`.
+    fn test(&mut self) -> Option<Clause> {
+        let name = self.name()?;
+        self.skip_space();
+        let equal = match self.0 {
+            [b'=', rest @ ..] => {
+                self.0 = rest;
+                true
+            }
+            [b'!', b'=', rest @ ..] => {
+                self.0 = rest;
+                false
+            }
+            [b'!', ..] => return None,
+            _ => {
+                return Some(Clause::Test {
+                    name,
+                    equal: true,
+                    value: Some(b"yes".to_vec()),
+                });
+            }
+        };
+        self.skip_space();
+        let value = self.value()?;
+        Some(Clause::Test { name, equal, value })
+    }
+
+    /// A name: identifiers that start with a letter, joined by dots,
+    /// lowercased.
+    fn name(&mut self) -> Option<Vec<u8>> {
+        let mut name = Vec::new();
+        loop {
+            if !self.0.first().is_some_and(u8::is_ascii_alphabetic) {
+                return None;
+            }
+            let len = self
+                .0
+                .iter()
+                .take_while(|&&byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                .count();
+            name.extend(self.0[..len].iter().map(u8::to_ascii_lowercase));
+            self.0 = &self.0[len..];
+            match self.0.split_first() {
+                Some((b'.', rest)) => {
+                    name.push(b'.');
+                    self.0 = rest;
+                }
+                _ => return Some(name),
+            }
+        }
+    }
+
+    /// A value: quoted text as written, unquoted text lowercased, nothing
+    /// before a comma or the end as empty text, or a number (`None`)
+    /// within 64 signed bits, in decimal, octal after a `0` or hex after
+    /// `0x`.
+    fn value(&mut self) -> Option<Option<Vec<u8>>> {
+        match *self.0 {
+            [] | [b',', ..] => Some(Some(Vec::new())),
+            [quote @ (b'\'' | b'"'), ref rest @ ..] => {
+                let end = rest.iter().position(|&byte| byte == quote)?;
+                self.0 = &rest[end + 1..];
+                Some(Some(rest[..end].to_vec()))
+            }
+            [first, ..] if first.is_ascii_alphabetic() => {
+                let len = self
+                    .0
+                    .iter()
+                    .take_while(|&&byte| !space(byte) && byte != b',')
+                    .count();
+                let text = self.0[..len].to_ascii_lowercase();
+                self.0 = &self.0[len..];
+                Some(Some(text))
+            }
+            [b'-', ..] => {
+                self.0 = &self.0[1..];
+                self.digits(10).map(|()| None)
+            }
+            [b'0', b'x', ..] => {
+                self.0 = &self.0[2..];
+                self.digits(16).map(|()| None)
+            }
+            [b'0', ..] => self.digits(8).map(|()| None),
+            [b'1'..=b'9', ..] => self.digits(10).map(|()| None),
+            _ => None,
+        }
+    }
+
+    /// One or more digits of `radix`, whose value fits in 63 bits.
+    fn digits(&mut self, radix: u32) -> Option<()> {
+        let len = self
+            .0
+            .iter()
+            .take_while(|&&byte| char::from(byte).is_digit(radix))
+            .count();
+        if len == 0 {
+            return None;
+        }
+        let mut value: i64 = 0;
+        for &byte in &self.0[..len] {
+            let digit = char::from(byte).to_digit(radix)?;
+            value = value
+                .checked_mul(i64::from(radix))?
+                .checked_add(i64::from(digit))?;
+        }
+        self.0 = &self.0[len..];
+        Some(())
+    }
+
+    fn skip_space(&mut self) {
+        let len = self.0.iter().take_while(|&&byte| space(byte)).count();
+        self.0 = &self.0[len..];
+    }
+}
+
+/// Whether `byte` is white space as C's `isspace` has it.
+fn space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 
 /// The parameters given, by name, with a repeated name refused as the
@@ -656,9 +835,12 @@ mod tests {
     #[test]
     fn property_queries_match_the_default_provider() {
         for (query, matches) in [
+            ("", true),
             ("fips=no", true),
             ("provider=default,fips=no", true),
             (" provider = default ", true),
+            ("\tfips=no\t", true),
+            ("PROVIDER=DEFAULT", true),
             ("?fips=yes", true),
             ("-fips", true),
             ("provider!=fips", true),
@@ -666,6 +848,52 @@ mod tests {
             ("fips", false),
             ("provider=base", false),
             ("x", false),
+            // Quoted values keep their case; empty ones are values too.
+            ("provider='default'", true),
+            ("provider=\"default\"", true),
+            ("fips='no'", true),
+            ("provider='DEFAULT'", false),
+            ("provider!='DEFAULT'", true),
+            ("provider=''", false),
+            ("provider=\"\"", false),
+            ("provider=", false),
+            ("fips!=", true),
+            ("fips='no''", true),
+            // A name the provider lacks reads as `no`; a number never
+            // equals it.
+            ("foo=no", true),
+            ("a.b_c.d9=no", true),
+            ("foo!=no", false),
+            ("foo!=1", false),
+            ("fips!=0x1", false),
+            ("provider!=1", true),
+            ("provider=-12", false),
+            ("provider=9223372036854775807", false),
+            // A query that does not parse is no query.
+            ("provider='default", true),
+            ("fips=yes,'x'", true),
+            ("fips=yes x", true),
+            ("fips=yes,", true),
+            (",fips=yes", true),
+            ("fips=yes,FIPS=no", true),
+            ("fips=yes,-fips", true),
+            ("fips=yes,??x", true),
+            ("fips=yes,-x=1", true),
+            ("fips! =no", true),
+            ("fips==no", true),
+            ("provider=_x", true),
+            ("_a=b", true),
+            ("a..b=c", true),
+            ("fips=08", true),
+            ("fips=0x", true),
+            ("fips=0X1", true),
+            ("provider=1default", true),
+            ("provider=-", true),
+            ("provider=-0x1", true),
+            ("provider=9223372036854775808", true),
+            ("provider=-9223372036854775808", true),
+            ("fips=yes,- x", false),
+            ("fips=yes,? x", false),
         ] {
             assert_eq!(super::matches_default(query.as_bytes()), matches, "{query}");
         }
