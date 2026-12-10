@@ -256,34 +256,100 @@ fn pkcs8_v2_writes_and_reads_every_new_cipher_both_ways() {
 }
 
 /// KW takes whole semiblocks only: neither side writes a P-256 key's 138
-/// bytes of PKCS#8 under it, and both say so as `pkcs8` does.
+/// bytes of PKCS#8 under it, with PBKDF2 or with scrypt, and both say so
+/// as `pkcs8` does.
 #[test]
 fn kw_refuses_a_key_that_is_not_whole_semiblocks() {
     for oracle in oracles() {
         let bench = Bench::new("kw-refused", &oracle);
         for side in [Side::Oxi, Side::Oracle(&oracle)] {
-            let output = side.run(
-                &bench.dir,
-                &[
-                    "pkcs8",
-                    "-topk8",
-                    "-in",
-                    "ec.pem",
-                    "-v2",
-                    "aes-128-wrap",
-                    "-passout",
-                    "pass:secret",
-                ],
-            );
-            assert_eq!(output.status.code(), Some(1), "{}", side.name());
-            assert!(output.stdout.is_empty(), "{}", side.name());
-            assert!(
-                output.stderr.starts_with(b"Error encrypting key\n"),
-                "{}: {}",
-                side.name(),
-                String::from_utf8_lossy(&output.stderr)
-            );
+            for kdf in [&[][..], &["-scrypt"]] {
+                let args = [
+                    &[
+                        "pkcs8",
+                        "-topk8",
+                        "-in",
+                        "ec.pem",
+                        "-v2",
+                        "aes-128-wrap",
+                        "-passout",
+                        "pass:secret",
+                    ][..],
+                    kdf,
+                ]
+                .concat();
+                let output = side.run(&bench.dir, &args);
+                assert_eq!(output.status.code(), Some(1), "{} {kdf:?}", side.name());
+                assert!(output.stdout.is_empty(), "{} {kdf:?}", side.name());
+                assert!(
+                    output.stderr.starts_with(b"Error encrypting key\n"),
+                    "{} {kdf:?}: {}",
+                    side.name(),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
         }
+    }
+}
+
+/// When `pkcs8 -topk8` has read the key, it opens `-out` before it sets the
+/// scheme up and encrypts, so a scheme it cannot set up and a key it cannot
+/// encrypt leave the file empty, as the oracle leaves it; a failure before
+/// then, a key that does not read or a passphrase that cannot be had,
+/// leaves the file as it was. Each failure says what the oracle says.
+#[test]
+fn a_failed_topk8_leaves_out_as_the_oracle_leaves_it() {
+    const FAILURES: [&[&str]; 8] = [
+        &["-v2", "camellia-128-cfb8", "-passout", "pass:secret"],
+        &["-v2", "aes-128-ctr", "-passout", "pass:secret"],
+        &["-scrypt", "-scrypt_N", "3", "-passout", "pass:secret"],
+        &["-v2", "aes-128-wrap", "-passout", "pass:secret"],
+        &["-v2", "aes-128-wrap", "-scrypt", "-passout", "pass:secret"],
+        &[
+            "-v1",
+            "PBE-SHA1-3DES",
+            "-v2",
+            "aes-128-cbc",
+            "-passout",
+            "pass:secret",
+        ],
+        &["-passout", "file:missing"],
+        &["-in", "missing.pem", "-passout", "pass:secret"],
+    ];
+    for oracle in oracles() {
+        let bench = Bench::new("topk8-out", &oracle);
+        let dir = &bench.dir;
+        let mut emptied = 0;
+        for failure in FAILURES {
+            let args = [
+                &["pkcs8", "-topk8", "-in", "ec.pem", "-out", "k.pem"][..],
+                failure,
+            ]
+            .concat();
+            let run = |side: Side<'_>| {
+                fs::write(dir.join("k.pem"), b"old\n").unwrap_or_else(|err| panic!("k.pem: {err}"));
+                let output = side.run(dir, &args);
+                let first = output
+                    .stderr
+                    .split(|&b| b == b'\n')
+                    .next()
+                    .unwrap_or_default()
+                    .to_vec();
+                let left = fs::read(dir.join("k.pem")).unwrap_or_else(|err| panic!("k.pem: {err}"));
+                (
+                    output.status.code(),
+                    String::from_utf8_lossy(&first).into_owned(),
+                    left,
+                )
+            };
+            let theirs = run(Side::Oracle(&oracle));
+            assert_eq!(run(Side::Oxi), theirs, "{} {failure:?}", oracle.version);
+            assert_eq!(theirs.0, Some(1), "{} {failure:?}", oracle.version);
+            if theirs.2.is_empty() {
+                emptied += 1;
+            }
+        }
+        assert_eq!(emptied, 6, "{}", oracle.version);
     }
 }
 
