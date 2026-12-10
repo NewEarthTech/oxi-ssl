@@ -8761,3 +8761,69 @@
 {"name": "enc-null-legacy-nosalt-P", "args": ["enc", "-null", "-k", "secret", "-nosalt", "-P"]}
 {"name": "enc-null-prompt", "args": ["enc", "-null", "-in", "enc/text.txt"]}
 {"name": "enc-null-iv-prompt-d", "args": ["enc", "-null", "-d", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "pkcs12-export-certpbe-rc2", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certpbe", "PBE-SHA1-RC2-40", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "prompt-new-pkey-mismatch", "args": ["pkey", "-in", "keys/P-256.pem", "-aes128"], "stdin": "abcd\nabce\n"}
+{"name": "prompt-new-pkey-short", "args": ["pkey", "-in", "keys/P-256.pem", "-aes128"], "stdin": "abc\n"}
+{"name": "prompt-new-pkey-traditional-mismatch", "args": ["pkey", "-in", "keys/P-256.pem", "-aes128", "-traditional"], "stdin": "abcd\nabce\n"}
+{"name": "prompt-new-pkey-traditional-short", "args": ["pkey", "-in", "keys/P-256.pem", "-aes128", "-traditional"], "stdin": "abc\n"}
+{"name": "prompt-new-ec-mismatch", "args": ["ec", "-in", "keys/P-256.pem", "-aes128"], "stdin": "abcd\nabce\n"}
+{"name": "prompt-new-ec-short", "args": ["ec", "-in", "keys/P-256.pem", "-aes128"], "stdin": "abc\n"}
+{"name": "prompt-new-rsa-mismatch", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128"], "stdin": "abcd\nabce\n"}
+{"name": "prompt-new-rsa-short", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128"], "stdin": "abc\n"}
+{"name": "prompt-new-rsa-traditional-mismatch", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-traditional"], "stdin": "abcd\nabce\n"}
+{"name": "prompt-new-rsa-traditional-short", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-traditional"], "stdin": "abc\n"}
+{"name": "prompt-new-genrsa-mismatch", "args": ["genrsa", "-aes128", "512"], "stdin": "abcd\nabce\n"}
+{"name": "prompt-new-genrsa-short", "args": ["genrsa", "-aes128", "512"], "stdin": "abc\n"}
+{"name": "prompt-new-pkcs8-mismatch", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem"], "stdin": "abcd\nabce\n"}
+{"name": "prompt-new-pkcs8-short", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem"], "stdin": "abc\n"}
+{"name": "prompt-new-pkcs8-mismatch-out", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-out", "k.pem"], "stdin": "abcd\nabce\n"}
+{"name": "prompt-new-pkcs8-missing", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem"], "stdin": ""}
+{"name": "prompt-new-genrsa-missing", "args": ["genrsa", "-aes128", "512"], "stdin": ""}
+{"name": "prompt-new-genrsa-traditional-short", "args": ["genrsa", "-aes128", "-traditional", "512"], "stdin": "abc\n"}
+{"name": "prompt-new-ec-empty", "args": ["ec", "-in", "keys/P-256.pem", "-aes128"], "stdin": "\n\n"}
+{"name": "prompt-pkcs8-in", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem"], "stdin": "secret\n"}
+{"name": "prompt-pkcs8-in-missing", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem"], "stdin": ""}
+{"name": "prompt-pkcs8-in-wrong", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem"], "stdin": "wrong\n"}
+{"name": "prompt-pkcs8-in-traditional", "args": ["pkcs8", "-in", "keys/RSA.trad.aes-256-cbc.pem"], "stdin": "secret\n"}
+{"name": "prompt-pkcs8-in-der", "args": ["pkcs8", "-in", "keys/P-256.enc.der", "-inform", "DER"], "stdin": "secret\n"}
+{"name": "prompt-pkcs8-topk8-in", "args": ["pkcs8", "-topk8", "-in", "keys/ED25519.enc.pem", "-nocrypt"], "stdin": "secret\n"}
+{"name": "prompt-pkcs8-in-too-long", "args": ["pkcs8", "-in", "keys/ED25519.enc.pem"], "stdin": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"}
+{"name": "ec-cipher-passout-empty", "args": ["ec", "-in", "keys/P-256.pem", "-aes128", "-passout", "pass:"]}
+{"name": "rsa-traditional-passout-empty", "args": ["rsa", "-in", "keys/RSA.pem", "-aes128", "-traditional", "-passout", "pass:"]}
+{"name": "pkey-traditional-passout-empty", "args": ["pkey", "-in", "keys/P-256.pem", "-aes128", "-traditional", "-passout", "pass:"]}
+{"name": "genrsa-traditional-passout-empty", "args": ["genrsa", "-aes128", "-traditional", "-passout", "pass:", "512"]}
+{"name": "pkey-cipher-unwritable-camellia-128-cfb8", "args": ["pkey", "-in", "keys/P-256.pem", "-camellia-128-cfb8", "-passout", "pass:abcd", "-out", "k.pem"]}
+{"name": "genpkey-cipher-unwritable-camellia-128-cfb8", "args": ["genpkey", "-algorithm", "ED25519", "-camellia-128-cfb8", "-pass", "pass:abcd", "-out", "k.pem"]}
+{"name": "pkey-cipher-unwritable-aes-128-ctr", "args": ["pkey", "-in", "keys/P-256.pem", "-aes-128-ctr", "-passout", "pass:abcd", "-out", "k.pem"]}
+{"name": "genpkey-cipher-unwritable-aes-128-ctr", "args": ["genpkey", "-algorithm", "ED25519", "-aes-128-ctr", "-pass", "pass:abcd", "-out", "k.pem"]}
+{"name": "pkey-cipher-unwritable-chacha20", "args": ["pkey", "-in", "keys/P-256.pem", "-chacha20", "-passout", "pass:abcd", "-out", "k.pem"]}
+{"name": "genpkey-cipher-unwritable-chacha20", "args": ["genpkey", "-algorithm", "ED25519", "-chacha20", "-pass", "pass:abcd", "-out", "k.pem"]}
+{"name": "pkey-cipher-unwritable-des-ede3-cfb8", "args": ["pkey", "-in", "keys/P-256.pem", "-des-ede3-cfb8", "-passout", "pass:abcd", "-out", "k.pem"]}
+{"name": "genpkey-cipher-unwritable-des-ede3-cfb8", "args": ["genpkey", "-algorithm", "ED25519", "-des-ede3-cfb8", "-pass", "pass:abcd", "-out", "k.pem"]}
+{"name": "pkey-cipher-unwritable-aria-256-cfb1", "args": ["pkey", "-in", "keys/P-256.pem", "-aria-256-cfb1", "-passout", "pass:abcd", "-out", "k.pem"]}
+{"name": "genpkey-cipher-unwritable-aria-256-cfb1", "args": ["genpkey", "-algorithm", "ED25519", "-aria-256-cfb1", "-pass", "pass:abcd", "-out", "k.pem"]}
+{"name": "pkey-cipher-unwritable-des3-wrap", "args": ["pkey", "-in", "keys/P-256.pem", "-des3-wrap", "-passout", "pass:abcd", "-out", "k.pem"]}
+{"name": "genrsa-cipher-xts", "args": ["genrsa", "-aes-128-xts", "512"]}
+{"name": "pkey-cipher-unwritable-prompt", "args": ["pkey", "-in", "keys/P-256.pem", "-camellia-128-cfb8"], "stdin": "abcd\nabcd\n"}
+{"name": "genpkey-cipher-unwritable-prompt", "args": ["genpkey", "-algorithm", "ED25519", "-CAMELLIA-128-CFB8"], "stdin": "abcd\nabcd\n"}
+{"name": "genrsa-cipher-unwritable-camellia-128-cfb8", "args": ["genrsa", "-camellia-128-cfb8", "-passout", "pass:abcd", "-out", "k.pem", "512"]}
+{"name": "genpkey-cipher-aead", "args": ["genpkey", "-algorithm", "ED25519", "-aes-128-gcm", "-pass", "pass:abcd"]}
+{"name": "genpkey-cipher-xts", "args": ["genpkey", "-algorithm", "ED25519", "-aes-128-xts", "-pass", "pass:abcd"]}
+{"name": "genpkey-cipher-unknown-case", "args": ["genpkey", "-algorithm", "ED25519", "-Camellia-128-cfb8", "-pass", "pass:abcd"]}
+{"name": "pkcs12-export-keypbe-refused-camellia-128-cfb8", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "camellia-128-cfb8", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-refused-aes-128-ctr", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "aes-128-ctr", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certpbe-refused-camellia-128-cfb8", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certpbe", "camellia-128-cfb8", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-refused-sha256", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "sha256", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certpbe-refused-ChaCha20", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certpbe", "ChaCha20", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-refused-2.5.4.3", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "2.5.4.3", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-refused-PBE-MD5-DES", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "PBE-MD5-DES", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certpbe-refused-PBES2", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certpbe", "PBES2", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-refused-aes-128-gcm", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "aes-128-gcm", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certpbe-wrap-unfit", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ED25519/cert.pem", "-inkey", "pkcs12/keys/ED25519/key.pem", "-certpbe", "id-aes128-wrap", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certpbe-wrap-unfit-nomac", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ED25519/cert.pem", "-inkey", "pkcs12/keys/ED25519/key.pem", "-nomac", "-certpbe", "id-aes128-wrap", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-refused-nokeys", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-nokeys", "-keypbe", "camellia-128-cfb8", "-nomac", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certpbe-refused-nocerts", "args": ["pkcs12", "-export", "-inkey", "pkcs12/keys/P-256/key.pem", "-nocerts", "-certpbe", "camellia-128-cfb8", "-nomac", "-keypbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-unknown-1.2.3.4", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "1.2.3.4", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-unknown-Aes-128-ctr", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "Aes-128-ctr", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-unknown-aes128", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "aes128", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-import-certpbe-refused-warns", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-certpbe", "camellia-128-cfb8"]}

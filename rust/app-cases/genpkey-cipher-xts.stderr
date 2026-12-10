@@ -1,0 +1,3 @@
+genpkey XTS ciphers not supported
+genpkey: Use -help for summary.
+[..]
