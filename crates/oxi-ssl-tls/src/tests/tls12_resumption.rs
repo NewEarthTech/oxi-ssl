@@ -1042,6 +1042,29 @@ fn stateful_tickets_turn_tls12_tickets_off_and_resume_by_session_id() {
 }
 
 #[test]
+fn a_connection_that_fails_after_its_session_was_kept_drops_it() {
+    // As OpenSSL's server drops the session of a connection that ends on
+    // a fatal alert: the session ID kept as the handshake ended is gone
+    // once a record that fails to open ends the connection, and the next
+    // offer of it gets a full handshake.
+    let (pair, store) = resumable12(SUITE, false, |s| s);
+    let (mut client, mut server) = handshake(&pair, 940);
+    let session = store.take_tls12(Some("localhost")).expect("a session");
+    let id: [u8; 32] = session.id[..].try_into().expect("32 bytes");
+    let cache = pair.server.session_cache().expect("a cache");
+    assert!(cache.contains(&id), "kept");
+    client.send(b"data").expect("sends");
+    let mut data = client.take_output();
+    let last = data.len() - 1;
+    data[last] ^= 1;
+    assert_eq!(server.receive(&data, NOW), Err(Error::BadRecordMac));
+    assert!(!cache.contains(&id), "dropped with the connection");
+    store.put_tls12(Some("localhost"), session);
+    let (client, _) = handshake(&pair, 950);
+    assert!(!client.is_resumed());
+}
+
+#[test]
 fn a_prefix_of_32_bytes_leaves_one_session_id() {
     // The second full handshake draws only the ID the cache holds, and
     // fails with internal_error, as OpenSSL's `-id_prefix` of 32 bytes

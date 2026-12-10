@@ -520,6 +520,84 @@ fn zero_rtt_ends_with_a_hello_retry_request() {
     );
 }
 
+#[test]
+fn refused_zero_rtt_data_after_a_hello_retry_request_is_held_to_the_skip_budget() {
+    // Tickets allow 40,000 bytes, and this server, which asks for another
+    // share, skips 16,384 and 104 more after its HelloRetryRequest.
+    let pair = early_pair(
+        40_000,
+        |c| {
+            c.groups(&[NamedGroup::X25519, NamedGroup::X25519MlKem768])
+                .key_shares(&[NamedGroup::X25519])
+        },
+        |s| s.groups(&[NamedGroup::X25519]),
+    );
+    let pair = with_server(pair, |s| {
+        s.max_early_data(16_384)
+            .groups(&[NamedGroup::X25519MlKem768])
+    });
+    for (len, fits) in [(16_384 + 102, true), (16_384 + 103, false)] {
+        let (mut client, mut server) = session(&pair, 605);
+        assert_eq!(client.send_early_data(&alloc::vec![3; len]), Ok(len));
+        // Two records, each counted as its content and type byte.
+        let result = server.receive(&client.take_output(), NOW);
+        let expected = match fits {
+            true => Ok(()),
+            false => Err(Error::TooMuchEarlyData),
+        };
+        assert_eq!(result, expected, "{len}");
+        assert!(server.hello_retried());
+    }
+}
+
+#[test]
+fn records_too_short_for_a_tag_each_count_against_the_skip_budget() {
+    // A refusing server skips 5 bytes and 104 more; each record of 16
+    // bytes or less, which cannot hold a tag, counts one.
+    let pair = with_server(early_pair(16_384, |c| c, |s| s), |s| {
+        s.max_early_data(16_384)
+            .accept_early_data(false)
+            .recv_max_early_data(5)
+    });
+    for (count, fits) in [(109, true), (110, false)] {
+        let (mut client, mut server) = session(&pair, 615);
+        client.send_early_data(b"x").expect("sends");
+        let mut flight = Vec::new();
+        for (content_type, fragment) in records(&client.take_output()) {
+            if content_type != 23 {
+                flight.extend(record(content_type, &fragment));
+            }
+        }
+        for at in 0..count {
+            flight.extend(record(23, &[at as u8; 16][..1 + at % 16]));
+        }
+        let expected = match fits {
+            true => Ok(()),
+            false => Err(Error::TooMuchEarlyData),
+        };
+        assert_eq!(server.receive(&flight, NOW), expected, "{count}");
+    }
+}
+
+#[test]
+fn a_record_that_fails_to_open_after_one_opened_is_bad_record_mac() {
+    // A refusing server skips the 0-RTT records it cannot open only until
+    // one opens (§4.3.10); a record that fails after that ends the
+    // connection, here one of application data after the handshake.
+    let pair = with_server(early_pair(16_384, |c| c, |s| s), |s| {
+        s.max_early_data(16_384).accept_early_data(false)
+    });
+    let (mut client, mut server) = session(&pair, 625);
+    client.send_early_data(b"lost").expect("sends");
+    pump(&mut client, &mut server).expect("handshake");
+    assert_eq!(server.early_data(), EarlyData::Rejected);
+    client.send(b"after").expect("sends");
+    let mut data = client.take_output();
+    let last = data.len() - 1;
+    data[last] ^= 1;
+    assert_eq!(server.receive(&data, NOW), Err(Error::BadRecordMac));
+}
+
 /// The client's first flight with its 0-RTT records replaced by `parts`,
 /// sealed under the client's early traffic secret.
 fn early_flight(pair: &Pair, flight: &[u8], parts: &[(ContentType, &[u8])]) -> Vec<u8> {
