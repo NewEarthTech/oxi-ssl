@@ -898,8 +898,8 @@ fn stream_mode_recipient_failures_give_one_error_and_no_content() {
 /// Ciphers 4.1.1 takes as names and will not encrypt content with, one of
 /// each way it fails (no identifier, an authenticated one without, one
 /// whose parameters it cannot set, key wrap over content that is not whole
-/// 8-byte blocks, Triple-DES CFB, which PKCS #7 cannot name, and GCM and
-/// CCM in PKCS #7), through `cms` and `smime`, in each output format, with
+/// 8-byte blocks, Triple-DES CFB, which PKCS #7 cannot name, and GCM,
+/// CCM and ChaCha20-Poly1305 in PKCS #7), through `cms` and `smime`, in each output format, with
 /// `-stream` and without, to standard output and to `-out`, and for `cms`
 /// under `-noout` and to a password recipient (but under RFC 3217's wrap,
 /// where the oracle crashes): both sides exit alike, say the same lines
@@ -908,7 +908,7 @@ fn stream_mode_recipient_failures_give_one_error_and_no_content() {
 /// fails. 4.x only.
 #[test]
 fn refused_ciphers_fail_where_the_oracle_fails() {
-    let ciphers: [(&str, bool); 11] = [
+    let ciphers: [(&str, bool); 13] = [
         ("-aes-128-ctr", true),
         ("-chacha20", true),
         ("-des-ede3", true),
@@ -918,8 +918,10 @@ fn refused_ciphers_fail_where_the_oracle_fails() {
         ("-id-aes128-wrap", true),
         ("-id-smime-alg-CMS3DESwrap", true),
         ("-des-ede3-cfb8", true),
+        ("-des-ede3-cfb", true),
         ("-aes-128-gcm", false),
         ("-aes-256-ccm", false),
+        ("-chacha20-poly1305", false),
     ];
     let mut lines_of_args: Vec<Vec<&str>> = Vec::new();
     for (cipher, in_cms) in ciphers {
