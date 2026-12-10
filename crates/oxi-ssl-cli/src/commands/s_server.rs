@@ -4677,11 +4677,23 @@ mod tests {
         assert!(file.is_file(), "a session:\n{ran}");
         let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
         let port = listener.local_addr().expect("address").port();
+        listener.set_nonblocking(true).expect("non-blocking");
         let reader = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accepts");
-            let _ = stream.set_read_timeout(Some(DEADLINE));
+            let start = Instant::now();
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(_) if start.elapsed() < DEADLINE => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => return Vec::new(),
+                }
+            };
             let mut sent = Vec::new();
-            let _ = stream.read_to_end(&mut sent);
+            if stream.set_nonblocking(false).is_ok() {
+                let _ = stream.set_read_timeout(Some(DEADLINE));
+                let _ = stream.read_to_end(&mut sent);
+            }
             sent
         });
         let args = trusting_ec(&["-sess_in", path, "-early_data", early]);
