@@ -16,16 +16,16 @@
 //!
 //! Not here: explicit EC parameters (`-ec_param_enc explicit`).
 
-use oxi_ssl::pkcs::{PemCipher, PointFormat, PrivateKey, PublicKey};
+use oxi_ssl::pkcs::{PointFormat, PrivateKey, PublicKey};
 use zeroize::Zeroizing;
 
-use super::key_cipher::{self, Refusal};
+use super::key_cipher::{self, KeyCipher};
 use super::params::{self, Providers};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::{EncoptError, KeyCodecs};
 use crate::keys::file::{Access, KeySource, create_output};
-use crate::keys::pass::{self, PASSWORDS_FAILURE};
+use crate::keys::pass::{self, NewPassphrase, PASSWORDS_FAILURE};
 use crate::keys::text;
 use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -108,7 +108,7 @@ struct PkeyRequest<'a> {
     /// cipher name.
     cipher_name: Option<&'a [u8]>,
     /// The cipher it names.
-    cipher: Option<oxi_ssl::pkcs::Pbes2Cipher>,
+    cipher: Option<KeyCipher>,
     /// `-ec_conv_form`, the form an EC key's point is written in.
     point_format: Option<PointFormat>,
     /// `-ec_param_enc`: whether it asked for explicit parameters, which
@@ -272,13 +272,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8
         request.traditional = false;
     }
     if let Some(name) = request.cipher_name.take() {
-        let Some(cipher) = write::cipher(name) else {
-            // The oracle refuses an authenticated or XTS cipher by its kind
-            // as it reads the command line, and oxi-ssl any other it does
-            // not write as unknown.
-            let refusal = key_cipher::lookup(name).err().unwrap_or(Refusal::Unknown);
-            return Err(key_cipher::refuse("pkey", &SPEC, name, refusal, true, io));
-        };
+        // The oracle refuses an authenticated or XTS cipher by its kind as
+        // it reads the command line, and any other it takes until it writes
+        // the key.
+        let cipher = key_cipher::lookup(name)
+            .map_err(|refusal| key_cipher::refuse("pkey", &SPEC, name, refusal, true, io))?;
         request.cipher = Some(cipher);
     }
     if request.cipher.is_none() && request.passout.is_some() {
@@ -384,22 +382,34 @@ fn render(
     if !request.noout {
         match (key, request.pubout) {
             (Key::Private(key), false) => {
+                let prompt = if request.traditional {
+                    NewPassphrase::Pem
+                } else {
+                    NewPassphrase::Plain
+                };
                 let passout = match (request.cipher, passout) {
                     (Some(_), Some(passout)) => Some(passout),
-                    (Some(_), None) => match pass::prompt_output("-passout", io) {
+                    (Some(_), None) => match pass::prompt_output(prompt, "-passout", io) {
                         Some(passout) => Some(passout),
                         None => return 1,
                     },
                     (None, _) => None,
                 };
-                let encoding = Encoding {
+                let mut encoding = Encoding {
                     der: request.der,
                     traditional: request.traditional,
-                    encryption: request.cipher.zip(passout.as_deref().map(Vec::as_slice)),
+                    encryption: None,
                 };
+                // A cipher without the form the key is written in fails
+                // here, as the oracle's does.
                 let encoded = match (request.traditional, request.cipher, &passout) {
-                    (true, Some(cipher), Some(passout)) => PemCipher::from_name(cipher.name())
+                    (true, Some(cipher), Some(passout)) => cipher
+                        .pem
                         .and_then(|pem| write::encrypt_traditional(key, pem, passout)),
+                    (false, Some(cipher), Some(passout)) => cipher.pbes2.and_then(|pbes2| {
+                        encoding.encryption = Some((pbes2, passout.as_slice()));
+                        write::encode_private(key, &encoding, &request.codecs)
+                    }),
                     _ => write::encode_private(key, &encoding, &request.codecs),
                 };
                 let Some(encoded) = encoded else {

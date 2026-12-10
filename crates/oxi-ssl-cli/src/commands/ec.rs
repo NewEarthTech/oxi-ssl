@@ -29,7 +29,7 @@ use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, KeySource, create_output};
-use crate::keys::pass::{self, PASSWORDS_FAILURE};
+use crate::keys::pass::{self, NewPassphrase, PASSWORDS_FAILURE};
 use crate::keys::text;
 use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -357,7 +357,7 @@ fn encode(
             let pem = cipher.pem?;
             let passout = match passout {
                 Some(passout) => passout,
-                None => pass::prompt_output("-passout", io)?,
+                None => pass::prompt_output(NewPassphrase::ForPem, "-passout", io)?,
             };
             write::encrypt_traditional(private, pem, &passout)
         }

@@ -22,14 +22,14 @@ use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::pkey::rsa::{F4, RsaPrivateKey};
 use oxi_ssl::rand::SystemRng;
 
-use super::key_cipher::{self, KeyCipher, Refusal};
+use super::key_cipher::{self, KeyCipher};
 use super::params::Providers;
 use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, create_output};
-use crate::keys::pass::{self, PASSWORD_FAILURE};
+use crate::keys::pass::{self, NewPassphrase, PASSWORD_FAILURE};
 use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, ParseError, Spec, Token, Value, integer};
 
@@ -166,10 +166,8 @@ fn parse<'a>(
         return Err(fail(&ParseError::Extra(first.to_vec()), io));
     }
     if let Some(name) = cipher_name {
-        let cipher = key_cipher::lookup(name).map_err(|refusal| {
-            let usage = refusal == Refusal::Xts;
-            key_cipher::refuse("genrsa", &SPEC, name, refusal, usage, io)
-        })?;
+        let cipher = key_cipher::lookup(name)
+            .map_err(|refusal| key_cipher::refuse("genrsa", &SPEC, name, refusal, false, io))?;
         request.cipher = Some(cipher);
     }
     if let Some(&text) = params.first() {
@@ -243,7 +241,9 @@ fn generate(request: &GenrsaRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     let key = PrivateKey::from(key);
     let passout = match (request.cipher, passphrases.output) {
         (Some(_), Some(passout)) => Some(passout),
-        (Some(_), None) => Some(pass::prompt_output("-passout", io).ok_or(1u8)?),
+        (Some(_), None) => {
+            Some(pass::prompt_output(NewPassphrase::Pem, "-passout", io).ok_or(1u8)?)
+        }
         (None, _) => None,
     };
     let passphrase = passout.as_deref().map(Vec::as_slice).unwrap_or_default();

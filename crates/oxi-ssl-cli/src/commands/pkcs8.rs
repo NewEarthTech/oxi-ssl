@@ -379,7 +379,13 @@ fn convert(request: &Pkcs8Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         })?;
         let passin = match passphrases.input {
             Some(passin) => passin,
-            None => pass::prompt_input(request.input, io).ok_or(1u8)?,
+            // pkcs8 asks for the password itself, naming no file.
+            None => pass::prompt_password(b"Enter Password:", false, "-passin", io).ok_or_else(
+                || {
+                    say!(io.stderr, "Can't read Password");
+                    1u8
+                },
+            )?,
         };
         let options = request.codecs.decode_options(KeyAlgorithm::Rsa);
         PrivateKey::from_encrypted_der_with(&der, &passin, &options, &mut SystemRng).map_err(
@@ -503,7 +509,9 @@ fn encrypt(
 ) -> Result<Zeroizing<Vec<u8>>, u8> {
     let passout = match passout {
         Some(passout) => passout,
-        None => pass::prompt_output("-passout", io).ok_or(1u8)?,
+        None => {
+            pass::prompt_password(b"Enter Encryption Password:", true, "-passout", io).ok_or(1u8)?
+        }
     };
     let scheme = scheme(request).map_err(|failure| failure.say(io))?;
     let der = key

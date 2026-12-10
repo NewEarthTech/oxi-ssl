@@ -37,8 +37,8 @@
 
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{
-    DecodeOptions, DhParameters, EcParameters, Error as PkcsError, KeyAlgorithm, Pbes2Cipher,
-    Pkcs3, PrivateKey, RsaPssParameters, X942,
+    DecodeOptions, DhParameters, EcParameters, Error as PkcsError, KeyAlgorithm, Pkcs3, PrivateKey,
+    RsaPssParameters, X942,
 };
 use oxi_ssl::pkey::rsa::{F4, RsaPrivateKey};
 use oxi_ssl::pkey::{dh, ec};
@@ -46,13 +46,14 @@ use oxi_ssl::pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
+use super::key_cipher::{self, KeyCipher};
 use super::params::{self, Providers};
 use super::pkeyparam::{self, Parameters};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::{EncoptError, KeyCodecs};
 use crate::keys::file::{Access, create_output, read_input};
-use crate::keys::pass::{self, PASSWORD_FAILURE};
+use crate::keys::pass::{self, NewPassphrase, PASSWORD_FAILURE};
 use crate::keys::table::KeyType;
 use crate::keys::write::{self, Encoding};
 use crate::keys::{int_value, signed_magnitude, split_pkeyopt, text, text_or_hex};
@@ -318,11 +319,13 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         say!(io.stderr, "genpkey: Error setting ", opt, " parameter:");
         1u8
     })?;
+    // An authenticated or XTS cipher is refused by its kind, and any
+    // other the oracle takes fails when the key is written.
     let cipher = match request.cipher {
-        Some(name) => match write::cipher(name) {
-            Some(cipher) => Some(cipher),
-            None => return Err(fail(&ParseError::UnknownCipher(name.to_vec()), io)),
-        },
+        Some(name) => Some(
+            key_cipher::lookup(name)
+                .map_err(|refusal| key_cipher::refuse("genpkey", &SPEC, name, refusal, true, io))?,
+        ),
         None => None,
     };
     if request.genparam && cipher.is_some() {
@@ -694,18 +697,23 @@ fn join(first: &[u8], second: &[u8]) -> Zeroizing<Vec<u8>> {
 fn encode(
     key: &PrivateKey,
     request: &GenpkeyRequest<'_>,
-    cipher: Option<Pbes2Cipher>,
+    cipher: Option<KeyCipher>,
     pass: Option<pass::Passphrase>,
     io: &mut Io<'_>,
 ) -> Option<Zeroizing<Vec<u8>>> {
     let pass = match (cipher, pass) {
-        (Some(_), None) => Some(pass::prompt_output("-pass", io)?),
+        (Some(_), None) => Some(pass::prompt_output(NewPassphrase::Plain, "-pass", io)?),
         (_, pass) => pass,
+    };
+    // PKCS#8 is encrypted with PBES2, so a cipher without it fails here.
+    let pbes2 = match cipher {
+        Some(cipher) => Some(cipher.pbes2?),
+        None => None,
     };
     let encoding = Encoding {
         der: request.der,
         traditional: false,
-        encryption: cipher.zip(pass.as_deref().map(Vec::as_slice)),
+        encryption: pbes2.zip(pass.as_deref().map(Vec::as_slice)),
     };
     write::encode_private(key, &encoding, &request.codecs)
 }

@@ -361,6 +361,37 @@ fn ctrl_c_cancels_the_prompt() {
     assert_eq!(after, before);
 }
 
+/// `pkcs8` and `pkcs12` ask for their passwords themselves: Ctrl-C at the
+/// prompt gives only their own line, as the oracles' do, whose error
+/// stacks do not say the prompt was cancelled.
+#[test]
+fn ctrl_c_at_a_password_prompt_gives_the_commands_own_line() {
+    let dir = folder("cancel-password");
+    for (args, prompt, line) in [
+        (
+            &["pkcs8", "-in", "ED25519.enc.pem"][..],
+            "Enter Password:",
+            Some("Can't read Password"),
+        ),
+        (
+            &["pkcs8", "-topk8", "-in", "ED25519.pem"][..],
+            "Enter Encryption Password:",
+            None,
+        ),
+    ] {
+        let mut session = Session::start(&dir, args, true, None);
+        let before = session.before;
+        session.wait_for_prompt(prompt);
+        session.type_keys(b"sec\x03");
+        let (code, screen, after) = session.finish();
+        assert_eq!(code, Some(1), "{screen}");
+        assert!(!screen.contains("interrupted or cancelled"), "{screen}");
+        let after_prompt = screen.split(prompt).nth(1).unwrap_or_default().trim();
+        assert_eq!(after_prompt, line.unwrap_or_default(), "{screen}");
+        assert_eq!(after, before);
+    }
+}
+
 /// Ctrl-Z cancels the prompt too, as the oracle's does, rather than
 /// suspend the command with echo off.
 #[test]

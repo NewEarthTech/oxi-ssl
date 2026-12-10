@@ -372,22 +372,62 @@ pub fn prompt_input(name: Option<&[u8]>, io: &mut Io<'_>) -> Option<Passphrase> 
         Some(name) => [&b"Enter pass phrase for "[..], name, b":"].concat(),
         None => b"Enter pass phrase:".to_vec(),
     };
-    ask(&prompt, PROMPT_MAX, "-passin", io)
+    prompt_verified(&prompt, false, PROMPT_MAX, "-passin", io)
 }
 
-/// Asks for the passphrase to encrypt a key with, twice, as the oracle
-/// does when a cipher was named and no passphrase option, `option`, was
-/// given. `None` when either answer is missing or they differ, which the
-/// oracle reports with `Verify failure`.
-pub fn prompt_output(option: &str, io: &mut Io<'_>) -> Option<Passphrase> {
-    prompt_verified(b"Enter pass phrase:", true, PROMPT_MAX, option, io)
+/// How a command asks for the passphrase it encrypts a key with, when a
+/// cipher was named and no passphrase option was given: each asks twice,
+/// the second time after `Verifying - `.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewPassphrase {
+    /// `Enter pass phrase:`: a key written as PKCS#8 by `pkey`, `genpkey`,
+    /// and `rsa`.
+    Plain,
+    /// `Enter pass phrase for PEM:`: a key in its traditional PEM form, from
+    /// `ec`, and from `rsa -traditional`.
+    ForPem,
+    /// `Enter PEM pass phrase:`, which refuses an answer under four bytes
+    /// before it asks again: `genrsa`, `pkey -traditional`, `req`, and
+    /// `pkcs12`'s keys.
+    Pem,
+}
+
+/// The fewest bytes the `Enter PEM pass phrase:` prompt takes.
+const PEM_PROMPT_MIN: usize = 4;
+
+/// Asks for the passphrase to encrypt a key with, as `kind` asks, twice.
+/// `None` when an answer is missing, too short, or cancelled, or the two
+/// differ, which the oracle reports with `Verify failure`. `option` names
+/// the option that gives the passphrase instead.
+pub fn prompt_output(kind: NewPassphrase, option: &str, io: &mut Io<'_>) -> Option<Passphrase> {
+    let prompt: &[u8] = match kind {
+        NewPassphrase::Plain => b"Enter pass phrase:",
+        NewPassphrase::ForPem => b"Enter pass phrase for PEM:",
+        NewPassphrase::Pem => b"Enter PEM pass phrase:",
+    };
+    if kind != NewPassphrase::Pem {
+        return prompt_verified(prompt, true, PROMPT_MAX, option, io);
+    }
+    let first = prompt_verified(prompt, false, PROMPT_MAX, option, io)?;
+    if first.len() < PEM_PROMPT_MIN {
+        return None;
+    }
+    let again = [&b"Verifying - "[..], prompt].concat();
+    let second = prompt_verified(&again, false, PROMPT_MAX, option, io)?;
+    if first.as_slice() != second.as_slice() {
+        say!(io.stderr, "Verify failure");
+        return None;
+    }
+    Some(first)
 }
 
 /// Asks with `prompt` for a passphrase of at most `max` bytes, and when
 /// `verify`, asks again with `Verifying - ` before the prompt. `None` when
 /// an answer is missing, too long, or cancelled, or the two differ, which
-/// prints `Verify failure`. `option` names the option that gives the
-/// passphrase instead, for a terminal whose echo cannot be turned off.
+/// prints `Verify failure`; a cancelled prompt prints `interrupted or
+/// cancelled`, the reason the oracle's error stack gives. `option` names
+/// the option that gives the passphrase instead, for a terminal whose echo
+/// cannot be turned off.
 pub fn prompt_verified(
     prompt: &[u8],
     verify: bool,
@@ -395,17 +435,56 @@ pub fn prompt_verified(
     option: &str,
     io: &mut Io<'_>,
 ) -> Option<Passphrase> {
+    match ask_twice(prompt, verify, max, option, io) {
+        Ok(passphrase) => Some(passphrase),
+        Err(Unanswered::Cancelled) => {
+            say!(io.stderr, "interrupted or cancelled");
+            None
+        }
+        Err(Unanswered::Refused) => None,
+    }
+}
+
+/// Asks as [`prompt_verified`] does, with at most [`PROMPT_MAX`] bytes, as
+/// `pkcs8` and `pkcs12` ask for their passwords themselves: a cancelled
+/// prompt says nothing, for their own line to follow.
+pub fn prompt_password(
+    prompt: &[u8],
+    verify: bool,
+    option: &str,
+    io: &mut Io<'_>,
+) -> Option<Passphrase> {
+    ask_twice(prompt, verify, PROMPT_MAX, option, io).ok()
+}
+
+/// Why a prompt gave no passphrase.
+enum Unanswered {
+    /// Missing, too long, refused by the terminal, or two that differ.
+    Refused,
+    /// Ctrl-C or Ctrl-Z on a terminal.
+    Cancelled,
+}
+
+/// The answer to `prompt`, and when `verify`, the same answer again after
+/// `Verifying - `, or `Verify failure`.
+fn ask_twice(
+    prompt: &[u8],
+    verify: bool,
+    max: usize,
+    option: &str,
+    io: &mut Io<'_>,
+) -> Result<Passphrase, Unanswered> {
     let first = ask(prompt, max, option, io)?;
     if !verify {
-        return Some(first);
+        return Ok(first);
     }
     let again = [&b"Verifying - "[..], prompt].concat();
     let second = ask(&again, max, option, io)?;
     if first.as_slice() != second.as_slice() {
         say!(io.stderr, "Verify failure");
-        return None;
+        return Err(Unanswered::Refused);
     }
-    Some(first)
+    Ok(first)
 }
 
 /// What a prompt got.
@@ -423,7 +502,7 @@ enum Answer {
 /// `stty -g` and put back after, however the prompt ends, the process
 /// killed included, and Ctrl-C or Ctrl-Z cancels it. When `stty` cannot
 /// turn echo off, nothing is read, and the user is told to use `option`.
-fn ask(prompt: &[u8], max: usize, option: &str, io: &mut Io<'_>) -> Option<Passphrase> {
+fn ask(prompt: &[u8], max: usize, option: &str, io: &mut Io<'_>) -> Result<Passphrase, Unanswered> {
     let terminal = io.stdin.is_terminal();
     let quiet = if terminal { Quiet::new() } else { None };
     let _ = io.stderr.write_all(prompt);
@@ -436,19 +515,16 @@ fn ask(prompt: &[u8], max: usize, option: &str, io: &mut Io<'_>) -> Option<Passp
     drop(quiet);
     say!(io.stderr, "");
     match answer {
-        Some(Answer::Given(passphrase)) => Some(passphrase),
-        Some(Answer::Refused) => None,
-        Some(Answer::Cancelled) => {
-            say!(io.stderr, "interrupted or cancelled");
-            None
-        }
+        Some(Answer::Given(passphrase)) => Ok(passphrase),
+        Some(Answer::Refused) => Err(Unanswered::Refused),
+        Some(Answer::Cancelled) => Err(Unanswered::Cancelled),
         None => {
             say!(
                 io.stderr,
                 "Can't turn off echo to read the pass phrase; give it with ",
                 option
             );
-            None
+            Err(Unanswered::Refused)
         }
     }
 }
