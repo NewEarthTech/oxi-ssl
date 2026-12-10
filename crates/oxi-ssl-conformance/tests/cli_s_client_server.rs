@@ -7341,9 +7341,10 @@ fn sessions_tickets_and_the_server_cache() {
             "-id_prefix",
             "0123456789abcdef0123456789abcdef",
         ]));
-        // A TLS 1.3 client stays for the ticket and the alert after it.
+        // A TLS 1.3 client stays for the ticket and the alert after it,
+        // past its stdin's end, which on a busy machine could come first.
         let one = match version {
-            "-tls1_3" => saving(client(&[], pin), "prefix-session.pem"),
+            "-tls1_3" => saving(client(&["-ign_eof"], pin), "prefix-session.pem"),
             _ => Client::new(client(&[], pin), None),
         };
         cases.push(Case {
