@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["smime", "-encrypt", "-des-ede3-cfb", "-in", "cms/msg.txt", "-outform", "DER", "-out", "out.bin", "cms/certs/RSA.pem"]
+status.code = 3
+fs.sandbox = true

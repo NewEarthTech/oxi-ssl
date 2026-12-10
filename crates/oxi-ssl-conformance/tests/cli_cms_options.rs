@@ -9,13 +9,18 @@
 //! - `-resign`: one side adds P-256 and P-384 signers to a message RSA
 //!   signed, and the other verifies every signer.
 //! - Content ciphers and recipients: one side encrypts with Camellia and
-//!   ARIA in CBC and ECB mode and AES in ECB mode, to key transport, key
-//!   agreement, KEK and password recipients, and with cofactor ECDH on each
-//!   curve, and the other decrypts; and the same with `smime` for ARIA to
-//!   key transport. ARIA in CFB, OFB, CTR and GCM mode, AES in CFB and OFB
-//!   mode and Camellia in CFB, OFB and CTR mode the same way, at each key
-//!   size, and a GCM message whose tag fails, a KEK message under the wrong
-//!   key and a password message under the wrong password, on both sides.
+//!   ARIA in CBC and ECB mode, AES in ECB mode and two-key Triple-DES in
+//!   ECB mode (`des-ede`), to key transport, key agreement, KEK and
+//!   password recipients, and with cofactor ECDH on each curve, and the
+//!   other decrypts; and the same with `smime` for ARIA, AES in ECB mode
+//!   and `des-ede` to key transport. ARIA in CFB, OFB, CTR and GCM mode,
+//!   AES in CFB and OFB mode and Camellia in CFB, OFB and CTR mode the same
+//!   way, at each key size, and a GCM message whose tag fails, a KEK
+//!   message under the wrong key and a password message under the wrong
+//!   password, on both sides.
+//! - Refused ciphers: one of each way 4.1.1 refuses to encrypt content,
+//!   through `cms` and `smime`, with `-stream` and `-out`: both fail alike
+//!   and leave the same bytes.
 //! - RSA-PSS settings: one side signs with each salt length and MGF1
 //!   digest, and the other verifies.
 //! - Malformed receipt requests and receipts, which oxi-ssl builds: both
@@ -397,7 +402,7 @@ fn resigned_messages_verify_on_each_side() {
 }
 
 #[test]
-fn camellia_aria_ecb_and_cofactor_messages_decrypt_on_each_side() {
+fn camellia_aria_ecb_des_ede_and_cofactor_messages_decrypt_on_each_side() {
     let forms: &[(&str, &[&str], &[&str])] = &[
         (
             "aria128-ktri",
@@ -476,6 +481,37 @@ fn camellia_aria_ecb_and_cofactor_messages_decrypt_on_each_side() {
             &["-pwri_password", "fixture"],
         ),
         (
+            "des-ede-ktri",
+            &["-des-ede", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+        (
+            "des-ede-ecb-kari",
+            &["-des-ede-ecb", "-recip", "certs/ecdh.pem"],
+            &["-inkey", "keys/ecdh.pem"],
+        ),
+        (
+            "des-ede-kek",
+            &[
+                "-des-ede",
+                "-secretkey",
+                "000102030405060708090a0b0c0d0e0f",
+                "-secretkeyid",
+                "01",
+            ],
+            &[
+                "-secretkey",
+                "000102030405060708090a0b0c0d0e0f",
+                "-secretkeyid",
+                "01",
+            ],
+        ),
+        (
+            "des-ede-pwri",
+            &["-des-ede", "-pwri_password", "fixture"],
+            &["-pwri_password", "fixture"],
+        ),
+        (
             "cofactor-p256",
             &[
                 "-recip",
@@ -522,12 +558,24 @@ fn camellia_aria_ecb_and_cofactor_messages_decrypt_on_each_side() {
             &["-aria-128-ecb", "certs/RSA.pem"],
             &["-inkey", "keys/RSA.pem"],
         ),
+        (
+            "aes-256-ecb-ktri",
+            &["-aes-256-ecb", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+        (
+            "des-ede-ktri",
+            &["-des-ede", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
     ];
     let runs = forms
         .iter()
         .map(|form| ("cms", form))
         .chain(smime_forms.iter().map(|form| ("smime", form)));
-    for oracle in live_oracles("camellia_aria_ecb_and_cofactor_messages_decrypt_on_each_side") {
+    for oracle in
+        live_oracles("camellia_aria_ecb_des_ede_and_cofactor_messages_decrypt_on_each_side")
+    {
         let mut failed = Vec::new();
         for (command, (label, encrypt, decrypt)) in runs.clone() {
             for (maker, binary) in sides(&oracle) {
@@ -743,8 +791,10 @@ fn aria_gcm_failures_give_one_error_and_no_content() {
 /// A stream mode has no padding or tag, so a wrong content key gives other
 /// bytes on both sides; what fails is the recipient: a KEK message under
 /// the wrong key, and a password message, its key wrapped with a CBC
-/// `-kekcipher` (4.x only), under the wrong password. Both sides refuse
-/// each with exit 4, the same lines, and no content.
+/// `-kekcipher` (4.x only), under the wrong password, and the same for
+/// two-key Triple-DES in ECB mode, its password wrap under the content
+/// cipher. Both sides refuse each with exit 4, the same lines, and no
+/// content.
 #[test]
 fn stream_mode_recipient_failures_give_one_error_and_no_content() {
     let kek = [
@@ -759,8 +809,14 @@ fn stream_mode_recipient_failures_give_one_error_and_no_content() {
         "-secretkeyid",
         "01",
     ];
-    let tries: [(&str, Vec<&str>, Vec<&str>); 4] = [
+    let tries: [(&str, Vec<&str>, Vec<&str>); 6] = [
         ("-aes-192-ofb", kek.to_vec(), wrong_kek.to_vec()),
+        ("-des-ede", kek.to_vec(), wrong_kek.to_vec()),
+        (
+            "-des-ede",
+            vec!["-pwri_password", "fixture"],
+            vec!["-pwri_password", "wrong"],
+        ),
         ("-camellia-128-ctr", kek.to_vec(), wrong_kek.to_vec()),
         (
             "-aes-256-cfb",
@@ -836,6 +892,125 @@ fn stream_mode_recipient_failures_give_one_error_and_no_content() {
         }
         assert!(failed.is_empty(), "{failed:#?}");
         eprintln!("{}: {refused} stream-mode refusals", oracle.version);
+    }
+}
+
+/// Ciphers 4.1.1 takes as names and will not encrypt content with, one of
+/// each way it fails (no identifier, an authenticated one without, one
+/// whose parameters it cannot set, key wrap over content that is not whole
+/// 8-byte blocks, Triple-DES CFB, which PKCS #7 cannot name, and GCM,
+/// CCM and ChaCha20-Poly1305 in PKCS #7), through `cms` and `smime`, in each output format, with
+/// `-stream` and without, to standard output and to `-out`, and for `cms`
+/// under `-noout` and to a password recipient (but under RFC 3217's wrap,
+/// where the oracle crashes): both sides exit alike, say the same lines
+/// with the error stack where the oracle's is, and write the same bytes,
+/// to standard output and to the file, which the oracle opens before it
+/// fails. 4.x only.
+#[test]
+fn refused_ciphers_fail_where_the_oracle_fails() {
+    let ciphers: [(&str, bool); 13] = [
+        ("-aes-128-ctr", true),
+        ("-chacha20", true),
+        ("-des-ede3", true),
+        ("-aes-256-ocb", true),
+        ("-aria-128-ccm", true),
+        ("-aes-128-xts", true),
+        ("-id-aes128-wrap", true),
+        ("-id-smime-alg-CMS3DESwrap", true),
+        ("-des-ede3-cfb8", true),
+        ("-des-ede3-cfb", true),
+        ("-aes-128-gcm", false),
+        ("-aes-256-ccm", false),
+        ("-chacha20-poly1305", false),
+    ];
+    let mut lines_of_args: Vec<Vec<&str>> = Vec::new();
+    for (cipher, in_cms) in ciphers {
+        for command in ["cms", "smime"] {
+            if command == "cms" && !in_cms {
+                continue;
+            }
+            let mut ends: Vec<Vec<&str>> = vec![
+                vec!["certs/RSA.pem"],
+                vec!["-out", "out.bin", "certs/RSA.pem"],
+            ];
+            if command == "cms" {
+                ends.push(vec!["-noout", "certs/RSA.pem"]);
+                // The oracle crashes on a password recipient under RFC
+                // 3217's wrap.
+                if cipher != "-id-smime-alg-CMS3DESwrap" {
+                    ends.push(vec!["-out", "out.bin", "-pwri_password", "x"]);
+                }
+            }
+            for form in ["SMIME", "PEM", "DER"] {
+                for stream in [&[][..], &["-stream"][..]] {
+                    for end in &ends {
+                        let mut args = vec![
+                            command,
+                            "-encrypt",
+                            cipher,
+                            "-in",
+                            "content.txt",
+                            "-outform",
+                            form,
+                        ];
+                        args.extend_from_slice(stream);
+                        args.extend_from_slice(end);
+                        lines_of_args.push(args);
+                    }
+                }
+            }
+        }
+    }
+    for oracle in live_oracles("refused_ciphers_fail_where_the_oracle_fails") {
+        if !oracle.at_least(4, 0) {
+            continue;
+        }
+        let mut failed = Vec::new();
+        for (index, args) in lines_of_args.iter().enumerate() {
+            let name = format!("refused-{}-{index}", oracle.version).replace(' ', "-");
+            let outcomes: Vec<_> = sides(&oracle)
+                .iter()
+                .map(|(side, binary)| {
+                    let dir = folder(&format!("{name}-{side}"));
+                    let ran = run(binary, &dir, args);
+                    let file = fs::read(dir.join("out.bin")).ok();
+                    let mut lines: Vec<&str> = ran
+                        .stderr
+                        .lines()
+                        .map(|line| {
+                            if line.contains(":error:") {
+                                "<stack>"
+                            } else {
+                                line
+                            }
+                        })
+                        .collect();
+                    lines.dedup();
+                    let lines: Vec<String> = lines.into_iter().map(str::to_string).collect();
+                    (ran.status, lines, ran.stdout, file)
+                })
+                .collect();
+            let refused = outcomes[0].0 != Some(0) || args.contains(&"-noout");
+            if !refused || outcomes[0] != outcomes[1] {
+                let show = |(status, lines, stdout, file): &(_, _, Vec<u8>, _)| {
+                    format!(
+                        "{status:?} {lines:?} {} bytes out, file {file:?}",
+                        stdout.len()
+                    )
+                };
+                failed.push(format!(
+                    "{args:?}: oxi-ssl {}, oracle {}",
+                    show(&outcomes[0]),
+                    show(&outcomes[1])
+                ));
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+        eprintln!(
+            "{}: {} refused encryptions alike",
+            oracle.version,
+            lines_of_args.len()
+        );
     }
 }
 

@@ -1,9 +1,9 @@
 //! The algorithms that encrypt content and wrap keys in EnvelopedData and
 //! AuthEnvelopedData: AES-CBC and Triple-DES CBC (RFC 3565, RFC 3370),
 //! Camellia-CBC (RFC 3657), ARIA in CBC, CFB, OFB, CTR and GCM mode under
-//! its RFC 5794 identifiers, AES, Camellia and ARIA in ECB mode and AES in
-//! CFB and OFB mode and Camellia in CFB, OFB and CTR mode as OpenSSL writes
-//! them, AES-GCM and AES-CCM (RFC 5084), ARIA-GCM with RFC 5084's
+//! its RFC 5794 identifiers, AES, Camellia, ARIA and two-key Triple-DES in
+//! ECB mode and AES in CFB and OFB mode and Camellia in CFB, OFB and CTR
+//! mode as OpenSSL writes them, AES-GCM and AES-CCM (RFC 5084), ARIA-GCM with RFC 5084's
 //! parameters as OpenSSL writes them, ChaCha20-Poly1305 (RFC 8103), AES key
 //! wrap with and without padding (RFC 3394, RFC 5649, RFC 3565), and the
 //! password recipient's key wrap (RFC 3211). Each algorithm is one row of a
@@ -22,8 +22,8 @@ use oxi_ssl_hash::{Digest, Sha1};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
     Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, Aria, BlockCipher, Camellia,
-    CbcEncryptor, Cfb128, ChaCha20Poly1305, ChaCha20Poly1305Sealer, Ctr, DesEde3, GcmSealer, Ofb,
-    Padding, cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len,
+    CbcEncryptor, Cfb128, ChaCha20Poly1305, ChaCha20Poly1305Sealer, Ctr, DesEde, DesEde3,
+    GcmSealer, Ofb, Padding, cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len,
 };
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -148,6 +148,11 @@ pub enum ContentCipher {
     Camellia192Ctr,
     /// Camellia-256 in CTR mode.
     Camellia256Ctr,
+    /// Two-key Triple-DES in ECB mode (OpenSSL's `des-ede`, the OIW
+    /// identifier 1.3.14.3.2.17), as OpenSSL writes it when asked to: an
+    /// empty IV its parameters, as for AES in ECB mode, and a 16-byte key
+    /// K1 K2 run as K1 K2 K1.
+    DesEdeEcb,
 }
 
 /// The block cipher under a content cipher's mode.
@@ -157,6 +162,8 @@ enum Block {
     Camellia,
     Aria,
     DesEde3,
+    /// Two-key Triple-DES.
+    DesEde,
 }
 
 impl Block {
@@ -164,7 +171,7 @@ impl Block {
     fn size(self) -> usize {
         match self {
             Self::Aes | Self::Camellia | Self::Aria => 16,
-            Self::DesEde3 => 8,
+            Self::DesEde3 | Self::DesEde => 8,
         }
     }
 }
@@ -226,7 +233,7 @@ const fn row(
     }
 }
 
-const ROWS: [Row; 53] = [
+const ROWS: [Row; 54] = [
     row(
         ContentCipher::Aes128Cbc,
         "aes-128-cbc",
@@ -598,6 +605,13 @@ const ROWS: [Row; 53] = [
         32,
         Mode::Stream(Block::Camellia, Stream::Ctr),
     ),
+    row(
+        ContentCipher::DesEdeEcb,
+        "des-ede",
+        "1.3.14.3.2.17",
+        16,
+        Mode::Ecb(Block::DesEde),
+    ),
 ];
 
 /// The AEAD nonce oxi-ssl writes: 12 bytes, as RFC 5084 recommends for GCM
@@ -789,9 +803,15 @@ impl ContentCipher {
             Mode::Ecb(Block::Aria) => Encryptor::AriaEcb(EcbEncryptor::new(
                 Aria::new(key).map_err(|_| Error::InvalidKeyLength)?,
             )),
-            Mode::Ecb(_) => Encryptor::AesEcb(EcbEncryptor::new(
+            Mode::Ecb(Block::Aes) => Encryptor::AesEcb(EcbEncryptor::new(
                 Aes::new(key).map_err(|_| Error::InvalidKeyLength)?,
             )),
+            Mode::Ecb(Block::DesEde) => Encryptor::DesEcb(EcbEncryptor::new(DesEde::new(
+                key.try_into().map_err(|_| Error::InvalidKeyLength)?,
+            ))),
+            Mode::Ecb(Block::DesEde3) | Mode::Cbc(Block::DesEde) => {
+                return Err(Error::UnsupportedAlgorithm);
+            }
             Mode::Cbc(Block::DesEde3) => {
                 let iv: &[u8; 8] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
                 let cipher = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
@@ -815,7 +835,7 @@ impl ContentCipher {
                         Aria::new(key).map_err(|_| Error::InvalidKeyLength)?,
                         iv,
                     )),
-                    Block::DesEde3 => return Err(Error::UnsupportedAlgorithm),
+                    Block::DesEde3 | Block::DesEde => return Err(Error::UnsupportedAlgorithm),
                 }
             }
             Mode::Gcm(Block::Aria) => {
@@ -914,6 +934,7 @@ pub(crate) enum Encryptor {
     AesEcb(EcbEncryptor<Aes>),
     CamelliaEcb(EcbEncryptor<Camellia>),
     AriaEcb(EcbEncryptor<Aria>),
+    DesEcb(EcbEncryptor<DesEde, 8>),
     AesStream(StreamEncryptor<Aes>),
     CamelliaStream(StreamEncryptor<Camellia>),
     AriaStream(StreamEncryptor<Aria>),
@@ -959,6 +980,7 @@ impl Encryptor {
             Self::AesEcb(ecb) => ecb.update(plaintext, ciphertext),
             Self::CamelliaEcb(ecb) => ecb.update(plaintext, ciphertext),
             Self::AriaEcb(ecb) => ecb.update(plaintext, ciphertext),
+            Self::DesEcb(ecb) => ecb.update(plaintext, ciphertext),
             Self::AesStream(stream) => stream.update(plaintext, ciphertext),
             Self::CamelliaStream(stream) => stream.update(plaintext, ciphertext),
             Self::AriaStream(stream) => stream.update(plaintext, ciphertext),
@@ -989,6 +1011,7 @@ impl Encryptor {
             Self::AesEcb(ecb) => ecb.finish(ciphertext),
             Self::CamelliaEcb(ecb) => ecb.finish(ciphertext),
             Self::AriaEcb(ecb) => ecb.finish(ciphertext),
+            Self::DesEcb(ecb) => ecb.finish(ciphertext),
             Self::AesStream(_) | Self::CamelliaStream(_) | Self::AriaStream(_) => {}
             Self::Gcm { sealer, tag_len } => {
                 return Ok(sealer.finish().as_bytes()[..tag_len].to_vec());
@@ -1032,26 +1055,26 @@ fn sealed(
     })
 }
 
-/// ECB with PKCS #7 padding over a 16-byte block cipher, fed in pieces:
-/// each whole block is encrypted as it completes, and the rest is held,
-/// in a buffer wiped on drop, until the next piece or the padding.
-pub(crate) struct EcbEncryptor<C> {
+/// ECB with PKCS #7 padding over a block cipher of `N`-byte blocks, fed
+/// in pieces: each whole block is encrypted as it completes, and the rest
+/// is held, in a buffer wiped on drop, until the next piece or the padding.
+pub(crate) struct EcbEncryptor<C, const N: usize = 16> {
     cipher: C,
     pending: Zeroizing<Vec<u8>>,
 }
 
-impl<C: BlockCipher> EcbEncryptor<C> {
+impl<C: BlockCipher<N>, const N: usize> EcbEncryptor<C, N> {
     fn new(cipher: C) -> Self {
         Self {
             cipher,
-            pending: Zeroizing::new(Vec::with_capacity(32)),
+            pending: Zeroizing::new(Vec::with_capacity(2 * N)),
         }
     }
 
     /// Appends the blocks `plaintext` completes, encrypted.
     fn update(&mut self, plaintext: &[u8], ciphertext: &mut Vec<u8>) {
         let held = self.pending.len();
-        let whole = (held + plaintext.len()) / 16 * 16;
+        let whole = (held + plaintext.len()) / N * N;
         if whole == 0 {
             self.pending.extend_from_slice(plaintext);
             return;
@@ -1062,18 +1085,18 @@ impl<C: BlockCipher> EcbEncryptor<C> {
         ciphertext.extend_from_slice(now);
         self.pending.zeroize();
         self.pending.extend_from_slice(later);
-        let (blocks, _) = ciphertext[start..].as_chunks_mut::<16>();
+        let (blocks, _) = ciphertext[start..].as_chunks_mut::<N>();
         self.cipher.encrypt_blocks(blocks);
     }
 
     /// Pads the held bytes to a block and appends it, encrypted.
     fn finish(mut self, ciphertext: &mut Vec<u8>) {
-        let pad = 16 - self.pending.len();
+        let pad = N - self.pending.len();
         let start = ciphertext.len();
         ciphertext.extend_from_slice(&self.pending);
-        ciphertext.resize(start + 16, pad as u8);
+        ciphertext.resize(start + N, pad as u8);
         self.pending.zeroize();
-        let (blocks, _) = ciphertext[start..].as_chunks_mut::<16>();
+        let (blocks, _) = ciphertext[start..].as_chunks_mut::<N>();
         self.cipher.encrypt_blocks(blocks);
     }
 }
@@ -1120,6 +1143,7 @@ impl core::fmt::Debug for Encryptor {
             Self::AesEcb(_) => "Encryptor::AesEcb(..)",
             Self::CamelliaEcb(_) => "Encryptor::CamelliaEcb(..)",
             Self::AriaEcb(_) => "Encryptor::AriaEcb(..)",
+            Self::DesEcb(_) => "Encryptor::DesEcb(..)",
             Self::AesStream(_) => "Encryptor::AesStream(..)",
             Self::CamelliaStream(_) => "Encryptor::CamelliaStream(..)",
             Self::AriaStream(_) => "Encryptor::AriaStream(..)",
@@ -1194,19 +1218,28 @@ fn aria_cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, ox
     unpadded(plain)
 }
 
-/// AES, Camellia or ARIA, as `block` picks, in ECB mode over `ciphertext`,
-/// its padding checked as [`cbc_open`] checks it: every block is decrypted
-/// alone, so the key goes to oxi-ssl-symm's block cipher and nowhere else.
-/// Not generic and kept out of line, so that `scripts/ct-scans/cms.scan`
-/// roots it.
+/// AES, Camellia, ARIA or two-key Triple-DES, as `block` picks, in ECB
+/// mode over `ciphertext`, its padding checked as [`cbc_open`] checks it:
+/// every block is decrypted alone, so the key goes to oxi-ssl-symm's block
+/// cipher and nowhere else. Not generic and kept out of line, so that
+/// `scripts/ct-scans/cms.scan` roots it.
 #[inline(never)]
 fn ecb_open(block: Block, key: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    let invalid = oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() };
+    if block == Block::DesEde {
+        let Ok(key) = <&[u8; 16]>::try_from(key) else {
+            return Err(invalid);
+        };
+        let mut plain = whole_blocks::<8>(ciphertext)?;
+        DesEde::new(key).decrypt_blocks(&mut plain);
+        return unpadded(plain);
+    }
     let mut plain = whole_blocks::<16>(ciphertext)?;
     match block {
         Block::Aes => Aes::new(key)?.decrypt_blocks(&mut plain),
         Block::Camellia => Camellia::new(key)?.decrypt_blocks(&mut plain),
         Block::Aria => Aria::new(key)?.decrypt_blocks(&mut plain),
-        Block::DesEde3 => return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() }),
+        Block::DesEde3 | Block::DesEde => return Err(invalid),
     }
     unpadded(plain)
 }
@@ -1246,7 +1279,9 @@ fn stream_open(
             let cipher = Aria::new(key)?;
             stream_decrypt(stream, cipher, iv, &mut plain);
         }
-        Block::DesEde3 => return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() }),
+        Block::DesEde3 | Block::DesEde => {
+            return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() });
+        }
     }
     Ok(plain)
 }
@@ -1691,6 +1726,10 @@ fn cbc_raw(
     match block {
         Block::DesEde3 => {
             let des = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
+            cbc_whole(&des, iv, data, decrypt)
+        }
+        Block::DesEde => {
+            let des = DesEde::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
             cbc_whole(&des, iv, data, decrypt)
         }
         Block::Aes => {
@@ -2232,6 +2271,67 @@ mod tests {
             let absent = AlgorithmIdentifier::new(cipher.oid());
             assert_eq!(cipher.parameters(&absent), Ok(parameters.clone()));
         }
+    }
+
+    /// Two-key Triple-DES content in ECB mode, as 4.1.1 writes it under
+    /// `des-ede`: with K1 = K2 it is single DES, so FIPS 81 appendix B's ECB
+    /// example ("Now is the time for all " under 0123456789abcdef) gives the
+    /// first blocks; with K1 and K2 apart it is Triple-DES under K1 K2 K1;
+    /// the same ciphertext whatever pieces the content comes in, its PKCS #7
+    /// block last, and back again.
+    #[test]
+    fn des_ede_content_is_two_key_triple_des_in_ecb() {
+        let cipher = ContentCipher::DesEdeEcb;
+        assert_eq!(ContentCipher::from_name("DES-EDE"), Some(cipher));
+        assert_eq!(
+            ContentCipher::from_oid(&ObjectIdentifier::from_dotted("1.3.14.3.2.17")),
+            Some(cipher)
+        );
+        assert_eq!((cipher.key_len(), cipher.iv_len()), (16, 0));
+        assert_eq!(cipher.identifier(&[]).parameters(), Some(&[0x04, 0x00][..]));
+        let parameters = cipher
+            .parameters(&cipher.identifier(&[]))
+            .expect("parameters");
+        let seal = |key: &[u8], plain: &[u8], cut: usize| {
+            let mut out = Vec::new();
+            let mut encryptor = cipher.encryptor(key, &parameters, b"").expect("encryptor");
+            for piece in plain.chunks(cut) {
+                encryptor.update(piece, &mut out).expect("update");
+            }
+            encryptor.finish(&mut out).expect("finish");
+            out
+        };
+        let key = hex("0123456789abcdef0123456789abcdef");
+        let plain = b"Now is the time for all ";
+        let expected = hex("3fa40e8a984d48156a271787ab8883f9893d51ec4b563b53");
+        let whole = seal(&key, plain, plain.len());
+        assert_eq!(whole.len(), 32);
+        assert_eq!(whole[..24], expected[..]);
+        for cut in [1, 7, 8, 9, 23] {
+            assert_eq!(seal(&key, plain, cut), whole, "in pieces of {cut}");
+        }
+        let opened = cipher
+            .decrypt(&key, &parameters, b"", &whole, b"")
+            .expect("opens");
+        assert_eq!(*opened, plain[..]);
+        let mut changed = whole.clone();
+        changed[31] ^= 1;
+        assert_eq!(
+            cipher.decrypt(&key, &parameters, b"", &changed, b""),
+            Err(Error::BadDecrypt)
+        );
+        assert_eq!(
+            cipher.decrypt(&key, &parameters, b"", &whole[..28], b""),
+            Err(Error::BadDecrypt)
+        );
+        let two = hex("0123456789abcdeffedcba9876543210");
+        let three = [&two[..], &two[..8]].concat();
+        let blocks = cbc_raw(Mode::Ecb(Block::DesEde3), &three, &[], plain, false).expect("ecb");
+        assert_eq!(seal(&two, plain, 5)[..24], blocks[..]);
+        let absent = AlgorithmIdentifier::new(cipher.oid());
+        assert_eq!(cipher.parameters(&absent), Ok(parameters.clone()));
+        let with_iv = AlgorithmIdentifier::with_parameters(cipher.oid(), vec![0x04, 1, 0]);
+        assert_eq!(cipher.parameters(&with_iv), Err(Error::InvalidParameters));
     }
 
     /// ARIA content runs ARIA: RFC 5794 appendix A.1's block under the

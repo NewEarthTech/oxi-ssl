@@ -6183,6 +6183,12 @@ cms/options/aes-ofb-kek.der	cms -encrypt -aes-192-ofb -secretkey 000102030405060
 cms/options/camellia-ctr-kari.der	cms -encrypt -camellia-128-ctr -recip certs/ecdh.pem
 cms/options/camellia-ofb-pwri.der	cms -encrypt -camellia-256-ofb -pwri_password fixture -kekcipher camellia-256-cbc
 cms/options/aes-cfb-pwri.der	cms -encrypt -aes-128-cfb -pwri_password fixture
+cms/options/des-ede.der	cms -encrypt -des-ede certs/RSA.pem
+cms/options/des-ede-kari.der	cms -encrypt -des-ede-ecb -recip certs/ecdh.pem
+cms/options/des-ede-kek.der	cms -encrypt -des-ede -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
+cms/options/des-ede-pwri.der	cms -encrypt -des-ede -pwri_password fixture
+cms/options/smime-des-ede.der	smime -encrypt -des-ede certs/RSA.pem
+cms/options/smime-aes128-ecb.der	smime -encrypt -aes-128-ecb certs/RSA.pem
 cms/options/cofactor.der	cms -encrypt -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
 cms/options/cofactor-sha256.der	cms -encrypt -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
 cms/options/cofactor-p384.der	cms -encrypt -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384

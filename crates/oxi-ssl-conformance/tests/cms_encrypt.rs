@@ -575,10 +575,40 @@ fn the_builder_writes_the_shapes_4_1_1_writes() {
         .build(&mut SystemRng)
         .expect("built");
     assert_eq!(shape(&ours), shape(&theirs), "smime -encrypt");
-    eprintln!(
-        "{} messages of the builder have 4.1.1's shape",
-        compared + 1
-    );
+    compared += 1;
+    // Two-key Triple-DES in ECB mode, and PKCS #7's ECB identifier with no
+    // parameters, from the options fixtures.
+    for (file, cipher, kind, pkcs7) in [
+        ("des-ede.der", ContentCipher::DesEdeEcb, "ktri", false),
+        ("des-ede-kari.der", ContentCipher::DesEdeEcb, "kari", false),
+        ("des-ede-kek.der", ContentCipher::DesEdeEcb, "kek", false),
+        ("des-ede-pwri.der", ContentCipher::DesEdeEcb, "pwri", false),
+        ("smime-des-ede.der", ContentCipher::DesEdeEcb, "ktri", true),
+        (
+            "smime-aes128-ecb.der",
+            ContentCipher::Aes128Ecb,
+            "ktri",
+            true,
+        ),
+    ] {
+        let theirs = ContentInfo::from_ber(&read(&dir.join("options").join(file))).expect(file);
+        let recipient = match kind {
+            "ktri" => Recipient::certificate(&holders.certificates["RSA"]),
+            "kari" => Recipient::certificate(&holders.certificates["ecdh"]),
+            "kek" => Recipient::kek(&kek, &[1]),
+            _ => Recipient::password(PASSWORD),
+        };
+        let mut builder = EnvelopedDataBuilder::new(&content)
+            .cipher(cipher)
+            .recipient(recipient);
+        if pkcs7 {
+            builder = builder.pkcs7();
+        }
+        let ours = builder.build(&mut SystemRng).expect("built");
+        assert_eq!(shape(&ours), shape(&theirs), "{file}");
+        compared += 1;
+    }
+    eprintln!("{compared} messages of the builder have 4.1.1's shape");
 }
 
 /// PKCS #7 carries key transport recipients named by issuer and serial
