@@ -1,0 +1,48 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 0
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        keyEncryptionAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        encryptedKey: 
+          0000 - 76 21 19 22 96 9e e3 d6-84 0c e0 ea 5d 6c b1   v!."........]l.
+          000f - 41 a6 a9 35 09 d8 ee d9-70 db 5e 96 46 af dd   A..5....p.^.F..
+          001e - 40 10 15 05 ba e3 81 41-12 4d e5 e8 2e 8a 47   @......A.M....G
+          002d - 55 b5 f4 bf f1 e2 89 53-f2 3a 89 3e b8 d2 4c   U......S.:.>..L
+          003c - af c3 fc 07 c7 fd 73 b8-cf 0d f1 9b 14 31 e9   ......s......1.
+          004b - c4 49 38 e1 19 c7 c6 5e-a9 c1 8b a9 c0 7f f9   .I8....^.......
+          005a - 2f 0a f2 31 eb ee cb 32-b8 e8 1c c4 88 e7 0b   /..1...2.......
+          0069 - 56 82 9f ec 31 44 d1 9e-3b 16 24 c9 1e 21 2b   V...1D..;.$..!+
+          0078 - 8b 40 3b 84 ba 40 7c 22-2e 81 c8 2c 5a 18 80   .@;..@|"...,Z..
+          0087 - a7 8f 18 d7 62 50 38 31-ae 09 33 56 63 14 ca   ....bP81..3Vc..
+          0096 - 61 85 67 de 67 b8 2c 0a-7a 6d d1 9d b8 5f 41   a.g.g.,.zm..._A
+          00a5 - 26 e9 87 d6 db 0c 77 4e-6d 25 0e ca 77 16 42   &.....wNm%..w.B
+          00b4 - 72 39 5c 6e 14 64 73 88-73 f3 7b 83 df 09 23   r9\n.ds.s.{...#
+          00c3 - 8c ec 91 d7 af 93 05 f2-7f 48 14 99 48 a8 8d   .........H..H..
+          00d2 - b4 e1 de e9 ba e6 1f 20-4c 5e 29 62 b7 b4 38   ....... L^)b..8
+          00e1 - 04 b9 b4 78 f1 4b da 63-e1 23 8b 89 6c e0 d0   ...x.K.c.#..l..
+          00f0 - d2 6c 23 14 84 92 90 5d-7a df b7 01 69 cc 64   .l#....]z...i.d
+          00ff - 05                                             .
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: id-smime-alg-CMS3DESwrap (1.2.840.113549.1.9.16.3.6)
+        parameter: <ABSENT>
+      encryptedContent: 
+        0000 - e8 1c c9 43 98 c2 1e 1c-4a 91 10 d7 13 62 b0   ...C....J....b.
+        000f - ef 0c 21 ca 1a ec cb a4-9e aa 6c ad 4f 3b 0b   ..!.......l.O;.
+        001e - ff 5c 74 d2 05 a5 6e d9-c4 cd da 4c 33 a1 99   .\t...n....L3..
+        002d - 10 1c 2c e1 83 e0 f3 8e-34 46 1d 19 e1 0e ce   ..,.....4F.....
+        003c - 8b 66 58 6f d8 2e 41 75-88 4b e2 56 4e c4 20   .fXo..Au.K.VN. 
+        004b - 7b 17 1f e3 32                                 {...2
+    unprotectedAttrs:
+      <ABSENT>
+[..]

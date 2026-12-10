@@ -399,13 +399,17 @@ impl<'a> EnvelopedDataBuilder<'a> {
         fill(rng, &mut cek)?;
         let mut iv = vec![0; self.cipher.iv_len()];
         fill(rng, &mut iv)?;
-        // OpenSSL's PKCS #7 code leaves an ECB cipher's empty IV out.
-        let identifier = if self.pkcs7 && self.cipher.is_ecb() {
-            AlgorithmIdentifier::new(self.cipher.oid())
+        let identifier = if self.pkcs7 {
+            self.cipher.pkcs7_identifier(&iv)
         } else {
             self.cipher.identifier(&iv)
         };
-        let parameters: Parameters = self.cipher.parameters(&identifier)?;
+        // The IV drawn, which the Triple-DES wrap carries in its ciphertext
+        // rather than in the parameters.
+        let parameters = Parameters {
+            iv,
+            ..self.cipher.parameters(&identifier)?
+        };
         let auth_attributes = self.auth_attributes.filter(|_| authenticated);
         let aad = auth_attributes
             .as_ref()

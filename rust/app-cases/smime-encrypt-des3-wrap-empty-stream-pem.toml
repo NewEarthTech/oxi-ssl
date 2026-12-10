@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["smime", "-encrypt", "-des3-wrap", "-stream", "-in", "empty.txt", "-outform", "PEM", "-out", "out.bin", "cms/certs/RSA.pem"]
+status.code = 3
+fs.sandbox = true
+fs.base = "smime-encrypt-des3-wrap-empty-stream-pem.in"

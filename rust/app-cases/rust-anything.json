@@ -7183,6 +7183,18 @@
     ],
     "x509-x509toreq-extfile": [
       "stderr"
+    ],
+    "cms-decrypt-des3-wrap-pwri-wrong": [
+      "stderr"
+    ],
+    "cms-decrypt-des3-wrap-kek-wrong": [
+      "stderr"
+    ],
+    "cms-encrypt-des3-wrap-refused": [
+      "stderr"
+    ],
+    "smime-encrypt-des3-wrap-refused": [
+      "stderr"
     ]
   },
   "fresh": [
@@ -16244,6 +16256,38 @@
     "smime-encrypt-aes-wrap-refused-stream",
     "smime-encrypt-des3-wrap-refused-stream-der",
     "smime-encrypt-gcm-ec-refused-stream",
-    "smime-encrypt-aes-ctr-ec-refused"
+    "smime-encrypt-aes-ctr-ec-refused",
+    "cms-decrypt-des3-wrap",
+    "cms-decrypt-des3-wrap-kari",
+    "cms-decrypt-des3-wrap-kek",
+    "cms-decrypt-des3-wrap-kek-wrong",
+    "cms-decrypt-des3-wrap-pwri",
+    "cms-decrypt-des3-wrap-pwri-wrong",
+    "cms-decrypt-des3-wrap-kem",
+    "cms-decrypt-des3-wrap-empty",
+    "smime-decrypt-des3-wrap",
+    "cms-decrypt-smime-des3-wrap",
+    "cms-cmsout-print-des3-wrap",
+    "cms-cmsout-print-smime-des3-wrap",
+    "cms-encrypt-des3-wrap-noout",
+    "cms-encrypt-des3-wrap-pwri-kekcipher-noout",
+    "cms-encrypt-des3-wrap-refused",
+    "smime-encrypt-des3-wrap-refused",
+    "cms-encrypt-des3-wrap-empty-stream",
+    "smime-encrypt-des3-wrap-empty-stream-pem",
+    "cms-encrypt-des3-wrap-empty-stream-der",
+    "smime-encrypt-noout-cipher",
+    "smime-encrypt-unknown-unknown",
+    "smime-encrypt-unknown-cipher",
+    "cms-encrypt-unknown-cipher",
+    "cms-encrypt-unknown-unknown-inline",
+    "cms-encrypt-unknown-bad-inform",
+    "smime-encrypt-unknown-needs-value",
+    "smime-encrypt-sign-conflict",
+    "smime-sign-encrypt-conflict",
+    "smime-verify-pk7out-conflict",
+    "smime-encrypt-unknown-sign-conflict",
+    "smime-encrypt-encrypt",
+    "cms-sign-encrypt-last-wins"
   ]
 }

@@ -5,9 +5,10 @@
 //! ECB mode and AES in CFB and OFB mode and Camellia in CFB, OFB and CTR
 //! mode as OpenSSL writes them, AES-GCM and AES-CCM (RFC 5084), ARIA-GCM with RFC 5084's
 //! parameters as OpenSSL writes them, ChaCha20-Poly1305 (RFC 8103), AES key
-//! wrap with and without padding (RFC 3394, RFC 5649, RFC 3565), and the
-//! password recipient's key wrap (RFC 3211). Each algorithm is one row of a
-//! table; the code around it reads the row.
+//! wrap with and without padding (RFC 3394, RFC 5649, RFC 3565), RFC 3217's
+//! Triple-DES key wrap, of a key and, as OpenSSL writes it, of content, and
+//! the password recipient's key wrap (RFC 3211). Each algorithm is one row
+//! of a table; the code around it reads the row.
 //!
 //! Every key comes and goes in a buffer that is wiped when it is dropped,
 //! and every check of secret data, a padding, a tag, a key wrap's integrity
@@ -23,7 +24,8 @@ use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
     Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, Aria, BlockCipher, Camellia,
     CbcEncryptor, Cfb128, ChaCha20Poly1305, ChaCha20Poly1305Sealer, Ctr, DesEde, DesEde3,
-    GcmSealer, Ofb, Padding, cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len,
+    DesEde3Wrap, GcmSealer, Ofb, Padding, cbc_decrypt_in_place, cbc_encrypt_in_place,
+    pkcs7_unpadded_len,
 };
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -153,6 +155,13 @@ pub enum ContentCipher {
     /// empty IV its parameters, as for AES in ECB mode, and a 16-byte key
     /// K1 K2 run as K1 K2 K1.
     DesEdeEcb,
+    /// RFC 3217's Triple-DES key wrap run over the content, as OpenSSL
+    /// writes it when asked to (`id-alg-CMS3DESwrap`, NULL parameters, or
+    /// none in PKCS #7): the content, whole 8-byte blocks, and its SHA-1
+    /// checksum encrypted under a 24-byte key and a random IV the wrapping
+    /// carries, 16 bytes longer than the content. Empty content is an empty
+    /// ciphertext, with no wrap.
+    DesEde3Wrap,
 }
 
 /// The block cipher under a content cipher's mode.
@@ -194,6 +203,9 @@ enum Mode {
     Ccm,
     /// ChaCha20-Poly1305; the parameters are the nonce.
     ChaChaPoly,
+    /// RFC 3217's Triple-DES key wrap over the whole content; the
+    /// parameters are NULL, and the IV is inside the wrapping.
+    Des3Wrap,
 }
 
 /// A mode that runs a block cipher as a stream cipher (NIST SP 800-38A
@@ -233,7 +245,7 @@ const fn row(
     }
 }
 
-const ROWS: [Row; 54] = [
+const ROWS: [Row; 55] = [
     row(
         ContentCipher::Aes128Cbc,
         "aes-128-cbc",
@@ -612,6 +624,13 @@ const ROWS: [Row; 54] = [
         16,
         Mode::Ecb(Block::DesEde),
     ),
+    row(
+        ContentCipher::DesEde3Wrap,
+        "des3-wrap",
+        "1.2.840.113549.1.9.16.3.6",
+        24,
+        Mode::Des3Wrap,
+    ),
 ];
 
 /// The AEAD nonce oxi-ssl writes: 12 bytes, as RFC 5084 recommends for GCM
@@ -677,6 +696,7 @@ impl ContentCipher {
     pub(crate) fn iv_len(self) -> usize {
         match self.row().mode {
             Mode::Cbc(block) | Mode::Stream(block, _) => block.size(),
+            Mode::Des3Wrap => 8,
             Mode::Ecb(_) => 0,
             Mode::Gcm(_) | Mode::Ccm | Mode::ChaChaPoly => NONCE_LEN,
         }
@@ -687,6 +707,7 @@ impl ContentCipher {
     pub(crate) fn identifier(self, iv: &[u8]) -> AlgorithmIdentifier {
         let mut writer = Writer::new();
         match self.row().mode {
+            Mode::Des3Wrap => writer.element(Tag::NULL, &[]),
             Mode::Cbc(_) | Mode::Ecb(_) | Mode::Stream(..) | Mode::ChaChaPoly => {
                 writer.element(Tag::OCTET_STRING, iv);
             }
@@ -698,12 +719,23 @@ impl ContentCipher {
         AlgorithmIdentifier::with_parameters(self.oid(), writer.into_vec())
     }
 
+    /// The contentEncryptionAlgorithm OpenSSL's PKCS #7 code writes for
+    /// `iv`: as [`ContentCipher::identifier`], but with no parameters for
+    /// an ECB cipher's empty IV and the Triple-DES wrap's NULL.
+    pub(crate) fn pkcs7_identifier(self, iv: &[u8]) -> AlgorithmIdentifier {
+        match self.row().mode {
+            Mode::Ecb(_) | Mode::Des3Wrap => AlgorithmIdentifier::new(self.oid()),
+            _ => self.identifier(iv),
+        }
+    }
+
     /// Reads the parameters of `identifier`, this cipher's. An ECB cipher's
-    /// may be absent, as OpenSSL's PKCS #7 code writes them.
+    /// and the Triple-DES wrap's may be absent, as OpenSSL's PKCS #7 code
+    /// writes them.
     pub(crate) fn parameters(self, identifier: &AlgorithmIdentifier) -> Result<Parameters, Error> {
         let Some(der) = identifier.parameters() else {
             return match self.row().mode {
-                Mode::Ecb(_) => Ok(Parameters {
+                Mode::Ecb(_) | Mode::Des3Wrap => Ok(Parameters {
                     iv: Vec::new(),
                     tag_len: 0,
                 }),
@@ -732,6 +764,15 @@ impl ContentCipher {
                     return Err(Error::InvalidParameters);
                 }
                 Parameters { iv, tag_len: 0 }
+            }
+            Mode::Des3Wrap => {
+                if !reader.read(Tag::NULL)?.contents().is_empty() {
+                    return Err(Error::InvalidParameters);
+                }
+                Parameters {
+                    iv: Vec::new(),
+                    tag_len: 0,
+                }
             }
             Mode::ChaChaPoly => {
                 let iv = reader.octets(None)?;
@@ -859,6 +900,14 @@ impl ContentCipher {
                     ChaCha20Poly1305::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
                 Encryptor::ChaChaPoly(cipher.sealer(iv, aad).map_err(Error::Symm)?)
             }
+            Mode::Des3Wrap => Encryptor::Des3Wrap {
+                wrap: DesEde3Wrap::new(
+                    key.try_into().map_err(|_| Error::InvalidKeyLength)?,
+                    des3_wrap_checksum,
+                ),
+                iv: iv.try_into().map_err(|_| Error::InvalidParameters)?,
+                plaintext: Zeroizing::new(Vec::new()),
+            },
             Mode::Ccm => Encryptor::Ccm {
                 cipher: AesCcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?),
                 iv: iv.to_vec(),
@@ -896,6 +945,13 @@ impl ContentCipher {
             Mode::Stream(block, stream) => {
                 stream_open(block, stream, key, iv, ciphertext).map(Zeroizing::new)
             }
+            // The key goes to oxi-ssl-symm's DesEde3::new as the wrap is
+            // built (a symm-ciphers root), and the wrap to the cms.scan root.
+            Mode::Des3Wrap => match <&[u8; 24]>::try_from(key) {
+                Ok(key) => des3_wrap_open(&DesEde3Wrap::new(key, des3_wrap_checksum), ciphertext)
+                    .map(Zeroizing::new),
+                Err(_) => Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() }),
+            },
             mode => {
                 let mut buffer = Zeroizing::new(ciphertext.to_vec());
                 aead_open(mode, key, iv, aad, &mut buffer, tag).map(|()| buffer)
@@ -924,8 +980,8 @@ impl ContentCipher {
 }
 
 /// A content cipher encrypting content that comes in pieces: CBC, GCM and
-/// ChaCha20-Poly1305 as the pieces come, and CCM over the pieces kept until
-/// the end.
+/// ChaCha20-Poly1305 as the pieces come, and CCM and the Triple-DES wrap
+/// over the pieces kept until the end.
 pub(crate) enum Encryptor {
     Aes(CbcEncryptor<Aes>),
     Camellia(CbcEncryptor<Camellia>),
@@ -956,6 +1012,12 @@ pub(crate) enum Encryptor {
         iv: Vec<u8>,
         aad: Vec<u8>,
         tag_len: usize,
+        plaintext: Zeroizing<Vec<u8>>,
+    },
+    /// RFC 3217's wrap, one over the whole content, with the IV drawn.
+    Des3Wrap {
+        wrap: DesEde3Wrap,
+        iv: [u8; 8],
         plaintext: Zeroizing<Vec<u8>>,
     },
 }
@@ -995,6 +1057,9 @@ impl Encryptor {
             }
             Self::Ccm {
                 plaintext: kept, ..
+            }
+            | Self::Des3Wrap {
+                plaintext: kept, ..
             } => kept.extend_from_slice(plaintext),
         }
         Ok(())
@@ -1002,6 +1067,11 @@ impl Encryptor {
 
     /// Appends the rest of the ciphertext and returns the tag, which is
     /// empty for CBC.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Symm`] when the Triple-DES wrap is given content that is not
+    /// whole 8-byte blocks; then nothing is appended.
     pub(crate) fn finish(self, ciphertext: &mut Vec<u8>) -> Result<Vec<u8>, Error> {
         match self {
             Self::Aes(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
@@ -1034,6 +1104,15 @@ impl Encryptor {
                 ciphertext.extend_from_slice(&plaintext);
                 return Ok(tag);
             }
+            // OpenSSL writes no wrap for empty content.
+            Self::Des3Wrap {
+                wrap,
+                iv,
+                plaintext,
+            } if !plaintext.is_empty() => {
+                ciphertext.extend(wrap.wrap(&plaintext, &iv).map_err(Error::Symm)?);
+            }
+            Self::Des3Wrap { .. } => {}
         }
         Ok(Vec::new())
     }
@@ -1151,6 +1230,7 @@ impl core::fmt::Debug for Encryptor {
             Self::AriaGcm { .. } => "Encryptor::AriaGcm(..)",
             Self::ChaChaPoly(_) => "Encryptor::ChaChaPoly(..)",
             Self::Ccm { .. } => "Encryptor::Ccm(..)",
+            Self::Des3Wrap { .. } => "Encryptor::Des3Wrap(..)",
         })
     }
 }
@@ -1307,6 +1387,34 @@ fn des_cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi
     let mut chain = iv;
     cbc_decrypt_in_place(&DesEde3::new(key), &mut chain, &mut plain);
     unpadded(plain)
+}
+
+/// RFC 3217's Triple-DES key wrap over content, undone by `wrap`, which
+/// holds the content key: oxi-ssl-symm's core decrypts and compares the
+/// checksum in constant time, and on a mismatch zeroes what it decrypted
+/// and gives no content. An empty ciphertext is empty content, as OpenSSL
+/// writes no wrap for it. The caller builds the wrap: built here, with the
+/// checksum's address beside the key, the scan would count that function
+/// as a static the wrap may write the key into. Not generic and kept out of
+/// line, so that `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn des3_wrap_open(wrap: &DesEde3Wrap, ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    if ciphertext.is_empty() {
+        return Ok(Vec::new());
+    }
+    let content = wrap.unwrap(ciphertext)?;
+    Ok(content)
+}
+
+/// RFC 3217 section 2's checksum of `content`, the first 8 bytes of its
+/// SHA-1, into `checksum`, for oxi-ssl-symm's wrap to call. The content is
+/// secret; SHA-1 runs in constant time over it. Not generic and kept out of
+/// line, so that `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn des3_wrap_checksum(content: &[u8], checksum: &mut [u8; 8]) {
+    let mut content_digest = Sha1::digest(content);
+    checksum.copy_from_slice(&content_digest[..8]);
+    content_digest.zeroize();
 }
 
 /// `ciphertext` as `N`-byte blocks in a buffer wiped on drop, where CBC
@@ -1754,6 +1862,7 @@ fn block_size(mode: Mode) -> usize {
             block.size()
         }
         Mode::Ccm | Mode::ChaChaPoly => 16,
+        Mode::Des3Wrap => 8,
     }
 }
 
@@ -2008,20 +2117,26 @@ mod tests {
         for row in &ROWS {
             let cipher = row.cipher;
             let key = vec![7; cipher.key_len()];
-            let identifier = cipher.identifier(&vec![9; cipher.iv_len()]);
-            let parameters = cipher.parameters(&identifier).expect("parameters");
+            let iv = vec![9; cipher.iv_len()];
+            let identifier = cipher.identifier(&iv);
+            let parameters = Parameters {
+                iv,
+                ..cipher.parameters(&identifier).expect("parameters")
+            };
             let mut encryptor = cipher
                 .encryptor(&key, &parameters, b"aad")
                 .expect("encryptor");
             let mut ciphertext = Vec::new();
+            // Whole 8-byte blocks, as the Triple-DES wrap takes.
+            let content = b"some content in 3 blocks";
             encryptor
-                .update(b"some content", &mut ciphertext)
+                .update(content, &mut ciphertext)
                 .expect("encrypts");
             let tag = encryptor.finish(&mut ciphertext).expect("encrypts");
             let plain = cipher
                 .decrypt(&key, &parameters, b"aad", &ciphertext, &tag)
                 .expect("decrypts");
-            assert_eq!(*plain, b"some content", "{}", cipher.name());
+            assert_eq!(*plain, content[..], "{}", cipher.name());
             if cipher.is_authenticated() {
                 assert_eq!(
                     cipher.decrypt(&key, &parameters, b"aaD", &ciphertext, &tag),
@@ -2332,6 +2447,101 @@ mod tests {
         assert_eq!(cipher.parameters(&absent), Ok(parameters.clone()));
         let with_iv = AlgorithmIdentifier::with_parameters(cipher.oid(), vec![0x04, 1, 0]);
         assert_eq!(cipher.parameters(&with_iv), Err(Error::InvalidParameters));
+    }
+
+    /// RFC 3217's wrap over content: section 3.4's example, its key as the
+    /// content, gives the example's wrapping whole or in pieces, and comes
+    /// back; empty content is an empty ciphertext; content that is not
+    /// whole blocks is refused when it ends; and a changed byte, a
+    /// wrapping too short or not whole blocks, or another key is a bad
+    /// decryption with no content. The identifier is OpenSSL's, with NULL
+    /// parameters, none in PKCS #7, and either is read.
+    #[test]
+    fn des3_wrap_content_is_rfc_3217s_wrap_over_the_content() {
+        let cipher = ContentCipher::DesEde3Wrap;
+        assert_eq!(ContentCipher::from_name("DES3-WRAP"), Some(cipher));
+        assert_eq!(
+            ContentCipher::from_oid(&ObjectIdentifier::from_dotted("1.2.840.113549.1.9.16.3.6")),
+            Some(cipher)
+        );
+        assert_eq!((cipher.key_len(), cipher.iv_len()), (24, 8));
+        assert_eq!(
+            cipher.identifier(&[1; 8]).parameters(),
+            Some(&[0x05, 0x00][..])
+        );
+        assert_eq!(cipher.pkcs7_identifier(&[1; 8]).parameters(), None);
+        let read = Parameters {
+            iv: Vec::new(),
+            tag_len: 0,
+        };
+        assert_eq!(
+            cipher.parameters(&cipher.identifier(&[1; 8])),
+            Ok(read.clone())
+        );
+        assert_eq!(
+            cipher.parameters(&cipher.pkcs7_identifier(&[1; 8])),
+            Ok(read.clone())
+        );
+        let octets = AlgorithmIdentifier::with_parameters(cipher.oid(), vec![0x04, 0x00]);
+        assert!(cipher.parameters(&octets).is_err());
+        let null_with_contents = AlgorithmIdentifier::with_parameters(cipher.oid(), vec![5, 1, 0]);
+        assert_eq!(
+            cipher.parameters(&null_with_contents),
+            Err(Error::InvalidParameters)
+        );
+
+        let content = hex("2923 bf85 e06d d6ae 5291 49f1 f1ba e9ea b3a7 da3d 860d 3e98");
+        let key = hex("255e 0d1c 07b6 46df b313 4cc8 43ba 8aa7 1f02 5b7c 0838 251f");
+        let expected = hex("6901 0761 8ef0 92b3 b48c a179 6b23 4ae9 fa33 ebb4 1596 0403
+                            7db5 d6a8 4eb3 aac2 768c 6327 75a4 67d4");
+        let drawn = Parameters {
+            iv: hex("5dd4 cbfc 96f5 453b"),
+            tag_len: 0,
+        };
+        let seal = |plain: &[u8], cut: usize| {
+            let mut out = Vec::new();
+            let mut encryptor = cipher.encryptor(&key, &drawn, b"").expect("encryptor");
+            for piece in plain.chunks(cut.max(1)) {
+                encryptor.update(piece, &mut out).expect("update");
+            }
+            encryptor.finish(&mut out).map(|_| out)
+        };
+        for cut in [1, 5, 8, 23, 24] {
+            assert_eq!(seal(&content, cut), Ok(expected.clone()), "pieces of {cut}");
+        }
+        let opened = cipher.decrypt(&key, &read, b"", &expected, b"");
+        assert_eq!(opened.as_deref().map(Vec::as_slice), Ok(&content[..]));
+        assert_eq!(seal(&[], 1), Ok(Vec::new()));
+        let empty = cipher.decrypt(&key, &read, b"", &[], b"");
+        assert_eq!(empty.as_deref().map(Vec::as_slice), Ok(&[][..]));
+        for len in [1, 7, 9, 23] {
+            assert!(
+                matches!(seal(&content[..len], 4), Err(Error::Symm(_))),
+                "{len} bytes"
+            );
+        }
+        for at in [0, 7, 8, 39] {
+            let mut changed = expected.clone();
+            changed[at] ^= 0x10;
+            assert_eq!(
+                cipher.decrypt(&key, &read, b"", &changed, b""),
+                Err(Error::BadDecrypt),
+                "byte {at}"
+            );
+        }
+        for len in [8, 16, 33, 39] {
+            assert_eq!(
+                cipher.decrypt(&key, &read, b"", &expected[..len], b""),
+                Err(Error::BadDecrypt),
+                "{len} bytes"
+            );
+        }
+        let mut other = key.clone();
+        other[0] ^= 2;
+        assert_eq!(
+            cipher.decrypt(&other, &read, b"", &expected, b""),
+            Err(Error::BadDecrypt)
+        );
     }
 
     /// ARIA content runs ARIA: RFC 5794 appendix A.1's block under the
