@@ -602,8 +602,9 @@ const NAMES_MAX: usize = 0xffff - 6;
 pub enum Requested {
     /// The certificates whose subjects the ClientHello lists.
     Names(Vec<Certificate>),
-    /// Subjects past what a ClientHello's list holds ([`NAMES_MAX`]):
-    /// both oracles fail the handshake before they send a ClientHello.
+    /// Subjects past what a ClientHello's list holds, 2^16 - 1 bytes of
+    /// extensions less the extension's header and the list's length: both
+    /// oracles fail the handshake before they send a ClientHello.
     TooLong,
 }
 
