@@ -9,12 +9,17 @@
 //! the input, so the mutations land on the block the readers see.
 //!
 //! The input is one byte of options, then the block after its first byte,
-//! which is always zero so the block is below the modulus; a shorter body
-//! is padded with zeros at its end and a longer one cut. The options' low
+//! which is zero so the block is below the modulus; a shorter body is
+//! padded with zeros at its end and a longer one cut. The options' low
 //! two bits pick the padding (PKCS#1 v1.5 twice, none, X9.31), the next
-//! four a digest of [`DIGESTS`] or none, and bit 6 drops the signature's
-//! leading zero bytes, as a signature shorter than the modulus. The seeds
-//! are PKCS#1 v1.5 blocks of each digest's DigestInfo and X9.31 blocks.
+//! four a digest of [`DIGESTS`] or none, bit 6 drops the signature's
+//! leading zero bytes, as a signature shorter than the modulus, and bit 7
+//! has the body fill the whole block, as an X9.31 block does from its
+//! `6b`, refused when that is not below the modulus. The digest is set
+//! before the padding, since X9.31 takes only a digest it can name. The
+//! seeds are PKCS#1
+//! v1.5 blocks of each digest's DigestInfo, one read with no digest and
+//! one with no padding, and an X9.31 block.
 //!
 //! Each recovery is checked against another reader: with no padding the
 //! block comes back whole; without a digest, the payload is what a plain
@@ -84,7 +89,8 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
     };
     let k = key.private.public_key().size();
     let mut block = vec![0u8; k];
-    for (to, from) in block.iter_mut().skip(1).zip(body) {
+    let skip = usize::from(options & 0x80 == 0);
+    for (to, from) in block.iter_mut().skip(skip).zip(body) {
         *to = *from;
     }
     let Ok(mut signature) = key.private.sign_raw(&block, &mut FixedRng(Rng::new(1))) else {
@@ -97,12 +103,11 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
     let padding = PADDINGS[usize::from(options & 3)];
     let digest = DIGESTS.get(usize::from((options >> 2) & 0x0f)).copied();
     let mut params = SignatureParams::for_recovery(&key.public);
-    let set = params
-        .set(KeyAlgorithm::Rsa, b"rsa_padding_mode", padding.as_bytes())
-        .and_then(|()| match digest {
-            Some((name, _)) => params.set(KeyAlgorithm::Rsa, b"digest", name.as_bytes()),
-            None => Some(()),
-        });
+    let set = match digest {
+        Some((name, _)) => params.set(KeyAlgorithm::Rsa, b"digest", name.as_bytes()),
+        None => Some(()),
+    }
+    .and_then(|()| params.set(KeyAlgorithm::Rsa, b"rsa_padding_mode", padding.as_bytes()));
     if set.is_none() {
         return Outcome::Rejected;
     }
@@ -156,8 +161,9 @@ fn pkcs1_payload(block: &[u8]) -> Option<&[u8]> {
 }
 
 /// PKCS#1 v1.5 blocks of each digest's DigestInfo over a digest of
-/// counting bytes, with the options that pick it, and an X9.31 block of
-/// SHA-256's, each without its leading zero.
+/// counting bytes, with the options that pick it, each without its
+/// leading zero; SHA-256's again read with no digest and with no padding;
+/// and a whole X9.31 block of SHA-256's.
 pub(crate) fn seeds() -> Vec<Vec<u8>> {
     let Some(key) = key() else {
         return Vec::new();
@@ -176,12 +182,18 @@ pub(crate) fn seeds() -> Vec<Vec<u8>> {
         block.extend_from_slice(&info);
         seeds.push([&[(index as u8) << 2][..], &block].concat());
     }
+    let sha256 = seeds.iter().find(|seed| seed.first() == Some(&(2 << 2)));
+    if let Some(sha256) = sha256.map(|seed| seed[1..].to_vec()) {
+        let no_digest = (DIGESTS.len() as u8) << 2;
+        seeds.push([&[no_digest][..], &sha256].concat());
+        seeds.push([&[no_digest | 1][..], &sha256].concat());
+    }
     let digest: Vec<u8> = (0..32).collect();
     let mut x931 = vec![0x6b];
     x931.resize(k - 3 - digest.len(), 0xbb);
     x931.push(0xba);
     x931.extend_from_slice(&digest);
     x931.extend_from_slice(&[0x34, 0xcc]);
-    seeds.push([&[2 | (2 << 2)][..], &x931].concat());
+    seeds.push([&[0x80 | (2 << 2) | 2][..], &x931].concat());
     seeds
 }
