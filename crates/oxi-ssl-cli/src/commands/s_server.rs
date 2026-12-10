@@ -1625,7 +1625,7 @@ fn connection(
         Some(ProtocolVersion::Tls13) if connection.is_resumed() => counters.hits += 1,
         _ => {}
     }
-    counters.read_cache(&config);
+    counters.read_cache(config);
     if result.is_err() {
         // A handshake that finished and then found no free ID for a
         // stateful ticket counts as finished, as the oracle's does.
