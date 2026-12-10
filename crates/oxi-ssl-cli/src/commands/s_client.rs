@@ -1773,10 +1773,17 @@ fn full_summary(
             ProtocolVersion::Tls13
         },
     );
+    // A TLS 1.2 handshake that failed after the server's chain was taken,
+    // as when the server refuses the client's own after its Finished: the
+    // oracle's session holds the server's chain and the suite.
+    let past_chain = !connected
+        && version == ProtocolVersion::Tls12
+        && verdict.refused_chain.is_empty()
+        && !peer.is_empty();
     if first {
         say!(io.stdout, "---");
         match peer.first() {
-            Some(leaf) if connected => {
+            Some(leaf) if connected || past_chain => {
                 // A resumption receives no chain; the session keeps the
                 // server's certificate alone.
                 if !connection.is_resumed() {
@@ -1870,7 +1877,7 @@ fn full_summary(
         format!("{new}, {version_name}, Cipher is {suite}")
     );
     say!(io.stdout, "Protocol: ", names::version_name(version));
-    if connected
+    if (connected || past_chain)
         && first
         && let Some(Ok(key)) = peer.first().map(Certificate::public_key)
     {
@@ -1924,7 +1931,9 @@ fn full_summary(
         (version, connected, &summary.session)
     {
         let _ = io.stdout.write_all(&session.text());
-    } else if version == ProtocolVersion::Tls12 && connected {
+    } else if version == ProtocolVersion::Tls12 && (connected || past_chain) {
+        // A session the client cannot resume, whose master secret the TLS
+        // library keeps inside.
         say!(io.stdout, "SSL-Session:");
         say!(io.stdout, "    Protocol  : TLSv1.2");
         say!(io.stdout, "    Cipher    : ", suite_name(connection));

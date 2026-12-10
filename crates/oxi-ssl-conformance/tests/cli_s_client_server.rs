@@ -634,30 +634,22 @@ const DIFFERENCES: &[Difference] = &[
         Some(SHARED_LINES),
         SHARED_LISTS,
     ),
+    // A TLS 1.2 handshake the server refuses after the client's Finished
+    // leaves a session the client cannot resume.
     differs(
         "stores/client-sends-chaincafile-decides-nothing-refused-tls1_2",
         Role::Client,
         Part::Stdout,
-        Some(REFUSED_SUMMARY_LINES),
-        REFUSED_AFTER_FINISHED,
+        Some(&[Mask::Line("    Master-Key:")]),
+        UNSAVED_MASTER_KEY,
     ),
     differs(
         "stores/client-sends-verify-depth-1-tls1_2",
         Role::Client,
         Part::Stdout,
-        Some(REFUSED_SUMMARY_LINES),
-        REFUSED_AFTER_FINISHED,
+        Some(&[Mask::Line("    Master-Key:")]),
+        UNSAVED_MASTER_KEY,
     ),
-];
-/// The summary lines of [`REFUSED_AFTER_FINISHED`]: the oracle's peer
-/// chain, key size and session, and oxi-ssl's line for no peer.
-const REFUSED_SUMMARY_LINES: &[Mask] = &[
-    Mask::Block("Certificate chain", &["subject="]),
-    Mask::Line("subject="),
-    Mask::Line("issuer="),
-    Mask::Line("no peer certificate available"),
-    Mask::Line("Server public key is "),
-    Mask::Block("SSL-Session:", &["---"]),
 ];
 /// The line each server says of a connection that fails while it reads
 /// 0-RTT data.
@@ -682,13 +674,6 @@ const ALERT_AFTER_EOF: &str = "stdin's end is read before the server's late aler
 /// refuses the handshake where 3.5.10's client goes on. 4.1.1 sends 2048
 /// bits and agrees.
 const SMALL_DH: &str = "the library refuses DH groups under 2048 bits";
-/// A TLS 1.2 handshake the server refuses after the client's Finished,
-/// as it refuses the client's chain: the oracle's client prints the
-/// server's chain, its key size and the session it made; oxi-ssl's prints
-/// a summary with no peer and no session, as for a handshake that never
-/// reached the server's Certificate.
-const REFUSED_AFTER_FINISHED: &str =
-    "the library's client prints no peer or session of a TLS 1.2 handshake the server refused";
 /// The cases whose options pin no suite, which `DIFFERENCES` names by this
 /// word.
 const UNPINNED: &str = "<no -cipher or -ciphersuites>";
@@ -719,9 +704,10 @@ const SHARED_REQUESTED: &str = "the library signs with fewer schemes";
 /// a ticket, and TLS 1.2's master key not at all, and the full output
 /// without `-www` prints no PEM session where the oracle's does.
 const SERVER_SESSION: &str = "the library keeps the server's session inside";
-/// A TLS 1.2 session the server gave no ID and no ticket: the oracle's
-/// client prints its master key in the summary, and the TLS library hands
-/// its client no master secret of a session it cannot resume.
+/// A TLS 1.2 session the server gave no ID and no ticket, or a handshake
+/// the server refused after the client's Finished: the oracle's client
+/// prints its master key in the summary, and the TLS library hands its
+/// client no master secret of a session it cannot resume.
 const UNSAVED_MASTER_KEY: &str = "the library keeps an unsaved session's master key inside";
 /// The server's full output, `Shared Signature Algorithms:` and `Shared
 /// groups:`: the client's offer against what the library signs with and
