@@ -1152,6 +1152,10 @@ fn readable(bytes: &[u8]) -> String {
 /// What both oracles' `s_server` and oxi-ssl's say on stderr when the
 /// port is taken.
 const BIND_FAILED: &str = "unable to bind socket";
+/// What both oracles' `s_server` say when another socket, bound to the
+/// port beside theirs, listens on it first: the check that the port is
+/// held can do so as the server starts.
+const LISTEN_FAILED: &str = "unable to listen socket";
 
 /// How many times a case runs on a fresh port when its server finds the
 /// port taken.
@@ -1204,6 +1208,8 @@ fn run_on_a_port(
     // when that server finds the port taken, by the other server, which
     // the run then leaves for another port. A client started before
     // could reach a server that held the port for a moment and left it.
+    // The check binds the port itself, so a server can find it taken by
+    // the check, at its bind or its listen, and the run moves on too.
     if let Some(process) = server_process.as_mut() {
         let start = Instant::now();
         while TcpListener::bind(("127.0.0.1", port)).is_ok()
@@ -1265,10 +1271,11 @@ fn run_on_a_port(
     let mut taken = false;
     if let Some(process) = server_process {
         let (code, out, err) = process.finish();
-        taken = String::from_utf8_lossy(&err).contains(BIND_FAILED);
+        let err = String::from_utf8_lossy(&err);
+        taken = err.contains(BIND_FAILED) || err.contains(LISTEN_FAILED);
         result.server_code = code;
         result.server_out = out;
-        result.server_err = readable(&err);
+        result.server_err = readable(err.as_bytes());
     }
     result.client_keylog = keylog(&client_log);
     result.server_keylog = keylog(&server_log);
