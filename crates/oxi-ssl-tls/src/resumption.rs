@@ -694,6 +694,15 @@ pub(crate) trait SessionCache: Send + Sync {
 
     /// How many sessions are kept, valid or not.
     fn len(&self) -> usize;
+
+    /// How many sessions [`get`](SessionCache::get) found past their
+    /// lifetime and dropped, as OpenSSL's `SSL_CTX_sess_timeouts` counts
+    /// them.
+    fn timeouts(&self) -> usize;
+
+    /// How many sessions [`put`](SessionCache::put) pushed out to make
+    /// room, as OpenSSL's `SSL_CTX_sess_cache_full` counts them.
+    fn overflows(&self) -> usize;
 }
 
 /// Where a server's TLS 1.3 tickets come from.
@@ -740,7 +749,7 @@ pub(crate) fn new_session_id(
 
 /// A [`SessionCache`] in memory of at most `capacity` sessions: a new
 /// session pushes out the oldest when it is full, and a session found
-/// after its lifetime is dropped.
+/// after its lifetime is dropped; it counts both.
 #[cfg(feature = "std")]
 pub(crate) struct MemorySessionCache {
     capacity: usize,
@@ -753,6 +762,8 @@ struct Sessions {
     by_id: std::collections::HashMap<[u8; SESSION_ID_LEN], Cached>,
     /// The IDs in the order their sessions came, oldest first.
     order: alloc::collections::VecDeque<[u8; SESSION_ID_LEN]>,
+    timeouts: usize,
+    overflows: usize,
 }
 
 #[cfg(feature = "std")]
@@ -776,6 +787,7 @@ impl SessionCache for MemorySessionCache {
                 break;
             };
             sessions.by_id.remove(&oldest);
+            sessions.overflows += 1;
         }
         if self.capacity == 0 {
             return;
@@ -792,6 +804,7 @@ impl SessionCache for MemorySessionCache {
         if !valid {
             sessions.by_id.remove(&id);
             sessions.order.retain(|kept| *kept != id);
+            sessions.timeouts += 1;
             return None;
         }
         sessions.by_id.get(&id).map(Cached::duplicate)
@@ -813,6 +826,14 @@ impl SessionCache for MemorySessionCache {
 
     fn len(&self) -> usize {
         self.inner.lock().map_or(0, |sessions| sessions.by_id.len())
+    }
+
+    fn timeouts(&self) -> usize {
+        self.inner.lock().map_or(0, |sessions| sessions.timeouts)
+    }
+
+    fn overflows(&self) -> usize {
+        self.inner.lock().map_or(0, |sessions| sessions.overflows)
     }
 }
 

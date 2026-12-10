@@ -472,6 +472,7 @@ fn the_session_cache_keeps_a_bounded_number_and_drops_the_expired() {
     cache.put([2; 32], Cached::Tls12(session(2)));
     cache.put([3; 32], Cached::Tls12(session(3)));
     assert_eq!(cache.len(), 2, "the oldest pushed out");
+    assert_eq!(cache.overflows(), 1);
     assert!(cache.get(&[1; 32], NOW).is_none());
     assert!(!cache.contains(&[1; 32]) && cache.contains(&[3; 32]));
     let Some(Cached::Tls12(found)) = cache.get(&[3; 32], NOW) else {
@@ -482,8 +483,10 @@ fn the_session_cache_keeps_a_bounded_number_and_drops_the_expired() {
         cache.get(&[3; 31], NOW).is_none(),
         "an ID of another length"
     );
+    assert_eq!(cache.timeouts(), 0, "none found expired yet");
     assert!(cache.get(&[2; 32], UnixTime(NOW.0 + 101)).is_none());
     assert_eq!(cache.len(), 1, "the expired dropped");
+    assert_eq!(cache.timeouts(), 1);
     assert!(cache.get(&[3; 32], UnixTime(NOW.0 + 100)).is_some());
     let none = MemorySessionCache::new(0);
     none.put([1; 32], Cached::Tls12(session(1)));

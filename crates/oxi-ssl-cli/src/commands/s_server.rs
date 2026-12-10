@@ -1372,7 +1372,7 @@ fn prepare(
         .session_cache_size(if request.sessions.no_cache {
             0
         } else {
-            SESSION_CACHE
+            SESSION_CACHE - 1
         });
     if let Some(prefix) = request.sessions.id_prefix {
         builder = builder.session_id_prefix(prefix);
@@ -1429,8 +1429,13 @@ struct Counters {
     /// The sessions the server's cache holds, by session ID or stateful
     /// ticket.
     items: usize,
-    /// The most sessions the cache holds: `s_server`'s 128, or OpenSSL's
-    /// default of 20,480 under `-no_cache`, which sets no size.
+    /// The sessions clients offered that the cache held expired.
+    timeouts: usize,
+    /// The sessions the cache pushed out to make room.
+    overflows: usize,
+    /// The size the oracle's cache is given and prints: `s_server`'s 128,
+    /// or OpenSSL's default of 20,480 under `-no_cache`, which sets no
+    /// size.
     allowed: usize,
 }
 
@@ -1442,6 +1447,8 @@ impl Counters {
             hits: 0,
             misses: 0,
             items: 0,
+            timeouts: 0,
+            overflows: 0,
             allowed: if request.sessions.no_cache {
                 20_480
             } else {
@@ -1461,14 +1468,26 @@ impl Counters {
             format!("{:4} server accepts that finished", self.finished),
             format!("{:4} session cache hits", self.hits),
             format!("{:4} session cache misses", self.misses),
-            "   0 session cache timeouts".to_string(),
+            format!("{:4} session cache timeouts", self.timeouts),
             "   0 callback cache hits".to_string(),
-            format!("   0 cache full overflows ({} allowed)", self.allowed),
+            format!(
+                "{:4} cache full overflows ({} allowed)",
+                self.overflows, self.allowed
+            ),
         ]
+    }
+
+    /// Reads the counts the server's session cache keeps.
+    fn read_cache(&mut self, config: &ServerConfig) {
+        self.items = config.session_cache_len();
+        self.timeouts = config.session_cache_timeouts();
+        self.overflows = config.session_cache_overflows();
     }
 }
 
-/// How many sessions `s_server` keeps, as its cache size.
+/// The size of `s_server`'s session cache. The oracle's holds one session
+/// fewer, 127, and pushes the oldest out for the 128th, so the TLS
+/// library's cache is given that many.
 const SESSION_CACHE: usize = 128;
 
 fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<'_>) -> u8 {
@@ -1516,7 +1535,7 @@ fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<
     };
     if output == Output::Full {
         if let Some(config) = &setup.config {
-            counters.items = config.session_cache_len();
+            counters.read_cache(config);
         }
         for line in counters.lines() {
             say!(io.stdout, line);
@@ -1606,7 +1625,7 @@ fn connection(
         Some(ProtocolVersion::Tls13) if connection.is_resumed() => counters.hits += 1,
         _ => {}
     }
-    counters.items = config.session_cache_len();
+    counters.read_cache(&config);
     if result.is_err() {
         // A handshake that finished and then found no free ID for a
         // stateful ticket counts as finished, as the oracle's does.

@@ -1999,6 +1999,21 @@ impl ServerConfig {
         self.session_cache().map_or(0, SessionCache::len)
     }
 
+    /// How many sessions clients offered that the session cache held past
+    /// their lifetime, and dropped, as OpenSSL's `SSL_CTX_sess_timeouts`
+    /// counts them for `s_server`'s `session cache timeouts`; 0 without a
+    /// cache.
+    pub fn session_cache_timeouts(&self) -> usize {
+        self.session_cache().map_or(0, SessionCache::timeouts)
+    }
+
+    /// How many sessions the session cache pushed out to make room for new
+    /// ones, as OpenSSL's `SSL_CTX_sess_cache_full` counts them for
+    /// `s_server`'s `cache full overflows`; 0 without a cache.
+    pub fn session_cache_overflows(&self) -> usize {
+        self.session_cache().map_or(0, SessionCache::overflows)
+    }
+
     /// The first bytes of every session ID and stateful ticket.
     pub(crate) fn session_id_prefix(&self) -> &[u8] {
         &self.session_id_prefix
