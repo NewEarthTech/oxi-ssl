@@ -319,25 +319,79 @@ const DIFFERENCES: &[Difference] = &[
         EMPTY_LABEL,
     ),
     differs(
-        "early/replayed",
-        Role::Server,
-        Part::Stderr,
-        None,
-        ONE_USE_TICKETS,
-    ),
-    differs(
-        "early/replayed",
-        Role::Server,
-        Part::Stdout,
-        None,
-        ONE_USE_TICKETS,
-    ),
-    differs(
         "msg/*",
         Role::Client,
         Part::Msg,
         Some(&[Mask::Line(">>> TLS 1.3 Handshake ClientHello")]),
         HANDSHAKE_BYTES,
+    ),
+    differs(
+        "psk-session/sha256-nocert-refused",
+        Role::Client,
+        Part::Code,
+        None,
+        KEY_HASH_FIRST,
+    ),
+    differs(
+        "psk-session/sha256-nocert-refused",
+        Role::Client,
+        Part::Stderr,
+        None,
+        KEY_HASH_FIRST,
+    ),
+    differs(
+        "psk-session/sha256-nocert-refused",
+        Role::Client,
+        Part::Stdout,
+        None,
+        KEY_HASH_FIRST,
+    ),
+    // The client that resumes prints the tickets that arrive before its
+    // stdin ends.
+    Difference {
+        always: false,
+        ..differs(
+            "psk-session/sha256-nocert-refused",
+            Role::Client,
+            Part::Tickets,
+            None,
+            KEY_HASH_FIRST,
+        )
+    },
+    differs(
+        "psk-session/sha256-passed-over",
+        Role::Client,
+        Part::Stderr,
+        None,
+        KEY_HASH_FIRST,
+    ),
+    differs(
+        "psk-session/sha256-passed-over",
+        Role::Client,
+        Part::Stdout,
+        None,
+        KEY_HASH_FIRST,
+    ),
+    differs(
+        "psk-session/sha256-passed-over",
+        Role::Client,
+        Part::Tickets,
+        None,
+        KEY_HASH_FIRST,
+    ),
+    differs(
+        "early-sni/other-name",
+        Role::Server,
+        Part::Stderr,
+        Some(EARLY_READ_LINES),
+        EARLY_READ_ERROR,
+    ),
+    differs(
+        "early-over/*",
+        Role::Server,
+        Part::Stderr,
+        Some(EARLY_READ_LINES),
+        EARLY_READ_ERROR,
     ),
     differs(
         "msg/13*",
@@ -581,6 +635,9 @@ const DIFFERENCES: &[Difference] = &[
         SHARED_LISTS,
     ),
 ];
+/// The line each server says of a connection that fails while it reads
+/// 0-RTT data.
+const EARLY_READ_LINES: &[Mask] = &[Mask::Line("Error reading early data"), Mask::Line("ERROR")];
 /// The server's PEM session after `ACCEPT`, which oxi-ssl does not print.
 const SESSION_LINES: &[Mask] = &[
     Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
@@ -645,11 +702,19 @@ const UNSAVED_MASTER_KEY: &str = "the library keeps an unsaved session's master 
 /// takes, which leaves out the SHA-224, DSA, Brainpool and SM2 schemes and
 /// groups OpenSSL keeps.
 const SHARED_LISTS: &str = "the library signs with and takes fewer schemes and groups";
-/// OpenSSL's server takes a ticket once when 0-RTT is on, so a session
-/// file used a second time gets a full handshake; the library's server
-/// resumes it again and refuses only a replayed ClientHello (its strike
-/// register keeps the ClientHello's random).
-const ONE_USE_TICKETS: &str = "the library's server resumes a ticket more than once";
+/// `-psk_session` with a key of SHA-256 and `-ciphersuites` that puts a
+/// SHA-384 suite first: oxi-ssl's client puts the key's suites first, as
+/// it puts a ticket's, so a server that follows the client's order takes
+/// the key; the oracle's offers the suites in the order given, and a
+/// server without a certificate refuses the key, one with a certificate
+/// passes it over.
+const KEY_HASH_FIRST: &str = "the library's client puts the external key's hash first";
+/// `s_server -early_data` facing a client that gives up on its 0-RTT data,
+/// with `internal_error` in place of its ClientHello or after a chunk that
+/// did not fit: the oracle's server reads 0-RTT data before the rest of the
+/// handshake and says `Error reading early data` of a connection that
+/// fails there, where oxi-ssl's says `ERROR`.
+const EARLY_READ_ERROR: &str = "the oracle's server names a failure while it reads 0-RTT data";
 /// `-keymatexport ''` in TLS 1.3: RFC 9846 §7.1 holds an HkdfLabel's label
 /// to 7 to 255 bytes, `tls13 ` and at least one more, so the library's
 /// exporter refuses an empty label and the commands print `Error` where
@@ -7440,6 +7505,10 @@ fn sessions_tickets_and_the_server_cache() {
         args.extend(strings(extra));
         args
     };
+    let defaults = [
+        "-ciphersuites",
+        "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256",
+    ];
     for (name, server, client) in [
         (
             "sha256-nocert-refused",
@@ -7474,6 +7543,19 @@ fn sessions_tickets_and_the_server_cache() {
     for (name, server, client) in [
         ("sha384-nocert", nocert(&session(&tls13)), offering(&tls13)),
         ("sha384", certified(&session(&tls13)), offering(&tls13)),
+        // The client's default suites, ChaCha20-Poly1305 first in
+        // oxi-ssl's, which puts the key's hash first; the server's are
+        // named, the same three.
+        (
+            "sha384-default-nocert",
+            nocert(&with(session(&tls13), &defaults)),
+            session(&tls13),
+        ),
+        (
+            "sha384-default",
+            certified(&with(session(&tls13), &defaults)),
+            session(&tls13),
+        ),
         (
             "sha256-nocert",
             nocert(&session(&psk13)),
@@ -7497,4 +7579,176 @@ fn sessions_tickets_and_the_server_cache() {
         });
     }
     matrix("sessions_tickets_and_the_server_cache", &cases);
+}
+
+/// A TLS 1.3 session file of TLS_AES_256_GCM_SHA384 begun now, for
+/// `-psk_session`: `master` as its master secret, and `timeout`.
+fn session_file(name: &str, master: &[u8], timeout: u64) -> String {
+    let mut w = oxi_ssl::asn1::Writer::new();
+    w.sequence(|w| {
+        w.write(&1u64);
+        w.write(&0x0304u64);
+        w.write(&oxi_ssl::asn1::OctetString::new(&[0x13, 0x02]));
+        w.write(&oxi_ssl::asn1::OctetString::new(&[]));
+        w.write(&oxi_ssl::asn1::OctetString::new(master));
+        w.explicit(1, |w| w.write(&unix_now().0));
+        w.explicit(2, |w| w.write(&timeout));
+    });
+    let pem = oxi_ssl::pem::encode("SSL SESSION PARAMETERS", &w.into_vec());
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::write(&path, pem.as_bytes()).expect("session file");
+    path.to_str().expect("utf-8 path").to_string()
+}
+
+/// The sessions review's fixes, beside the SHA-384 `-psk_session` key
+/// under the default suites in `sessions_tickets_and_the_server_cache`:
+/// `-early_data` under a session made for a name the server acknowledged
+/// other than the one sent, the same name, and a server that acknowledged
+/// none; `-early_data` past what the session allows, each chunk sent whole
+/// or not at all; a ticket used up by a ClientHello the server answers
+/// with a HelloRetryRequest; the cache's counters once stateful tickets
+/// overfill it; and `-psk_session` files at the bounds both oracles read
+/// them to.
+#[test]
+fn sessions_review_fixes() {
+    let mut cases = Vec::new();
+    let brief = |name: &str, extra: &[&str]| {
+        let mut args = identity(name);
+        args.extend(strings(&["-brief", "-tls1_3"]));
+        args.extend(strings(extra));
+        args
+    };
+    let trusted = |extra: &[&str]| {
+        let mut args = trusting("ecdsa_secp256r1_sha256");
+        args.push("-brief".into());
+        args.extend(strings(extra));
+        args
+    };
+    // 0-RTT data under a session another name made: refused before the
+    // ClientHello; the same name, and a server that acknowledged none.
+    fs::write(early_file(), b"early data\n").expect("early data file");
+    let early = early_file().to_str().expect("utf-8").to_string();
+    let second = [
+        "-cert2".to_string(),
+        fixture("self/ecdsa_secp256r1_sha256.pem"),
+        "-key2".to_string(),
+        fixture("self/ecdsa_secp256r1_sha256.key"),
+    ];
+    for (name, acknowledges, to) in [
+        ("other-name", true, "bar.example"),
+        ("same-name", true, "foo.example"),
+        ("unacknowledged", false, "bar.example"),
+    ] {
+        let mut server = brief("ecdsa_secp256r1_sha256", &["-early_data"]);
+        if acknowledges {
+            server.extend(strings(&["-servername", "foo.example"]));
+            server.extend(second.iter().cloned());
+        }
+        let first = trusted(&["-servername", "foo.example"]);
+        let again = trusted(&[
+            "-servername",
+            to,
+            "-sess_in",
+            "sni-session.pem",
+            "-early_data",
+            &early,
+        ]);
+        cases.push(Case {
+            name: format!("early-sni/{name}"),
+            server,
+            clients: vec![saving(first, "sni-session.pem"), Client::new(again, None)],
+            both: true,
+            listening: true,
+        });
+    }
+    // 201 bytes under a session of 200: the oracle's client sends none of
+    // the chunk and ends with internal_error.
+    let over = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_s_client_server-early-201.txt");
+    fs::write(&over, [b'x'; 201]).expect("early data file");
+    let over = over.to_str().expect("utf-8").to_string();
+    cases.push(Case {
+        name: "early-over/201-of-200".to_string(),
+        server: brief(
+            "ecdsa_secp256r1_sha256",
+            &["-early_data", "-max_early_data", "200"],
+        ),
+        clients: vec![
+            saving(trusted(&[]), "over-session.pem"),
+            Client::new(
+                trusted(&["-sess_in", "over-session.pem", "-early_data", &over]),
+                None,
+            ),
+        ],
+        both: true,
+        listening: true,
+    });
+    // A HelloRetryRequest for another group: the first ClientHello used
+    // the ticket up, so the second gets a full handshake.
+    cases.push(Case {
+        name: "early-once/hello-retry".to_string(),
+        server: brief(
+            "ecdsa_secp256r1_sha256",
+            &["-early_data", "-groups", "P-256"],
+        ),
+        clients: vec![
+            saving(trusted(&[]), "retry-session.pem"),
+            saving(
+                trusted(&["-sess_in", "retry-session.pem", "-early_data", &early]),
+                "retry-session-2.pem",
+            ),
+        ],
+        both: true,
+        listening: true,
+    });
+    // 13 connections of 10 stateful tickets each: the oracle's cache holds
+    // 127 and counts 3 overflows.
+    let mut server = identity("ecdsa_secp256r1_sha256");
+    server.extend(strings(&["-tls1_3", "-no_ticket", "-num_tickets", "10"]));
+    let mut client = trusting("ecdsa_secp256r1_sha256");
+    client.extend(strings(&[
+        "-tls1_3",
+        "-ciphersuites",
+        "TLS_AES_256_GCM_SHA384",
+    ]));
+    cases.push(Case {
+        name: "cache/overflow-tls1_3".to_string(),
+        server,
+        clients: (0..13)
+            .map(|_| saving(client.clone(), "overflow-session.pem"))
+            .collect(),
+        both: true,
+        listening: true,
+    });
+    // Master secrets of 0, 512 and 513 bytes, and a timeout of 2^63.
+    let files = [
+        ("master-0", session_file("psk-master-0.pem", &[], 86_400)),
+        (
+            "master-512",
+            session_file("psk-master-512.pem", &[7; 512], 86_400),
+        ),
+        (
+            "master-513",
+            session_file("psk-master-513.pem", &[7; 513], 86_400),
+        ),
+        (
+            "timeout-2-63",
+            session_file("psk-timeout.pem", &[7; 48], 1 << 63),
+        ),
+    ];
+    for (name, file) in files {
+        cases.push(Case::new(
+            &format!("psk-bounds/{name}"),
+            strings(&["-brief", "-tls1_3", "-nocert", "-psk_session", &file]),
+            strings(&[
+                "-brief",
+                "-tls1_3",
+                "-psk_session",
+                &file,
+                "-ciphersuites",
+                "TLS_AES_256_GCM_SHA384",
+            ]),
+            PING,
+        ));
+    }
+    matrix("sessions_review_fixes", &cases);
 }
