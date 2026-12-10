@@ -290,20 +290,23 @@ pub fn read_file_capped(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
 }
 
 /// The whole of a regular file, which the oracle maps into memory rather
-/// than reads: its length bounds the read, where [`MAX_INPUT`] bounds a
-/// stream's. Anything else, a pipe or a device such as `/dev/zero`, which
-/// may never end, is refused.
+/// than reads: the size its metadata gives bounds the read, where
+/// [`MAX_INPUT`] bounds a stream's, so a kernel file of size 0 that reads
+/// on, such as `/proc/self/pagemap`, reads as empty, as the oracle maps
+/// it. Anything else, a pipe or a device such as `/dev/zero`, which may
+/// never end, is refused.
 ///
 /// # Errors
 ///
 /// [`ErrorKind::InvalidInput`] for a file that is not a regular file, and
 /// otherwise the first read error other than an interruption.
-pub fn read_mapped(mut file: std::fs::File) -> std::io::Result<Vec<u8>> {
-    if !file.metadata()?.is_file() {
+pub fn read_mapped(file: std::fs::File) -> std::io::Result<Vec<u8>> {
+    let meta = file.metadata()?;
+    if !meta.is_file() {
         return Err(ErrorKind::InvalidInput.into());
     }
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    file.take(meta.len()).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -939,5 +942,18 @@ mod tests {
             Some(ErrorKind::InvalidInput)
         );
         flood::assert_stopped(writer);
+    }
+
+    /// A regular file is read as far as its size says, as the oracle maps
+    /// that much of it: a kernel file whose size is 0 reads as empty,
+    /// though it reads on (`/proc/self/pagemap` for hundreds of GiB).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mapped_read_stops_at_the_files_size() {
+        let status: std::path::PathBuf = ["/", "proc", "self", "status"].iter().collect();
+        let file = std::fs::File::open(&status).expect("opens");
+        assert_eq!(file.metadata().map(|meta| meta.len()).ok(), Some(0));
+        let read = super::read_mapped(file).map(|bytes| bytes.len());
+        assert_eq!(read.ok(), Some(0));
     }
 }

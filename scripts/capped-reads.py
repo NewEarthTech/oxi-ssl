@@ -5,10 +5,12 @@ file of many gigabytes, is never read into memory without bound.
 
 Lists each std::fs::read, read_to_string, read_to_end, and read_secret call
 in crates/oxi-ssl-cli/src outside the capped reader and outside test code,
-and exits non-zero when there is one. A read that cannot go through the
-capped reader is listed in EXCEPTIONS by file and function, with its
-reason; an exception that no longer matches a read is reported too, so
-the list cannot outlive the reads it names.
+and exits non-zero when there is one. A read inside the capped reader
+must take its bound on the same line, through `.take(`, so a reader whose
+bound is dropped is listed too. A read that cannot go through the capped
+reader is listed in EXCEPTIONS by file and function, with its reason; an
+exception that no longer matches a read is reported too, so the list
+cannot outlive the reads it names.
 """
 import os
 import re
@@ -21,7 +23,8 @@ READ = re.compile(r"\bfs::read\b|\bread_to_string\b|\bread_to_end\b|\bread_secre
 FN = re.compile(r"^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?fn\s+(\w+)")
 
 # The capped reader: the only functions that read a whole input, each to
-# at most MAX_INPUT bytes (16 MiB).
+# at most MAX_INPUT bytes (16 MiB), or, for read_mapped, a regular file's
+# size, each through `.take(`.
 CAPPED = {
     ("keys/file.rs", "read_input"),
     ("keys/file.rs", "read_capped"),
@@ -96,6 +99,8 @@ def main():
     for rel, number, function, text in scan():
         key = (rel, function)
         if key in CAPPED:
+            if ".take(" not in text.split("//", 1)[0]:
+                unbounded.append(f"crates/oxi-ssl-cli/src/{rel}:{number}: in {function}, with no take: {text}")
             continue
         if key in EXCEPTIONS:
             used.add(key)
@@ -104,7 +109,7 @@ def main():
     stale = [f"{rel} {function}: {why}" for (rel, function), why in EXCEPTIONS.items()
              if (rel, function) not in used]
     if unbounded:
-        print("reads outside the capped reader (keys::file::read_capped and its friends):")
+        print("reads outside the capped reader (keys::file::read_capped and its friends), or in it with no take:")
         print("\n".join(unbounded))
     if stale:
         print("exceptions that match no read any more; remove them:")
