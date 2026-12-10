@@ -733,7 +733,9 @@ fn the_responder_reads_what_is_left_before_it_closes() {
     };
     let answer = |stream: &mut TcpStream| {
         let mut reply = Vec::new();
-        stream.read_to_end(&mut reply).expect("the answer comes whole");
+        stream
+            .read_to_end(&mut reply)
+            .expect("the answer comes whole");
         assert!(reply.starts_with(b"HTTP/1.0 200 OK\r\n"));
     };
 

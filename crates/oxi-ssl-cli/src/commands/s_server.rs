@@ -2976,7 +2976,8 @@ mod tests {
             Connection::client(Arc::new(config), Box::new(SystemRng), link::now()).expect("client");
         let mut buffer = vec![0u8; 1 << 16];
         let mut failed = None;
-        let mut read_socket = |socket: &mut TcpStream, buffer: &mut [u8]| match socket.read(buffer) {
+        let mut read_socket = |socket: &mut TcpStream, buffer: &mut [u8]| match socket.read(buffer)
+        {
             Ok(read) => read,
             Err(error)
                 if matches!(
@@ -3759,7 +3760,10 @@ mod tests {
             let running = Server::start(&server(EC, &[mode, "-quiet"]), 1, &[]);
             let (answer, socket) = request_keeping(running.port, &asked, close);
             let ran = running.finish();
-            assert!(answer.starts_with(b"HTTP/1.0 200 ok\r\n"), "{mode}: {ran:?}");
+            assert!(
+                answer.starts_with(b"HTTP/1.0 200 ok\r\n"),
+                "{mode}: {ran:?}"
+            );
             let socket = socket.unwrap_or_else(|error| panic!("{mode}: {error}"));
             assert!(
                 socket.take_error().expect("error").is_none(),

@@ -53,8 +53,7 @@ use super::{
 };
 use crate::Io;
 use crate::http::{
-    LINGER, LINGER_BYTES, MALFORMED, REQUEST_TIME, Received, Timed, read_request,
-    response_message,
+    LINGER, LINGER_BYTES, MALFORMED, REQUEST_TIME, Received, Timed, read_request, response_message,
 };
 use crate::keys::file::Output;
 use crate::opts;
