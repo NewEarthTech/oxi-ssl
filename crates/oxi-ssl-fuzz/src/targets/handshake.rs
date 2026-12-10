@@ -1,8 +1,10 @@
 //! TLS 1.3 handshakes in both roles, through `Connection` alone.
 //!
-//! The first input byte sets the run. Its high five bits plus one give how
-//! many bytes each `receive` takes, and its low three bits pick what the
-//! connection under test reads:
+//! The first input byte sets the run. Its high four bits plus one give how
+//! many bytes each `receive` takes; bit 3 set gives both peers plain
+//! certificates, and clear the extended certificates of `-xcert`, which
+//! take their place, so both choices of a certificate run; and its low
+//! three bits pick what the connection under test reads:
 //!
 //! 0. the rest as records, from its first flight on: the client's
 //!    ClientHello for a server, the server's whole reply for a client,
@@ -148,9 +150,15 @@ struct Peers {
     nocert: Arc<ServerConfig>,
 }
 
-fn peers() -> Option<&'static Peers> {
-    static PEERS: OnceLock<Option<Peers>> = OnceLock::new();
-    PEERS.get_or_init(build).as_ref()
+/// The peers of a run: with plain certificates, or with extended ones.
+fn peers(plain: bool) -> Option<&'static Peers> {
+    static PLAIN: OnceLock<Option<Peers>> = OnceLock::new();
+    static EXTENDED: OnceLock<Option<Peers>> = OnceLock::new();
+    if plain {
+        PLAIN.get_or_init(|| build(true)).as_ref()
+    } else {
+        EXTENDED.get_or_init(|| build(false)).as_ref()
+    }
 }
 
 /// An Ed25519 key from a fixed seed and its self-signed certificate.
@@ -188,23 +196,29 @@ fn every_group() -> Vec<NamedGroup> {
 /// A client that offers every group but sends an X25519 share, keeps
 /// tickets, offers 0-RTT data, sends GREASE values, offers a
 /// `max_fragment_length`, names a certificate authority, pads its records
-/// and answers a CertificateRequest with an extended certificate; and a
-/// server that takes every group in one tuple, so the X25519 share
-/// serves, asks for a client certificate, issues tickets under a fixed
-/// key, takes 0-RTT data, pads its records, and serves an extended
-/// certificate, so the fuzzed records carry padding to strip and the
-/// fuzzed offers reach the authorities' reading and the checks.
-fn build() -> Option<Peers> {
+/// and answers a CertificateRequest with its certificate; and a server
+/// that takes every group in one tuple, so the X25519 share serves, asks
+/// for a client certificate, issues tickets under a fixed key, takes 0-RTT
+/// data, pads its records, and serves its certificate, so the fuzzed
+/// records carry padding to strip and the fuzzed offers reach the
+/// authorities' reading. Unless `plain`, each side's certificate is an
+/// extended one, so the fuzzed offers reach the checks too.
+fn build(plain: bool) -> Option<Peers> {
     let verifier: Arc<dyn CertificateVerifier> = Arc::new(AcceptAll);
-    let client = ClientConfig::builder(Arc::clone(&verifier))
+    let mut client = ClientConfig::builder(Arc::clone(&verifier));
+    client = if plain {
+        client.client_certificate(identity(2)?)
+    } else {
+        client.extended_client_certificates(
+            vec![ExtendedCertificate::new(identity(2)?, Vec::new())],
+            Arc::new(AnyCheck),
+        )
+    };
+    let client = client
         .groups(&every_group())
         .key_shares(&[NamedGroup::X25519])
         .server_name("localhost")
         .alpn_protocols(&[b"h2", b"http/1.1"])
-        .extended_client_certificates(
-            vec![ExtendedCertificate::new(identity(2)?, Vec::new())],
-            Arc::new(AnyCheck),
-        )
         .certificate_authorities(&[identity(5)?.chain().first()?.clone()])
         .session_store(Arc::new(Tickets))
         .early_data(true)
@@ -216,11 +230,14 @@ fn build() -> Option<Peers> {
         .build()
         .ok()?;
     let authority = identity(5)?.chain().first()?.clone();
-    let server = ServerConfig::builder(vec![identity(1)?])
-        .extended_certificates(
+    let mut server = ServerConfig::builder(vec![identity(1)?]);
+    if !plain {
+        server = server.extended_certificates(
             vec![ExtendedCertificate::new(identity(1)?, Vec::new())],
             Arc::new(AnyCheck),
-        )
+        );
+    }
+    let server = server
         .groups(&every_group())
         .server_preference(true)
         .prioritize_chacha(true)
@@ -491,16 +508,26 @@ fn retry_flights(peers: &Peers) -> Vec<Vec<u8>> {
     flights
 }
 
-fn split_control(input: &[u8]) -> Option<(usize, u8, &[u8])> {
+/// The first byte's bytes per `receive`, whether the peers' certificates
+/// are plain, and mode, and the rest.
+fn split_control(input: &[u8]) -> Option<(usize, bool, u8, &[u8])> {
     let (&control, rest) = input.split_first()?;
-    Some((usize::from(control >> 3) + 1, control & 7, rest))
+    Some((
+        usize::from(control >> 4) + 1,
+        control & 8 != 0,
+        control & 7,
+        rest,
+    ))
 }
 
 /// Seals `items` as the client's encrypted handshake flight, its 0-RTT
 /// data, or after a whole handshake as client application data, for a
 /// server to read.
 pub(crate) fn server_role(input: &[u8]) -> Outcome {
-    let (Some(peers), Some((chunk, mode, rest))) = (peers(), split_control(input)) else {
+    let Some((chunk, plain, mode, rest)) = split_control(input) else {
+        return Outcome::Rejected;
+    };
+    let Some(peers) = peers(plain) else {
         return Outcome::Rejected;
     };
     match mode {
@@ -601,7 +628,10 @@ fn cli_hello(records: &[u8]) {
 /// flight, or after a whole handshake as server application data, for a
 /// client to read.
 pub(crate) fn client_role(input: &[u8]) -> Outcome {
-    let (Some(peers), Some((chunk, mode, rest))) = (peers(), split_control(input)) else {
+    let Some((chunk, plain, mode, rest)) = split_control(input) else {
+        return Outcome::Rejected;
+    };
+    let Some(peers) = peers(plain) else {
         return Outcome::Rejected;
     };
     match mode {
@@ -693,17 +723,35 @@ const EARLY_ITEMS: &[u8] = &[
     22, 0, 4, 5, 0, 0, 0,
 ];
 
+/// A seed of extended certificates; [`seeds`] adds each again with plain
+/// ones.
 fn seed(mode: u8, chunk_bits: u8, body: &[u8]) -> Vec<u8> {
-    let mut seed = vec![chunk_bits << 3 | mode];
+    let mut seed = vec![chunk_bits << 4 | mode];
     seed.extend_from_slice(body);
     seed
 }
 
 /// Seeds from real handshakes: the first flights as records, the
 /// encrypted flights as items, the items that follow a handshake, and the
-/// resumed flights.
+/// resumed flights; each for the peers of extended certificates and again
+/// for those of plain ones, whose flights are the same.
 fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
-    let Some(peers) = peers() else {
+    let extended = extended_seeds(role_is_server);
+    let plain = extended.iter().map(|seed| {
+        let mut seed = seed.clone();
+        if let Some(control) = seed.first_mut() {
+            *control |= 8;
+        }
+        seed
+    });
+    let mut seeds = extended.clone();
+    seeds.extend(plain);
+    seeds
+}
+
+/// [`seeds`] for the peers of extended certificates.
+fn extended_seeds(role_is_server: bool) -> Vec<Vec<u8>> {
+    let Some(peers) = peers(false) else {
         return Vec::new();
     };
     let Some(Exchange {
@@ -733,20 +781,20 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
         (reply.clone(), items, protected.to_vec())
     };
     let mut seeds = vec![
-        seed(0, 31, &first),
+        seed(0, 15, &first),
         seed(0, 1, &first),
-        seed(1, 31, &encrypted),
+        seed(1, 15, &encrypted),
         seed(1, 2, &encrypted),
-        seed(2, 31, AFTER_HANDSHAKE),
-        seed(3, 31, &raw),
+        seed(2, 15, AFTER_HANDSHAKE),
+        seed(3, 15, &raw),
     ];
     if role_is_server {
-        seeds.extend(ffdhe_hello().map(|hello| seed(0, 31, &hello)));
+        seeds.extend(ffdhe_hello().map(|hello| seed(0, 15, &hello)));
     } else {
         seeds.extend(
             retry_flights(peers)
                 .iter()
-                .map(|flight| seed(0, 31, flight)),
+                .map(|flight| seed(0, 15, flight)),
         );
     }
     if let Some(Resumption {
@@ -757,14 +805,14 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
     }) = resumption(peers)
     {
         if role_is_server {
-            seeds.push(seed(0, 31, &[hello.as_slice(), early.as_slice()].concat()));
-            seeds.push(seed(4, 31, EARLY_ITEMS));
-            seeds.push(seed(5, 31, &early));
+            seeds.push(seed(0, 15, &[hello.as_slice(), early.as_slice()].concat()));
+            seeds.push(seed(4, 15, EARLY_ITEMS));
+            seeds.push(seed(5, 15, &early));
             if let Some(stateful) = stateful().and_then(|config| resumption_with(peers, &config)) {
-                seeds.push(seed(6, 31, &stateful.early));
-                seeds.push(seed(7, 31, &stateful.hello));
+                seeds.push(seed(6, 15, &stateful.early));
+                seeds.push(seed(7, 15, &stateful.hello));
             }
-            seeds.extend(sha384_hello().map(|hello| seed(7, 31, &hello)));
+            seeds.extend(sha384_hello().map(|hello| seed(7, 15, &hello)));
         } else if server.receive(&hello, NOW).is_ok() {
             let _ = server.receive(&early, NOW);
             let reply = server.take_output();
@@ -773,9 +821,9 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
                 server.cipher_suite(),
                 secret("SERVER_HANDSHAKE_TRAFFIC_SECRET"),
             ) {
-                seeds.push(seed(4, 31, &open(suite, &key, resumed)));
+                seeds.push(seed(4, 15, &open(suite, &key, resumed)));
             }
-            seeds.push(seed(5, 31, resumed));
+            seeds.push(seed(5, 15, resumed));
         }
     }
     seeds
@@ -821,7 +869,7 @@ mod tests {
 
     #[test]
     fn the_ffdhe_hello_draws_an_ffdhe_share_from_the_server() {
-        let peers = peers().expect("peers");
+        let peers = peers(false).expect("peers");
         let mut server = server(peers, 1);
         let hello = ffdhe_hello().expect("a ClientHello");
         server.receive(&hello, NOW).expect("a ServerHello");
@@ -830,7 +878,7 @@ mod tests {
 
     #[test]
     fn the_retry_seeds_take_the_client_past_a_hello_retry_request() {
-        let peers = peers().expect("peers");
+        let peers = peers(false).expect("peers");
         let flights = retry_flights(peers);
         assert_eq!(flights.len(), 6, "a HelloRetryRequest from each server");
         for flight in flights {
@@ -846,7 +894,7 @@ mod tests {
 
     #[test]
     fn a_resealed_client_flight_completes_the_server_handshake() {
-        let peers = peers().expect("peers");
+        let peers = peers(false).expect("peers");
         let Exchange {
             mut client,
             mut server,
@@ -865,7 +913,7 @@ mod tests {
 
     #[test]
     fn a_resealed_server_flight_completes_the_client_handshake() {
-        let peers = peers().expect("peers");
+        let peers = peers(false).expect("peers");
         let Exchange {
             mut client,
             server,
@@ -887,7 +935,7 @@ mod tests {
 
     #[test]
     fn a_second_client_resumes_with_early_data() {
-        let peers = peers().expect("peers");
+        let peers = peers(false).expect("peers");
         let Resumption {
             mut client,
             mut server,

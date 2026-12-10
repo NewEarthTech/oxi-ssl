@@ -442,3 +442,306 @@ fn the_last_valid_certificate_of_a_family_is_kept() {
         self_signed(&ed25519_key(2), 2).to_der()
     );
 }
+
+/// A TLV of `tag` holding `body`, with a definite length.
+fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+    let len = body.len();
+    let mut out = alloc::vec![tag];
+    match len {
+        0..=127 => out.push(u8::try_from(len).expect("short")),
+        128..=255 => out.extend([0x81, u8::try_from(len).expect("short")]),
+        _ => {
+            out.push(0x82);
+            out.extend(u16::try_from(len).expect("short").to_be_bytes());
+        }
+    }
+    out.extend_from_slice(body);
+    out
+}
+
+/// A name of one RDN that holds `atvs`, each an attribute of `oid`'s
+/// contents and a value of `tag` holding `value`.
+fn crafted_name(atvs: &[(&[u8], u8, &[u8])]) -> Vec<u8> {
+    let rdn: Vec<u8> = atvs
+        .iter()
+        .flat_map(|(oid, tag, value)| tlv(0x30, &[tlv(0x06, oid), tlv(*tag, value)].concat()))
+        .collect();
+    tlv(0x30, &tlv(0x31, &rdn))
+}
+
+/// The data of a `certificate_authorities` extension listing `names`.
+fn authorities_data(names: &[Vec<u8>]) -> Vec<u8> {
+    let body: Vec<u8> = names
+        .iter()
+        .flat_map(|name| {
+            let mut entry = u16::try_from(name.len())
+                .expect("short")
+                .to_be_bytes()
+                .to_vec();
+            entry.extend_from_slice(name);
+            entry
+        })
+        .collect();
+    let mut data = u16::try_from(body.len())
+        .expect("short")
+        .to_be_bytes()
+        .to_vec();
+    data.extend(body);
+    data
+}
+
+#[test]
+fn authority_names_are_read_as_both_oracles_read_them() {
+    const CN: &[u8] = &[0x55, 0x04, 0x03];
+    const O: &[u8] = &[0x55, 0x04, 0x0a];
+    let good = crafted_name(&[(CN, 0x0c, b"rootA")]);
+    // Each name, and whether 4.1.1 and 3.5.10 take a TLS 1.3 ClientHello
+    // that lists it, as measured (docs/research/cli-s-client-server.md),
+    // but for two forms both oracles read and the ASN.1 readers refuse
+    // wherever they meet them: UNIVERSAL 15, a reserved tag
+    // (docs/research/x509-oracle.md), and a string in segments that carry
+    // its own tag, where X.690 8.23.5 makes them OCTET STRINGs.
+    let cases: [(&str, Vec<u8>, bool); 31] = [
+        ("one Name", good.clone(), true),
+        ("not DER", alloc::vec![0xff], false),
+        (
+            "a byte after the Name",
+            [good.as_slice(), &[0]].concat(),
+            false,
+        ),
+        ("empty", Vec::new(), false),
+        ("no RDN", alloc::vec![0x30, 0x00], true),
+        ("an empty RDN", tlv(0x30, &[0x31, 0x00]), true),
+        (
+            "PrintableString with @",
+            crafted_name(&[(CN, 0x13, b"a@b")]),
+            true,
+        ),
+        (
+            "IA5String past ASCII",
+            crafted_name(&[(CN, 0x16, &[0x80])]),
+            true,
+        ),
+        (
+            "NumericString of letters",
+            crafted_name(&[(CN, 0x12, b"abc")]),
+            true,
+        ),
+        ("TeletexString", crafted_name(&[(CN, 0x14, &[0xe9])]), true),
+        ("BIT STRING", crafted_name(&[(CN, 0x03, &[0, b'a'])]), true),
+        ("UNIVERSAL 15", crafted_name(&[(CN, 0x0f, b"a")]), false),
+        ("SEQUENCE", crafted_name(&[(CN, 0x30, &[])]), true),
+        (
+            "RDN out of order",
+            crafted_name(&[(O, 0x0c, b"zz"), (CN, 0x0c, b"a")]),
+            true,
+        ),
+        (
+            "RDN twice the same",
+            crafted_name(&[(CN, 0x0c, b"a"), (CN, 0x0c, b"a")]),
+            true,
+        ),
+        (
+            "long-form length",
+            [
+                &[0x30, 0x81, u8::try_from(good.len() - 2).expect("short")],
+                &good[2..],
+            ]
+            .concat(),
+            true,
+        ),
+        (
+            "indefinite length",
+            [&[0x30, 0x80], &good[2..], &[0, 0]].concat(),
+            true,
+        ),
+        (
+            "UTF8String in segments",
+            tlv(
+                0x30,
+                &tlv(
+                    0x31,
+                    &tlv(
+                        0x30,
+                        &[&tlv(0x06, CN)[..], &[0x2c, 0x80, 0x04, 0x01, b'a', 0, 0]].concat(),
+                    ),
+                ),
+            ),
+            true,
+        ),
+        (
+            "UTF8String in segments of UTF8String",
+            tlv(
+                0x30,
+                &tlv(
+                    0x31,
+                    &tlv(
+                        0x30,
+                        &[&tlv(0x06, CN)[..], &[0x2c, 0x80, 0x0c, 0x01, b'a', 0, 0]].concat(),
+                    ),
+                ),
+            ),
+            false,
+        ),
+        (
+            "UTF8String not UTF-8",
+            crafted_name(&[(CN, 0x0c, &[0xff, 0xfe])]),
+            false,
+        ),
+        (
+            "UTF8String of a surrogate",
+            crafted_name(&[(CN, 0x0c, &[0xed, 0xa0, 0x80])]),
+            false,
+        ),
+        (
+            "BMPString of odd length",
+            crafted_name(&[(CN, 0x1e, &[0, b'a', 0])]),
+            false,
+        ),
+        (
+            "BMPString of a surrogate",
+            crafted_name(&[(CN, 0x1e, &[0xd8, 0x00])]),
+            false,
+        ),
+        (
+            "UniversalString past U+10FFFF",
+            crafted_name(&[(CN, 0x1c, &[0, 0x11, 0, 0])]),
+            false,
+        ),
+        ("INTEGER", crafted_name(&[(CN, 0x02, &[1])]), false),
+        ("OCTET STRING", crafted_name(&[(CN, 0x04, b"a")]), false),
+        ("VisibleString", crafted_name(&[(CN, 0x1a, b"a")]), false),
+        ("context tag", crafted_name(&[(CN, 0x80, b"a")]), false),
+        (
+            "RDN as a SEQUENCE",
+            tlv(
+                0x30,
+                &tlv(
+                    0x30,
+                    &tlv(0x30, &[&tlv(0x06, CN)[..], &tlv(0x0c, b"a")].concat()),
+                ),
+            ),
+            false,
+        ),
+        (
+            "an attribute with two values",
+            tlv(
+                0x30,
+                &tlv(
+                    0x31,
+                    &tlv(
+                        0x30,
+                        &[&tlv(0x06, CN)[..], &tlv(0x0c, b"a"), &tlv(0x0c, b"b")].concat(),
+                    ),
+                ),
+            ),
+            false,
+        ),
+        (
+            "Name as a SET",
+            tlv(
+                0x31,
+                &tlv(
+                    0x31,
+                    &tlv(0x30, &[&tlv(0x06, CN)[..], &tlv(0x0c, b"a")].concat()),
+                ),
+            ),
+            false,
+        ),
+    ];
+    for (what, name, taken) in cases {
+        for names in [
+            alloc::vec![name.clone()],
+            alloc::vec![good.clone(), name.clone()],
+        ] {
+            let data = authorities_data(&names);
+            let read = crate::message::read_authorities_extension(&data);
+            assert_eq!(read.is_ok(), taken, "{what}: {read:?}");
+            if taken {
+                assert_eq!(read.ok(), Some(names), "{what}: kept as sent");
+            } else {
+                assert_eq!(read, Err(Error::DecodeError), "{what}");
+            }
+            // A TLS 1.2 CertificateRequest's list reads the same way.
+            let mut request = alloc::vec![1, 1, 0, 2, 4, 3];
+            request.extend_from_slice(&data);
+            let read = crate::tls12::message::CertificateRequest12::decode(&request);
+            assert_eq!(
+                read.is_ok(),
+                taken,
+                "{what} in a TLS 1.2 CertificateRequest"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_tls12_chain_its_key_cannot_sign_for_is_valid_and_never_chosen() {
+    // A self-signed RSA certificate offered ECDSA with SHA-256 alone: both
+    // oracles print Overall Validity OK, Sign with EE key NOT OK and EE
+    // signature OK, and choose the P-256 one.
+    let checks = Arc::new(Reported::default());
+    let ecdsa = || alloc::vec![SignatureScheme::EcdsaSecp256r1Sha256];
+    let (client, _, result) = served(
+        alloc::vec![own(super::rsa_key(2048), 1), own(p256_key(2), 2)],
+        checks.clone(),
+        |c| c.protocol_versions(TLS12).signature_schemes(&ecdsa()),
+        |s| s,
+    );
+    result.expect("handshake");
+    let rsa = checks.checks.lock().expect("lock")[0].1;
+    assert!(
+        rsa.valid && !rsa.sign && rsa.end_entity_signature,
+        "{rsa:?}"
+    );
+    assert_eq!(
+        client.peer_certificates()[0].to_der(),
+        self_signed(&p256_key(2), 2).to_der()
+    );
+    // Alone, it is valid and the handshake fails, as 4.1.1's does.
+    let checks = Arc::new(Reported::default());
+    let (_, _, result) = served(
+        alloc::vec![own(super::rsa_key(2048), 1)],
+        checks.clone(),
+        |c| c.protocol_versions(TLS12).signature_schemes(&ecdsa()),
+        |s| s,
+    );
+    assert!(result.is_err());
+    assert_eq!(checks.valid(), [true]);
+}
+
+#[test]
+fn a_strict_tls13_client_sends_an_rsassa_pss_certificate() {
+    // A TLS 1.3 request names no certificate type, and both oracles check
+    // none for an RSASSA-PSS key: under -strict the certificate is valid
+    // and sent, where an RSA or EC one is not.
+    let PrivateKey::Rsa(rsa) = super::rsa_key(2048) else {
+        unreachable!("an rsaEncryption key")
+    };
+    let pss = PrivateKey::RsaPss {
+        key: rsa,
+        parameters: None,
+    };
+    let certificate = self_signed(&pss, 5);
+    let checks = Arc::new(Reported::default());
+    let client = ClientConfig::builder(Arc::new(AnyChain))
+        .extended_client_certificates(
+            alloc::vec![extended(pss, alloc::vec![certificate], Vec::new())],
+            checks.clone(),
+        )
+        .strict(true)
+        .build()
+        .expect("client");
+    let (default, _) = identity(p256_key(9), 99);
+    let server = ServerConfig::builder(alloc::vec![default])
+        .client_auth(ClientAuth::Required(Arc::new(AnyChain)))
+        .build()
+        .expect("server");
+    let mut client =
+        Connection::client(Arc::new(client), Box::new(TestRng::new(1)), NOW).expect("starts");
+    let mut server = Connection::server(Arc::new(server), Box::new(TestRng::new(2)));
+    pump(&mut client, &mut server).expect("handshake");
+    let check = checks.checks.lock().expect("lock")[0].1;
+    assert!(check.valid && check.certificate_type, "{check:?}");
+    assert_eq!(server.peer_certificates().len(), 1);
+}

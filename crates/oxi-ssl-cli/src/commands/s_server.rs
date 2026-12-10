@@ -56,7 +56,7 @@ use crate::net::session::{self, MAX_ID};
 use crate::net::socket::Listener;
 use crate::net::status::{Source, Stapler};
 use crate::net::summary;
-use crate::net::verifier::{Checker, Detail, Verdict};
+use crate::net::verifier::{Checker, Detail, Failure, Verdict};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 use crate::verification::{
     Stop, Trust, VALIDATION, Validation, certificates, join, load_certificates, load_crls,
@@ -935,6 +935,10 @@ struct Setup {
     /// The certificate of `-psk_session`'s session, which the oracle
     /// prints as the client's when the client takes the session's key.
     psk_peer: Option<Certificate>,
+    /// The name `-servername` serves the second certificate for, when
+    /// there is one, which the oracle's servername callback prints of each
+    /// ClientHello.
+    second_name: Option<String>,
 }
 
 impl Setup {
@@ -1180,6 +1184,10 @@ fn prepare(
         request
             .chains
             .load_stores(&crls, "Error loading store locations", io)?;
+    // 4.1.1 sets up its second context for `-servername` here.
+    if request.output() == Output::Full && second.is_some() {
+        say!(io.stdout, "Setting secondary ctx parameters");
+    }
     // `-no_dhe` loads no DH parameters; DHE still runs in the RFC 7919
     // groups, as the oracle's does, so the line alone goes.
     if request.output() == Output::Full && !request.no_dhe {
@@ -1276,7 +1284,12 @@ fn prepare(
                 detail,
                 request.names.flags(),
             )
-            .crl_download(crl_download),
+            .crl_download(crl_download)
+            .depth(
+                request
+                    .verify
+                    .map(|(depth, _)| usize::try_from(depth).unwrap_or(0)),
+            ),
         )
     });
     let own_schemes = certified
@@ -1284,14 +1297,17 @@ fn prepare(
         .map(|key| key.schemes().to_vec())
         .unwrap_or_default();
     let mut builder = ServerConfig::builder(certified);
+    let mut second_name = None;
     if let (Some(name), Some(second)) = (request.servername, second) {
+        let name = String::from_utf8_lossy(name).into_owned();
         builder = builder
-            .certificates_for_name(&String::from_utf8_lossy(name), vec![second])
+            .certificates_for_name(&name, vec![second])
             .unknown_name(if request.servername_fatal {
                 UnknownName::Refuse
             } else {
                 UnknownName::Warn
             });
+        second_name = Some(name);
     }
     builder = options::server(&settings, &request.tls, builder);
     if let Some(alpn) = &alpn {
@@ -1417,6 +1433,7 @@ fn prepare(
         stapler,
         root,
         psk_peer: psk_session.and_then(|session| session.peer().cloned()),
+        second_name,
     })
 }
 
@@ -1574,13 +1591,27 @@ fn connection(
     }
     counters.accepts += 1;
     let Some(config) = &setup.config else {
-        closed_with_error(output, io);
+        closed_with_error(output, None, io);
         return Ended::Next;
     };
     let mut connection = Connection::server(config.clone(), Box::new(SystemRng));
     let result = link.handshake(&mut connection);
     let log = setup.msg.as_deref();
     msg::drain(log, io.stdout);
+    // The client named the server the second certificate is for: 4.1.1
+    // switches its context, whose counters then count the handshake.
+    let sent = link.offer().and_then(|offer| offer.server_name);
+    let switched = setup
+        .second_name
+        .as_ref()
+        .zip(sent.as_ref())
+        .is_some_and(|(name, sent)| sent.eq_ignore_ascii_case(name.as_bytes()));
+    if let (Some(name), Output::Full, Some(_)) = (&setup.second_name, output, link.offer()) {
+        let hellos = if connection.hello_retried() { 2 } else { 1 };
+        for _ in 0..hellos {
+            servername_lines(name, sent.as_deref(), switched, link.socket().peer_ip(), io);
+        }
+    }
     for line in setup.checks.iter().flat_map(|checks| checks.take()) {
         say!(io.stderr, line);
     }
@@ -1628,10 +1659,13 @@ fn connection(
             }
             return Ended::Next;
         }
-        closed_with_error(output, io);
+        let failure = verdict.as_ref().and_then(|verdict| verdict.failure);
+        closed_with_error(output, failure, io);
         return Ended::Next;
     }
-    counters.finished += 1;
+    if !switched {
+        counters.finished += 1;
+    }
     if let (Some(mode), Some(root)) = (request.files, &setup.root) {
         let early = early_data(&mut connection);
         let counted: &Counters = counters;
@@ -1681,9 +1715,79 @@ fn connection(
     exchange(request, &mut connection, link, log, io)
 }
 
-/// A handshake that failed: `ERROR` on stderr, then the closing lines.
-fn closed_with_error(output: Output, io: &mut Io<'_>) {
+/// What 4.1.1's servername callback prints of a ClientHello, on stdout in
+/// the full output, when `-servername` names a second certificate: where
+/// it came from and when (UTC, as asctime(3) writes it), that ECH is not
+/// set up, the name the client sent and `-servername`'s, and `Switching
+/// server context.` when the two match, case aside (`switched`).
+fn servername_lines(
+    name: &str,
+    sent: Option<&[u8]>,
+    switched: bool,
+    peer: Option<std::net::IpAddr>,
+    io: &mut Io<'_>,
+) {
+    const CALLBACK: &str = "ssl_ech_servername_cb: ";
+    let from = peer.map_or_else(String::new, |ip| ip.to_string());
+    say!(
+        io.stdout,
+        format!(
+            "{CALLBACK}connection from {from} at {}",
+            asctime(crate::verification::now())
+        )
+    );
+    say!(io.stdout, CALLBACK, "ECH not configured");
+    if let Some(sent) = sent {
+        say!(
+            io.stdout,
+            CALLBACK,
+            "Hostname in TLS extension: \"",
+            sent,
+            "\""
+        );
+        say!(io.stdout, CALLBACK, "ctx servername: ", name);
+    }
+    say!(
+        io.stdout,
+        CALLBACK,
+        "Not switching context - no ECH SUCCESS"
+    );
+    if switched {
+        say!(io.stdout, "Switching server context.");
+    }
+}
+
+/// `seconds` after the epoch as asctime(3) writes it, in UTC: `Thu Dec 10
+/// 02:46:39 2026`.
+fn asctime(seconds: i64) -> String {
+    const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let Ok(at) = oxi_ssl::x509::date_time_from_unix(seconds) else {
+        return String::new();
+    };
+    let day = usize::try_from(seconds.div_euclid(86_400).rem_euclid(7)).unwrap_or(0);
+    let month = usize::from(at.month()).saturating_sub(1);
+    format!(
+        "{} {} {:>2} {:02}:{:02}:{:02} {}",
+        DAYS.get(day).copied().unwrap_or("???"),
+        MONTHS.get(month).copied().unwrap_or("???"),
+        at.day(),
+        at.hour(),
+        at.minute(),
+        at.second(),
+        at.year()
+    )
+}
+
+/// A handshake that failed: `ERROR` on stderr, the check's failure after
+/// it when the client's chain failed one, then the closing lines.
+fn closed_with_error(output: Output, failure: Option<Failure>, io: &mut Io<'_>) {
     say!(io.stderr, "ERROR");
+    if let Some(failure) = failure {
+        say!(io.stderr, "verify error:", failure.text);
+    }
     if output == Output::Full {
         say!(io.stdout, "shutting down SSL");
         say!(io.stdout, "CONNECTION CLOSED");
@@ -2037,10 +2141,12 @@ fn exchange(
         }
         match link.next(stdin_open) {
             Event::Net(_, bytes) => link.push(&bytes),
-            Event::NetEnd(_) => {
-                let failed = connection.end_of_input().is_err()
-                    && !connection.peer_closed()
-                    && !request.tls.ignore_unexpected_eof;
+            // A read that failed, as on a reset, is no close, which
+            // `-ignore_unexpected_eof` forgives in both oracles alone.
+            Event::NetEnd(_, read_failed) => {
+                let ended = connection.end_of_input().is_err();
+                let failed = !connection.peer_closed()
+                    && (read_failed || (ended && !request.tls.ignore_unexpected_eof));
                 return finish(request, connection, link, log, io, Ended::Next, failed);
             }
             Event::Input(bytes) => match command(&bytes, connection, link, log, io) {
@@ -4647,5 +4753,13 @@ mod tests {
         assert!(ran.client_out.contains("\nServer certificate\n"), "{ran}");
         assert!(ran.server_out.contains("\nClient certificate\n"), "{ran}");
         assert!(ran.server_out.contains("\nReused session-id\n"), "{ran}");
+    }
+
+    #[test]
+    fn asctime_writes_utc_with_its_weekday() {
+        assert_eq!(super::asctime(0), "Thu Jan  1 00:00:00 1970");
+        assert_eq!(super::asctime(-1), "Wed Dec 31 23:59:59 1969");
+        assert_eq!(super::asctime(1_796_870_799), "Thu Dec 10 02:46:39 2026");
+        assert_eq!(super::asctime(951_782_400), "Tue Feb 29 00:00:00 2000");
     }
 }

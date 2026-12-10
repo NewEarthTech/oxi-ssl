@@ -1,8 +1,9 @@
 //! TLS 1.2 handshakes in both roles, through `Connection` alone, as
 //! [`handshake`](super::handshake) drives TLS 1.3's.
 //!
-//! The first input byte sets the run as there: its high five bits plus one
-//! give how many bytes each `receive` takes, and its low three bits pick
+//! The first input byte sets the run as there: its high four bits plus one
+//! give how many bytes each `receive` takes, bit 3 set gives both peers
+//! plain certificates and clear extended ones, and its low three bits pick
 //! what the connection under test reads. The second byte picks one of
 //! [`SUITES`], which the client offers alone. The connection reads:
 //!
@@ -259,11 +260,19 @@ struct Peers {
     /// The server's certificates and the DER of their keys, which are not
     /// `Clone`, for a server made for one run.
     identities: Vec<(Certificate, &'static [u8])>,
+    /// Whether both sides' certificates are plain, or extended ones.
+    plain: bool,
 }
 
-fn peers() -> Option<&'static Peers> {
-    static PEERS: OnceLock<Option<Peers>> = OnceLock::new();
-    PEERS.get_or_init(build).as_ref()
+/// The peers of a run: with plain certificates, or with extended ones.
+fn peers(plain: bool) -> Option<&'static Peers> {
+    static PLAIN: OnceLock<Option<Peers>> = OnceLock::new();
+    static EXTENDED: OnceLock<Option<Peers>> = OnceLock::new();
+    if plain {
+        PLAIN.get_or_init(|| build(true)).as_ref()
+    } else {
+        EXTENDED.get_or_init(|| build(false)).as_ref()
+    }
 }
 
 /// A certificate for `key`, signed by a fixed Ed25519 key: the peers take
@@ -293,9 +302,12 @@ fn psk() -> Option<ExternalPsk> {
     ExternalPsk::new(b"Client_identity", &[0x5c; 16]).ok()
 }
 
+/// A server of `identities`, keeping `sessions` in its cache, serving them
+/// as extended certificates unless `plain`.
 fn server_config(
     identities: &[(Certificate, &[u8])],
     sessions: usize,
+    plain: bool,
 ) -> Option<Arc<ServerConfig>> {
     let certified = || {
         identities
@@ -305,16 +317,19 @@ fn server_config(
             })
             .collect::<Option<Vec<_>>>()
     };
-    // The same certificates again as extended ones, which replace the
-    // default set, so the fuzzed ClientHellos reach the checks.
-    let extended = certified()?
-        .into_iter()
-        .map(|certified| ExtendedCertificate::new(certified, Vec::new()))
-        .collect();
     let verifier: Arc<dyn CertificateVerifier> = Arc::new(AcceptAll);
     let authorities: Vec<Certificate> = identities.iter().map(|(c, _)| c.clone()).collect();
-    ServerConfig::builder(certified()?)
-        .extended_certificates(extended, Arc::new(super::handshake::AnyCheck))
+    let mut server = ServerConfig::builder(certified()?);
+    if !plain {
+        // The same certificates again as extended ones, which replace the
+        // default set, so the fuzzed ClientHellos reach the checks.
+        let extended = certified()?
+            .into_iter()
+            .map(|certified| ExtendedCertificate::new(certified, Vec::new()))
+            .collect();
+        server = server.extended_certificates(extended, Arc::new(super::handshake::AnyCheck));
+    }
+    server
         .protocol_versions(&[ProtocolVersion::Tls13, ProtocolVersion::Tls12])
         .tls12_cipher_suites(Tls12CipherSuite::ALL)
         .server_preference(true)
@@ -332,7 +347,7 @@ fn server_config(
         .map(Arc::new)
 }
 
-fn build() -> Option<Peers> {
+fn build(plain: bool) -> Option<Peers> {
     let identities = vec![
         (
             certificate(&PrivateKey::from_der(P256_KEY).ok()?, 1)?,
@@ -349,19 +364,23 @@ fn build() -> Option<Peers> {
     let mut clients = Vec::new();
     for suite in &SUITES {
         let client = |tickets: bool| {
-            ClientConfig::builder(Arc::clone(&verifier))
+            let certified =
+                CertifiedKey::new(vec![client_certificate.clone()], client_key()).ok()?;
+            let builder = ClientConfig::builder(Arc::clone(&verifier));
+            let builder = if plain {
+                builder.client_certificate(certified)
+            } else {
+                builder.extended_client_certificates(
+                    vec![ExtendedCertificate::new(certified, Vec::new())],
+                    Arc::new(super::handshake::AnyCheck),
+                )
+            };
+            builder
                 .protocol_versions(&[ProtocolVersion::Tls12])
                 .tls12_cipher_suites(&[suite.suite])
                 .encrypt_then_mac(suite.encrypt_then_mac)
                 .psk(psk()?)
                 .server_name("localhost")
-                .extended_client_certificates(
-                    vec![ExtendedCertificate::new(
-                        CertifiedKey::new(vec![client_certificate.clone()], client_key()).ok()?,
-                        Vec::new(),
-                    )],
-                    Arc::new(super::handshake::AnyCheck),
-                )
                 .session_store(Arc::new(Sessions))
                 .tls12_session_tickets(tickets)
                 .status_request(true)
@@ -375,8 +394,9 @@ fn build() -> Option<Peers> {
     }
     Some(Peers {
         clients,
-        server: server_config(&identities, 0)?,
+        server: server_config(&identities, 0, plain)?,
         identities,
+        plain,
     })
 }
 
@@ -777,7 +797,7 @@ fn resumption(peers: &Peers, suite: usize, tickets: bool) -> Option<Resumption> 
     let server = if tickets {
         Arc::clone(&peers.server)
     } else {
-        server_config(&peers.identities, 4)?
+        server_config(&peers.identities, 4, peers.plain)?
     };
     exchange(peers, suite, tickets, &server, 4)?;
     let (with, without) = peers.clients.get(suite)?;
@@ -790,11 +810,14 @@ fn resumption(peers: &Peers, suite: usize, tickets: bool) -> Option<Resumption> 
     })
 }
 
-fn split_control(input: &[u8]) -> Option<(usize, u8, usize, &[u8])> {
+/// The first byte's bytes per `receive`, whether the peers' certificates
+/// are plain, and mode, the second byte's suite, and the rest.
+fn split_control(input: &[u8]) -> Option<(usize, bool, u8, usize, &[u8])> {
     let (&control, rest) = input.split_first()?;
     let (&suite, rest) = rest.split_first()?;
     Some((
-        usize::from(control >> 3) + 1,
+        usize::from(control >> 4) + 1,
+        control & 8 != 0,
         control & 7,
         usize::from(suite) % SUITES.len(),
         rest,
@@ -813,8 +836,8 @@ pub(crate) fn server_role(input: &[u8]) -> Outcome {
 
 /// [`server_role`]'s run, which gives the server it fed.
 fn server_run(input: &[u8]) -> Option<Connection> {
-    let (chunk, mode, index, body) = split_control(input)?;
-    let peers = peers()?;
+    let (chunk, plain, mode, index, body) = split_control(input)?;
+    let peers = peers(plain)?;
     let suite = &SUITES[index];
     let (mut server, transcript, sealer) = match mode {
         1 | 2 => {
@@ -870,8 +893,8 @@ pub(crate) fn client_role(input: &[u8]) -> Outcome {
 
 /// [`client_role`]'s run, which gives the client it fed.
 fn client_run(input: &[u8]) -> Option<Connection> {
-    let (chunk, mode, index, body) = split_control(input)?;
-    let peers = peers()?;
+    let (chunk, plain, mode, index, body) = split_control(input)?;
+    let peers = peers(plain)?;
     let suite = &SUITES[index];
     let (mut client, transcript, sealer) = match mode {
         1 | 2 => {
@@ -930,8 +953,10 @@ fn as_items(flight: &[u8]) -> Vec<u8> {
     out
 }
 
+/// A seed of extended certificates; [`seeds`] adds each again with plain
+/// ones.
 fn seed(mode: u8, chunk_bits: u8, suite: usize, body: &[u8]) -> Vec<u8> {
-    let mut seed = vec![chunk_bits << 3 | mode, suite as u8];
+    let mut seed = vec![chunk_bits << 4 | mode, suite as u8];
     seed.extend_from_slice(body);
     seed
 }
@@ -944,9 +969,26 @@ const HELLO_REQUEST: &[u8] = &[22, 0, 4, 0, 0, 0, 0];
 
 /// Seeds from real handshakes of every suite: the flights as records, the
 /// second or last flight as items, the items that follow a handshake, a
-/// ClientHello again as renegotiation, and the resumed flights.
+/// ClientHello again as renegotiation, and the resumed flights; each for
+/// the peers of extended certificates and again for those of plain ones,
+/// whose flights are the same.
 fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
-    let Some(peers) = peers() else {
+    let extended = extended_seeds(role_is_server);
+    let plain = extended.iter().map(|seed| {
+        let mut seed = seed.clone();
+        if let Some(control) = seed.first_mut() {
+            *control |= 8;
+        }
+        seed
+    });
+    let mut seeds = extended.clone();
+    seeds.extend(plain);
+    seeds
+}
+
+/// [`seeds`] for the peers of extended certificates.
+fn extended_seeds(role_is_server: bool) -> Vec<Vec<u8>> {
+    let Some(peers) = peers(false) else {
         return Vec::new();
     };
     let mut seeds = Vec::new();
@@ -961,28 +1003,28 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
             renegotiation.extend_from_slice(&hello);
             seeds.push(seed(
                 0,
-                31,
+                15,
                 index,
                 &[run.hello.as_slice(), &run.second].concat(),
             ));
-            seeds.push(seed(1, 31, index, &as_items(&run.second)));
+            seeds.push(seed(1, 15, index, &as_items(&run.second)));
             seeds.push(seed(
                 2,
-                31,
+                15,
                 index,
                 &[&renegotiation, DATA_AND_CLOSE].concat(),
             ));
         } else {
             seeds.push(seed(
                 0,
-                31,
+                15,
                 index,
                 &[run.reply.as_slice(), &run.last].concat(),
             ));
-            seeds.push(seed(1, 31, index, &as_items(&run.last)));
+            seeds.push(seed(1, 15, index, &as_items(&run.last)));
             seeds.push(seed(
                 2,
-                31,
+                15,
                 index,
                 &[HELLO_REQUEST, DATA_AND_CLOSE].concat(),
             ));
@@ -1001,17 +1043,17 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
             seeds.push(if role_is_server {
                 seed(
                     mode,
-                    31,
+                    15,
                     index,
                     &[&[20, 0, 1, 1, 0, 0, 0][..], DATA_AND_CLOSE].concat(),
                 )
             } else {
-                seed(mode, 31, index, &as_items(&reply))
+                seed(mode, 15, index, &as_items(&reply))
             });
         }
     }
     if let Some(first) = seeds.first().cloned() {
-        seeds.push([&[1 << 3][..], &first[1..]].concat());
+        seeds.push([&[1 << 4][..], &first[1..]].concat());
     }
     seeds
 }
@@ -1064,7 +1106,7 @@ mod tests {
 
     #[test]
     fn a_client_flight_resealed_from_items_completes_every_server_handshake() {
-        let peers = peers().expect("peers");
+        let peers = peers(false).expect("peers");
         for (index, suite) in SUITES.iter().enumerate() {
             let mut run = exchange(peers, index, true, &peers.server, 3).expect("exchange");
             let transcript = [clear_handshake(&run.hello), clear_handshake(&run.reply)].concat();
@@ -1087,7 +1129,7 @@ mod tests {
 
     #[test]
     fn a_server_flight_resealed_from_items_completes_every_client_handshake() {
-        let peers = peers().expect("peers");
+        let peers = peers(false).expect("peers");
         for (index, suite) in SUITES.iter().enumerate() {
             let mut run = exchange(peers, index, true, &peers.server, 3).expect("exchange");
             let mut server = run.server;
@@ -1124,7 +1166,7 @@ mod tests {
 
     #[test]
     fn sealed_application_data_reaches_both_peers_of_every_suite() {
-        let peers = peers().expect("peers");
+        let peers = peers(false).expect("peers");
         for (index, suite) in SUITES.iter().enumerate() {
             for client_writes in [true, false] {
                 let mut run = exchange(peers, index, true, &peers.server, 4).expect("exchange");
@@ -1148,7 +1190,7 @@ mod tests {
 
     #[test]
     fn a_resumed_server_flight_from_items_resumes_every_client() {
-        let peers = peers().expect("peers");
+        let peers = peers(false).expect("peers");
         for (index, suite) in SUITES.iter().enumerate() {
             for tickets in [true, false] {
                 let mut resumed = resumption(peers, index, tickets).expect("resumption");

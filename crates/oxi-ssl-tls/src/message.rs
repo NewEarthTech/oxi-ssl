@@ -373,9 +373,9 @@ pub(crate) fn requested_authorities(
 }
 
 /// The names a `certificate_authorities` extension's data lists (RFC 9846
-/// §4.2.4), in a CertificateRequest or a ClientHello alike: each name 1 to
-/// 2^16 - 1 bytes, the list no longer than its length allows, nothing after
-/// it. An empty list reads as no names.
+/// §4.2.4), in a CertificateRequest or a ClientHello alike: each a Name as
+/// both oracles read one, the list no longer than its length allows,
+/// nothing after it. An empty list reads as no names.
 ///
 /// # Errors
 ///

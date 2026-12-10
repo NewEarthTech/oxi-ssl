@@ -592,17 +592,37 @@ pub fn chain_for(
     )
 }
 
+/// The most bytes of names, each with its 2-byte length, that a
+/// ClientHello's `certificate_authorities` holds: 2^16 - 1 bytes of
+/// extensions, less the extension's header and the list's length.
+const NAMES_MAX: usize = 0xffff - 6;
+
+/// What `-requestCAfile`'s file names.
+#[derive(Debug)]
+pub enum Requested {
+    /// The certificates whose subjects the ClientHello lists.
+    Names(Vec<Certificate>),
+    /// Subjects past what a ClientHello's list holds, 2^16 - 1 bytes of
+    /// extensions less the extension's header and the list's length: both
+    /// oracles fail the handshake before they send a ClientHello.
+    TooLong,
+}
+
 /// The certificates whose subjects `-requestCAfile`'s file names, in its
-/// order, each subject once: the file's PEM certificates, other blocks and
-/// DER passed over; `None` for a file that does not open, as both oracles
-/// refuse only that (`Error loading CA names`). A folder and a file past
-/// 16 MiB name none, as both oracles find none in a folder, `/dev/zero`, a
-/// FIFO of zeros or a long file of zeros; the oracles read a long file to
-/// its end, finding the certificates it starts with.
-pub fn authority_names(name: &[u8]) -> Option<Vec<Certificate>> {
+/// order, each subject once by its DER, as both oracles keep a name once:
+/// the file's PEM certificates, other blocks and DER passed over; `None`
+/// for a file that does not open, as both oracles refuse only that (`Error
+/// loading CA names`). A folder and a file past 16 MiB name none, as both
+/// oracles find none in a folder, `/dev/zero`, a FIFO of zeros or a long
+/// file of zeros; the oracles read a long file to its end, finding the
+/// certificates it starts with. The reading stops once the names pass
+/// what a ClientHello holds.
+pub fn authority_names(name: &[u8]) -> Option<Requested> {
     let bytes = read_file_or_empty(&crate::opts::path(name)).ok()?;
     let blocks = oxi_ssl::pem::decode_all(&bytes).unwrap_or_default();
     let mut names: Vec<Certificate> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut listed = 0usize;
     for block in blocks {
         if !matches!(block.label(), "CERTIFICATE" | "X509 CERTIFICATE") {
             continue;
@@ -610,14 +630,28 @@ pub fn authority_names(name: &[u8]) -> Option<Vec<Certificate>> {
         let Ok(certificate) = Certificate::from_der(block.contents()) else {
             continue;
         };
-        if !names
-            .iter()
-            .any(|known| known.subject() == certificate.subject())
-        {
-            names.push(certificate);
+        let subject = certificate.subject().to_der();
+        if seen.contains(&subject) {
+            continue;
         }
+        listed += 2 + subject.len();
+        if listed > NAMES_MAX {
+            return Some(Requested::TooLong);
+        }
+        seen.insert(subject);
+        names.push(certificate);
     }
-    Some(names)
+    Some(Requested::Names(names))
+}
+
+/// Takes each check of a certificate held to it unprinted: the plain
+/// certificate `s_client -strict` checks as it checks `-xcert`'s.
+pub struct Unreported;
+
+impl ChainChecks for Unreported {
+    fn checked(&self, _index: usize, _check: &ChainCheck) -> Result<(), TlsError> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -731,8 +765,11 @@ mod tests {
         let (root, int) = (fixture("chain/root.pem"), fixture("chain/intermediate.pem"));
         let file = dir.join("names.pem");
         std::fs::write(&file, [root.to_pem(), int.to_pem(), root.to_pem()].concat()).expect("file");
-        let names =
-            super::authority_names(file.to_str().expect("utf-8").as_bytes()).expect("opens");
+        let Some(super::Requested::Names(names)) =
+            super::authority_names(file.to_str().expect("utf-8").as_bytes())
+        else {
+            panic!("names");
+        };
         assert_eq!(subjects(&names), subjects(&[root, int]));
         assert!(
             super::authority_names(dir.join("absent.pem").to_str().expect("utf-8").as_bytes())
@@ -751,9 +788,12 @@ mod tests {
         use crate::keys::file::flood;
 
         let root = fixture("chain/root.pem");
-        let named = |path: &std::path::Path| {
-            super::authority_names(path.to_str().expect("utf-8").as_bytes())
-                .map(|names| names.len())
+        let named = |path: &std::path::Path| match super::authority_names(
+            path.to_str().expect("utf-8").as_bytes(),
+        ) {
+            Some(super::Requested::Names(names)) => Some(names.len()),
+            Some(super::Requested::TooLong) => Some(usize::MAX),
+            None => None,
         };
         let long = flood::oversized("names-long", root.to_pem().as_bytes());
         assert_eq!(named(&long), Some(0));
@@ -768,6 +808,75 @@ mod tests {
             assert_eq!(named(&fifo), Some(0));
             flood::assert_stopped(writer);
         }
+    }
+
+    /// `count` certificates of one key whose subjects are the common names
+    /// `n00000`, `n00001`, ..., as PEM: one is signed and the others are
+    /// its DER with the name's digits changed, which `-requestCAfile`
+    /// reads the subject of and never verifies.
+    fn numbered(count: usize) -> Vec<u8> {
+        use oxi_ssl::x509::name::attribute::COMMON_NAME;
+        use oxi_ssl::x509::{Algorithm, AttributeValue, CertificateBuilder, Name, Validity};
+        let key = oxi_ssl::pkcs::PrivateKey::from(oxi_ssl::pkey::ed25519::SigningKey::from_seed(
+            &[3; 32],
+        ));
+        let name =
+            |text: &str| Name::from_attributes([(COMMON_NAME, AttributeValue::Utf8(text.into()))]);
+        let validity = Validity::new(
+            oxi_ssl::asn1::DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+            oxi_ssl::asn1::DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+        );
+        let der = CertificateBuilder::new(
+            1u64.into(),
+            name("issuer"),
+            validity,
+            name("n00000"),
+            &key.public_key(),
+        )
+        .sign_deterministic(
+            &key,
+            Algorithm::for_key(key.algorithm(), None).expect("Ed25519"),
+        )
+        .expect("signs")
+        .to_der()
+        .to_vec();
+        let at = der
+            .windows(6)
+            .position(|w| w == b"n00000")
+            .expect("the name");
+        let mut pem = Vec::new();
+        for index in 0..count {
+            let mut copy = der.clone();
+            copy[at + 1..at + 6].copy_from_slice(format!("{index:05}").as_bytes());
+            pem.extend(
+                Certificate::from_der(&copy)
+                    .expect("DER")
+                    .to_pem()
+                    .into_bytes(),
+            );
+        }
+        pem
+    }
+
+    #[test]
+    fn names_past_a_client_hello_are_too_long() {
+        use super::Requested;
+        let read = |count: usize| {
+            let file = crate::keys::file::flood::file("names-many", &numbered(count));
+            super::authority_names(file.to_str().expect("utf-8").as_bytes()).expect("opens")
+        };
+        // 21 bytes a name: 3,120 fill 65,520 of the 65,529 a list holds.
+        assert!(matches!(read(3_120), Requested::Names(names) if names.len() == 3_120));
+        assert!(matches!(read(3_121), Requested::TooLong));
+        assert!(matches!(read(4_000), Requested::TooLong));
+    }
+
+    #[test]
+    fn a_subject_given_many_times_is_named_once() {
+        let one = numbered(1);
+        let file = crate::keys::file::flood::file("names-same", &one.repeat(4_000));
+        let named = super::authority_names(file.to_str().expect("utf-8").as_bytes());
+        assert!(matches!(named, Some(super::Requested::Names(names)) if names.len() == 1));
     }
 
     #[test]

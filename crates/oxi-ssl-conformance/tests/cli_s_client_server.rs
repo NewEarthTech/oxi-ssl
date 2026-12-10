@@ -30,12 +30,12 @@
 //! and its answer to a name it does not know.
 //!
 //! One process pair runs at a time, each server on a loopback port of its
-//! own; a client that finds the port not yet open is started again, for
-//! up to 30 seconds, and every process is stopped by its PID. A server
-//! that finds its port taken, by another test or another program between
-//! the port's choice and its bind, says `unable to bind socket`, and the
-//! run starts again on another port. The binary is built as in
-//! cli_dgst.rs.
+//! own, taken from outside the ports the system hands out for port 0
+//! ([`free_port`]); a client that finds the port not yet open is started
+//! again, for up to 30 seconds, and every process is stopped by its PID. A
+//! server that finds its port taken, by another program between the port's
+//! choice and its bind, says `unable to bind socket`, and the run starts
+//! again on another port. The binary is built as in cli_dgst.rs.
 
 #![forbid(unsafe_code)]
 
@@ -46,11 +46,13 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use oxi_ssl::tls::Tls12CipherSuite;
+use oxi_ssl::x509::{AttributeValue, Name};
 use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, kat, oracles};
 
@@ -573,6 +575,51 @@ const DIFFERENCES: &[Difference] = &[
         ]),
         SHARED_LISTS,
     ),
+    differs(
+        "unbuilt-hello/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        UNSENT_ALERT,
+    ),
+    differs(
+        "servername/full-*",
+        Role::Server,
+        Part::Stdout,
+        Some(SESSION_LINES),
+        SERVER_SESSION,
+    ),
+    differs(
+        "servername/full-*",
+        Role::Server,
+        Part::Stdout,
+        Some(SHARED_LINES),
+        SHARED_LISTS,
+    ),
+    differs(
+        "stores/client-sends-chaincafile-decides-nothing-refused-tls1_2",
+        Role::Client,
+        Part::Stdout,
+        Some(REFUSED_SUMMARY_LINES),
+        REFUSED_AFTER_FINISHED,
+    ),
+    differs(
+        "stores/client-sends-verify-depth-1-tls1_2",
+        Role::Client,
+        Part::Stdout,
+        Some(REFUSED_SUMMARY_LINES),
+        REFUSED_AFTER_FINISHED,
+    ),
+];
+/// The summary lines of [`REFUSED_AFTER_FINISHED`]: the oracle's peer
+/// chain, key size and session, and oxi-ssl's line for no peer.
+const REFUSED_SUMMARY_LINES: &[Mask] = &[
+    Mask::Block("Certificate chain", &["subject="]),
+    Mask::Line("subject="),
+    Mask::Line("issuer="),
+    Mask::Line("no peer certificate available"),
+    Mask::Line("Server public key is "),
+    Mask::Block("SSL-Session:", &["---"]),
 ];
 /// The server's PEM session after `ACCEPT`, which oxi-ssl does not print.
 const SESSION_LINES: &[Mask] = &[
@@ -594,6 +641,18 @@ const ALERT_AFTER_EOF: &str = "stdin's end is read before the server's late aler
 /// refuses the handshake where 3.5.10's client goes on. 4.1.1 sends 2048
 /// bits and agrees.
 const SMALL_DH: &str = "the library refuses DH groups under 2048 bits";
+/// A TLS 1.2 handshake the server refuses after the client's Finished,
+/// as it refuses the client's chain: the oracle's client prints the
+/// server's chain, its key size and the session it made; oxi-ssl's prints
+/// a summary with no peer and no session, as for a handshake that never
+/// reached the server's Certificate.
+const REFUSED_AFTER_FINISHED: &str =
+    "the library's client prints no peer or session of a TLS 1.2 handshake the server refused";
+/// A ClientHello no one can build, its names past its list or its
+/// extensions past their block: 4.1.1 sends an `internal_error` alert in
+/// the clear (7 bytes written); the TLS library makes no connection of a
+/// ClientHello it cannot build, so oxi-ssl writes none.
+const UNSENT_ALERT: &str = "the library sends no alert for a ClientHello it cannot build";
 /// The cases whose options pin no suite, which `DIFFERENCES` names by this
 /// word.
 const UNPINNED: &str = "<no -cipher or -ciphersuites>";
@@ -892,10 +951,43 @@ impl Drop for Process {
     }
 }
 
-/// A free loopback port.
+/// The first of the loopback ports [`free_port`] hands out, and how many:
+/// below the ranges Linux (32768 up), macOS and Windows (49152 up) take
+/// ports from for a socket bound to port 0 or an outgoing connection.
+const PORTS_FROM: u16 = 20_000;
+const PORTS_COUNT: u16 = 12_000;
+
+/// A loopback port no socket holds, for a server to bind. A port the
+/// system hands out for port 0 could go to another test's server, or
+/// another program's, between its choice and this one's bind, and this
+/// one's client then talks to that server; so the port comes from outside
+/// those ranges, where only a program that names its port binds. This
+/// process takes them in turn, from a place drawn for each process, so
+/// that two runs of the matrix side by side seldom meet, and passes over
+/// one some socket holds.
 fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
-    listener.local_addr().expect("address").port()
+    static NEXT: AtomicU32 = AtomicU32::new(u32::MAX);
+    let start = {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.subsec_nanos());
+        std::process::id().wrapping_mul(7919).wrapping_add(nanos)
+    };
+    let _ = NEXT.compare_exchange(
+        u32::MAX,
+        start % u32::from(PORTS_COUNT),
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    );
+    for _ in 0..PORTS_COUNT {
+        let turn = NEXT.fetch_add(1, Ordering::Relaxed);
+        let offset = u16::try_from(turn % u32::from(PORTS_COUNT)).unwrap_or(0);
+        let port = PORTS_FROM + offset;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("no free loopback port from {PORTS_FROM} on");
 }
 
 /// One client run of a case: its options, its stdin, a file whose
@@ -1048,6 +1140,10 @@ fn readable(bytes: &[u8]) -> String {
 /// What both oracles' `s_server` and oxi-ssl's say on stderr when the
 /// port is taken.
 const BIND_FAILED: &str = "unable to bind socket";
+/// What both oracles' `s_server` say when another socket, bound to the
+/// port beside theirs, listens on it first: the check that the port is
+/// held can do so as the server starts.
+const LISTEN_FAILED: &str = "unable to listen socket";
 
 /// How many times a case runs on a fresh port when its server finds the
 /// port taken.
@@ -1096,6 +1192,21 @@ fn run_on_a_port(
             .args(&case.server);
         Process::server(command)
     });
+    // The client starts once the port is held: by this case's server, or,
+    // when that server finds the port taken, by the other server, which
+    // the run then leaves for another port. A client started before
+    // could reach a server that held the port for a moment and left it.
+    // The check binds the port itself, so a server can find it taken by
+    // the check, at its bind or its listen, and the run moves on too.
+    if let Some(process) = server_process.as_mut() {
+        let start = Instant::now();
+        while TcpListener::bind(("127.0.0.1", port)).is_ok()
+            && !process.exited()
+            && start.elapsed() < START
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
     let mut result = Run::default();
     for client_run in &case.clients {
         let (args, stdin) = (&client_run.args, &client_run.stdin);
@@ -1148,10 +1259,11 @@ fn run_on_a_port(
     let mut taken = false;
     if let Some(process) = server_process {
         let (code, out, err) = process.finish();
-        taken = String::from_utf8_lossy(&err).contains(BIND_FAILED);
+        let err = String::from_utf8_lossy(&err);
+        taken = err.contains(BIND_FAILED) || err.contains(LISTEN_FAILED);
         result.server_code = code;
         result.server_out = out;
-        result.server_err = readable(&err);
+        result.server_err = readable(err.as_bytes());
     }
     result.client_keylog = keylog(&client_log);
     result.server_keylog = keylog(&server_log);
@@ -1377,6 +1489,14 @@ fn mask(line: &str) -> String {
         {
             return format!("{label}<random>");
         }
+    }
+    // The servername callback's time of the connection.
+    if let Some(at) = line
+        .strip_prefix("ssl_ech_servername_cb: connection from ")
+        .and_then(|rest| rest.find(" at "))
+    {
+        let keep = "ssl_ech_servername_cb: connection from ".len() + at;
+        return format!("{} at <time>", line.get(..keep).unwrap_or(line));
     }
     let dump = line.len() > 10
         && line.starts_with("    ")
@@ -2663,7 +2783,10 @@ const OVERSIZED_HEADER: &[u8] = &[
 /// client's ServerHello followed by an alert in the clear, which both
 /// oracles' clients answer with unexpected_message, and a server's
 /// ClientHello followed by a `change_cipher_spec` under record version
-/// 0x0301, which both oracles' servers and the library refuse. Last,
+/// 0x0301, which both oracles' servers and the library refuse, and
+/// ClientHellos whose `certificate_authorities` names are crafted
+/// ([`CA_NAMES`]), which both oracles' servers answer with a ServerHello
+/// or `decode_error` by how they read a Name. Last,
 /// a peer that finishes a handshake of TLS 1.3 or TLS 1.2 with the TLS
 /// library and then sends an HTTP request or an alert of version 4.3:
 /// past its first record a peer speaks TLS, so both oracles answer with
@@ -2721,6 +2844,28 @@ fn a_peer_that_does_not_speak_tls() {
             );
             cases.push((case, role, peer));
         }
+    }
+    // A ClientHello whose certificate_authorities lists a crafted name:
+    // the names both oracles take and those they answer with decode_error.
+    let ca_peers: [Respond; 9] = [
+        authorities_client_hello::<0>,
+        authorities_client_hello::<1>,
+        authorities_client_hello::<2>,
+        authorities_client_hello::<3>,
+        authorities_client_hello::<4>,
+        authorities_client_hello::<5>,
+        authorities_client_hello::<6>,
+        authorities_client_hello::<7>,
+        authorities_client_hello::<8>,
+    ];
+    for (name, respond) in CA_NAMES.iter().zip(ca_peers) {
+        let case = Case::new(
+            &format!("not-tls/ca-name-{name}-to-server"),
+            server.clone(),
+            client.clone(),
+            PING,
+        );
+        cases.push((case, Role::Server, Peer::Raw(respond)));
     }
     // Malformed ffdhe2048 shares, each way: the side refuses with
     // illegal_parameter, as both oracles do.
@@ -2957,6 +3102,97 @@ fn client_hello() -> Vec<u8> {
         0x00, 0x33, 0x00, 0x26, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20, 9, // key_share
     ];
     extensions.extend([0; 31]);
+    let mut body = vec![3, 3];
+    body.extend([0; 32]);
+    body.push(32);
+    body.extend(0..32);
+    body.extend([0x00, 0x02, 0x13, 0x01, 0x01, 0x00]);
+    body.extend(
+        u16::try_from(extensions.len())
+            .expect("short")
+            .to_be_bytes(),
+    );
+    body.extend(extensions);
+    handshake_record(1, &body)
+}
+
+/// The names of the `not-tls/ca-name-*` cases: one Name; the bytes the
+/// review sent, `ff`; a Name and a byte after it; a PrintableString
+/// holding `@`, which both oracles read; and values they refuse, a
+/// UTF8String that is not UTF-8, a BMPString of odd length, an INTEGER and
+/// a VisibleString, and a good name then a bad one. A server that takes
+/// the ClientHello keeps the connection for [`NOT_TLS_WAIT`], so the other
+/// forms both oracles take are the TLS library's own test's alone
+/// (`tests::extended::authority_names_are_read_as_both_oracles_read_them`).
+const CA_NAMES: [&str; 9] = [
+    "good",
+    "not-der",
+    "trailing-byte",
+    "printable-at",
+    "utf8-not-utf8",
+    "bmp-odd-length",
+    "integer-value",
+    "visible-value",
+    "good-then-bad",
+];
+
+/// A TLV of `tag` holding `body`, of fewer than 128 bytes.
+fn short_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag, u8::try_from(body.len()).expect("short")];
+    out.extend_from_slice(body);
+    out
+}
+
+/// The names the `K`-th of [`CA_NAMES`] lists.
+fn ca_names(which: usize) -> Vec<Vec<u8>> {
+    let cn = short_tlv(0x06, &[0x55, 0x04, 0x03]);
+    let attribute = |oid: &[u8], tag: u8, value: &[u8]| {
+        short_tlv(0x30, &[oid, &short_tlv(tag, value)].concat())
+    };
+    let name = |attributes: &[Vec<u8>]| short_tlv(0x30, &short_tlv(0x31, &attributes.concat()));
+    let good = name(&[attribute(&cn, 0x0c, b"rootA")]);
+    match which {
+        0 => vec![good],
+        1 => vec![vec![0xff]],
+        2 => vec![[good.as_slice(), &[0]].concat()],
+        3 => vec![name(&[attribute(&cn, 0x13, b"a@b")])],
+        4 => vec![name(&[attribute(&cn, 0x0c, &[0xff, 0xfe])])],
+        5 => vec![name(&[attribute(&cn, 0x1e, &[0, b'a', 0])])],
+        6 => vec![name(&[attribute(&cn, 0x02, &[1])])],
+        7 => vec![name(&[attribute(&cn, 0x1a, b"a")])],
+        _ => vec![good, vec![0xff]],
+    }
+}
+
+/// A ClientHello like [`client_hello`] with a `certificate_authorities`
+/// extension that lists the names of the `K`-th of [`CA_NAMES`].
+fn authorities_client_hello<const K: usize>(_: &[u8]) -> Vec<u8> {
+    let names: Vec<u8> = ca_names(K)
+        .iter()
+        .flat_map(|name| {
+            let mut entry = u16::try_from(name.len())
+                .expect("short")
+                .to_be_bytes()
+                .to_vec();
+            entry.extend_from_slice(name);
+            entry
+        })
+        .collect();
+    let mut data = u16::try_from(names.len())
+        .expect("short")
+        .to_be_bytes()
+        .to_vec();
+    data.extend(names);
+    let mut extensions = vec![
+        0x00, 0x2b, 0x00, 0x03, 0x02, 0x03, 0x04, // supported_versions
+        0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x00, 0x1d, // supported_groups
+        0x00, 0x0d, 0x00, 0x06, 0x00, 0x04, 0x04, 0x03, 0x08, 0x07, // signature_algorithms
+        0x00, 0x33, 0x00, 0x26, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20, 9, // key_share
+    ];
+    extensions.extend([0; 31]);
+    extensions.extend([0x00, 0x2f]); // certificate_authorities
+    extensions.extend(u16::try_from(data.len()).expect("short").to_be_bytes());
+    extensions.extend(data);
     let mut body = vec![3, 3];
     body.extend([0; 32]);
     body.push(32);
@@ -3359,7 +3595,9 @@ fn second_certificate() {
 /// client that names another server is served the first certificate,
 /// after a warning `unrecognized_name` in TLS 1.2 (none in TLS 1.3), or
 /// refused with a fatal one; one that names the server, or none, is served
-/// as before.
+/// as before. In the full output the server says it sets up its second
+/// context, and prints its servername callback's lines for each
+/// ClientHello.
 #[test]
 fn servername_mismatch() {
     let mut cases = Vec::new();
@@ -3392,6 +3630,41 @@ fn servername_mismatch() {
                 ));
             }
         }
+    }
+    // The full output: the second context's line as the server starts, and
+    // the servername callback's lines for each ClientHello, twice after a
+    // HelloRetryRequest.
+    for (name, more, client_name) in [
+        ("same", &[][..], &["-servername", "LOCALHOST"][..]),
+        ("other", &[], &["-servername", "other.example"]),
+        ("none", &[], &["-noservername"]),
+        (
+            "fatal-other",
+            &["-servername_fatal"],
+            &["-servername", "other.example"],
+        ),
+        (
+            "retried",
+            &["-groups", "P-384"],
+            &["-servername", "localhost"],
+        ),
+    ] {
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&["-servername", "localhost", "-cert2"]));
+        server.extend([
+            fixture("self/ed25519.pem"),
+            "-key2".into(),
+            fixture("self/ed25519.key"),
+        ]);
+        server.extend(strings(more));
+        let mut client = strings(&["-brief"]);
+        client.extend(strings(client_name));
+        cases.push(Case::new(
+            &format!("servername/full-{name}"),
+            server,
+            client,
+            PING,
+        ));
     }
     matrix("servername_mismatch", &cases);
 }
@@ -6253,8 +6526,11 @@ fn made_dir(test: &str) -> PathBuf {
 /// above it, the anchor included, from `-chainCAfile` when given and the
 /// trust store otherwise; `-build_chain` builds a path that verifies, from
 /// the given chain alone when there is one; the peer is checked against
-/// `-verifyCA*` in place of the trust store. TLS 1.3 runs the ML-DSA chain,
-/// TLS 1.2 the OCSP fixtures' Ed25519 one.
+/// `-verifyCA*` in place of the trust store, and never against the chain
+/// store, which holds the peer's root in the `chaincafile-decides-nothing`
+/// cases; and a failure deeper in the chain than `-verify`'s depth ends
+/// the handshake, as `-verify_return_error` would. TLS 1.3 runs the ML-DSA
+/// chain, TLS 1.2 the OCSP fixtures' Ed25519 one.
 #[test]
 fn separate_stores_and_chains() {
     let dir = made_dir("stores");
@@ -6375,9 +6651,50 @@ fn separate_stores_and_chains() {
             ],
         ),
         (
+            "chaincafile-decides-nothing",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec![
+                "-chainCAfile",
+                "%chain/root.pem",
+                "-CAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
+        (
+            "chaincafile-decides-nothing-refused",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec![
+                "-verify_return_error",
+                "-chainCAfile",
+                "%chain/root.pem",
+                "-CAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
+        (
+            "chaincafile-beside-stranger-verifycafile",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec![
+                "-chainCAfile",
+                "%chain/root.pem",
+                "-verifyCAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
+        (
             "verifycapath",
             vec!["-cert_chain", "%chain/intermediate.pem"],
             vec!["-verifyCApath", "@hashed"],
+        ),
+        (
+            "verify-depth-1",
+            vec!["-cert_chain", "@bundle.pem"],
+            vec!["-verify", "1", "-CAfile", "%bad/stranger-root.pem"],
+        ),
+        (
+            "verify-depth-2",
+            vec!["-cert_chain", "@bundle.pem"],
+            vec!["-verify", "2", "-CAfile", "%bad/stranger-root.pem"],
         ),
         (
             "verifycastore",
@@ -6473,6 +6790,82 @@ fn separate_stores_and_chains() {
         ],
         PING,
     ));
+    // The chain store holds the client's root, and the server's trust
+    // store a stranger, so the check fails unless the chain store decides
+    // it; and beside a stranger `-verifyCAfile`. The refusal runs TLS 1.2,
+    // whose alert reaches the client during its handshake.
+    for (name, server) in [
+        (
+            "client-sends-chaincafile-decides-nothing",
+            vec!["-CAfile".to_string(), fixture("bad/stranger-root.pem")],
+        ),
+        (
+            "client-sends-chaincafile-beside-stranger-verifycafile",
+            vec![
+                "-verifyCAfile".to_string(),
+                fixture("bad/stranger-root.pem"),
+            ],
+        ),
+    ] {
+        let mut server_args = identity("ed25519");
+        server_args.extend(strings(&["-brief", "-verify", "5", "-chainCAfile"]));
+        server_args.push(fixture("chain/root.pem"));
+        server_args.extend(server);
+        let mut client = leaf();
+        client.extend(["-cert_chain".to_string(), fixture("chain/intermediate.pem")]);
+        cases.push(Case::new(
+            &format!("stores/{name}"),
+            server_args,
+            client,
+            PING,
+        ));
+    }
+    cases.push(Case::new(
+        "stores/client-sends-chaincafile-decides-nothing-refused-tls1_2",
+        strings(&[
+            "-brief",
+            "-Verify",
+            "5",
+            "-verify_return_error",
+            "-chainCAfile",
+        ])
+        .into_iter()
+        .chain([ocsp_path("certs/ca.pem")])
+        .chain(["-CAfile".to_string(), fixture("bad/stranger-root.pem")])
+        .chain(identity("ed25519"))
+        .collect(),
+        vec![
+            "-cert".to_string(),
+            ocsp_path("certs/leaf-int.pem"),
+            "-key".into(),
+            ocsp_path("keys/leaf-int.pem"),
+            "-cert_chain".into(),
+            ocsp_path("certs/int.pem"),
+        ],
+        PING,
+    ));
+    // A client chain of three under `-verify 1` and `-verify 2`, its root
+    // a stranger: the self-signed root at depth 2 (error 19) ends the
+    // handshake past the depth and is passed over within it.
+    for depth in ["1", "2"] {
+        cases.push(Case::new(
+            &format!("stores/client-sends-verify-depth-{depth}-tls1_2"),
+            strings(&["-brief", "-verify", depth, "-CAfile"])
+                .into_iter()
+                .chain([fixture("bad/stranger-root.pem")])
+                .chain(identity("ed25519"))
+                .collect(),
+            vec![
+                "-cert".to_string(),
+                ocsp_path("certs/leaf-int.pem"),
+                "-key".into(),
+                ocsp_path("keys/leaf-int.pem"),
+                "-cert_chain".into(),
+                ed_bundle.clone(),
+            ],
+            PING,
+        ));
+    }
     // TLS 1.2, with the Ed25519 chain.
     let ed_leaf = vec![
         "-cert".to_string(),
@@ -6846,7 +7239,9 @@ fn crl_download_in_both_roles() {
 /// `s_client -requestCAfile`: the subjects of the file's certificates,
 /// each once, in a TLS 1.3 ClientHello's `certificate_authorities`, which
 /// `s_server`'s full output prints under `Acceptable server certificate CA
-/// names`; none for a file without certificates, and none in TLS 1.2.
+/// names`; none for a file without certificates, and none in TLS 1.2. A
+/// file of more names than a ClientHello holds, or of names that leave its
+/// extensions past their block, ends the client after it connects.
 #[test]
 fn client_certificate_authorities() {
     let dir = made_dir("request-ca");
@@ -6904,6 +7299,19 @@ fn client_certificate_authorities() {
             PING,
         ));
     }
+    // Names that fill the list but leave the extensions past their block,
+    // and names past the list: no ClientHello can be built, and the
+    // client ends after connecting with the summary of a handshake that
+    // never began.
+    for (name, count) in [("extensions-overflow", 3_120), ("list-too-long", 4_000)] {
+        fs::write(path(&format!("{name}.pem")), numbered_names(count)).expect("file");
+        cases.push(Case::new(
+            &format!("unbuilt-hello/{name}"),
+            identity("ed25519"),
+            vec!["-requestCAfile".to_string(), path(&format!("{name}.pem"))],
+            PING,
+        ));
+    }
     matrix("client_certificate_authorities", &pinned(cases));
 }
 
@@ -6911,7 +7319,11 @@ fn client_certificate_authorities() {
 /// certificate is checked against the peer's offer as SSL_check_chain(3)
 /// does, the check printed, and those found valid alone are chosen among;
 /// none valid fails a server's handshake and sends a client's no
-/// certificate.
+/// certificate. In TLS 1.2 a self-signed RSA certificate the peer's
+/// schemes cannot sign with is valid but never chosen; under `-strict` an
+/// issuer the request names in other string types and letters matches,
+/// and a client's plain certificate is held to the same check, unprinted,
+/// and sent only when it passes.
 #[test]
 fn extended_certificates() {
     let ec = || identity("ecdsa_secp256r1_sha256");
@@ -6939,6 +7351,18 @@ fn extended_certificates() {
             ocsp_path("certs/resp-P-256.pem"),
             "-xkey".into(),
             ocsp_path("keys/resp-P-256.pem"),
+        ]
+    };
+    // The OCSP fixtures' Ed25519 leaf and its `-cert_chain`, each signed by
+    // its issuer with Ed25519, which no scheme of a peer's list names.
+    let ed_cert_chain = || {
+        vec![
+            "-cert".to_string(),
+            ocsp_path("certs/leaf-int.pem"),
+            "-key".into(),
+            ocsp_path("keys/leaf-int.pem"),
+            "-cert_chain".into(),
+            ocsp_path("certs/int.pem"),
         ]
     };
     let join = |parts: &[Vec<String>]| parts.concat();
@@ -7042,6 +7466,20 @@ fn extended_certificates() {
             strings(&["-brief", "-sigalgs", "ecdsa_secp384r1_sha384"]),
         ),
         (
+            "valid-without-sign-tls1_2",
+            join(&[
+                identity("ed25519"),
+                x("rsa_pss_rsae"),
+                x("ecdsa_secp256r1_sha256"),
+            ]),
+            strings(&["-brief", "-tls1_2", "-sigalgs", "ECDSA+SHA256"]),
+        ),
+        (
+            "valid-without-sign-alone-tls1_2",
+            join(&[identity("ed25519"), x("rsa_pss_rsae")]),
+            strings(&["-brief", "-tls1_2", "-sigalgs", "ECDSA+SHA256"]),
+        ),
+        (
             "nameopt",
             join(&[ec(), x("ed25519"), strings(&["-nameopt", "oneline"])]),
             strings(&["-brief"]),
@@ -7067,6 +7505,23 @@ fn extended_certificates() {
     )
     .expect("bundle");
     let bundle = bundle.to_str().expect("utf-8 path").to_string();
+    // A certificate whose subject is the ML-DSA root's name as RFC 5280
+    // section 7.1 compares names, written otherwise: a PrintableString in
+    // capitals where the root's is a UTF8String in small letters.
+    let root_named_otherwise = bundle_dir.join("root-named-otherwise.pem");
+    fs::write(
+        &root_named_otherwise,
+        self_signed_as(Name::from_attributes([(
+            oxi_ssl::x509::name::attribute::COMMON_NAME,
+            AttributeValue::Printable("OXI-SSL-TEST-ROOT".into()),
+        )]))
+        .to_pem(),
+    )
+    .expect("certificate");
+    let root_named_otherwise = root_named_otherwise
+        .to_str()
+        .expect("utf-8 path")
+        .to_string();
     let leaf_x = || {
         vec![
             "-xcert".to_string(),
@@ -7128,6 +7583,16 @@ fn extended_certificates() {
             join(&[strings(&["-brief", "-strict"]), ml_chain()]),
         ),
         (
+            "issuer-named-otherwise-strict",
+            vec![
+                "-verify".to_string(),
+                "5".into(),
+                "-CAfile".into(),
+                root_named_otherwise.clone(),
+            ],
+            join(&[strings(&["-brief", "-strict"]), ml_chain()]),
+        ),
+        (
             "none-valid",
             strings(&["-verify", "5", "-client_sigalgs", "ecdsa_secp256r1_sha256"]),
             join(&[strings(&["-brief"]), x("ed25519"), ec()]),
@@ -7141,6 +7606,50 @@ fn extended_certificates() {
             "type-tls1_2",
             strings(&["-verify", "5"]),
             join(&[strings(&["-brief", "-tls1_2"]), p256()]),
+        ),
+        (
+            "plain-strict",
+            vec![
+                "-verify".to_string(),
+                "5".into(),
+                "-CAfile".into(),
+                ocsp_path("certs/ca.pem"),
+            ],
+            join(&[strings(&["-brief", "-strict"]), ed_cert_chain()]),
+        ),
+        (
+            "plain-strict-tls1_2",
+            vec![
+                "-Verify".to_string(),
+                "5".into(),
+                "-CAfile".into(),
+                ocsp_path("certs/ca.pem"),
+            ],
+            join(&[strings(&["-brief", "-strict"]), ed_cert_chain()]),
+        ),
+        (
+            "plain-strict-self-signed-tls1_2",
+            strings(&["-verify", "5"]),
+            join(&[strings(&["-brief", "-strict"]), identity("ed25519")]),
+        ),
+        (
+            "plain-strict-rsa-pss",
+            strings(&["-verify", "5"]),
+            join(&[strings(&["-brief", "-strict"]), identity("rsa_pss_pss")]),
+        ),
+        (
+            "plain-strict-rsa-tls1_2",
+            strings(&["-verify", "5", "-client_sigalgs", "ECDSA+SHA256"]),
+            join(&[strings(&["-brief", "-strict"]), identity("rsa_pss_rsae")]),
+        ),
+        (
+            "valid-without-sign-tls1_2",
+            strings(&["-verify", "5", "-tls1_2", "-client_sigalgs", "ECDSA+SHA256"]),
+            join(&[
+                strings(&["-brief"]),
+                x("rsa_pss_rsae"),
+                x("ecdsa_secp256r1_sha256"),
+            ]),
         ),
         (
             "not-asked",
@@ -7159,6 +7668,77 @@ fn extended_certificates() {
         ));
     }
     matrix("extended_certificates", &pinned(cases));
+}
+
+/// `count` certificates of one key whose subjects are the common names
+/// `n00000`, `n00001`, ..., 21 bytes each in a `certificate_authorities`
+/// list, as PEM: one is signed and the others are its DER with the name's
+/// digits changed, as `-requestCAfile` reads subjects and checks no
+/// signature.
+fn numbered_names(count: usize) -> Vec<u8> {
+    let issuer = Name::from_attributes([(
+        oxi_ssl::x509::name::attribute::COMMON_NAME,
+        AttributeValue::Utf8("issuer".into()),
+    )]);
+    let subject = Name::from_attributes([(
+        oxi_ssl::x509::name::attribute::COMMON_NAME,
+        AttributeValue::Utf8("n00000".into()),
+    )]);
+    let key =
+        oxi_ssl::pkcs::PrivateKey::from(oxi_ssl::pkey::ed25519::SigningKey::from_seed(&[8; 32]));
+    let validity = oxi_ssl::x509::Validity::new(
+        oxi_ssl::asn1::DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+        oxi_ssl::asn1::DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+    );
+    let der = oxi_ssl::x509::CertificateBuilder::new(
+        1u64.into(),
+        issuer,
+        validity,
+        subject,
+        &key.public_key(),
+    )
+    .sign_deterministic(
+        &key,
+        oxi_ssl::x509::Algorithm::for_key(key.algorithm(), None).expect("Ed25519"),
+    )
+    .expect("signs")
+    .to_der()
+    .to_vec();
+    let at = der
+        .windows(6)
+        .position(|window| window == b"n00000")
+        .expect("the name")
+        + 1;
+    let mut pem = Vec::new();
+    for index in 0..count {
+        let mut copy = der.clone();
+        copy[at..at + 5].copy_from_slice(format!("{index:05}").as_bytes());
+        let certificate = oxi_ssl::x509::Certificate::from_der(&copy).expect("DER");
+        pem.extend(certificate.to_pem().into_bytes());
+    }
+    pem
+}
+
+/// A self-signed Ed25519 certificate named `name`.
+fn self_signed_as(name: Name) -> oxi_ssl::x509::Certificate {
+    let key =
+        oxi_ssl::pkcs::PrivateKey::from(oxi_ssl::pkey::ed25519::SigningKey::from_seed(&[7; 32]));
+    let validity = oxi_ssl::x509::Validity::new(
+        oxi_ssl::asn1::DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+        oxi_ssl::asn1::DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+    );
+    oxi_ssl::x509::CertificateBuilder::new(
+        1u64.into(),
+        name.clone(),
+        validity,
+        name,
+        &key.public_key(),
+    )
+    .sign_deterministic(
+        &key,
+        oxi_ssl::x509::Algorithm::for_key(key.algorithm(), None).expect("Ed25519"),
+    )
+    .expect("signs")
 }
 
 /// A TLS 1.3 session of `suite`, written now by `oracle`'s client from
