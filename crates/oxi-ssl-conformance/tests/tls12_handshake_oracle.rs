@@ -38,9 +38,9 @@ use oxi_ssl_conformance::CommandDeadline;
 use oxi_ssl_conformance::{Oracle, oracles};
 
 use support::{
-    Lines, Server, accept, brief, certificates, connect, feed, fixtures, listen, now,
-    oracle_keylog, path_str, private_key, same_keylog, scratch, start_client, start_server,
-    start_server_for, store,
+    Lines, Receiver, Server, accept, brief, certificates, connect, feed, fixtures, listen, now,
+    oracle_keylog, path_str, private_key, same_keylog, scratch, split_records, start_client,
+    start_server, start_server_for, store, versioned,
 };
 
 /// Handshakes completed with an oracle since the running test started.
@@ -1845,4 +1845,899 @@ fn psk_identity_hints_and_an_unknown_identity_both_roles() {
         assert!(stderr.contains("bad record mac"), "{stderr}");
     }
     completed(&found, per_oracle, test);
+}
+
+/// The first answer to a ClientHello: the suite of the ServerHello, or an
+/// alert.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Answer12 {
+    Suite(u16),
+    Alert(AlertDescription),
+}
+
+/// The answer in the first record of `bytes`, once it has come whole.
+fn answer12(bytes: &[u8]) -> Option<Answer12> {
+    let len = usize::from(u16::from_be_bytes([*bytes.get(3)?, *bytes.get(4)?]));
+    let fragment = bytes.get(5..5 + len)?;
+    match bytes[0] {
+        21 => Some(Answer12::Alert(AlertDescription::from_code(
+            *fragment.get(1)?,
+        ))),
+        22 if fragment.first() == Some(&2) => {
+            let at = 4 + 2 + 32;
+            let id_len = usize::from(*fragment.get(at)?);
+            let suite = fragment.get(at + 1 + id_len..at + 3 + id_len)?;
+            Some(Answer12::Suite(u16::from_be_bytes([suite[0], suite[1]])))
+        }
+        _ => None,
+    }
+}
+
+/// `codes` as a list with a two-byte length.
+fn list16(codes: &[u16]) -> Vec<u8> {
+    let mut out = u16::try_from(2 * codes.len())
+        .expect("short")
+        .to_be_bytes()
+        .to_vec();
+    for code in codes {
+        out.extend(code.to_be_bytes());
+    }
+    out
+}
+
+/// A TLS 1.2 ClientHello record offering `suites`, the groups x25519,
+/// secp256r1, and ffdhe2048, and `schemes` in signature_algorithms, or no
+/// such extension for `None`.
+fn hello12(suites: &[u16], schemes: Option<&[u16]>) -> Vec<u8> {
+    let mut extensions = Vec::new();
+    let mut extension = |code: u16, data: &[u8]| {
+        extensions.extend(code.to_be_bytes());
+        extensions.extend(u16::try_from(data.len()).expect("short").to_be_bytes());
+        extensions.extend(data);
+    };
+    extension(0xff01, &[0]);
+    extension(10, &list16(&[0x001d, 0x0017, 0x0100]));
+    extension(11, &[1, 0]);
+    if let Some(schemes) = schemes {
+        extension(13, &list16(schemes));
+    }
+    extension(23, &[]);
+    let mut body = vec![3, 3];
+    body.extend([7; 32]);
+    body.push(0);
+    body.extend(list16(suites));
+    body.extend([1, 0]);
+    body.extend(
+        u16::try_from(extensions.len())
+            .expect("short")
+            .to_be_bytes(),
+    );
+    body.extend(extensions);
+    let mut record = vec![22, 3, 1];
+    record.extend(
+        u16::try_from(body.len() + 4)
+            .expect("one record")
+            .to_be_bytes(),
+    );
+    record.push(1);
+    record.extend(&u32::try_from(body.len()).expect("short").to_be_bytes()[1..]);
+    record.extend(body);
+    record
+}
+
+/// A certificate a server is given, for localhost.
+#[derive(Clone, Copy, Debug)]
+enum Served {
+    /// A fixture as it is.
+    Fixture(Fixture),
+    /// One for the fixture's key, self-signed, with these keyUsage bits,
+    /// or with no keyUsage for 0.
+    Usage(Fixture, u16),
+    /// One for the fixture's key, issued under ECDSA with SHA-256 by the
+    /// ECDSA fixture's key in another name.
+    Issued(Fixture),
+}
+
+impl Served {
+    fn certificate(self) -> oxi_ssl::x509::Certificate {
+        use oxi_ssl::asn1::DateTime;
+        use oxi_ssl::hash::Algorithm as Digest;
+        use oxi_ssl::x509::name::attribute;
+        use oxi_ssl::x509::{
+            Algorithm, AttributeValue, CertificateBuilder, Extension, GeneralName, KeyUsage, Name,
+            SubjectAltName, Validity,
+        };
+        let (fixture, bits, issued) = match self {
+            Self::Fixture(fixture) => {
+                return certificates(&format!("self/{}.pem", fixture.0)).remove(0);
+            }
+            Self::Usage(fixture, bits) => (fixture, bits, false),
+            Self::Issued(fixture) => (fixture, 0, true),
+        };
+        let key = private_key(&format!("self/{}.key", fixture.0));
+        let name = |text: &str| {
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+        };
+        let signer = private_key(&format!(
+            "self/{}.key",
+            if issued { ECDSA.0 } else { fixture.0 }
+        ));
+        let issuer = name(if issued {
+            "test authority"
+        } else {
+            "localhost"
+        });
+        let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+        let mut builder = CertificateBuilder::new(
+            9.into(),
+            issuer,
+            Validity::new(date(2026), date(2036)),
+            name("localhost"),
+            &key.public_key(),
+        )
+        .extension(Extension::from_value(
+            false,
+            &SubjectAltName(vec![GeneralName::DnsName("localhost".into())]),
+        ));
+        if bits != 0 {
+            builder = builder.extension(Extension::from_value(
+                true,
+                &KeyUsage::new(bits).expect("usage"),
+            ));
+        }
+        let algorithm = Algorithm::for_key(signer.algorithm(), Some(Digest::Sha256))
+            .or_else(|| Algorithm::for_key(signer.algorithm(), None))
+            .expect("an algorithm");
+        builder
+            .sign(&signer, algorithm, &mut oxi_ssl::rand::SystemRng)
+            .expect("certificate")
+    }
+
+    fn fixture(self) -> Fixture {
+        match self {
+            Self::Fixture(fixture) | Self::Usage(fixture, _) | Self::Issued(fixture) => fixture,
+        }
+    }
+
+    /// Writes the certificate into `dir` and returns `-cert` and `-key`,
+    /// or with `second` `-dcert` and `-dkey`, for an oracle.
+    fn args(self, dir: &Path, second: bool) -> Vec<String> {
+        let path = dir.join(format!("{self:?}.pem").replace([' ', '(', ')', ',', '"'], "-"));
+        std::fs::write(&path, self.certificate().to_pem()).expect("certificate");
+        let (cert, key) = if second {
+            ("-dcert", "-dkey")
+        } else {
+            ("-cert", "-key")
+        };
+        vec![
+            cert.into(),
+            path_str(&path).to_string(),
+            key.into(),
+            self.fixture().key(),
+        ]
+    }
+
+    fn certified(self) -> CertifiedKey {
+        CertifiedKey::new(
+            vec![self.certificate()],
+            private_key(&format!("self/{}.key", self.fixture().0)),
+        )
+        .expect("certified key")
+    }
+}
+
+/// A ClientHello the server answers by the certificates it holds, and the
+/// answer both oracles give, which oxi-ssl's server must give too
+/// (docs/research/tls12-oracle.md).
+struct CertificateCase {
+    name: &'static str,
+    served: &'static [Served],
+    strict: bool,
+    suites: &'static [u16],
+    schemes: Option<&'static [u16]>,
+    answer: Answer12,
+}
+
+const RSA_KX: u16 = 0x009c;
+const ECDHE_RSA: u16 = 0xc02f;
+const ECDHE_ECDSA: u16 = 0xc02b;
+const DHE_RSA: u16 = 0x009e;
+const RSA_PSK_KX: u16 = 0x00ac;
+const PSK_KX: u16 = 0x00a8;
+const ECDSA_P256_SHA256: u16 = 0x0403;
+const RSAE_SHA256: u16 = 0x0804;
+const PSS_SHA256: u16 = 0x0809;
+const PKCS1_SHA256: u16 = 0x0401;
+const ED25519_SCHEME: u16 = 0x0807;
+const REFUSED: Answer12 = Answer12::Alert(AlertDescription::HandshakeFailure);
+const KEY_ENCIPHERMENT: u16 = 1 << 2;
+const KEY_AGREEMENT: u16 = 1 << 4;
+
+const CERTIFICATE_CASES: [CertificateCase; 25] = [
+    CertificateCase {
+        name: "RSA key exchange, the client lists only an ECDSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA key exchange, no signature_algorithms",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: None,
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA key exchange, the client lists only rsa_pss_pss_sha256",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[PSS_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA key exchange, rsa_pss_rsae_sha256",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(RSA_KX),
+    },
+    CertificateCase {
+        name: "RSA key exchange, rsa_pkcs1_sha256",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[PKCS1_SHA256]),
+        answer: Answer12::Suite(RSA_KX),
+    },
+    CertificateCase {
+        name: "RSA key exchange first, then an ECDSA suite the scheme fits",
+        served: &[Served::Fixture(RSA), Served::Fixture(ECDSA)],
+        strict: false,
+        suites: &[RSA_KX, ECDHE_ECDSA],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "ECDHE_RSA first, then a PSK suite, with no RSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[ECDHE_RSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "DHE_RSA first, then a PSK suite, with no RSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[DHE_RSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA_PSK with no RSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA_PSK, rsa_pss_rsae_sha256",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(RSA_PSK_KX),
+    },
+    CertificateCase {
+        name: "an ECDSA certificate with no ECDSA scheme is passed over",
+        served: &[Served::Fixture(ECDSA)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an ECDSA certificate with no signature_algorithms is passed over",
+        served: &[Served::Fixture(ECDSA)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: None,
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an Ed25519 certificate with no Ed25519 scheme is passed over",
+        served: &[Served::Fixture(ED25519)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an RSASSA-PSS certificate with no PSS scheme is passed over",
+        served: &[Served::Fixture(RSA_PSS)],
+        strict: false,
+        suites: &[ECDHE_RSA, PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "rsaEncryption and RSASSA-PSS, ECDHE_RSA, rsa_pss_pss_sha256",
+        served: &[Served::Fixture(RSA), Served::Fixture(RSA_PSS)],
+        strict: false,
+        suites: &[ECDHE_RSA],
+        schemes: Some(&[PSS_SHA256]),
+        answer: Answer12::Suite(ECDHE_RSA),
+    },
+    CertificateCase {
+        name: "rsaEncryption and RSASSA-PSS, RSA key exchange, rsa_pss_pss_sha256",
+        served: &[Served::Fixture(RSA), Served::Fixture(RSA_PSS)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[PSS_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "-strict, RSA key exchange, an ECDSA signature the client does not list",
+        served: &[Served::Issued(RSA)],
+        strict: true,
+        suites: &[RSA_KX, PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "-strict, RSA key exchange, an ECDSA signature the client lists",
+        served: &[Served::Issued(RSA)],
+        strict: true,
+        suites: &[RSA_KX, PSK_KX],
+        schemes: Some(&[RSAE_SHA256, ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(RSA_KX),
+    },
+    CertificateCase {
+        name: "-strict, ECDHE_RSA, a self-signed certificate's own signature is not checked",
+        served: &[Served::Fixture(RSA)],
+        strict: true,
+        suites: &[ECDHE_RSA, PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(ECDHE_RSA),
+    },
+    CertificateCase {
+        name: "-strict, RSA key exchange, a self-signed certificate, no RSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: true,
+        suites: &[RSA_KX, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "an ECDSA certificate whose keyUsage is keyAgreement is passed over",
+        served: &[Served::Usage(ECDSA, KEY_AGREEMENT)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an ECDSA certificate whose keyUsage is keyEncipherment is passed over",
+        served: &[Served::Usage(ECDSA, KEY_ENCIPHERMENT)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an ECDSA certificate with no keyUsage",
+        served: &[Served::Usage(ECDSA, 0)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(ECDHE_ECDSA),
+    },
+    CertificateCase {
+        name: "an Ed25519 certificate whose keyUsage is keyAgreement is served",
+        served: &[Served::Usage(ED25519, KEY_AGREEMENT)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ED25519_SCHEME]),
+        answer: Answer12::Suite(ECDHE_ECDSA),
+    },
+    CertificateCase {
+        name: "an RSA certificate whose keyUsage is keyEncipherment signs",
+        served: &[Served::Usage(RSA, KEY_ENCIPHERMENT)],
+        strict: false,
+        suites: &[ECDHE_RSA],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(ECDHE_RSA),
+    },
+];
+
+/// Sends each [`CERTIFICATE_CASES`] ClientHello to `s_server` and to
+/// oxi-ssl's server, both holding the same certificates and a pre-shared
+/// key and following the client's order: which suite each serves, or
+/// refuses, by the client's signature schemes and the certificates' keys
+/// and keyUsage (RFC 5246 §7.4.2, RFC 8422 §5.3).
+#[test]
+fn s_server_and_oxi_ssl_choose_a_certificate_alike() {
+    let test = "s_server_and_oxi_ssl_choose_a_certificate_alike";
+    let (found, _one_at_a_time) = found_oracles(test);
+    let mut differing = Vec::new();
+    for oracle in &found {
+        let dir = scratch(oracle, "tls12_certificate_cases");
+        for case in &CERTIFICATE_CASES {
+            let wire = hello12(case.suites, case.schemes);
+            let mut args = psk_args();
+            for (index, served) in case.served.iter().enumerate() {
+                args.extend(served.args(&dir, index > 0));
+            }
+            if case.strict {
+                args.push("-strict".into());
+            }
+            let server = start_server(oracle, &args);
+            let mut tcp = connect(server.port);
+            tcp.write_all(&wire).expect("ClientHello");
+            let mut reply = Vec::new();
+            let mut buffer = vec![0u8; 1 << 16];
+            while answer12(&reply).is_none() {
+                let read = tcp.read(&mut buffer).expect("an answer");
+                assert!(
+                    read > 0,
+                    "{}: {}: the oracle closed",
+                    oracle.version,
+                    case.name
+                );
+                reply.extend_from_slice(&buffer[..read]);
+            }
+            drop(tcp);
+            drop(server.finish());
+            let oracle_answer = answer12(&reply).expect("an answer");
+
+            let config = ServerConfig::builder(case.served.iter().map(|s| s.certified()).collect())
+                .psk(psk())
+                .server_preference(false)
+                .strict(case.strict)
+                .build()
+                .expect("server config");
+            let mut server =
+                Connection::server(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng));
+            let oxi_answer = match server.receive(&wire, now()) {
+                Ok(()) => answer12(&server.take_output()).expect("an answer"),
+                Err(error) => Answer12::Alert(error.alert()),
+            };
+            eprintln!(
+                "{}: {}: s_server {oracle_answer:?}, oxi-ssl {oxi_answer:?}",
+                oracle.version, case.name
+            );
+            assert_eq!(
+                oracle_answer, case.answer,
+                "{}: {}",
+                oracle.version, case.name
+            );
+            if oxi_answer != case.answer {
+                differing.push(format!("{}: {}: {oxi_answer:?}", oracle.version, case.name));
+            }
+        }
+    }
+    assert!(
+        differing.is_empty(),
+        "oxi-ssl answers otherwise: {differing:#?}"
+    );
+}
+
+/// A TLS 1.2 server certificate whose key signs the key exchange, an
+/// ECDSA, Ed25519, or Ed448 one, must let its key sign (RFC 5246 §7.4.2,
+/// RFC 8422 §5.3). Both oracles' servers serve an Ed25519 certificate whose
+/// keyUsage is keyAgreement alone, and both oracles' clients refuse it with
+/// handshake_failure after the chain ("ecc cert not for signing"), as
+/// oxi-ssl's client must. In TLS 1.3 neither looks at keyUsage beyond the
+/// chain's purpose, and the same certificate serves both ways.
+#[test]
+fn a_tls12_server_certificate_not_for_signing_is_refused_both_roles() {
+    let test = "a_tls12_server_certificate_not_for_signing_is_refused_both_roles";
+    let (found, _one_at_a_time) = found_oracles(test);
+    let served = Served::Usage(ED25519, KEY_AGREEMENT);
+    let mut store = oxi_ssl::x509::TrustStore::new();
+    store.add(served.certificate());
+    let verifier: Arc<dyn CertificateVerifier> = Arc::new(PathVerifier::for_servers(store));
+    for oracle in &found {
+        let dir = scratch(oracle, "tls12_not_for_signing");
+        let identity = served.args(&dir, false);
+        let anchor = identity[1].clone();
+        for (flag, versions, refused) in [("-tls1_2", TLS12, true), ("-tls1_3", BOTH, false)] {
+            let what = format!("{} {flag}", oracle.version);
+            let mut args = strings(&[flag]);
+            args.extend(identity.iter().cloned());
+            let server = start_server(oracle, &args);
+            let config = ClientConfig::builder(Arc::clone(&verifier))
+                .server_name("localhost")
+                .protocol_versions(versions)
+                .build()
+                .expect("client config");
+            let mut client =
+                Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng), now())
+                    .expect("client");
+            let mut tcp = connect(server.port);
+            let error = drive(&mut client, &mut tcp, |c| !c.is_handshaking());
+            drop(tcp);
+            drop(server.finish());
+            eprintln!("{what}: oxi-ssl's client against s_server: {error:?}");
+            let expected = refused.then_some(Error::CertificateNotForSigning);
+            assert_eq!(error, expected, "{what}: oxi-ssl's client");
+            match error {
+                Some(error) => {
+                    assert_eq!(error.alert(), AlertDescription::HandshakeFailure, "{what}");
+                }
+                None => {
+                    assert!(
+                        !client.is_handshaking(),
+                        "{what}: oxi-ssl's client finished"
+                    );
+                    handshake_done();
+                }
+            }
+
+            let config = ServerConfig::builder(vec![served.certified()])
+                .protocol_versions(versions)
+                .build()
+                .expect("server config");
+            let mut server =
+                Connection::server(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng));
+            let (listener, port) = listen();
+            let client = start_client(oracle, port, &strings(&[flag, "-CAfile", &anchor]));
+            let mut tcp = accept(&listener);
+            let error = drive(&mut server, &mut tcp, |c| !c.is_handshaking());
+            drop(tcp);
+            let (_, stderr) = client.finish();
+            eprintln!(
+                "{what}: s_client against oxi-ssl's server: {error:?}; {}",
+                stderr
+                    .lines()
+                    .find(|line| line.contains("for signing"))
+                    .unwrap_or("")
+            );
+            let expected = refused.then_some(Error::PeerAlert(AlertDescription::HandshakeFailure));
+            assert_eq!(error, expected, "{what}: s_client");
+            if !refused {
+                assert!(
+                    !server.is_handshaking(),
+                    "{what}: oxi-ssl's server finished"
+                );
+                handshake_done();
+            }
+        }
+    }
+    completed(&found, 2, test);
+}
+
+/// The record a TLS 1.2 record probe sends with its header's version
+/// set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape12 {
+    /// The sender's own protected record: its Finished in the handshake,
+    /// application data after it.
+    Protected,
+    /// The sender's own `change_cipher_spec` in the handshake; one in the
+    /// clear after it.
+    ChangeCipherSpec,
+    /// A fatal handshake_failure alert in the clear.
+    ClearAlert,
+    /// The sender's own handshake message in the clear after its first
+    /// record (ClientKeyExchange, or the Certificate); a HelloRequest after
+    /// the handshake.
+    ClearHandshake,
+    /// A record of content type 24, which TLS 1.2 does not define.
+    UnknownType,
+    /// A second `change_cipher_spec` in the clear right after the sender's
+    /// own, before its Finished.
+    SecondChangeCipherSpec,
+}
+
+/// When a TLS 1.2 record probe sends its record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage12 {
+    /// As the first record: the ClientHello, or the ServerHello with the
+    /// rest of its flight.
+    First,
+    /// In the sender's flights.
+    Handshake,
+    /// After the handshake.
+    After,
+}
+
+/// Whom a TLS 1.2 record probe goes to.
+#[derive(Clone, Copy)]
+enum Target12<'o> {
+    Oracle(&'o Oracle),
+    OxiSsl,
+}
+
+/// What a peer did with a record probe: the alert it sent, if any, and
+/// whether it read the application data.
+type ProbeAnswer12 = (Option<AlertDescription>, bool);
+
+/// A record of `kind` holding `body`, under `version`.
+fn record12(kind: u8, version: [u8; 2], body: &[u8]) -> Vec<u8> {
+    let mut record = vec![kind, version[0], version[1], 0];
+    record.push(u8::try_from(body.len()).expect("short"));
+    record.extend_from_slice(body);
+    record
+}
+
+/// A record of `shape` in the clear under `version`, as sent after the
+/// handshake.
+fn clear12(shape: Shape12, version: [u8; 2]) -> Vec<u8> {
+    match shape {
+        Shape12::ChangeCipherSpec | Shape12::SecondChangeCipherSpec => record12(20, version, &[1]),
+        Shape12::ClearAlert => record12(21, version, &[2, 40]),
+        Shape12::ClearHandshake => record12(22, version, &[0, 0, 0, 0]),
+        Shape12::UnknownType => record12(24, version, &[0]),
+        Shape12::Protected => unreachable!("a protected record is the sender's own"),
+    }
+}
+
+const PROBE12_SUITE: Tls12CipherSuite = Tls12CipherSuite::EcdheEcdsaAes128GcmSha256;
+
+fn probe12_client() -> Connection {
+    let config = client_config(ECDSA)
+        .protocol_versions(TLS12)
+        .tls12_cipher_suites(&[PROBE12_SUITE])
+        .build()
+        .expect("config");
+    Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng), now()).expect("client")
+}
+
+fn probe12_server() -> Connection {
+    let config = server_config(ECDSA)
+        .protocol_versions(TLS12)
+        .tls12_cipher_suites(&[PROBE12_SUITE])
+        .build()
+        .expect("config");
+    Connection::server(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng))
+}
+
+/// `records` with the one at `at` under `version`.
+fn with_version_at(records: &[Vec<u8>], at: usize, version: [u8; 2]) -> Vec<u8> {
+    records
+        .iter()
+        .enumerate()
+        .flat_map(|(index, record)| {
+            if index == at {
+                versioned(record, version)
+            } else {
+                record.clone()
+            }
+        })
+        .collect()
+}
+
+/// Sends a server a TLS 1.2 record of `shape` under `version` from
+/// oxi-ssl's client, at `stage`; with `close` the client closes after it.
+fn probe12_to_server(
+    target: Target12<'_>,
+    stage: Stage12,
+    shape: Shape12,
+    version: [u8; 2],
+    close: bool,
+) -> ProbeAnswer12 {
+    let mut client = probe12_client();
+    let mut receiver = match target {
+        Target12::Oracle(oracle) => {
+            let mut args = strings(&["-tls1_2"]);
+            args.extend(cipher_arg(PROBE12_SUITE));
+            args.extend(ECDSA.args());
+            let server = start_server(oracle, &args);
+            Receiver::Server(connect(server.port), server)
+        }
+        Target12::OxiSsl => Receiver::OxiSsl(Box::new(probe12_server())),
+    };
+    let hello = client.take_output();
+    if stage == Stage12::First {
+        return receiver.answer(&mut client, &versioned(&hello, version), b"ping", close);
+    }
+    receiver.round(&mut client, &hello, Connection::has_output);
+    let flight = split_records(&client.take_output());
+    assert_eq!(
+        flight.iter().map(|record| record[0]).collect::<Vec<_>>(),
+        [22, 20, 22],
+        "ClientKeyExchange, change_cipher_spec, and Finished"
+    );
+    let probe: Vec<u8> = match (stage, shape) {
+        (Stage12::First, _) => unreachable!("sent above"),
+        (Stage12::Handshake, Shape12::Protected) => with_version_at(&flight, 2, version),
+        (Stage12::Handshake, Shape12::ChangeCipherSpec) => with_version_at(&flight, 1, version),
+        (Stage12::Handshake, Shape12::ClearHandshake) => with_version_at(&flight, 0, version),
+        (Stage12::Handshake, Shape12::ClearAlert) => record12(21, version, &[2, 40]),
+        (Stage12::Handshake, Shape12::UnknownType) => record12(24, version, &[0]),
+        (Stage12::Handshake, Shape12::SecondChangeCipherSpec) => [
+            flight[..2].concat(),
+            record12(20, version, &[1]),
+            flight[2].clone(),
+        ]
+        .concat(),
+        (Stage12::After, _) => {
+            receiver.round(&mut client, &flight.concat(), |c| !c.is_handshaking());
+            if shape == Shape12::Protected {
+                client.send(b"ping\n").expect("data");
+                versioned(&client.take_output(), version)
+            } else {
+                clear12(shape, version)
+            }
+        }
+    };
+    receiver.answer(&mut client, &probe, b"ping", close)
+}
+
+/// Sends a client a TLS 1.2 record of `shape` under `version` from
+/// oxi-ssl's server, at `stage`; with `close` the server closes after it.
+fn probe12_to_client(
+    target: Target12<'_>,
+    stage: Stage12,
+    shape: Shape12,
+    version: [u8; 2],
+    close: bool,
+) -> ProbeAnswer12 {
+    let mut server = probe12_server();
+    let mut receiver = match target {
+        Target12::Oracle(oracle) => {
+            let (listener, port) = listen();
+            let mut args = strings(&["-tls1_2"]);
+            args.extend(cipher_arg(PROBE12_SUITE));
+            let client = start_client(oracle, port, &args);
+            Receiver::Client(accept(&listener), client)
+        }
+        Target12::OxiSsl => Receiver::OxiSsl(Box::new(probe12_client())),
+    };
+    receiver.round(&mut server, &[], Connection::has_output);
+    let flight = split_records(&server.take_output());
+    assert!(flight.len() >= 2, "the ServerHello and more records");
+    let probe: Vec<u8> = match (stage, shape) {
+        // A client that takes the flight sends its own, and waits for the
+        // server's Finished before it reads a close_notify: when it should
+        // take it, the server finishes first.
+        (Stage12::First, _) | (Stage12::Handshake, Shape12::ClearHandshake) => {
+            let at = usize::from(stage == Stage12::Handshake);
+            let changed = with_version_at(&flight, at, version);
+            // A first record whose version does not start with 3 is not
+            // TLS, and gets no answer.
+            if close && version[0] == 3 {
+                receiver.round(&mut server, &changed, Connection::has_output);
+                server.take_output()
+            } else {
+                changed
+            }
+        }
+        (Stage12::Handshake, Shape12::ClearAlert) => {
+            [flight[0].clone(), record12(21, version, &[2, 40])].concat()
+        }
+        (Stage12::Handshake, Shape12::UnknownType) => {
+            [flight[0].clone(), record12(24, version, &[0])].concat()
+        }
+        (Stage12::Handshake, _) => {
+            receiver.round(&mut server, &flight.concat(), Connection::has_output);
+            let last = split_records(&server.take_output());
+            let change = last
+                .iter()
+                .position(|record| record[0] == 20)
+                .expect("change_cipher_spec");
+            match shape {
+                Shape12::Protected => with_version_at(&last, last.len() - 1, version),
+                Shape12::ChangeCipherSpec => with_version_at(&last, change, version),
+                _ => [
+                    last[..=change].concat(),
+                    record12(20, version, &[1]),
+                    last[change + 1..].concat(),
+                ]
+                .concat(),
+            }
+        }
+        (Stage12::After, _) => {
+            receiver.round(&mut server, &flight.concat(), Connection::has_output);
+            let mut out = server.take_output();
+            if shape == Shape12::Protected {
+                server.send(b"pong\n").expect("data");
+                out.extend(versioned(&server.take_output(), version));
+            } else {
+                out.extend(clear12(shape, version));
+            }
+            out
+        }
+    };
+    receiver.answer(&mut server, &probe, b"pong", close)
+}
+
+/// What both oracles answer a TLS 1.2 record probe with, which oxi-ssl must
+/// answer too (docs/research/tls12-oracle.md, "Record versions"): once TLS
+/// 1.2 is chosen, every record must carry 0x0303, checked at its header
+/// before its type, or it is refused with protocol_version, but for an
+/// alert in the clear, which may carry any version starting with 3; and
+/// once the peer's records are protected, every record is opened before its
+/// type is looked at, so one in the clear is bad_record_mac.
+fn record12_probe_answer(stage: Stage12, shape: Shape12, version: [u8; 2]) -> ProbeAnswer12 {
+    let right = version == [3, 3];
+    let refused = |otherwise: Option<AlertDescription>| {
+        if right {
+            otherwise
+        } else {
+            Some(AlertDescription::ProtocolVersion)
+        }
+    };
+    match (stage, shape) {
+        (Stage12::First, _) => (None, false),
+        (Stage12::Handshake, Shape12::ClearAlert) if version[0] == 3 => (None, false),
+        (Stage12::Handshake, Shape12::UnknownType) => {
+            (refused(Some(AlertDescription::UnexpectedMessage)), false)
+        }
+        (Stage12::Handshake, Shape12::SecondChangeCipherSpec) | (Stage12::After, _)
+            if shape != Shape12::Protected =>
+        {
+            (refused(Some(AlertDescription::BadRecordMac)), false)
+        }
+        (Stage12::After, _) => (refused(None), right),
+        (Stage12::Handshake, _) => (refused(None), false),
+    }
+}
+
+/// Every TLS 1.2 record probe, sent to both oracles and to oxi-ssl in
+/// memory, both roles. Each answer must be the one
+/// [`record12_probe_answer`] gives.
+#[test]
+fn tls12_record_versions_and_types_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("tls12_record_versions_and_types_both_roles");
+    let mut targets: Vec<Target12<'_>> = found.iter().map(Target12::Oracle).collect();
+    targets.push(Target12::OxiSsl);
+    let shapes = [
+        Shape12::Protected,
+        Shape12::ChangeCipherSpec,
+        Shape12::ClearAlert,
+        Shape12::ClearHandshake,
+        Shape12::UnknownType,
+        Shape12::SecondChangeCipherSpec,
+    ];
+    let versions = [[3, 3], [3, 1], [3, 0], [3, 4], [4, 3], [0xfe, 0xfd]];
+    let mut cases = vec![
+        (Stage12::First, Shape12::Protected, [3, 1]),
+        (Stage12::First, Shape12::Protected, [4, 3]),
+    ];
+    for stage in [Stage12::Handshake, Stage12::After] {
+        for shape in shapes {
+            if stage == Stage12::After && shape == Shape12::SecondChangeCipherSpec {
+                continue;
+            }
+            for version in versions {
+                cases.push((stage, shape, version));
+            }
+        }
+    }
+    let mut differing = Vec::new();
+    for target in targets {
+        let name = match target {
+            Target12::Oracle(oracle) => oracle.version.clone(),
+            Target12::OxiSsl => "oxi-ssl".to_string(),
+        };
+        for to_server in [true, false] {
+            for &(stage, shape, version) in &cases {
+                let expected = record12_probe_answer(stage, shape, version);
+                let close = expected.0.is_none();
+                let answer = if to_server {
+                    probe12_to_server(target, stage, shape, version, close)
+                } else {
+                    probe12_to_client(target, stage, shape, version, close)
+                };
+                if answer != expected {
+                    differing.push(format!(
+                        "{name} to the {}: {stage:?} {shape:?} {:02x}{:02x}: {answer:?}, not {expected:?}",
+                        if to_server { "server" } else { "client" },
+                        version[0],
+                        version[1]
+                    ));
+                }
+            }
+        }
+        eprintln!("{name}: {} record probes", 2 * cases.len());
+    }
+    assert!(differing.is_empty(), "{differing:#?}");
 }

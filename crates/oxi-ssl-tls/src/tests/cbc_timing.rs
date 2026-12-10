@@ -155,7 +155,7 @@ fn measure(setup: &Setup, classes: &[Class], rounds: usize) -> Vec<Stats> {
             let mut opener = setup.opener();
             let mut fragment = records[index].clone();
             let start = Instant::now();
-            let opened = opener.open(ContentType::ApplicationData, &mut fragment);
+            let opened = opener.open(ContentType::ApplicationData.code(), &mut fragment);
             let took = start.elapsed().as_nanos() as f64;
             let right = matches!(classes[index], Class::Right(_) | Class::Longer(_));
             assert_eq!(opened.is_ok(), right, "{:?}", classes[index]);
@@ -304,7 +304,7 @@ fn tls12_record_throughput() {
             let start = Instant::now();
             for record in &mut copies {
                 opener
-                    .open(ContentType::ApplicationData, &mut record[5..])
+                    .open(ContentType::ApplicationData.code(), &mut record[5..])
                     .expect("opens");
             }
             best_open = best_open.max(64.0 * 16384.0 / start.elapsed().as_secs_f64() / 1e6);

@@ -53,9 +53,9 @@ use schemes::{
     self_client_verifier, self_verifier, traced,
 };
 use support::{
-    Lines, Server, accept, brief, certificates, connect, feed, fixtures, listen, now,
-    oracle_keylog, path_str, same_keylog, scratch, start_client, start_server, start_server_for,
-    store,
+    Lines, Receiver, Server, accept, brief, certificates, connect, feed, fixtures, listen, now,
+    oracle_keylog, path_str, same_keylog, scratch, split_records, start_client, start_server,
+    start_server_for, store, versioned,
 };
 
 /// The scheme of the certificate the group and suite matrix uses.
@@ -1760,4 +1760,282 @@ fn path_validation_failures_both_roles() {
             assert_eq!(alert, Some(description), "{}: {name}", oracle.version);
         }
     }
+}
+
+/// The record a record probe sends with its header's version set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    /// The sender's own protected record: its Finished in the handshake,
+    /// application data after it.
+    Protected,
+    /// A compatibility `change_cipher_spec`, in place of the sender's own
+    /// in the handshake.
+    ChangeCipherSpec,
+    /// A fatal handshake_failure alert in the clear.
+    ClearAlert,
+    /// An empty Finished in the clear.
+    ClearHandshake,
+    /// A record of content type 24, which TLS 1.3 does not define.
+    UnknownType,
+}
+
+/// When a record probe sends its record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// As the first record: the ClientHello, or the ServerHello with the
+    /// rest of its flight.
+    First,
+    /// In place of the sender's protected flight, or right after its
+    /// ServerHello.
+    Handshake,
+    /// After the handshake.
+    After,
+}
+
+/// Whom a record probe goes to.
+#[derive(Clone, Copy)]
+enum Target<'o> {
+    Oracle(&'o Oracle),
+    OxiSsl,
+}
+
+/// What a peer did with a record probe: the alert it sent, if any, and
+/// whether it read the application data.
+type ProbeAnswer = (Option<AlertDescription>, bool);
+
+/// A record of `shape` in the clear under `version`.
+fn clear_record(shape: Shape, version: [u8; 2]) -> Vec<u8> {
+    let (kind, body): (u8, &[u8]) = match shape {
+        Shape::ChangeCipherSpec => (20, &[1]),
+        Shape::ClearAlert => (21, &[2, 40]),
+        Shape::ClearHandshake => (22, &[20, 0, 0, 0]),
+        Shape::UnknownType => (24, &[0]),
+        Shape::Protected => unreachable!("a protected record is the sender's own"),
+    };
+    let mut record = vec![kind, version[0], version[1], 0];
+    record.push(u8::try_from(body.len()).expect("short"));
+    record.extend_from_slice(body);
+    record
+}
+
+/// The suite and certificate of every record probe.
+const PROBE_SUITE: CipherSuite = CipherSuite::Aes128GcmSha256;
+const PROBE_SCHEME: SignatureScheme = SignatureScheme::Ed25519;
+
+fn probe_client() -> Connection {
+    let config = client_config(self_verifier(PROBE_SCHEME))
+        .cipher_suites(&[PROBE_SUITE])
+        .groups(&[NamedGroup::X25519])
+        .key_shares(&[NamedGroup::X25519])
+        .build()
+        .expect("config");
+    Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng), now()).expect("client")
+}
+
+fn probe_server() -> Connection {
+    let config = server_config(self_certified(PROBE_SCHEME))
+        .cipher_suites(&[PROBE_SUITE])
+        .build()
+        .expect("config");
+    Connection::server(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng))
+}
+
+/// The arguments of either oracle side.
+fn probe_args() -> Vec<String> {
+    strings(&[
+        "-tls1_3",
+        "-groups",
+        "x25519",
+        "-ciphersuites",
+        PROBE_SUITE.name(),
+    ])
+}
+
+/// Sends a server a record of `shape` under `version` from oxi-ssl's
+/// client, at `stage`; with `close` the client closes after it.
+fn probe_to_server(
+    target: Target<'_>,
+    stage: Stage,
+    shape: Shape,
+    version: [u8; 2],
+    close: bool,
+) -> ProbeAnswer {
+    let mut client = probe_client();
+    let mut receiver = match target {
+        Target::Oracle(oracle) => {
+            let mut args = probe_args();
+            args.extend(server_identity(PROBE_SCHEME));
+            let server = start_server(oracle, &args);
+            Receiver::Server(connect(server.port), server)
+        }
+        Target::OxiSsl => Receiver::OxiSsl(Box::new(probe_server())),
+    };
+    let hello = client.take_output();
+    if stage == Stage::First {
+        return receiver.answer(&mut client, &versioned(&hello, version), b"ping", close);
+    }
+    receiver.round(&mut client, &hello, |c| !c.is_handshaking());
+    let flight = split_records(&client.take_output());
+    assert_eq!(flight.len(), 2, "change_cipher_spec and Finished");
+    let probe: Vec<u8> = match (stage, shape) {
+        (Stage::First, _) => unreachable!("sent above"),
+        (Stage::Handshake, Shape::Protected) => {
+            [flight[0].clone(), versioned(&flight[1], version)].concat()
+        }
+        (Stage::Handshake, Shape::ChangeCipherSpec) => {
+            [clear_record(shape, version), flight[1].clone()].concat()
+        }
+        (Stage::Handshake, _) => [flight[0].clone(), clear_record(shape, version)].concat(),
+        (Stage::After, Shape::Protected) => {
+            client.send(b"ping\n").expect("data");
+            let data = split_records(&client.take_output());
+            [flight.concat(), versioned(&data[0], version)].concat()
+        }
+        (Stage::After, _) => [flight.concat(), clear_record(shape, version)].concat(),
+    };
+    receiver.answer(&mut client, &probe, b"ping", close)
+}
+
+/// Sends a client a record of `shape` under `version` from oxi-ssl's
+/// server, at `stage`; with `close` the server closes after it.
+fn probe_to_client(
+    target: Target<'_>,
+    stage: Stage,
+    shape: Shape,
+    version: [u8; 2],
+    close: bool,
+) -> ProbeAnswer {
+    let mut server = probe_server();
+    let mut receiver = match target {
+        Target::Oracle(oracle) => {
+            let (listener, port) = listen();
+            let client = start_client(oracle, port, &probe_args());
+            Receiver::Client(accept(&listener), client)
+        }
+        Target::OxiSsl => Receiver::OxiSsl(Box::new(probe_client())),
+    };
+    receiver.round(&mut server, &[], Connection::has_output);
+    let flight = split_records(&server.take_output());
+    let first_protected = flight
+        .iter()
+        .position(|record| record[0] == 23)
+        .expect("a protected record");
+    let protected = flight[first_protected..].concat();
+    let probe: Vec<u8> = match (stage, shape) {
+        (Stage::First, _) => [versioned(&flight[0], version), flight[1..].concat()].concat(),
+        (Stage::Handshake, Shape::Protected) => [
+            flight[..first_protected].concat(),
+            versioned(&flight[first_protected], version),
+            flight[first_protected + 1..].concat(),
+        ]
+        .concat(),
+        (Stage::Handshake, _) => {
+            [flight[0].clone(), clear_record(shape, version), protected].concat()
+        }
+        (Stage::After, _) => {
+            receiver.round(&mut server, &flight.concat(), |s| !s.is_handshaking());
+            let mut out = server.take_output();
+            if shape == Shape::Protected {
+                server.send(b"pong\n").expect("data");
+                let data = split_records(&server.take_output());
+                out.extend(versioned(&data[0], version));
+            } else {
+                out.extend(clear_record(shape, version));
+            }
+            out
+        }
+    };
+    receiver.answer(&mut server, &probe, b"pong", close)
+}
+
+/// What both oracles answer a record probe with, and oxi-ssl too but where
+/// `oracle` says it differs (docs/research/tls13-oracle.md, "Record
+/// versions"): once TLS 1.3 is settled, a record of a type the receiver
+/// takes at that point must carry 0x0303, or it is refused with
+/// decode_error before it is opened, and one of a type it does not take is
+/// unexpected_message whatever its version. The first record may carry any
+/// version starting with 3, and a peer whose first record carries another
+/// does not speak TLS and gets no alert.
+fn record_probe_answer(
+    oracle: bool,
+    to_server: bool,
+    stage: Stage,
+    shape: Shape,
+    version: [u8; 2],
+) -> ProbeAnswer {
+    let right = version == [3, 3];
+    let taken = if right {
+        None
+    } else {
+        Some(AlertDescription::DecodeError)
+    };
+    match (stage, shape) {
+        (Stage::First, _) => (None, false),
+        (Stage::Handshake, Shape::Protected | Shape::ChangeCipherSpec) => (taken, false),
+        // A server reads an alert in the clear during the handshake.
+        (Stage::Handshake, Shape::ClearAlert) if to_server => (taken, false),
+        (Stage::After, Shape::Protected) => (taken, right),
+        // Both oracles' clients pass over a change_cipher_spec after the
+        // handshake, which RFC 9846 §5 says to refuse, as oxi-ssl does.
+        (Stage::After, Shape::ChangeCipherSpec) if oracle && !to_server => (taken, false),
+        _ => (Some(AlertDescription::UnexpectedMessage), false),
+    }
+}
+
+/// Every record probe, sent to both oracles and to oxi-ssl in memory, both
+/// roles: a record of each content type under each version, as the first
+/// record, during the handshake, and after it. Each answer must be the one
+/// [`record_probe_answer`] gives.
+#[test]
+fn record_versions_and_types_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("record_versions_and_types_both_roles");
+    let mut targets: Vec<Target<'_>> = found.iter().map(Target::Oracle).collect();
+    targets.push(Target::OxiSsl);
+    let shapes = [
+        Shape::Protected,
+        Shape::ChangeCipherSpec,
+        Shape::ClearAlert,
+        Shape::ClearHandshake,
+        Shape::UnknownType,
+    ];
+    let versions = [[3, 3], [3, 1], [3, 0], [3, 4], [4, 3], [0xfe, 0xfd]];
+    let mut cases = vec![
+        (Stage::First, Shape::Protected, [3, 1]),
+        (Stage::First, Shape::Protected, [4, 3]),
+    ];
+    for stage in [Stage::Handshake, Stage::After] {
+        for shape in shapes {
+            for version in versions {
+                cases.push((stage, shape, version));
+            }
+        }
+    }
+    let mut differing = Vec::new();
+    for target in targets {
+        let (name, oracle) = match target {
+            Target::Oracle(oracle) => (oracle.version.clone(), true),
+            Target::OxiSsl => ("oxi-ssl".to_string(), false),
+        };
+        for to_server in [true, false] {
+            for &(stage, shape, version) in &cases {
+                let expected = record_probe_answer(oracle, to_server, stage, shape, version);
+                let close = expected.0.is_none();
+                let answer = if to_server {
+                    probe_to_server(target, stage, shape, version, close)
+                } else {
+                    probe_to_client(target, stage, shape, version, close)
+                };
+                if answer != expected {
+                    differing.push(format!(
+                        "{name} to the {}: {stage:?} {shape:?} {:02x}{:02x}: {answer:?}, not {expected:?}",
+                        if to_server { "server" } else { "client" },
+                        version[0],
+                        version[1]
+                    ));
+                }
+            }
+        }
+        eprintln!("{name}: {} record probes", 2 * cases.len());
+    }
+    assert!(differing.is_empty(), "{differing:#?}");
 }

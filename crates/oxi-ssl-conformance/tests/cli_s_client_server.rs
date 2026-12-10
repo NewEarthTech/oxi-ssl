@@ -213,13 +213,6 @@ const DIFFERENCES: &[Difference] = &[
         PROTECTED_ALERT,
     ),
     differs(
-        "not-tls/record-version-0301-after-client-hello-to-server",
-        Role::Server,
-        Part::Answer,
-        None,
-        RECORD_VERSION,
-    ),
-    differs(
         "not-tls/after-handshake-*",
         Role::Server,
         Part::Stdout,
@@ -618,11 +611,6 @@ const HANDSHAKE_BYTES: &str = "the library's ClientHello is another size";
 /// record but the first ClientHello under 0x0303 (RFC 9846 §5.1), and the
 /// oracle's client writes it under 0x0301, as its ClientHello.
 const ALERT_VERSION: &str = "the library's records after the ClientHello carry 0x0303";
-/// A record after the ClientHello whose legacy_record_version is 0x0301:
-/// the TLS library ignores the field, as RFC 9846 §5.1 says to ("MUST be
-/// ignored for all purposes"), and goes on, where both oracles' servers
-/// refuse the record and close the connection.
-const RECORD_VERSION: &str = "the library ignores legacy_record_version after the ClientHello";
 /// The `-www` page the server sends describes the client's ClientHello:
 /// the suites, schemes and groups the TLS library offers.
 const PAGE: &str = "the server's page describes the library's ClientHello";
@@ -2675,7 +2663,7 @@ const OVERSIZED_HEADER: &[u8] = &[
 /// client's ServerHello followed by an alert in the clear, which both
 /// oracles' clients answer with unexpected_message, and a server's
 /// ClientHello followed by a `change_cipher_spec` under record version
-/// 0x0301, which both oracles' servers refuse ([`RECORD_VERSION`]). Last,
+/// 0x0301, which both oracles' servers and the library refuse. Last,
 /// a peer that finishes a handshake of TLS 1.3 or TLS 1.2 with the TLS
 /// library and then sends an HTTP request or an alert of version 4.3:
 /// past its first record a peer speaks TLS, so both oracles answer with

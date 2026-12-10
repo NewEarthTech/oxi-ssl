@@ -61,7 +61,7 @@ use crate::tls12::message::{
 };
 use crate::tls12::prf::{FinishedLabel, MasterSecret};
 use crate::tls12::record::{Opener12, Sealer12};
-use crate::tls12::suite::Tls12KeyExchange;
+use crate::tls12::suite::{Tls12Authentication, Tls12KeyExchange, usage_signs};
 use crate::{
     ClientConfig, EarlyData, Error, GroupKind, NamedGroup, ProtocolVersion, SignatureScheme,
     Tls12CipherSuite, TranscriptHash,
@@ -468,6 +468,13 @@ impl WaitCertificate {
         config
             .verifier()
             .verify(end_entity, intermediates, &[], config.server_name(), cx.now)?;
+        // A key that signs the share must be one its certificate lets sign,
+        // which both oracles' clients check after the chain.
+        if self.shared.suite.authentication() == Tls12Authentication::Ecdsa
+            && !usage_signs(end_entity)
+        {
+            return Err(Error::CertificateNotForSigning);
+        }
         self.shared.messages.extend_from_slice(encoded);
         self.shared.status_expected = self.status_announced;
         cx.session.peer_certificates = chain.into();

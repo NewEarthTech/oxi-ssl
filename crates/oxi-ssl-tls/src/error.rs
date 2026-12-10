@@ -81,6 +81,10 @@ pub enum Error {
     /// this crate cannot check, such as an ML-KEM key in an end-entity
     /// certificate or, until X.509 part 2, an RSA signature on a chain.
     UnsupportedCertificate,
+    /// The server's certificate in a TLS 1.2 suite whose key exchange its
+    /// key signs, an ECDSA, Ed25519, or Ed448 one, has a keyUsage without
+    /// digitalSignature (RFC 5246 §7.4.2, RFC 8422 §5.3).
+    CertificateNotForSigning,
     /// No chain from the peer's certificate reaches a trust anchor.
     UnknownCa,
     /// A certificate of the peer's chain has expired or is not yet valid.
@@ -123,8 +127,8 @@ pub enum Error {
     /// content type, application data before record protection, a
     /// plaintext handshake or alert record after it, a protected record
     /// whose inner content type is unknown or `change_cipher_spec` (§5), or,
-    /// after the peer's first record and outside TLS 1.2, a header whose
-    /// version does not start with 3, as 4.1.1 refuses one.
+    /// after the peer's first record and before the connection settles on
+    /// TLS 1.3 or TLS 1.2, a header whose version does not start with 3.
     UnexpectedRecord,
     /// The peer's first bytes start no TLS record: a record header whose
     /// version does not start with 3, such as the start of an HTTP request
@@ -132,10 +136,15 @@ pub enum Error {
     /// does not speak TLS, so no alert is sent, as both oracles send none;
     /// the alert this names is protocol_version.
     NotTls,
-    /// A TLS 1.2 record header whose version does not start with 3, after
-    /// the peer's first record: both oracles refuse one with
-    /// protocol_version (RFC 5246 §6.2.1).
+    /// A record header of a version other than 0x0303 once the connection
+    /// chose TLS 1.2, but for an alert in the clear of a version starting
+    /// with 3: both oracles refuse one with protocol_version at its header
+    /// (RFC 5246 §6.2.1).
     RecordVersion,
+    /// A TLS 1.3 record whose legacy_record_version is not 0x0303, once
+    /// the reader opens with a key, of a type the reader takes at that point
+    /// (§5.1): both oracles refuse one with decode_error before opening it.
+    LegacyRecordVersion,
     /// A `change_cipher_spec` record arrived outside the handshake, or with
     /// content other than the single byte 1 (§5, Appendix E.4).
     InvalidChangeCipherSpec,
@@ -288,6 +297,7 @@ impl Error {
             | Self::HandshakeIncomplete
             | Self::ConnectionClosed => AlertDescription::InternalError,
             Self::NotTls | Self::RecordVersion => AlertDescription::ProtocolVersion,
+            Self::LegacyRecordVersion => AlertDescription::DecodeError,
             Self::UnexpectedRecord
             | Self::InvalidChangeCipherSpec
             | Self::EmptyRecord
@@ -318,7 +328,8 @@ impl Error {
             Self::InsecureRenegotiation
             | Self::NoCertificate
             | Self::ExtendedMasterSecretRequired
-            | Self::InvalidDhPublicKey => AlertDescription::HandshakeFailure,
+            | Self::InvalidDhPublicKey
+            | Self::CertificateNotForSigning => AlertDescription::HandshakeFailure,
             Self::InsufficientSecurity => AlertDescription::InsufficientSecurity,
             Self::InvalidSession | Self::SessionIdUnavailable => AlertDescription::InternalError,
         }
@@ -350,6 +361,7 @@ impl core::fmt::Display for Error {
             Self::NoApplicationProtocol => "no common ALPN protocol",
             Self::BadCertificate => "certificate does not parse or verify",
             Self::UnsupportedCertificate => "certificate key not supported",
+            Self::CertificateNotForSigning => "certificate key usage does not allow signing",
             Self::UnknownCa => "certificate chain reaches no trust anchor",
             Self::CertificateExpired => "certificate expired or not yet valid",
             Self::CertificateUnknown => "certificate failed a check, such as its status",
@@ -366,6 +378,7 @@ impl core::fmt::Display for Error {
             Self::UnexpectedRecord => "unexpected record type",
             Self::NotTls => "peer does not speak TLS",
             Self::RecordVersion => "record of another version",
+            Self::LegacyRecordVersion => "TLS 1.3 record of another legacy version",
             Self::InvalidChangeCipherSpec => "invalid change_cipher_spec record",
             Self::EmptyRecord => "empty handshake or alert record",
             Self::MissingContentType => "protected record has no content type",
@@ -444,6 +457,7 @@ mod tests {
             (Error::NoApplicationProtocol, A::NoApplicationProtocol),
             (Error::BadCertificate, A::BadCertificate),
             (Error::UnsupportedCertificate, A::UnsupportedCertificate),
+            (Error::CertificateNotForSigning, A::HandshakeFailure),
             (Error::UnknownCa, A::UnknownCa),
             (Error::CertificateExpired, A::CertificateExpired),
             (Error::CertificateUnknown, A::CertificateUnknown),
@@ -463,6 +477,7 @@ mod tests {
             (Error::UnexpectedRecord, A::UnexpectedMessage),
             (Error::NotTls, A::ProtocolVersion),
             (Error::RecordVersion, A::ProtocolVersion),
+            (Error::LegacyRecordVersion, A::DecodeError),
             (Error::InvalidChangeCipherSpec, A::UnexpectedMessage),
             (Error::EmptyRecord, A::UnexpectedMessage),
             (Error::MissingContentType, A::UnexpectedMessage),
@@ -500,6 +515,6 @@ mod tests {
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 71, "a row per variant");
+        assert_eq!(table.len(), 73, "a row per variant");
     }
 }

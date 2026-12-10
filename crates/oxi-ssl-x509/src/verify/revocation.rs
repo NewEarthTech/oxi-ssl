@@ -44,7 +44,9 @@
 //! current; the signatures (8); then the delta's unprocessed critical
 //! extension (36) and its entry, which revokes (23) or, as removeFromCRL,
 //! releases; then the complete CRL's critical extension (36) and its entry
-//! (23). With `extended_crl`, CRLs limited to some reasons are used until
+//! (23); and last, for a CRL out of scope, which gives no status (RFC 5280
+//! section 6.3.3), no CRL to use (3), the final code both oracles' `s_client`
+//! ends on. With `extended_crl`, CRLs limited to some reasons are used until
 //! every reason is covered, and 3 when they cannot be.
 
 use alloc::vec::Vec;
@@ -210,6 +212,9 @@ pub(crate) fn check(
                     break;
                 }
             }
+        }
+        if !chosen.in_scope {
+            return fail(sink, VerifyErrorKind::UnableToGetCrl, depth);
         }
         covered |= chosen.reasons;
         if covered & all_reasons == all_reasons {

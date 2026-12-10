@@ -327,7 +327,7 @@ impl Cbc {
     fn open(
         &mut self,
         sequence: u64,
-        content_type: ContentType,
+        type_code: u8,
         fragment: &mut [u8],
     ) -> Result<Range<usize>, Error> {
         let mac_len = self.mac.len();
@@ -339,7 +339,7 @@ impl Cbc {
                 .ok_or(Error::BadRecordMac)?;
             let (encrypted, received) = fragment.split_at_mut(encrypted_len);
             let mut computed = [0u8; MAX_MAC_LEN];
-            let header = mac_header(sequence, content_type.code(), encrypted_len);
+            let header = mac_header(sequence, type_code, encrypted_len);
             self.mac
                 .mac(&[&header, encrypted], &mut computed[..mac_len]);
             let matched = macs_match(&computed[..mac_len], received);
@@ -363,7 +363,7 @@ impl Cbc {
         }
         let (iv, body) = fragment.split_at_mut(BLOCK_SIZE);
         cbc::decrypt(&self.cipher, &public(iv)?, body);
-        let mut header = mac_header(sequence, content_type.code(), 0);
+        let mut header = mac_header(sequence, type_code, 0);
         let (good, len) = self.mac.check_mac_then_encrypt(&mut header, body);
         if !bool::from(good) {
             return Err(Error::BadRecordMac);
@@ -502,8 +502,12 @@ impl Opener12 {
         })
     }
 
-    /// Opens a record of type `content_type`, whose `fragment` follows the
-    /// header, in place, and returns where its content sits in `fragment`.
+    /// Opens a record whose header names the type `type_code`, whatever it
+    /// is, `change_cipher_spec` and types TLS 1.2 does not define included,
+    /// as a TLS 1.2 reader opens every record once the peer's records are
+    /// protected and looks at its type after, as both oracles do. Its
+    /// `fragment` follows the header; it is opened in place, and the
+    /// content's place in `fragment` is returned.
     ///
     /// # Errors
     ///
@@ -511,20 +515,17 @@ impl Opener12 {
     ///   or its padding is wrong, or it is too short for its cipher: one
     ///   alert for all of these (RFC 5246 §7.2.2);
     /// - [`Error::RecordOverflow`] for content over 2^14 bytes;
-    /// - [`Error::EmptyRecord`] for an empty handshake or alert record;
-    /// - [`Error::UnexpectedRecord`] for a protected `change_cipher_spec`;
+    /// - [`Error::EmptyRecord`] for an empty record of a type other than
+    ///   application data;
     /// - [`Error::SequenceExhausted`] after 2^64 records.
     pub(crate) fn open(
         &mut self,
-        content_type: ContentType,
+        type_code: u8,
         fragment: &mut [u8],
     ) -> Result<Range<usize>, Error> {
-        if content_type == ContentType::ChangeCipherSpec {
-            return Err(Error::UnexpectedRecord);
-        }
         let sequence = self.next.ok_or(Error::SequenceExhausted)?;
         let content = match &mut self.protection {
-            Protection::Cbc(cbc) => cbc.open(sequence, content_type, fragment)?,
+            Protection::Cbc(cbc) => cbc.open(sequence, type_code, fragment)?,
             protection => {
                 let explicit_len = match protection {
                     Protection::ChaCha20Poly1305(_) => 0,
@@ -538,7 +539,7 @@ impl Opener12 {
                 explicit[..explicit_len].copy_from_slice(&fragment[..explicit_len]);
                 let mut nonce = [0u8; 12];
                 protection.nonce(sequence, &explicit, &mut nonce);
-                let aad = mac_header(sequence, content_type.code(), len);
+                let aad = mac_header(sequence, type_code, len);
                 let (body, tag) = fragment[explicit_len..].split_at_mut(len);
                 let opened = protection.open_aead(&nonce, &aad, body, tag);
                 nonce.zeroize();
@@ -552,7 +553,7 @@ impl Opener12 {
         if content.len() > MAX_PLAINTEXT_LEN {
             return Err(Error::RecordOverflow);
         }
-        if content.is_empty() && content_type != ContentType::ApplicationData {
+        if content.is_empty() && type_code != ContentType::ApplicationData.code() {
             return Err(Error::EmptyRecord);
         }
         Ok(content)
@@ -631,11 +632,13 @@ mod tests {
                     };
                     assert!(
                         opener_at(suite, etm, &opener)
-                            .open(other, &mut retyped[5..])
+                            .open(other.code(), &mut retyped[5..])
                             .is_err(),
                         "{suite:?} {etm} {content_type:?}"
                     );
-                    let range = opener.open(content_type, &mut wire[5..]).expect("opens");
+                    let range = opener
+                        .open(content_type.code(), &mut wire[5..])
+                        .expect("opens");
                     assert_eq!(&wire[5..][range], content, "{suite:?} {etm}");
                 }
             }
@@ -705,10 +708,12 @@ mod tests {
             );
         }
         assert!(out.is_empty());
+        // A change_cipher_spec record is opened like any other, and its
+        // type looked at after; this one does not open.
         let (_, mut opener) = sealer_and_opener(Tls12CipherSuite::EcdheEcdsaAes128CbcSha, true);
         assert_eq!(
-            opener.open(ContentType::ChangeCipherSpec, &mut [0; 64]),
-            Err(Error::UnexpectedRecord)
+            opener.open(ContentType::ChangeCipherSpec.code(), &mut [0; 64]),
+            Err(Error::BadRecordMac)
         );
     }
 }

@@ -622,7 +622,7 @@ fn a_client_keeps_no_session_from_a_server_that_issued_one_without_the_extended_
         .expect("a key block");
     let range = crate::tls12::record::Opener12::new(SUITE, block.direction(true), false)
         .expect("an opener")
-        .open(crate::ContentType::Handshake, &mut client_finished)
+        .open(crate::ContentType::Handshake.code(), &mut client_finished)
         .expect("opens");
     let transcript = [
         clear_messages(&hello),
