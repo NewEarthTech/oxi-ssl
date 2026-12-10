@@ -861,6 +861,11 @@ enum ProxyAnswer {
     Silent,
     /// `200` after 1.5 seconds, then nothing, until the client closes.
     LateThenSilent,
+    /// `200` and a header line, then, 4.5 seconds later, the blank line
+    /// and an HTTP answer where a TLS server would speak, until the client
+    /// closes: a client still reading when they come says the server does
+    /// not speak TLS.
+    LateHeaders,
 }
 
 /// A `CONNECT` proxy on loopback that answers each connection, until
@@ -902,6 +907,12 @@ impl ConnectProxy {
                         let _ = tcp.write_all(bytes);
                     }
                     ProxyAnswer::Silent => until_closed(&mut tcp),
+                    ProxyAnswer::LateHeaders => {
+                        let _ = tcp.write_all(b"HTTP/1.0 200 OK\r\nX: y\r\n");
+                        std::thread::sleep(Duration::from_millis(4500));
+                        let _ = tcp.write_all(b"\r\nHTTP/1.0 200 OK\r\n\r\n");
+                        until_closed(&mut tcp);
+                    }
                     ProxyAnswer::LateThenSilent => {
                         std::thread::sleep(Duration::from_millis(1500));
                         let _ = tcp.write_all(b"HTTP/1.0 200 OK\r\n\r\n");
@@ -955,8 +966,8 @@ fn tunnel(mut client: TcpStream, upstream: u16) {
 /// tunnel, and the same lines and exit code whether the proxy opens the
 /// tunnel (named by `-proxy` or `https_proxy`, or passed over by
 /// `-no_proxy`), refuses it, answers what is not HTTP/1.x, sends a line
-/// too short to be a status line, says nothing until `-timeout`, or closes
-/// at once. Every process, connection and read runs under the deadline. A
+/// too short to be a status line, says nothing until `-timeout`, closes at
+/// once, or is still sending headers at `-timeout`. Every process, connection and read runs under the deadline. A
 /// flood of header lines is left out: the oracles' lines for one depend on
 /// how its bytes arrive.
 #[test]
@@ -971,7 +982,7 @@ fn https_through_a_proxy_matches_the_oracles() {
     // oracles wait for ever for a status line from a proxy that sends none,
     // and skip a line shorter than 13 bytes before it.
     let refused = "-timeout 2";
-    let scenarios: [(ProxyAnswer, &str, &str); 13] = [
+    let scenarios: [(ProxyAnswer, &str, &str); 14] = [
         (ProxyAnswer::Tunnel, "-proxy", ""),
         (ProxyAnswer::Tunnel, "https_proxy", ""),
         (ProxyAnswer::Tunnel, "-proxy", "-no_proxy localhost"),
@@ -1005,6 +1016,9 @@ fn https_through_a_proxy_matches_the_oracles() {
         (ProxyAnswer::Says(b"HTTP/1.0 200 OK\r\n"), "-proxy", refused),
         (ProxyAnswer::Silent, "-proxy", "-timeout 1"),
         (ProxyAnswer::Says(b""), "-proxy", "-timeout 1"),
+        // Headers still coming at the deadline fail there, with no fresh
+        // `-timeout` for a handshake that would read the late bytes.
+        (ProxyAnswer::LateHeaders, "-proxy", "-timeout 3"),
     ];
     let mut failures = Vec::new();
     for oracle in &oracles {
