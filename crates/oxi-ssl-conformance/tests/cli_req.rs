@@ -46,6 +46,8 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-req-serial-*", SERIAL),
     ("pending-req-subj-empty-x509", EMPTY_ISSUER),
     ("pending-req-cipher-des3", CIPHERS),
+    ("pending-req-cipher-des3-wrap", DES3_WRAP),
+    ("pending-req-cipher-sm4", SM4),
     ("pending-req-providers-base", PROVIDERS),
     ("pending-req-providers-propquery-*", PROVIDERS),
     ("pending-req-challenge-*", CHALLENGE),
@@ -62,7 +64,9 @@ const DIFFERENCES: &[(&str, &str)] = &[
 const X509_V1: &str = "the X.509 library writes version 3 certificates only";
 const SERIAL: &str = "RFC 5280 section 4.1.2.2: a serial number is positive and at most 20 octets, and the library refuses to sign another";
 const EMPTY_ISSUER: &str = "RFC 5280 section 4.1.2.4: the issuer is not empty, and the library refuses to sign a certificate whose issuer is";
-const CIPHERS: &str = "key-file ciphers other than AES-CBC are not implemented";
+const CIPHERS: &str = "the new key is random and written under a random salt and IV, so the key file and the request differ each run";
+const DES3_WRAP: &str = "4.1.1 aborts with heap corruption after it writes the key under PBES2 with the Triple DES key wrap, before the request; oxi-ssl writes both";
+const SM4: &str = "SM4 is tier 4 (ADR 0008): 4.1.1 writes the key under PBES2 with SM4, oxi-ssl leaves -keyout empty as for every cipher PBES2 does not run";
 const PROVIDERS: &str = "ADR 0012: oxi-ssl has one fixed set of algorithms, those of the default provider, so -provider base and a -propquery change nothing here, where 4.1.1 cannot fetch the request's signature algorithm and warns";
 const CHALLENGE: &str = "RFC 2985 section 5.4.1: challengePassword is a DirectoryString that SHOULD be a PrintableString and else a UTF8String, where the oracle writes an IA5String, no DirectoryString; under nombstr, which allows no UTF8String, oxi-ssl refuses the value";
 const CRAFTED: &str = "the request breaks a rule of RFC 2985, RFC 2986, RFC 5280, RFC 8410 or X.690's DER, the one its pending line names, and the X.509 library refuses to read it";
