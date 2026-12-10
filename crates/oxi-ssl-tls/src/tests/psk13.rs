@@ -412,6 +412,41 @@ fn a_sha_384_external_key_runs_under_the_sha_384_suite() {
 }
 
 #[test]
+fn a_sha_384_external_key_resumes_with_the_default_suites() {
+    // The default order puts ChaCha20-Poly1305 first, and a server that
+    // follows the client's order, as `s_server` and OpenSSL's do, would
+    // pass the key over for it, or with no certificate refuse it; the
+    // client puts the key's hash first.
+    let tls13 = [ProtocolVersion::Tls13];
+    let client = |c: ClientConfigBuilder| c.protocol_versions(&tls13).tls13_psk(psk384());
+    let server = |s: ServerConfigBuilder| {
+        s.protocol_versions(&tls13)
+            .tls13_psk(psk384())
+            .server_preference(false)
+    };
+    let certified = pair_with(ml_dsa_key(50), client, server);
+    let mut keyless = pair_with(ml_dsa_key(50), client, |s| s);
+    let config = server(ServerConfig::builder(Vec::new())).build();
+    keyless.server = Arc::new(config.expect("a server of its PSK alone"));
+    for (pair, certified) in [(certified, true), (keyless, false)] {
+        let (client, server) = run(&pair, 605);
+        for side in [&client, &server] {
+            assert_eq!(side.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
+            assert!(side.is_resumed(), "{certified}");
+            assert_eq!(side.psk_identity(), Some(IDENTITY));
+        }
+    }
+    // A SHA-256 key keeps the configured order of the SHA-256 suites.
+    let pair = psk_pair(true, |c| c, |s| s.server_preference(false));
+    let (client, _) = run(&pair, 607);
+    assert!(client.is_resumed());
+    assert_eq!(
+        client.cipher_suite(),
+        Some(CipherSuite::ChaCha20Poly1305Sha256)
+    );
+}
+
+#[test]
 fn a_key_of_another_hash_than_the_suite_is_passed_over_or_refused() {
     // The server picks the suite first: under a SHA-256 suite a SHA-384
     // key is passed over for a full handshake, and a server without a

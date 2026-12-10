@@ -423,24 +423,21 @@ fn is_ip_literal(name: &str) -> bool {
 
 /// The TLS 1.3 suites a first ClientHello offers: the configured ones in
 /// their order, except that with a ticket its own suite comes first and the
-/// others of its hash next. A server that follows the client's order, as
-/// OpenSSL's does, then picks a suite the ticket's PSK resumes (§4.3.11)
-/// and its 0-RTT data was sent under (§4.3.10), where the configured order
+/// others of its hash next, and without one the suites of the external
+/// key's hash come first. A server that follows the client's order, as
+/// OpenSSL's does, then picks a suite the PSK resumes (§4.3.11) and a
+/// ticket's 0-RTT data was sent under (§4.3.10), where the configured order
 /// alone, ChaCha20-Poly1305 first by default, would lose both with a ticket
-/// of AES-256-GCM, such as a session file `s_client` wrote.
+/// or a key of SHA-384, such as a session file `s_client` wrote. An
+/// external key carries no 0-RTT data, so only its hash counts, and a
+/// SHA-256 key keeps ChaCha20-Poly1305 first.
 fn tls13_suites(config: &ClientConfig, ticket: Option<&Ticket>) -> Vec<CipherSuite> {
     let mut suites = config.cipher_suites().to_vec();
-    if let Some(ticket) = ticket {
-        suites.sort_by_key(|&suite| {
-            if suite == ticket.suite {
-                0
-            } else if suite.hash() == ticket.suite.hash() {
-                1
-            } else {
-                2
-            }
-        });
-    }
+    let own = ticket.map(|ticket| ticket.suite);
+    let hash = own
+        .or_else(|| config.tls13_psk().map(|psk| psk.suite()))
+        .map(CipherSuite::hash);
+    suites.sort_by_key(|&suite| (Some(suite) != own, Some(suite.hash()) != hash));
     suites
 }
 
