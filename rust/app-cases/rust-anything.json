@@ -325,6 +325,12 @@
     "cms-decrypt-des-ede-pwri-wrong": [
       "stderr"
     ],
+    "cms-decrypt-des3-wrap-kek-wrong": [
+      "stderr"
+    ],
+    "cms-decrypt-des3-wrap-pwri-wrong": [
+      "stderr"
+    ],
     "cms-decrypt-ecb-pwri-wrong": [
       "stderr"
     ],
@@ -467,6 +473,9 @@
       "stderr"
     ],
     "cms-encrypt-des-ede3-refused-stream-out": [
+      "stderr"
+    ],
+    "cms-encrypt-des3-wrap-refused": [
       "stderr"
     ],
     "cms-encrypt-des3-wrap-refused-stream-out": [
@@ -6353,6 +6362,9 @@
     "smime-encrypt-des-ede3-cfb8-out": [
       "stderr"
     ],
+    "smime-encrypt-des3-wrap-refused": [
+      "stderr"
+    ],
     "smime-encrypt-des3-wrap-refused-stream-der": [
       "stderr"
     ],
@@ -7182,18 +7194,6 @@
       "stderr"
     ],
     "x509-x509toreq-extfile": [
-      "stderr"
-    ],
-    "cms-decrypt-des3-wrap-pwri-wrong": [
-      "stderr"
-    ],
-    "cms-decrypt-des3-wrap-kek-wrong": [
-      "stderr"
-    ],
-    "cms-encrypt-des3-wrap-refused": [
-      "stderr"
-    ],
-    "smime-encrypt-des3-wrap-refused": [
       "stderr"
     ]
   },
