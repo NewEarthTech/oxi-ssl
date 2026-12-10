@@ -1435,6 +1435,9 @@
     "ec-cipher-des": [
       "stderr"
     ],
+    "ec-cipher-passout-empty": [
+      "stderr"
+    ],
     "ec-cipher-rc4": [
       "stderr"
     ],
@@ -1973,6 +1976,27 @@
       "stderr"
     ],
     "genpkey-cipher-unknown": [
+      "stderr"
+    ],
+    "genpkey-cipher-unknown-case": [
+      "stderr"
+    ],
+    "genpkey-cipher-unwritable-aes-128-ctr": [
+      "stderr"
+    ],
+    "genpkey-cipher-unwritable-aria-256-cfb1": [
+      "stderr"
+    ],
+    "genpkey-cipher-unwritable-camellia-128-cfb8": [
+      "stderr"
+    ],
+    "genpkey-cipher-unwritable-chacha20": [
+      "stderr"
+    ],
+    "genpkey-cipher-unwritable-des-ede3-cfb8": [
+      "stderr"
+    ],
+    "genpkey-cipher-unwritable-prompt": [
       "stderr"
     ],
     "genpkey-cipher-wrap-ec": [
@@ -2569,6 +2593,9 @@
     "genrsa-cipher-bogus": [
       "stderr"
     ],
+    "genrsa-cipher-unwritable-camellia-128-cfb8": [
+      "stderr"
+    ],
     "genrsa-primes-1": [
       "stderr"
     ],
@@ -2591,6 +2618,9 @@
       "stderr"
     ],
     "genrsa-rand-missing": [
+      "stderr"
+    ],
+    "genrsa-traditional-passout-empty": [
       "stderr"
     ],
     "genrsa-unknown": [
@@ -3556,6 +3586,24 @@
     "pkcs12-export-certfile-store-twopass-mac": [
       "stderr"
     ],
+    "pkcs12-export-certpbe-rc2": [
+      "stderr"
+    ],
+    "pkcs12-export-certpbe-refused-camellia-128-cfb8": [
+      "stderr"
+    ],
+    "pkcs12-export-certpbe-refused-chacha20": [
+      "stderr"
+    ],
+    "pkcs12-export-certpbe-refused-pbes2": [
+      "stderr"
+    ],
+    "pkcs12-export-certpbe-wrap-unfit": [
+      "stderr"
+    ],
+    "pkcs12-export-certpbe-wrap-unfit-nomac": [
+      "stderr"
+    ],
     "pkcs12-export-chain-before-certfile": [
       "stderr"
     ],
@@ -3575,6 +3623,24 @@
       "stderr"
     ],
     "pkcs12-export-jdktrust-unknown": [
+      "stderr"
+    ],
+    "pkcs12-export-keypbe-refused-2-5-4-3": [
+      "stderr"
+    ],
+    "pkcs12-export-keypbe-refused-aes-128-ctr": [
+      "stderr"
+    ],
+    "pkcs12-export-keypbe-refused-aes-128-gcm": [
+      "stderr"
+    ],
+    "pkcs12-export-keypbe-refused-camellia-128-cfb8": [
+      "stderr"
+    ],
+    "pkcs12-export-keypbe-refused-pbe-md5-des": [
+      "stderr"
+    ],
+    "pkcs12-export-keypbe-refused-sha256": [
       "stderr"
     ],
     "pkcs12-export-macalg-shake": [
@@ -3904,6 +3970,27 @@
     "pkey-cipher-unknown": [
       "stderr"
     ],
+    "pkey-cipher-unwritable-aes-128-ctr": [
+      "stderr"
+    ],
+    "pkey-cipher-unwritable-aria-256-cfb1": [
+      "stderr"
+    ],
+    "pkey-cipher-unwritable-camellia-128-cfb8": [
+      "stderr"
+    ],
+    "pkey-cipher-unwritable-chacha20": [
+      "stderr"
+    ],
+    "pkey-cipher-unwritable-des-ede3-cfb8": [
+      "stderr"
+    ],
+    "pkey-cipher-unwritable-des3-wrap": [
+      "stderr"
+    ],
+    "pkey-cipher-unwritable-prompt": [
+      "stderr"
+    ],
     "pkey-cipher-wrap-p256": [
       "stderr"
     ],
@@ -4052,6 +4139,9 @@
       "stderr"
     ],
     "pkey-traditional": [
+      "stderr"
+    ],
+    "pkey-traditional-passout-empty": [
       "stderr"
     ],
     "pkey-truncated": [
@@ -5110,6 +5200,57 @@
     "prime-providers-bogus": [
       "stderr"
     ],
+    "prompt-new-ec-empty": [
+      "stderr"
+    ],
+    "prompt-new-ec-mismatch": [
+      "stderr"
+    ],
+    "prompt-new-ec-short": [
+      "stderr"
+    ],
+    "prompt-new-genrsa-mismatch": [
+      "stderr"
+    ],
+    "prompt-new-genrsa-missing": [
+      "stderr"
+    ],
+    "prompt-new-genrsa-short": [
+      "stderr"
+    ],
+    "prompt-new-genrsa-traditional-short": [
+      "stderr"
+    ],
+    "prompt-new-pkey-mismatch": [
+      "stderr"
+    ],
+    "prompt-new-pkey-short": [
+      "stderr"
+    ],
+    "prompt-new-pkey-traditional-mismatch": [
+      "stderr"
+    ],
+    "prompt-new-pkey-traditional-short": [
+      "stderr"
+    ],
+    "prompt-new-rsa-mismatch": [
+      "stderr"
+    ],
+    "prompt-new-rsa-short": [
+      "stderr"
+    ],
+    "prompt-new-rsa-traditional-mismatch": [
+      "stderr"
+    ],
+    "prompt-new-rsa-traditional-short": [
+      "stderr"
+    ],
+    "prompt-pkcs8-in-traditional": [
+      "stderr"
+    ],
+    "prompt-pkcs8-in-wrong": [
+      "stderr"
+    ],
     "rand-base64-1": [
       "stdout"
     ],
@@ -5577,6 +5718,9 @@
       "stderr"
     ],
     "rsa-trad-wrong-pass": [
+      "stderr"
+    ],
+    "rsa-traditional-passout-empty": [
       "stderr"
     ],
     "s-client-build-chain-refused": [
@@ -6768,150 +6912,6 @@
       "stderr"
     ],
     "x509-x509toreq-extfile": [
-      "stderr"
-    ],
-    "genpkey-cipher-unwritable-camellia-128-cfb8": [
-      "stderr"
-    ],
-    "genrsa-traditional-passout-empty": [
-      "stderr"
-    ],
-    "prompt-new-ec-mismatch": [
-      "stderr"
-    ],
-    "prompt-new-rsa-traditional-short": [
-      "stderr"
-    ],
-    "genpkey-cipher-unknown-case": [
-      "stderr"
-    ],
-    "prompt-new-pkey-traditional-short": [
-      "stderr"
-    ],
-    "genpkey-cipher-unwritable-aria-256-cfb1": [
-      "stderr"
-    ],
-    "pkey-cipher-unwritable-chacha20": [
-      "stderr"
-    ],
-    "pkey-cipher-unwritable-des3-wrap": [
-      "stderr"
-    ],
-    "prompt-new-rsa-short": [
-      "stderr"
-    ],
-    "genrsa-cipher-unwritable-camellia-128-cfb8": [
-      "stderr"
-    ],
-    "prompt-new-ec-empty": [
-      "stderr"
-    ],
-    "pkey-cipher-unwritable-aes-128-ctr": [
-      "stderr"
-    ],
-    "ec-cipher-passout-empty": [
-      "stderr"
-    ],
-    "genpkey-cipher-unwritable-des-ede3-cfb8": [
-      "stderr"
-    ],
-    "pkey-cipher-unwritable-prompt": [
-      "stderr"
-    ],
-    "prompt-new-genrsa-missing": [
-      "stderr"
-    ],
-    "pkcs12-export-certpbe-refused-pbes2": [
-      "stderr"
-    ],
-    "genpkey-cipher-unwritable-aes-128-ctr": [
-      "stderr"
-    ],
-    "prompt-new-ec-short": [
-      "stderr"
-    ],
-    "pkcs12-export-keypbe-refused-sha256": [
-      "stderr"
-    ],
-    "pkey-cipher-unwritable-aria-256-cfb1": [
-      "stderr"
-    ],
-    "prompt-new-pkey-traditional-mismatch": [
-      "stderr"
-    ],
-    "prompt-new-rsa-traditional-mismatch": [
-      "stderr"
-    ],
-    "prompt-new-genrsa-traditional-short": [
-      "stderr"
-    ],
-    "rsa-traditional-passout-empty": [
-      "stderr"
-    ],
-    "genpkey-cipher-unwritable-chacha20": [
-      "stderr"
-    ],
-    "pkcs12-export-keypbe-refused-2-5-4-3": [
-      "stderr"
-    ],
-    "pkcs12-export-keypbe-refused-aes-128-gcm": [
-      "stderr"
-    ],
-    "pkcs12-export-certpbe-wrap-unfit": [
-      "stderr"
-    ],
-    "pkey-cipher-unwritable-des-ede3-cfb8": [
-      "stderr"
-    ],
-    "prompt-new-pkey-mismatch": [
-      "stderr"
-    ],
-    "pkcs12-export-keypbe-refused-aes-128-ctr": [
-      "stderr"
-    ],
-    "prompt-new-pkey-short": [
-      "stderr"
-    ],
-    "pkcs12-export-keypbe-refused-pbe-md5-des": [
-      "stderr"
-    ],
-    "genpkey-cipher-unwritable-prompt": [
-      "stderr"
-    ],
-    "prompt-pkcs8-in-traditional": [
-      "stderr"
-    ],
-    "pkcs12-export-certpbe-refused-chacha20": [
-      "stderr"
-    ],
-    "prompt-new-genrsa-mismatch": [
-      "stderr"
-    ],
-    "prompt-pkcs8-in-wrong": [
-      "stderr"
-    ],
-    "prompt-new-genrsa-short": [
-      "stderr"
-    ],
-    "pkcs12-export-keypbe-refused-camellia-128-cfb8": [
-      "stderr"
-    ],
-    "pkcs12-export-certpbe-wrap-unfit-nomac": [
-      "stderr"
-    ],
-    "pkey-traditional-passout-empty": [
-      "stderr"
-    ],
-    "pkey-cipher-unwritable-camellia-128-cfb8": [
-      "stderr"
-    ],
-    "pkcs12-export-certpbe-refused-camellia-128-cfb8": [
-      "stderr"
-    ],
-    "pkcs12-export-certpbe-rc2": [
-      "stderr"
-    ],
-    "prompt-new-rsa-mismatch": [
       "stderr"
     ]
   },
