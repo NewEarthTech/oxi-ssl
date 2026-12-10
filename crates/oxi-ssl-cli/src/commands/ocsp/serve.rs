@@ -53,7 +53,8 @@ use super::{
 };
 use crate::Io;
 use crate::http::{
-    MALFORMED, MAX_REQUEST, REQUEST_TIME, Received, Timed, read_request, response_message,
+    LINGER, LINGER_BYTES, MALFORMED, REQUEST_TIME, Received, Timed, read_request,
+    response_message,
 };
 use crate::keys::file::Output;
 use crate::opts;
@@ -69,13 +70,6 @@ pub const READERS: usize = 32;
 pub const MOST_READERS: usize = 64;
 /// How long a client may stay silent after connecting.
 pub const FIRST_BYTE: Duration = Duration::from_secs(2);
-/// How long the server reads on after an answer, waiting for the client
-/// to close.
-pub const LINGER: Duration = Duration::from_secs(1);
-/// The most the server reads on after an answer: what is left of a
-/// request refused unread, a line or a body of [`MAX_REQUEST`] bytes,
-/// fits.
-pub const LINGER_BYTES: u64 = 2 * MAX_REQUEST as u64;
 /// How often the accepting thread looks for a connection while none waits,
 /// and for a free reader while none is.
 const POLL: Duration = Duration::from_millis(10);
