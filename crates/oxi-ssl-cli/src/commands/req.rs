@@ -37,6 +37,7 @@ use crate::keys::pass::{self, Passphrase};
 use crate::opts::{self, FileFormat, ParseError, Token};
 use crate::x509v3::{self, Build, Signer};
 
+mod ciphers;
 mod name;
 mod newkey;
 mod spec;
@@ -503,7 +504,7 @@ fn option<'a>(
     }
     match name {
         "cipher" => {
-            if crate::keys::write::cipher(value).is_none() {
+            if !ciphers::takes(value) {
                 say!(io.stderr, "Unknown cipher: ", value);
                 return Err(hint(io));
             }

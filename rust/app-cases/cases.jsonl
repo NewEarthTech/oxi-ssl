@@ -8827,3 +8827,57 @@
 {"name": "pkcs12-export-keypbe-unknown-Aes-128-ctr", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "Aes-128-ctr", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-export-keypbe-unknown-aes128", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "aes128", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-import-certpbe-refused-warns", "args": ["pkcs12", "-in", "pkcs12/files/P-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noout", "-certpbe", "camellia-128-cfb8"]}
+{"name": "pkey-read-pbes2-des-ede", "args": ["pkey", "-in", "k.pem", "-passin", "pass:x"], "files": {"k.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMHgwPAYJKoZIhvcNAQUNMC8wIgYJKoZIhvcNAQUMMBUEEAjD3sQW5cqEQkRAFC19\ndWwCAQEwCQYFKw4DAhEEAAQ4zOK4yq5BNkUTHpq068eOPl5lr343qE3LoFClTcet\niOVcpTDWc5eQkzE2343qpTqBm1gx79UDExU=\n-----END ENCRYPTED PRIVATE KEY-----\n"}}
+{"name": "pkey-read-pbes2-des3-wrap", "args": ["pkey", "-in", "k.pem", "-passin", "pass:x"], "files": {"k.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIGGMEIGCSqGSIb3DQEFDTA1MCIGCSqGSIb3DQEFDDAVBBAwX7iyw2T4J9igmKvc\nQrLMAgEBMA8GCyqGSIb3DQEJEAMGBQAEQKy3mqfaYhl81WMyujimD8DFjflgPYzI\nK6SUUir7Q5hSM3y8FskUNfIqfVOn7+VlH24vVrdYgvPdlMrXzv/IMoA=\n-----END ENCRYPTED PRIVATE KEY-----\n"}}
+{"name": "pkcs8-read-pbes2-des-ede", "args": ["pkcs8", "-in", "k.pem", "-passin", "pass:x"], "files": {"k.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMHgwPAYJKoZIhvcNAQUNMC8wIgYJKoZIhvcNAQUMMBUEEAjD3sQW5cqEQkRAFC19\ndWwCAQEwCQYFKw4DAhEEAAQ4zOK4yq5BNkUTHpq068eOPl5lr343qE3LoFClTcet\niOVcpTDWc5eQkzE2343qpTqBm1gx79UDExU=\n-----END ENCRYPTED PRIVATE KEY-----\n"}}
+{"name": "pkcs8-read-pbes2-des3-wrap", "args": ["pkcs8", "-in", "k.pem", "-passin", "pass:x"], "files": {"k.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIGGMEIGCSqGSIb3DQEFDTA1MCIGCSqGSIb3DQEFDDAVBBAwX7iyw2T4J9igmKvc\nQrLMAgEBMA8GCyqGSIb3DQEJEAMGBQAEQKy3mqfaYhl81WMyujimD8DFjflgPYzI\nK6SUUir7Q5hSM3y8FskUNfIqfVOn7+VlH24vVrdYgvPdlMrXzv/IMoA=\n-----END ENCRYPTED PRIVATE KEY-----\n"}}
+{"name": "pkcs8-read-pbes2-des3-wrap-wrong-pass", "args": ["pkcs8", "-in", "k.pem", "-passin", "pass:y"], "files": {"k.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIGGMEIGCSqGSIb3DQEFDTA1MCIGCSqGSIb3DQEFDDAVBBAwX7iyw2T4J9igmKvc\nQrLMAgEBMA8GCyqGSIb3DQEJEAMGBQAEQKy3mqfaYhl81WMyujimD8DFjflgPYzI\nK6SUUir7Q5hSM3y8FskUNfIqfVOn7+VlH24vVrdYgvPdlMrXzv/IMoA=\n-----END ENCRYPTED PRIVATE KEY-----\n"}}
+{"name": "pkey-read-pbes2-des-ede-wrong-pass", "args": ["pkey", "-in", "k.pem", "-passin", "pass:y"], "files": {"k.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMHgwPAYJKoZIhvcNAQUNMC8wIgYJKoZIhvcNAQUMMBUEEAjD3sQW5cqEQkRAFC19\ndWwCAQEwCQYFKw4DAhEEAAQ4zOK4yq5BNkUTHpq068eOPl5lr343qE3LoFClTcet\niOVcpTDWc5eQkzE2343qpTqBm1gx79UDExU=\n-----END ENCRYPTED PRIVATE KEY-----\n"}}
+{"name": "pkey-cipher-des3-wrap-p256", "args": ["pkey", "-in", "keys/P-256.pem", "-des3-wrap", "-passout", "pass:x"]}
+{"name": "genpkey-cipher-des3-wrap-p256-out", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-des3-wrap", "-pass", "pass:x", "-out", "k.pem"]}
+{"name": "pkcs8-v2-des3-wrap-p256", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "des3-wrap", "-passout", "pass:x"]}
+{"name": "pkcs12-export-keypbe-des3-wrap-p256", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "id-smime-alg-CMS3DESwrap", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certpbe-des3-wrap-ed25519", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/ED25519/cert.pem", "-inkey", "pkcs12/keys/ED25519/key.pem", "-certpbe", "1.2.840.113549.1.9.16.3.6", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-des3-wrap-alias", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "DES3-WRAP", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-keypbe-des-ede-ecb-alias", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "des-ede-ecb", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "req-cipher-des3-wrap-p256", "args": ["req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "des3-wrap"]}
+{"name": "pkcs8-v1-sha256", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "sha256", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-sha256-lower-case", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "Sha256", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-ffdhe2048", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "ffdhe2048", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-aes128", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "aes128", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-des3", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "des3", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-unknown-oid", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "1.2.3.4", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-member-body", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "1.2", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-common-name", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "CN", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-common-name-oid-zero-arc", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "2.05.4.03", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-no-oid-object", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "DES-EDE3", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-aes-128-ctr", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "aes-128-ctr", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-x25519", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "X25519", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-null-lower-case", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "null", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-scheme-lower-case", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v1", "pbe-sha1-3des", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-3des-oid-zero-arc", "args": ["pkcs8", "-topk8", "-in", "missing.pem", "-v1", "1.2.840.113549.1.12.1.03", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-3des-oid-trailing-dot", "args": ["pkcs8", "-topk8", "-in", "missing.pem", "-v1", "1.2.840.113549.1.12.1.3.", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-3des-oid-trailing-space", "args": ["pkcs8", "-topk8", "-in", "missing.pem", "-v1", "1.2.840.113549.1.12.1.3 ", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-3des-oid-two-spaces", "args": ["pkcs8", "-topk8", "-in", "missing.pem", "-v1", "1.2.840.113549.1.12.1.3  ", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-3des-oid-leading-space", "args": ["pkcs8", "-topk8", "-in", "missing.pem", "-v1", " 1.2.840.113549.1.12.1.3", "-passout", "pass:x"]}
+{"name": "pkcs8-v1-oid-first-arc-zero-pad", "args": ["pkcs8", "-topk8", "-in", "missing.pem", "-v1", "00.3.4401.5.3.1.9.1", "-passout", "pass:x"]}
+{"name": "pkcs12-export-keypbe-oid-zero-arc", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-keypbe", "1.02", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "req-cipher-aes-128-gcm", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "aes-128-gcm"]}
+{"name": "req-cipher-aes-128-ctr", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "aes-128-ctr"]}
+{"name": "req-cipher-aes-128-xts", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "aes-128-xts"]}
+{"name": "req-cipher-chacha20-poly1305", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "ChaCha20-Poly1305"]}
+{"name": "req-cipher-camellia-128-cfb8", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "camellia-128-cfb8"]}
+{"name": "req-cipher-des-ede3-ecb-no-oid", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "des-ede3"]}
+{"name": "req-cipher-rc4", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "rc4"]}
+{"name": "req-cipher-bf-cbc-mixed-case", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "BF-cbc"]}
+{"name": "req-cipher-des-cbc-oid", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "1.3.14.3.2.7"]}
+{"name": "req-cipher-aes-128-gcm-oid", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "2.16.840.1.101.3.4.1.6"]}
+{"name": "req-cipher-aes-128-gcm-prompt", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-cipher", "aes-128-gcm"], "stdin": "abcd\nabcd\n"}
+{"name": "req-cipher-rc4-prompt", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-cipher", "rc4"], "stdin": "abcd\nabcd\n"}
+{"name": "req-cipher-aes-128-gcm-stdout", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "aes-128-gcm"]}
+{"name": "req-cipher-cbc-cts", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "aes-128-cbc-cts"]}
+{"name": "req-cipher-siv", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "aes-128-siv"]}
+{"name": "req-cipher-wrap-inv", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "aes-128-wrap-inv"]}
+{"name": "req-cipher-null", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "NULL"]}
+{"name": "req-cipher-digest", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "sha256"]}
+{"name": "req-cipher-oid-zero-arc", "args": ["req", "-newkey", "ed25519", "-subj", "/CN=a", "-keyout", "k.pem", "-out", "r.pem", "-passout", "pass:abcd", "-cipher", "1.2.840.113549.3.07"]}

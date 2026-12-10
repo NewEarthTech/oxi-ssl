@@ -1,9 +1,10 @@
 //! Encrypted private keys: EncryptedPrivateKeyInfo (RFC 5958, section 3)
 //! under PBES2 (RFC 8018, section 6.2) with PBKDF2 (section 5.2) and AES,
-//! Triple DES, Camellia, or ARIA in CBC mode, AES, Camellia, or ARIA in ECB,
-//! OFB, or CFB mode, Camellia or ARIA in CTR mode, or AES's key wraps (RFC
-//! 3394 and RFC 5649), as `openssl pkcs8 -topk8 -v2` and `genpkey -<cipher>`
-//! write them, or with scrypt (RFC 7914, section 7) in place of PBKDF2, as
+//! Triple DES, Camellia, or ARIA in CBC mode, AES, Camellia, ARIA, or
+//! two-key Triple DES in ECB mode, AES, Camellia, or ARIA in OFB or CFB
+//! mode, Camellia or ARIA in CTR mode, AES's key wraps (RFC 3394 and RFC
+//! 5649), or the Triple DES key wrap (RFC 3217), as `openssl pkcs8 -topk8
+//! -v2` and `genpkey -<cipher>` write them, or with scrypt (RFC 7914, section 7) in place of PBKDF2, as
 //! `pkcs8 -topk8 -scrypt` writes them.
 
 use alloc::vec;
@@ -12,15 +13,15 @@ use core::fmt;
 use core::num::NonZeroU32;
 
 use oxi_ssl_asn1::{Null, ObjectIdentifier, OctetString, Reader, Tag, Writer};
-use oxi_ssl_hash::{Algorithm, pbkdf2, scrypt};
+use oxi_ssl_hash::{Algorithm, Digest, Sha1, pbkdf2, scrypt};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
     Aes128, Aes192, Aes256, AesKw, AesKwp, Aria128, Aria192, Aria256, BlockCipher, Camellia128,
-    Camellia192, Camellia256, Cfb, Ctr, DesEde3, Ofb, cbc_decrypt_in_place, cbc_encrypt_in_place,
-    pkcs7_unpadded_len,
+    Camellia192, Camellia256, Cfb, Ctr, DesEde, DesEde3, DesEde3Wrap, Ofb, cbc_decrypt_in_place,
+    cbc_encrypt_in_place, pkcs7_unpadded_len,
 };
 use subtle::{Choice, ConstantTimeEq};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{AlgorithmIdentifier, Error};
 
@@ -51,12 +52,14 @@ pub(crate) const DEFAULT_MAX_ITERATIONS: u32 = 500_000;
 
 /// A cipher PBES2 encrypts a key with, each as OpenSSL 4.1's default
 /// provider runs it under PBES2: AES, Triple DES, Camellia, or ARIA in CBC
-/// mode and AES, Camellia, or ARIA in ECB mode, with the padding of RFC
-/// 8018, appendix B.2.5 (the PKCS#7 padding), ECB with an empty IV (an
-/// OCTET STRING of no bytes) as the scheme's parameters; AES, Camellia, or
-/// ARIA in OFB or CFB mode and Camellia or ARIA in CTR mode, with no
-/// padding and a 16-byte IV; and AES's key wraps, KW (RFC 3394) and KWP
-/// (RFC 5649), under their default IVs.
+/// mode and AES, Camellia, ARIA, or two-key Triple DES in ECB mode, with
+/// the padding of RFC 8018, appendix B.2.5 (the PKCS#7 padding), ECB with
+/// an empty IV (an OCTET STRING of no bytes) as the scheme's parameters;
+/// AES, Camellia, or ARIA in OFB or CFB mode and Camellia or ARIA in CTR
+/// mode, with no padding and a 16-byte IV; AES's key wraps, KW (RFC 3394)
+/// and KWP (RFC 5649), under their default IVs; and the Triple DES key wrap
+/// (RFC 3217), under a random IV it carries inside the wrapping, with NULL
+/// as the scheme's parameters.
 ///
 /// ```
 /// use oxi_ssl_pkcs::Pbes2Cipher;
@@ -70,6 +73,10 @@ pub(crate) const DEFAULT_MAX_ITERATIONS: u32 = 500_000;
 /// assert_eq!(Pbes2Cipher::DesEde3Cbc.block_len(), 8);
 /// assert_eq!(Pbes2Cipher::Aria128Ctr.iv_len(), 16);
 /// assert_eq!(Pbes2Cipher::Aes256WrapPad.iv_len(), 0);
+/// assert_eq!(Pbes2Cipher::from_name("des-ede"), Some(Pbes2Cipher::DesEdeEcb));
+/// assert_eq!(Pbes2Cipher::DesEdeEcb.key_len(), 16);
+/// assert_eq!(Pbes2Cipher::from_name("des3-wrap"), Some(Pbes2Cipher::DesEde3Wrap));
+/// assert_eq!(Pbes2Cipher::DesEde3Wrap.iv_len(), 8);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -175,12 +182,21 @@ pub enum Pbes2Cipher {
     Aes192WrapPad,
     /// AES-256 key wrap with padding, KWP (RFC 5649), `id-aes256-wrap-pad`.
     Aes256WrapPad,
+    /// Two-key Triple DES in ECB mode, `des-ede` (1.3.14.3.2.17): a 16-byte
+    /// key K1 K2 used as K1 K2 K1, and 8-byte blocks.
+    DesEdeEcb,
+    /// The Triple DES key wrap, `id-smime-alg-CMS3DESwrap` (RFC 3217,
+    /// section 3), as `openssl enc -des3-wrap` runs it: a 24-byte key, a key
+    /// of whole 8-byte blocks, at least one, and a wrapping 16 bytes longer,
+    /// which carries the random IV the wrap draws.
+    DesEde3Wrap,
 }
 
 /// The block cipher a PBES2 cipher runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Family {
     Aes,
+    DesEde,
     DesEde3,
     Camellia,
     Aria,
@@ -204,6 +220,9 @@ enum Mode {
     Wrap,
     /// KWP under its default IV, over any plaintext.
     WrapPad,
+    /// RFC 3217's wrap under a random IV it carries inside the wrapping,
+    /// over a plaintext of whole 8-byte blocks.
+    Des3Wrap,
 }
 
 impl Mode {
@@ -213,45 +232,49 @@ impl Mode {
     }
 
     /// Whether the mode runs in place over the ciphertext's length, which a
-    /// key wrap's semiblock of integrity check makes longer.
+    /// key wrap's semiblock of integrity check, and the Triple DES wrap's
+    /// IV, make longer.
     const fn in_place(self) -> bool {
-        !matches!(self, Self::Wrap | Self::WrapPad)
+        !matches!(self, Self::Wrap | Self::WrapPad | Self::Des3Wrap)
     }
 
     /// Whether the mode takes an IV from the scheme's parameters. ECB takes
-    /// none, and the key wraps run under their default IVs, whatever the
-    /// parameters hold.
+    /// none, AES's key wraps run under their default IVs, and the Triple DES
+    /// wrap under the one inside the wrapping, whatever the parameters hold.
     const fn has_iv(self) -> bool {
         matches!(self, Self::Cbc | Self::Ofb | Self::Cfb | Self::Ctr)
     }
 
     /// Whether a ciphertext of `len` bytes can be decrypted under `block`-
     /// byte blocks: a whole, nonzero number of blocks for the padded modes,
-    /// any length for OFB, CFB, and CTR, and for the key wraps a whole
-    /// number of semiblocks past the semiblock of integrity check, at least
-    /// two for KW and one for KWP.
+    /// any length for OFB, CFB, and CTR, for AES's key wraps a whole number
+    /// of semiblocks past the semiblock of integrity check, at least two for
+    /// KW and one for KWP, and for the Triple DES wrap a whole number of
+    /// blocks past its IV and checksum, at least one.
     const fn takes_ciphertext(self, len: usize, block: usize) -> bool {
         match self {
             Self::Cbc | Self::Ecb => len != 0 && len.is_multiple_of(block),
             Self::Ofb | Self::Cfb | Self::Ctr => true,
-            Self::Wrap => len.is_multiple_of(SEMIBLOCK) && len >= 3 * SEMIBLOCK,
+            Self::Wrap | Self::Des3Wrap => len.is_multiple_of(SEMIBLOCK) && len >= 3 * SEMIBLOCK,
             Self::WrapPad => len.is_multiple_of(SEMIBLOCK) && len >= 2 * SEMIBLOCK,
         }
     }
 
     /// Whether a plaintext of `len` bytes can be encrypted: KW takes whole
-    /// semiblocks, at least two, KWP at least a byte, and the other modes
-    /// any length.
+    /// semiblocks, at least two, KWP at least a byte, the Triple DES wrap
+    /// whole 8-byte blocks, at least one, and the other modes any length.
     const fn takes_plaintext(self, len: usize) -> bool {
         match self {
             Self::Wrap => len.is_multiple_of(SEMIBLOCK) && len >= 2 * SEMIBLOCK,
             Self::WrapPad => len != 0,
+            Self::Des3Wrap => len.is_multiple_of(SEMIBLOCK) && len != 0,
             _ => true,
         }
     }
 }
 
-/// The 8-byte semiblock of AES's key wraps.
+/// The 8-byte semiblock of AES's key wraps, and the block of the Triple DES
+/// wrap.
 const SEMIBLOCK: usize = 8;
 
 /// The parameters OpenSSL 4.1.1 and 3.5.10 write in a key wrap's
@@ -300,12 +323,14 @@ const fn cipher_row(
 /// The registry, in the order of [`Pbes2Cipher`]'s variants, so a cipher's
 /// row is at its discriminant: the identifiers are RFC 3565 section 4.1 and
 /// NIST's registry for AES, RFC 8018 appendix B.2.2 for Triple DES, RFC
-/// 3657 section 2.1 and NTT's arc for Camellia, and RFC 5794 for ARIA, as
-/// `openssl list -cipher-algorithms` gives them, one row a line.
+/// 3657 section 2.1 and NTT's arc for Camellia, RFC 5794 for ARIA, OIW's
+/// arc for two-key Triple DES in ECB mode, and RFC 3217 section 3 for the
+/// Triple DES key wrap, as `openssl list -cipher-algorithms` gives them,
+/// one row a line.
 #[rustfmt::skip]
-const CIPHERS: [CipherRow; 49] = {
-    use Family::{Aes, Aria, Camellia, DesEde3};
-    use Mode::{Cbc, Cfb, Ctr, Ecb, Ofb, Wrap, WrapPad};
+const CIPHERS: [CipherRow; 51] = {
+    use Family::{Aes, Aria, Camellia, DesEde, DesEde3};
+    use Mode::{Cbc, Cfb, Ctr, Des3Wrap, Ecb, Ofb, Wrap, WrapPad};
     use Pbes2Cipher as C;
     let rows = [
         cipher_row(C::Aes128Cbc, "AES-128-CBC", &["aes128", "id-aes128-CBC"], "2.16.840.1.101.3.4.1.2", Aes, 16, Cbc),
@@ -357,6 +382,8 @@ const CIPHERS: [CipherRow; 49] = {
         cipher_row(C::Aes128WrapPad, "AES-128-WRAP-PAD", &["AES128-WRAP-PAD", "id-aes128-wrap-pad"], "2.16.840.1.101.3.4.1.8", Aes, 16, WrapPad),
         cipher_row(C::Aes192WrapPad, "AES-192-WRAP-PAD", &["AES192-WRAP-PAD", "id-aes192-wrap-pad"], "2.16.840.1.101.3.4.1.28", Aes, 24, WrapPad),
         cipher_row(C::Aes256WrapPad, "AES-256-WRAP-PAD", &["AES256-WRAP-PAD", "id-aes256-wrap-pad"], "2.16.840.1.101.3.4.1.48", Aes, 32, WrapPad),
+        cipher_row(C::DesEdeEcb, "DES-EDE", &["DES-EDE-ECB"], "1.3.14.3.2.17", DesEde, 16, Ecb),
+        cipher_row(C::DesEde3Wrap, "DES3-WRAP", &["id-smime-alg-CMS3DESwrap"], "1.2.840.113549.1.9.16.3.6", DesEde3, 24, Des3Wrap),
     ];
     let mut index = 0;
     while index < rows.len() {
@@ -369,9 +396,10 @@ const CIPHERS: [CipherRow; 49] = {
 impl Pbes2Cipher {
     /// Every cipher, in the order of the variants: the CBC ones, the ECB
     /// ones, OFB and CFB over AES, OFB, CFB, and CTR over Camellia and over
-    /// ARIA, and AES's key wraps.
-    pub const ALL: [Self; 49] = {
-        let mut all = [Self::Aes128Cbc; 49];
+    /// ARIA, AES's key wraps, two-key Triple DES in ECB mode, and the Triple
+    /// DES key wrap.
+    pub const ALL: [Self; 51] = {
+        let mut all = [Self::Aes128Cbc; 51];
         let mut index = 0;
         while index < all.len() {
             all[index] = CIPHERS[index].cipher;
@@ -407,22 +435,30 @@ impl Pbes2Cipher {
 
     /// The block length in bytes: 8 for Triple DES and 16 for the others.
     pub fn block_len(self) -> usize {
-        if self.row().family == Family::DesEde3 {
-            8
-        } else {
-            16
+        match self.row().family {
+            Family::DesEde | Family::DesEde3 => 8,
+            Family::Aes | Family::Camellia | Family::Aria => 16,
         }
     }
 
     /// The IV length in bytes: a block in CBC, OFB, CFB, and CTR mode, and
-    /// none in ECB mode or under a key wrap, which runs under its default
-    /// IV.
+    /// for the Triple DES key wrap, whose random IV the encryption takes and
+    /// the wrapping carries, as the parameters do not; none in ECB mode or
+    /// under AES's key wraps, which run under their default IVs.
     pub fn iv_len(self) -> usize {
-        if self.mode().has_iv() {
+        if self.mode().has_iv() || self.mode() == Mode::Des3Wrap {
             self.block_len()
         } else {
             0
         }
+    }
+
+    /// Whether an IV of `len` bytes decrypts under the cipher: its IV
+    /// length, or, for the Triple DES key wrap, none too, since the
+    /// unwrap reads the IV from the wrapping and parameters read from a
+    /// file carry none.
+    fn decrypts_with_iv(self, len: usize) -> bool {
+        len == self.iv_len() || (self.mode() == Mode::Des3Wrap && len == 0)
     }
 
     fn mode(self) -> Mode {
@@ -677,7 +713,10 @@ pub struct Pbes2Parameters {
     /// The cipher.
     pub cipher: Pbes2Cipher,
     /// The IV: one block of the cipher in CBC, OFB, CFB, and CTR mode, and
-    /// none in ECB mode or under a key wrap.
+    /// none in ECB mode or under AES's key wraps. Under the Triple DES key
+    /// wrap it is the random IV the wrap puts inside the wrapping: an
+    /// encryption takes 8 bytes, and parameters read from a file hold none,
+    /// since the file carries it only encrypted.
     pub iv: Vec<u8>,
 }
 
@@ -818,7 +857,7 @@ impl Pbes2Parameters {
         if self.iterations.get() > max_iterations {
             return Err(Error::TooManyIterations);
         }
-        if self.iv.len() != self.cipher.iv_len() {
+        if !self.cipher.decrypts_with_iv(self.iv.len()) {
             return Err(Error::InvalidParameters);
         }
         check_ciphertext(self.cipher, ciphertext)
@@ -974,12 +1013,18 @@ impl<'a> Scheme<'a> {
 }
 
 /// Writes the encryptionScheme for `cipher` and `iv` as OpenSSL does: the
-/// IV as an OCTET STRING, or a key wrap's [`WRAP_PARAMETERS`].
+/// IV as an OCTET STRING, NULL for the Triple DES key wrap, whose IV the
+/// wrapping carries, or an AES key wrap's [`WRAP_PARAMETERS`].
 fn encode_scheme(writer: &mut Writer, cipher: Pbes2Cipher, iv: &[u8]) {
     if cipher.mode().in_place() {
         writer.sequence(|w| {
             w.write(&cipher.oid());
             w.write(&OctetString::new(iv));
+        });
+    } else if cipher.mode() == Mode::Des3Wrap {
+        writer.sequence(|w| {
+            w.write(&cipher.oid());
+            w.write(&Null);
         });
     } else {
         let mut contents = Writer::new();
@@ -1056,7 +1101,8 @@ fn check_ciphertext(cipher: Pbes2Cipher, ciphertext: &[u8]) -> Result<(), Error>
 /// constant time by oxi-ssl-symm, the others with all of it as the
 /// plaintext. A key wrap unwraps into a wiped buffer and returns the key
 /// data, or nothing and a padding that never checks when the integrity
-/// check fails, which the unwrap reveals as the decryption's outcome.
+/// check fails, which the unwrap reveals as the decryption's outcome; the
+/// Triple DES wrap reads its IV from the wrapping, not from `iv`.
 fn open_keyed(
     cipher: Pbes2Cipher,
     iv: &[u8],
@@ -1066,7 +1112,14 @@ fn open_keyed(
 ) -> (Zeroizing<Vec<u8>>, Padding) {
     let mode = cipher.mode();
     if !mode.in_place() {
-        return match wrap_keyed(cipher, passphrase, ciphertext, Direction::Decrypt, derive) {
+        return match wrap_keyed(
+            cipher,
+            passphrase,
+            iv,
+            ciphertext,
+            Direction::Decrypt,
+            derive,
+        ) {
             Some(plaintext) => {
                 let len = plaintext.len();
                 (plaintext, Padding::whole(len))
@@ -1097,7 +1150,8 @@ fn open_keyed(
 /// cipher in place in the buffer the ciphertext is returned in, whose
 /// capacity is set once, so the plaintext copied into it is encrypted where
 /// it lies and leaves no copy behind; under a key wrap, the wrap, which
-/// does the same in a buffer of its own.
+/// does the same in a buffer of its own, the Triple DES wrap under `iv` as
+/// its random IV.
 fn close_keyed(
     cipher: Pbes2Cipher,
     iv: &[u8],
@@ -1107,9 +1161,16 @@ fn close_keyed(
 ) -> Vec<u8> {
     let mode = cipher.mode();
     if !mode.in_place() {
-        return wrap_keyed(cipher, passphrase, plaintext, Direction::Encrypt, derive)
-            .map(|mut wrapped| core::mem::take(&mut *wrapped))
-            .unwrap_or_default();
+        return wrap_keyed(
+            cipher,
+            passphrase,
+            iv,
+            plaintext,
+            Direction::Encrypt,
+            derive,
+        )
+        .map(|mut wrapped| core::mem::take(&mut *wrapped))
+        .unwrap_or_default();
     }
     let block = cipher.block_len();
     let pad = if mode.padded() {
@@ -1157,6 +1218,10 @@ fn run_keyed(
             let cipher = Aes256::new(&keyed(passphrase, derive));
             run16(&cipher, mode, iv, buffer, direction);
         }
+        (Family::DesEde, _) => {
+            let cipher = DesEde::new(&keyed(passphrase, derive));
+            run(&cipher, mode == Mode::Ecb, iv, buffer, direction);
+        }
         (Family::DesEde3, _) => {
             let cipher = DesEde3::new(&keyed(passphrase, derive));
             run(&cipher, mode == Mode::Ecb, iv, buffer, direction);
@@ -1188,19 +1253,30 @@ fn run_keyed(
     }
 }
 
-/// AES's key wrap `cipher` over `data`, its key derived from `passphrase`
-/// by `derive` as [`run_keyed`] derives it: KW or KWP under the default IV,
-/// wrapping or unwrapping, in oxi-ssl-symm's cores. Returns the result in a
-/// wiped buffer, or `None` when an unwrap's integrity check fails or the
-/// data's length does not fit, which the callers have ruled out.
+/// The key wrap `cipher` over `data`, its key derived from `passphrase` by
+/// `derive` as [`run_keyed`] derives it, wrapping or unwrapping, in
+/// oxi-ssl-symm's cores: AES's KW or KWP under the default IV, or the
+/// Triple DES wrap, under `iv` as it wraps. Returns the result in a wiped
+/// buffer, or `None` when an unwrap's integrity check fails or the data's
+/// length or the IV's does not fit, which the callers have ruled out.
 fn wrap_keyed(
     cipher: Pbes2Cipher,
     passphrase: &[u8],
+    iv: &[u8],
     data: &[u8],
     direction: Direction,
     derive: impl FnOnce(&[u8], &mut [u8]),
 ) -> Option<Zeroizing<Vec<u8>>> {
     let padded = cipher.mode() == Mode::WrapPad;
+    if cipher.mode() == Mode::Des3Wrap {
+        let wrap = DesEde3Wrap::new(&keyed(passphrase, derive), sha1_checksum);
+        let wrapped = match (direction, <&[u8; SEMIBLOCK]>::try_from(iv)) {
+            (Direction::Encrypt, Ok(iv)) => wrap.wrap(data, iv),
+            (Direction::Encrypt, Err(_)) => return None,
+            (Direction::Decrypt, _) => wrap.unwrap(data),
+        };
+        return wrapped.map(Zeroizing::new).ok();
+    }
     match cipher.key_len() {
         16 => wrap_with(
             Aes128::new(&keyed(passphrase, derive)),
@@ -1239,6 +1315,20 @@ fn wrap_with<C: BlockCipher>(
     result.ok().map(Zeroizing::new)
 }
 
+/// RFC 3217's key checksum, section 2: the first 8 bytes of the SHA-1 of
+/// `key`, which the Triple DES wrap computes over the key it wraps and
+/// compares in constant time as it unwraps. Not generic and kept out of
+/// line, so that `scripts/ct-scans/pkcs8.scan` roots it; the wrap calls it
+/// through a pointer.
+#[inline(never)]
+fn sha1_checksum(key: &[u8], checksum: &mut [u8; SEMIBLOCK]) {
+    let mut digest = Sha1::digest(key);
+    let bytes = digest.as_ref();
+    let len = checksum.len().min(bytes.len());
+    checksum[..len].copy_from_slice(&bytes[..len]);
+    digest.zeroize();
+}
+
 /// An `N`-byte key `derive` fills from `passphrase`, in a wiped buffer.
 fn keyed<const N: usize>(
     passphrase: &[u8],
@@ -1273,7 +1363,10 @@ pub struct ScryptParameters {
     /// The cipher.
     pub cipher: Pbes2Cipher,
     /// The IV: one block of the cipher in CBC, OFB, CFB, and CTR mode, and
-    /// none in ECB mode or under a key wrap.
+    /// none in ECB mode or under AES's key wraps. Under the Triple DES key
+    /// wrap it is the random IV the wrap puts inside the wrapping: an
+    /// encryption takes 8 bytes, and parameters read from a file hold none,
+    /// since the file carries it only encrypted.
     pub iv: Vec<u8>,
 }
 
@@ -1360,7 +1453,7 @@ impl ScryptParameters {
     /// The checks of [`ScryptParameters::check`] that do not look at the
     /// ciphertext.
     fn check_cost(&self, limits: &scrypt::Limits) -> Result<(), Error> {
-        if !valid_scrypt(&self.params) || self.iv.len() != self.cipher.iv_len() {
+        if !valid_scrypt(&self.params) || !self.cipher.decrypts_with_iv(self.iv.len()) {
             return Err(Error::InvalidParameters);
         }
         if self.params.memory() > u128::from(limits.max_memory)
@@ -1422,7 +1515,9 @@ impl ScryptParameters {
     pub(crate) fn encrypt(&self, plaintext: &[u8], passphrase: &[u8]) -> Result<Vec<u8>, Error> {
         let limits = scrypt::Limits::default();
         self.check_cost(&limits)?;
-        if !self.cipher.mode().takes_plaintext(plaintext.len()) {
+        if self.iv.len() != self.cipher.iv_len()
+            || !self.cipher.mode().takes_plaintext(plaintext.len())
+        {
             return Err(Error::InvalidParameters);
         }
         Ok(self.seal(&self.iv, passphrase, &limits, plaintext))
@@ -1996,13 +2091,167 @@ mod tests {
                 let der = EncryptedPrivateKeyInfo::encrypt(&plaintext, b"pass", &parameters)
                     .expect("encrypts");
                 let info = EncryptedPrivateKeyInfo::from_der(&der).expect("parses");
-                assert_eq!(info.parameters(), Ok(parameters));
+                // The Triple DES wrap's IV travels inside the wrapping, so
+                // the parameters read back hold none.
+                let mut read = parameters;
+                if cipher == Pbes2Cipher::DesEde3Wrap {
+                    read.iv.clear();
+                }
+                assert_eq!(info.parameters(), Ok(read));
                 assert_eq!(
                     info.decrypt(b"pass").expect("decrypts").as_slice(),
                     plaintext
                 );
                 assert_eq!(info.to_der(), der);
             }
+        }
+    }
+
+    /// Bytes from hex digits, for the oracle's files below.
+    fn unhex(text: &str) -> Vec<u8> {
+        text.as_bytes()
+            .chunks(2)
+            .map(|pair| {
+                core::str::from_utf8(pair)
+                    .ok()
+                    .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                    .expect("hex")
+            })
+            .collect()
+    }
+
+    /// The fixed Ed25519 key of the corpus (`keys/ED25519.pem`) as OpenSSL
+    /// 4.1.1 writes it under `pkcs8 -topk8 -v2 des-ede` and `-v2 des3-wrap`,
+    /// with `-v2prf hmacWithSHA1 -iter 1` and the passphrase `x`: each reads
+    /// as the scheme the oracle names and decrypts to the key, and the
+    /// DES-EDE file writes back byte for byte from what it holds. The
+    /// Triple DES wrap's IV is random and inside the wrapping, so that file
+    /// cannot be written again from its parameters.
+    #[test]
+    fn the_oracles_des_ede_and_des3_wrap_files_decrypt() {
+        let key = unhex(
+            "302e020100300506032b657004220420c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+        );
+        let des_ede = unhex(concat!(
+            "3078303c06092a864886f70d01050d302f302206092a864886f70d01050c3015041008c3dec416",
+            "e5ca84424440142d7d756c020101300906052b0e03021104000438cce2b8caae413645131e9ab4",
+            "ebc78e3e5e65af7e37a84dcba050a54dc7ad88e55ca530d6739790933136df8deaa53a819b5831",
+            "efd5031315",
+        ));
+        let des3_wrap = unhex(concat!(
+            "308186304206092a864886f70d01050d3035302206092a864886f70d01050c30150410305fb8b2",
+            "c364f827d8a098abdc42b2cc020101300f060b2a864886f70d010910030605000440acb79aa7da",
+            "62197cd56332ba38a60fc0c58df9603d8cc82ba494522afb439852337cbc16c91435f22a7d53a7",
+            "efe5651f6e2f56b75882f3dd94cad7ceffc83280",
+        ));
+        for (der, cipher) in [
+            (&des_ede, Pbes2Cipher::DesEdeEcb),
+            (&des3_wrap, Pbes2Cipher::DesEde3Wrap),
+        ] {
+            let info = EncryptedPrivateKeyInfo::from_der(der).expect("parses");
+            let parameters = info.parameters().expect("PBES2");
+            assert_eq!(
+                (
+                    parameters.cipher,
+                    parameters.prf,
+                    parameters.iterations.get()
+                ),
+                (cipher, Pbkdf2Prf::HMAC_SHA1, 1)
+            );
+            assert!(parameters.iv.is_empty());
+            assert_eq!(info.decrypt(b"x").expect("decrypts").as_slice(), key);
+            assert_eq!(info.decrypt(b"y"), Err(Error::DecryptionFailed));
+        }
+        let info = EncryptedPrivateKeyInfo::from_der(&des_ede).expect("parses");
+        let parameters = info.parameters().expect("PBES2");
+        assert_eq!(
+            EncryptedPrivateKeyInfo::encrypt(&key, b"x", &parameters),
+            Ok(des_ede)
+        );
+    }
+
+    /// The Triple DES key wrap writes NULL as its scheme's parameters, as
+    /// OpenSSL does, and reads any one element or none there, as OpenSSL
+    /// reads them, since its IV is inside the wrapping. It wraps under the
+    /// IV of its parameters, so two IVs give two wrappings of one key, and
+    /// it takes keys of whole 8-byte blocks only; an encryption needs the
+    /// IV, which parameters read from a file do not hold.
+    #[test]
+    fn the_triple_des_key_wrap_reads_any_parameters_and_writes_null() {
+        let parameters = parameters(Pbes2Cipher::DesEde3Wrap, Pbkdf2Prf::HMAC_SHA256);
+        assert_eq!(parameters.iv.len(), 8);
+        let mut der = Writer::new();
+        parameters.encode(&mut der);
+        let der = der.into_vec();
+        let mut scheme = Writer::new();
+        scheme.sequence(|w| {
+            w.write(&Pbes2Cipher::DesEde3Wrap.oid());
+            w.write(&oxi_ssl_asn1::Null);
+        });
+        assert!(der.ends_with(&scheme.into_vec()), "{der:02x?}");
+        let ciphertext =
+            EncryptedPrivateKeyInfo::encrypt(&[7; 24], b"pass", &parameters).expect("encrypts");
+        let encrypted = EncryptedPrivateKeyInfo::from_der(&ciphertext).expect("parses");
+        assert_eq!(encrypted.encrypted_data.len(), 40);
+        let mut read = parameters.clone();
+        read.iv.clear();
+        for replaced in [
+            None,
+            Some(&[0x05, 0x00][..]),
+            Some(&[0x04, 0x08, 1, 2, 3, 4, 5, 6, 7, 8]),
+            Some(&[0x04, 0x00]),
+            Some(&[0x02, 0x01, 0x05]),
+        ] {
+            let mut edited = Writer::new();
+            edited.sequence(|w| {
+                w.element(
+                    oxi_ssl_asn1::Tag::SEQUENCE,
+                    &scheme_parameters(&der, replaced)[2..],
+                );
+                w.write(&oxi_ssl_asn1::OctetString::new(encrypted.encrypted_data));
+            });
+            let edited = edited.into_vec();
+            let info = EncryptedPrivateKeyInfo::from_der(&edited).expect("parses");
+            assert_eq!(info.parameters().as_ref(), Ok(&read), "{replaced:02x?}");
+            assert_eq!(info.decrypt(b"pass").expect("decrypts").as_slice(), [7; 24]);
+        }
+        for (iv_len, decrypts) in [(0, true), (8, true), (4, false), (16, false)] {
+            let mut held = parameters.clone();
+            held.iv = vec![2; iv_len];
+            assert_eq!(
+                held.check(encrypted.encrypted_data, 3).is_ok(),
+                decrypts,
+                "{iv_len}"
+            );
+        }
+        for len in [16, 39, 41] {
+            assert_eq!(
+                read.check(&vec![0; len], 3),
+                Err(Error::DecryptionFailed),
+                "{len}"
+            );
+        }
+        let mut other = parameters.clone();
+        other.iv = vec![3; 8];
+        let again = EncryptedPrivateKeyInfo::encrypt(&[7; 24], b"pass", &other).expect("encrypts");
+        assert_ne!(again, ciphertext);
+        let info = EncryptedPrivateKeyInfo::from_der(&again).expect("parses");
+        assert_eq!(info.decrypt(b"pass").expect("decrypts").as_slice(), [7; 24]);
+        for len in [0, 4, 12, 47] {
+            assert_eq!(
+                EncryptedPrivateKeyInfo::encrypt(&vec![1; len], b"p", &parameters),
+                Err(Error::InvalidParameters),
+                "{len}"
+            );
+        }
+        for iv_len in [0, 4, 16] {
+            let mut wrong = parameters.clone();
+            wrong.iv = vec![2; iv_len];
+            assert_eq!(
+                EncryptedPrivateKeyInfo::encrypt(&[1; 8], b"p", &wrong),
+                Err(Error::InvalidParameters),
+                "{iv_len}"
+            );
         }
     }
 
@@ -2027,6 +2276,15 @@ mod tests {
             Some(Pbes2Cipher::Aria192Cbc)
         );
         assert_eq!(Pbes2Cipher::from_name("des-ede3"), None);
+        assert_eq!(
+            Pbes2Cipher::from_name("DES-EDE-ECB"),
+            Some(Pbes2Cipher::DesEdeEcb)
+        );
+        assert_eq!(
+            Pbes2Cipher::from_name("id-smime-alg-CMS3DESwrap"),
+            Some(Pbes2Cipher::DesEde3Wrap)
+        );
+        assert_eq!(Pbes2Cipher::from_name("des-ede-cbc"), None);
         assert_eq!(
             Pbes2Cipher::from_name("aes-256-cfb1"),
             Some(Pbes2Cipher::Aes256Cfb)
@@ -2059,8 +2317,9 @@ mod tests {
     /// Every cipher reads back every plaintext length it writes: the padded
     /// modes write whole blocks, one block longer at most; OFB, CFB, and
     /// CTR the plaintext's length; KW a semiblock more, over whole
-    /// semiblocks from two and nothing else; and KWP a semiblock more than
-    /// the plaintext padded to whole semiblocks, from one byte.
+    /// semiblocks from two and nothing else; KWP a semiblock more than the
+    /// plaintext padded to whole semiblocks, from one byte; and the Triple
+    /// DES wrap two blocks more, over whole blocks from one.
     #[test]
     fn every_length_round_trips() {
         for cipher in Pbes2Cipher::ALL {
@@ -2073,6 +2332,7 @@ mod tests {
                     Mode::Ofb | Mode::Cfb | Mode::Ctr => Some(len),
                     Mode::Wrap => (len % 8 == 0 && len >= 16).then_some(len + 8),
                     Mode::WrapPad => (len > 0).then(|| len.next_multiple_of(8) + 8),
+                    Mode::Des3Wrap => (len % 8 == 0 && len > 0).then_some(len + 16),
                 };
                 let der = EncryptedPrivateKeyInfo::encrypt(&plaintext, b"p", &parameters);
                 let Some(written) = written else {

@@ -3104,6 +3104,12 @@ fn check_encrypted(
         oracle.version
     );
 
+    // Both oracles corrupt their heap as they write PBES2 under the Triple
+    // DES key wrap, and abort on some passphrases and PRFs (3.5.10 on
+    // every one tried); they read it reliably, so only that way is checked.
+    if options.cipher == Pbes2Cipher::DesEde3Wrap {
+        return 3;
+    }
     let iterations = options.iterations.to_string();
     let by_oracle = stdout(
         oracle,
@@ -3187,8 +3193,15 @@ fn encrypted_keys_round_trip_through_every_oracle() {
             checked += check_encrypted(oracle, &name, &ed25519, &options(index));
         }
         // Every key, the five RSA keys, and ED25519, whose 48 bytes of
-        // PKCS#8 KW takes, under each of the 49 ciphers and 12 PRFs.
-        assert_eq!(checked, (27 + 5 + 49 * 12) * 5, "{}", oracle.version);
+        // PKCS#8 KW and the Triple DES wrap take, under each of the 51
+        // ciphers and 12 PRFs, two comparisons fewer under the Triple DES
+        // wrap, which the oracles only read.
+        assert_eq!(
+            checked,
+            (27 + 5 + 51 * 12) * 5 - 12 * 2,
+            "{}",
+            oracle.version
+        );
         eprintln!(
             "{}: {checked} comparisons over keys encrypted by each side",
             oracle.version

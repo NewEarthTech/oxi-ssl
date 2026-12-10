@@ -16,7 +16,6 @@
 
 mod export;
 mod import;
-mod objects;
 pub(super) mod store;
 mod text;
 
@@ -24,6 +23,7 @@ use oxi_ssl::pkcs::Pbes2Cipher;
 use oxi_ssl::pkcs::pkcs12::{KeyUsage, Pkcs12PbeCipher};
 
 use super::enc::cipher::Lookup;
+use super::objects::{self, Object};
 use super::params::Providers;
 use super::random::{self, RandomState};
 use super::usage_error;
@@ -212,14 +212,12 @@ enum Pbe {
 
 impl Pbe {
     /// The scheme a `-keypbe` or `-certpbe` value names, as the oracle
-    /// looks it up: `NONE`, or any object it knows, by short name, long
-    /// name or dotted object identifier, with case significant. Of the
-    /// schemes and ciphers the oracle writes, oxi-ssl writes the PKCS #12
-    /// ones over Triple DES and PBES2 over every cipher [`Pbes2Cipher`]
-    /// has; every other object is [`Pbe::Refused`]. `None` for a name the
-    /// oracle does not know.
+    /// looks it up: `NONE`, or any object it knows ([`objects::lookup`]).
+    /// Of the schemes and ciphers the oracle writes, oxi-ssl writes the
+    /// PKCS #12 ones over Triple DES and PBES2 over every cipher
+    /// [`Pbes2Cipher`] has; every other object is [`Pbe::Refused`]. `None`
+    /// for a name the oracle does not know.
     fn parse(value: &[u8]) -> Option<Self> {
-        use oxi_ssl::x509::name::{object_by_name, object_name};
         if value == b"NONE" {
             return Some(Self::Clear);
         }
@@ -227,10 +225,8 @@ impl Pbe {
         if let Some(cipher) = cfb_segments(text) {
             return Some(Self::Pbes2(cipher));
         }
-        let oid = object_by_name(text)
-            .or_else(|| text.parse().ok().filter(|oid| object_name(oid).is_some()));
-        let Some(oid) = oid else {
-            return objects::without_oid(text).then_some(Self::Refused);
+        let Object::Oid(oid) = objects::lookup(text)? else {
+            return Some(Self::Refused);
         };
         if let Some(cipher) = Pkcs12PbeCipher::ALL
             .into_iter()

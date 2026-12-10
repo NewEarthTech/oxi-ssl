@@ -16,13 +16,13 @@ use super::codec::KeyCodecs;
 
 const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
 
-/// The cipher `req -cipher` names, of those oxi-ssl encrypts with, in any
-/// letter case: the names `enc` takes (`key_cipher::lookup`), such as
-/// `aes-128-cbc`, `aes128`, `des3`, `camellia-128-ctr`, `aes128-wrap`, or a
-/// dotted object identifier, of a cipher PBES2 runs, as the oracle writes
-/// it: `aes-128-cfb8` and `aes-128-cfb1` are AES-128-CFB there. Every other
-/// name is unknown here, where the oracle takes any cipher it knows,
-/// authenticated ones included, and fails as it writes the key.
+/// The PBES2 cipher `req -cipher` names, in any letter case: the names
+/// `enc` takes (`key_cipher::lookup`), such as `aes-128-cbc`, `aes128`,
+/// `des3`, `camellia-128-ctr`, `aes128-wrap`, `des-ede`, or a dotted object
+/// identifier, of a cipher PBES2 runs, as the oracle writes it:
+/// `aes-128-cfb8` and `aes-128-cfb1` are AES-128-CFB there. `None` for any
+/// other cipher `req` takes, under which the oracle fails as it writes the
+/// key.
 pub fn cipher(name: &[u8]) -> Option<Pbes2Cipher> {
     crate::commands::key_cipher::lookup(name).ok()?.pbes2
 }

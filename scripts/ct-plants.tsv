@@ -129,6 +129,10 @@ K9	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	ciphertext.resize(plaintext.
 K31	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let stream_iv = <&[u8; 16]>::try_from(iv);	buffer.first().copied().unwrap_or(0)
 K32	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	result.ok().map(Zeroizing::new)	data.first().copied().unwrap_or(0)
 K33	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	(plaintext, Padding::whole(len))	plaintext.first().copied().unwrap_or(0)
+K34	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let cipher = DesEde::new(&keyed(passphrase, derive));	passphrase.first().copied().unwrap_or(0)
+K35	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let wrap = DesEde3Wrap::new(&keyed(passphrase, derive), sha1_checksum);	passphrase.first().copied().unwrap_or(0)
+K36	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	let mut digest = Sha1::digest(key);	key.first().copied().unwrap_or(0)
+K37	pkcs8	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	return wrapped.map(Zeroizing::new).ok();	data.first().copied().unwrap_or(0)
 K3	-	pkcs	oxi-ssl-pkcs/src/ec_der.rs	after	1	out.extend_from_slice(tail);	tail.first().copied().unwrap_or(0)
 K4	-	pkcs	oxi-ssl-pkcs/src/rsa_der.rs	after	1	let [n, e, d, p, q, dp, dq, qinv] = parts;	d.first().copied().unwrap_or(0)
 K5	-	pkcs	oxi-ssl-pkcs/src/ml.rs	before	1	if bool::from(sent.ct_eq(&received)) {	received.as_bytes()[0]

@@ -88,7 +88,8 @@ Each has a line in `rust/app-cases/pending.jsonl` with its reason, except where 
 | the SM3 MAC | refused when the file is read, even with `-nomacver` | read | oxi-ssl-hash has no SM3 |
 | RC2, RC4, DES and PBES1, with `-legacy` | `Error outputting keys and certificates`, as 4.1.1 without `-legacy` | read | the legacy provider's ciphers are not implemented |
 | `-export -legacy` | `pkcs12: -legacy encrypts certificates with RC2-40-CBC, ...`, exit 1 | certificates under RC2-40 | as above; `-legacy -descert` and `-legacy -nomac` work |
-| `-keypbe`, `-certpbe` under SM4 or two-key Triple DES in ECB mode (`sm4-cbc`, `des-ede`) | `Error creating PKCS12 structure for F` | written | the library writes PBES2 under neither: SM4 is tier 4 (ADR 0008), DES-EDE a tier 3 gap; under every other object the oracle cannot encrypt with, both fail alike |
+| `-keypbe`, `-certpbe` under SM4 (`sm4-cbc`) | `Error creating PKCS12 structure for F` | written | SM4 is tier 4 (ADR 0008); under every other object the oracle cannot encrypt with, both fail alike |
+| `-keypbe`, `-certpbe` under the Triple DES key wrap (`id-smime-alg-CMS3DESwrap`) over a bag of whole 8-byte blocks | written | aborts with heap corruption, exit 134, both oracles | a bag the wrap does not take fails on both sides with `Error creating PKCS12 structure for F`; `des-ede` and its identifier are written as the oracle writes them |
 | `-sm4-cbc` as the output cipher | `Unknown option or cipher` | keys written under it | no SM4 |
 | `-macalg sm3` | unknown digest | written | no SM3 |
 | `-provider legacy` | cannot load | loads | no legacy provider |

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "k.pem", "-passin", "pass:y"]
+status.code = 1
+fs.sandbox = true
+fs.base = "pkey-read-pbes2-des-ede-wrong-pass.in"
