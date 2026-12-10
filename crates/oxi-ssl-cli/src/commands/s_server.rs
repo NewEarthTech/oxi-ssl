@@ -1272,10 +1272,7 @@ fn prepare(
         Output::Full if !request.verify_quiet => Detail::Full,
         _ => Detail::Errors,
     };
-    let mut validation = request.validation.clone();
-    if let Some((depth, _)) = request.verify {
-        validation.options.max_depth = usize::try_from(depth).unwrap_or(0);
-    }
+    let validation = request.validation.clone();
     let checker = request.verify.map(|_| {
         Arc::new(
             Checker::new(
@@ -2013,6 +2010,18 @@ fn full_lines(
             "Shared Signature Algorithms: ",
             hello::names(&ours, hello::sigalg_name)
         );
+    }
+    // The scheme of the client's CertificateVerify, as the client prints
+    // the server's.
+    if let Some(scheme) = connection.peer_signature_scheme() {
+        if scheme.digest().is_some() {
+            say!(
+                io.stdout,
+                "Peer signing digest: ",
+                names::digest_name(scheme)
+            );
+        }
+        say!(io.stdout, "Peer signature type: ", scheme.name());
     }
     if connection.protocol_version() == Some(ProtocolVersion::Tls12)
         && !connection.is_resumed()

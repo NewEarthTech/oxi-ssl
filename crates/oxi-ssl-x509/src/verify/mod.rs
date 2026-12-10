@@ -596,15 +596,30 @@ impl Search {
             }
             (Some(attempt), _) => {
                 builder.ledger.lookups = attempt.lookups;
-                (attempt.path, attempt.budget, validate::Top::Anchor, None)
+                (
+                    attempt.path,
+                    attempt.budget,
+                    validate::Top::Anchor,
+                    Vec::new(),
+                )
             }
             (None, Some(dead_end)) => {
-                let top = match dead_end.error.kind() {
-                    VerifyErrorKind::DepthZeroSelfSignedCert
-                    | VerifyErrorKind::SelfSignedCertInChain => validate::Top::SelfSigned,
+                // Past the depth limit both oracles report error 22 at the
+                // top, then the error the top has (20 for an issuer not
+                // looked for, 19 for a self-signed certificate), then the
+                // path's own.
+                let mut first = vec![dead_end.error];
+                if dead_end.error.kind() == VerifyErrorKind::CertChainTooLong {
+                    first.push(builder.dead_end(&dead_end.path, false));
+                }
+                let top = match first.last().map(VerifyError::kind) {
+                    Some(
+                        VerifyErrorKind::DepthZeroSelfSignedCert
+                        | VerifyErrorKind::SelfSignedCertInChain,
+                    ) => validate::Top::SelfSigned,
                     _ => validate::Top::Unfinished,
                 };
-                (dead_end.path, work::WORK_LIMIT, top, Some(dead_end.error))
+                (dead_end.path, work::WORK_LIMIT, top, first)
             }
             (None, None) => {
                 let error = VerifyError::new(VerifyErrorKind::UnableToGetIssuerCertLocally, 0);
@@ -613,9 +628,7 @@ impl Search {
         };
         let mut events = Vec::new();
         let mut sink = validate::Sink::new(continuation, &mut events);
-        if let Some(error) = first
-            && sink.fail(error).is_err()
-        {
+        if first.into_iter().any(|error| sink.fail(error).is_err()) {
             return replayed(path, events, None);
         }
         builder.ledger.budget = work::Budget::with_limit(budget);

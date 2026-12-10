@@ -729,9 +729,9 @@ fn option<'a>(
         "pass" => request.pass = Some(value),
         "verify" => {
             let number = crate::verification::number(value);
-            let depth = usize::try_from(number).unwrap_or(0);
-            request.validation.options.max_depth = depth;
-            request.verify_depth = Some(depth);
+            // The depth past which a failure ends the check; unlike
+            // `-verify_depth` it leaves the chain's length alone.
+            request.verify_depth = Some(usize::try_from(number).unwrap_or(0));
             // Said as the option is read, unless -brief or -quiet came
             // before it, as `s_server` says it.
             if !request.brief && !request.quiet {

@@ -6966,6 +6966,30 @@ fn separate_stores_and_chains() {
             vec!["-cert_chain", "@bundle.pem"],
             vec!["-verify", "2", "-CAfile", "%bad/stranger-root.pem"],
         ),
+        // `-verify_depth N` alone: a path past N + 1 certificates fails
+        // with error 22 at its top, and then with the error the top has,
+        // 20 for the intermediate under 0 and 19 for the root under 1.
+        (
+            "verify-depth-option-0",
+            vec!["-cert_chain", "@bundle.pem"],
+            vec!["-verify_depth", "0", "-CAfile", "%bad/stranger-root.pem"],
+        ),
+        (
+            "verify-depth-option-1",
+            vec!["-cert_chain", "@bundle.pem"],
+            vec!["-verify_depth", "1", "-CAfile", "%bad/stranger-root.pem"],
+        ),
+        (
+            "verify-depth-option-1-return-error",
+            vec!["-cert_chain", "@bundle.pem"],
+            vec![
+                "-verify_depth",
+                "1",
+                "-verify_return_error",
+                "-CAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
         (
             "verifycastore",
             vec!["-cert_chain", "%chain/intermediate.pem"],
@@ -7136,6 +7160,32 @@ fn separate_stores_and_chains() {
             PING,
         ));
     }
+    // A valid chain of four under `-verify 1` and `-verify_depth 1`, in
+    // either role: `-verify N` holds failures to N and leaves the chain's
+    // length alone, where `-verify_depth 1` fails it with 22, then 20.
+    let four = four_certificates(&dir);
+    for (name, check) in [
+        ("verify-1-four", ["-verify", "1"]),
+        ("verify-depth-option-1-four", ["-verify_depth", "1"]),
+    ] {
+        let mut client = vec!["-CAfile".to_string(), four.root.clone()];
+        client.extend(strings(&check));
+        cases.push(Case::new(
+            &format!("stores/server-sends-{name}"),
+            four.identity(),
+            client,
+            PING,
+        ));
+    }
+    let mut server = vec!["-Verify".to_string(), "1".into(), "-CAfile".into()];
+    server.push(four.root.clone());
+    server.extend(identity("ed25519"));
+    cases.push(Case::new(
+        "stores/client-sends-verify-1-four",
+        server,
+        four.identity(),
+        PING,
+    ));
     // TLS 1.2, with the Ed25519 chain.
     let ed_leaf = vec![
         "-cert".to_string(),
@@ -7164,6 +7214,92 @@ fn separate_stores_and_chains() {
         ));
     }
     matrix("separate_stores_and_chains", &pinned(cases));
+}
+
+/// A valid Ed25519 chain of four, made with the library: a root, two
+/// intermediates and a leaf for `localhost`.
+struct FourCertificates {
+    root: String,
+    chain: String,
+    leaf: String,
+    key: String,
+}
+
+impl FourCertificates {
+    /// `-cert`, `-key` and `-cert_chain` of the leaf and its intermediates.
+    fn identity(&self) -> Vec<String> {
+        vec![
+            "-cert".to_string(),
+            self.leaf.clone(),
+            "-key".into(),
+            self.key.clone(),
+            "-cert_chain".into(),
+            self.chain.clone(),
+        ]
+    }
+}
+
+fn four_certificates(dir: &Path) -> FourCertificates {
+    use oxi_ssl::asn1::DateTime;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
+    use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{
+        Algorithm, AttributeValue, BasicConstraints, CertificateBuilder, Extension, KeyUsage, Name,
+        Validity,
+    };
+    let name = |text: &str| {
+        Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    };
+    let date = |year: u16| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+    let validity = Validity::new(date(2026), date(2036));
+    let keys: Vec<PrivateKey> = (61..65)
+        .map(|seed| PrivateKey::from(SigningKey::from_seed(&[seed; 32])))
+        .collect();
+    let names = ["four-root", "four-int1", "four-int2", "localhost"];
+    let mut pems = Vec::new();
+    for (index, subject) in names.iter().enumerate() {
+        let signer = &keys[index.saturating_sub(1)];
+        let mut builder = CertificateBuilder::new(
+            u64::try_from(index + 1).expect("serial").into(),
+            name(names[index.saturating_sub(1)]),
+            validity,
+            name(subject),
+            &keys[index].public_key(),
+        );
+        if index < 3 {
+            builder = builder
+                .extension(Extension::from_value(
+                    true,
+                    &BasicConstraints {
+                        ca: true,
+                        path_len_constraint: None,
+                    },
+                ))
+                .extension(Extension::from_value(
+                    true,
+                    &KeyUsage::new(KeyUsage::KEY_CERT_SIGN | KeyUsage::CRL_SIGN).expect("usage"),
+                ));
+        }
+        let algorithm = Algorithm::for_key(signer.algorithm(), None).expect("Ed25519");
+        pems.push(
+            builder
+                .sign_deterministic(signer, algorithm)
+                .expect("certificate")
+                .to_pem(),
+        );
+    }
+    let file = |name: &str, text: &str| {
+        let path = dir.join(name);
+        fs::write(&path, text).unwrap_or_else(|err| panic!("{name}: {err}"));
+        path.to_str().expect("utf-8 path").to_string()
+    };
+    FourCertificates {
+        root: file("four-root.pem", &pems[0]),
+        chain: file("four-chain.pem", &[pems[2].as_str(), &pems[1]].concat()),
+        leaf: file("four-leaf.pem", &pems[3]),
+        key: file("four-leaf.key", &keys[3].to_pem()),
+    }
 }
 
 /// A certificate read from `path`.
