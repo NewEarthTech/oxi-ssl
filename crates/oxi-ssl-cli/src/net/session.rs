@@ -29,7 +29,9 @@ use std::io::Read;
 use std::sync::Mutex;
 
 use oxi_ssl::asn1::{Class, OctetString, Reader, Writer};
-use oxi_ssl::tls::{MemorySessionStore, SavedSession, SessionStore, Ticket, Tls12Session};
+use oxi_ssl::tls::{
+    CipherSuite, ExternalPsk, MemorySessionStore, SavedSession, SessionStore, Ticket, Tls12Session,
+};
 use oxi_ssl::x509::{Certificate, VerifyErrorKind};
 use zeroize::Zeroizing;
 
@@ -52,6 +54,18 @@ pub fn read(reader: impl Read) -> Option<Zeroizing<Vec<u8>>> {
     u64::try_from(bytes.len())
         .is_ok_and(|len| len <= MOST)
         .then_some(bytes)
+}
+
+/// The session `-psk_session` reads from the PEM file `name`, or the line
+/// both commands print when it does not: `Can't open PSK session file
+/// NAME` for a file that does not open, and `Can't read PSK session file
+/// NAME` for one that holds no session.
+pub fn psk_session(name: &[u8], now: u64) -> Result<Session, Vec<u8>> {
+    let file = std::fs::File::open(crate::opts::path(name))
+        .map_err(|_| [b"Can't open PSK session file ".as_slice(), name].concat())?;
+    read(file)
+        .and_then(|bytes| Session::from_pem(&bytes, now))
+        .ok_or_else(|| [b"Can't read PSK session file ".as_slice(), name].concat())
 }
 
 /// The format version, the sequence's first field.
@@ -251,6 +265,32 @@ impl Session {
     /// The server's certificate, when the session holds one.
     pub fn peer(&self) -> Option<&Certificate> {
         self.peer.as_ref()
+    }
+
+    /// Whether the session's timeout has passed at `now`, in seconds since
+    /// the epoch, as OpenSSL's server finds a `-psk_session` session
+    /// timed out.
+    pub fn expired_at(&self, now: u64) -> bool {
+        self.time.saturating_add(self.timeout) < now
+    }
+
+    /// The TLS 1.3 external key `-psk_session` makes of the session under
+    /// `identity`: its master secret, the resumption PSK, under its suite's
+    /// hash (SSL_CTX_set_psk_use_session_callback(3)); `None` for a session
+    /// of another version, or with an empty secret, which OpenSSL refuses
+    /// as a bad PSK.
+    pub fn external_psk(&self, identity: &[u8]) -> Option<ExternalPsk> {
+        if self.version != TLS13 {
+            return None;
+        }
+        let suite = CipherSuite::from_code(self.suite)?;
+        ExternalPsk::with_suite(identity, &self.master, suite).ok()
+    }
+
+    /// The result of the check of the peer's chain the session keeps: 0, or
+    /// the X.509 error number.
+    pub fn verify_result(&self) -> u64 {
+        self.verify_result
     }
 
     /// Sets the result of the check of the peer's chain, as the client's

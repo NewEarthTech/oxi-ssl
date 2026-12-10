@@ -37,7 +37,7 @@ use crate::message_log::{
     Direction, Message, MessageCallback, MessageKind, MessageLog, message_ends,
 };
 use crate::record::{HEADER_LEN, LEGACY_VERSION};
-use crate::resumption::{MAX_TICKET_LIFETIME, Ticket};
+use crate::resumption::{MAX_TICKET_LIFETIME, SESSION_ID_LEN, Ticket};
 use crate::signature::{Signer, certificate_verify_content};
 use crate::tls12::record::{Opener12, Sealer12};
 use crate::tls12::{self, Traffic12};
@@ -52,12 +52,6 @@ use crate::{ProtocolVersion, Tls12CipherSuite};
 /// The longest handshake message accepted: room for a Certificate holding
 /// a chain of SLH-DSA-SHA2-256f certificates, at about 50 KB each.
 const MAX_HANDSHAKE_MESSAGE_LEN: usize = 1 << 18;
-
-/// The most 0-RTT bytes a server drops when it refuses 0-RTT data: OpenSSL's
-/// default `recv_max_early_data`, 16,384 bytes, plus one record's overhead
-/// (SSL_read_early_data(3)), or the server's own `max_early_data` and that
-/// overhead when that is larger.
-pub(crate) const EARLY_DATA_SKIP: usize = (1 << 14) + 256 + 5;
 
 /// The most warning alerts passed over in a row: TLS 1.2's warnings and
 /// user_canceled in either version. Both oracles pass over four and end
@@ -151,6 +145,11 @@ pub(crate) struct Session {
     /// the server's CertificateRequest's; on a server, the TLS 1.3
     /// ClientHello's.
     pub(crate) requested_authorities: Option<Vec<Vec<u8>>>,
+    /// On a server, the ID of the session it last kept in its session
+    /// cache, under a TLS 1.2 session ID or a stateful ticket, which it
+    /// drops if the connection fails, as OpenSSL's server drops the
+    /// session of a connection that ends on a fatal alert.
+    pub(crate) cached_id: Option<[u8; SESSION_ID_LEN]>,
 }
 
 /// The record version of a client's first ClientHello (§5.1). Every other
@@ -476,16 +475,17 @@ pub(crate) struct Context<'a> {
     pub(crate) read_key12: Option<Opener12>,
 }
 
-/// How a server drops the 0-RTT records it refused (§4.3.10).
+/// How a server drops the 0-RTT records it refused (§4.3.10), each
+/// counted as its length less a 16-byte tag, up to a budget.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum EarlySkip {
     #[default]
     None,
     /// After a HelloRetryRequest: every protected record before the second
-    /// ClientHello, up to [`EARLY_DATA_SKIP`] bytes.
-    AfterRetry,
+    /// ClientHello.
+    AfterRetry(usize),
     /// After a ServerHello: every record the handshake key fails to open,
-    /// up to this many bytes, until one opens.
+    /// until one opens.
     Trial(usize),
 }
 
@@ -1244,6 +1244,11 @@ impl Connection {
     fn settle(&mut self, result: Result<(), Error>) -> Result<(), Error> {
         if let Err(error) = result {
             self.writer.pending.zeroize();
+            if let (Role::Server(config), Some(id)) = (&self.role, self.session.cached_id.take())
+                && let Some(cache) = config.session_cache()
+            {
+                cache.remove(&id);
+            }
             if !matches!(error, Error::PeerAlert(_) | Error::NotTls) {
                 // A writer that cannot seal the alert leaves the transport to
                 // end the connection.
@@ -1440,10 +1445,9 @@ impl Connection {
         match self.phase {
             Phase::Connected(_) => self.reader.allow_change_cipher_spec(false),
             Phase::Server(_) => {
-                let budget = if early_skip == EarlySkip::AfterRetry {
-                    EARLY_DATA_SKIP
-                } else {
-                    0
+                let budget = match early_skip {
+                    EarlySkip::AfterRetry(budget) => Some(budget),
+                    _ => None,
                 };
                 self.reader.skip_early_data(budget);
                 if let EarlySkip::Trial(budget) = early_skip {
@@ -1709,7 +1713,7 @@ impl Connection {
                 let count = config.num_tickets();
                 return server::send_tickets(
                     config,
-                    &self.session,
+                    &mut self.session,
                     traffic,
                     count,
                     &mut *self.rng,

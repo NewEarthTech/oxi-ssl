@@ -30,7 +30,7 @@ use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_x509::Certificate;
 
 use crate::codec::{CodeSet, Writer};
-use crate::config::{EXTERNAL_PSK_SUITE, MAX_RECORD_SIZE_LIMIT};
+use crate::config::MAX_RECORD_SIZE_LIMIT;
 use crate::connection::{Context, EarlyData, Phase, Traffic};
 use crate::extension::{
     self, ALPN, CERTIFICATE_AUTHORITIES, COOKIE, EARLY_DATA, EC_POINT_FORMATS, ENCRYPT_THEN_MAC,
@@ -151,7 +151,7 @@ impl OfferedPsk {
     fn suite(&self) -> CipherSuite {
         match self {
             Self::Ticket(ticket) => ticket.suite,
-            Self::External(_) => EXTERNAL_PSK_SUITE,
+            Self::External(psk) => psk.suite(),
         }
     }
 
@@ -578,7 +578,7 @@ fn encode_client_hello(
             if config.post_handshake_auth() {
                 extension::write(w, POST_HANDSHAKE_AUTH, |_| {});
             }
-            if config.session_store().is_some() || config.psk().is_some() {
+            if config.session_store().is_some() || config.tls13_psk().is_some() {
                 extension::write(w, PSK_KEY_EXCHANGE_MODES, |w| {
                     w.vec8(|w| {
                         w.u8(PSK_DHE_KE);

@@ -66,6 +66,7 @@ tls	TLS 1.2 messages	crates/oxi-ssl-tls/src/tls12/message.rs	decode	peers
 tls	TLS 1.2 DHE ServerKeyExchange	crates/oxi-ssl-tls/src/tls12/message.rs	DheServerKeyExchange>::decode	servers
 tls	TLS 1.2 DHE public value	crates/oxi-ssl-tls/src/tls12/dhe.rs	dhe::peer_key	peers
 tls	tickets a server reads back	crates/oxi-ssl-tls/src/resumption.rs	>::open	clients
+tls	stateful tickets a server looks up	crates/oxi-ssl-tls/src/server.rs	server::ticket_session	clients
 tls	session files (SavedSession, Ticket, Tls12Session)	crates/oxi-ssl-tls/src/session_file.rs	SavedSession>::from_der	files
 cli	option parser	crates/oxi-ssl-cli/src/opts.rs	Parser	command lines
 cli	configuration files	crates/oxi-ssl-cli/src/config.rs	Loader>::read	files

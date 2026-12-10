@@ -8714,3 +8714,14 @@
 {"name": "s_client-requestCAfile-folder", "args": ["s_client", "-requestCAfile", "x509", "-connect", "127.0.0.1:1"]}
 {"name": "s_server-CAfile-dev-zero-names", "args": ["s_server", "-verify", "1", "-CAfile", "/dev/zero", "-nocert"]}
 {"name": "s_server-CAfile-folder-names", "args": ["s_server", "-verify", "1", "-CAfile", "x509", "-nocert"]}
+{"name": "s_server-no-ticket", "args": ["s_server", "-no_ticket", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-recv_max_early_data", "args": ["s_server", "-recv_max_early_data", "1", "-cert", "nonexistent.pem"]}
+{"name": "s_client-option-psk_session", "args": ["s_client", "-psk_session", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-option-psk_session", "args": ["s_server", "-psk_session", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-context", "args": ["s_server", "-context", "x", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-id_prefix", "args": ["s_server", "-id_prefix", "x", "-psk_session", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-no_cache", "args": ["s_server", "-no_cache", "-cert", "nonexistent.pem"]}
+{"name": "s_client-option-psk_session-unreadable", "args": ["s_client", "-psk_session", "junk.pem", "-connect", "127.0.0.1:1"], "files": {"junk.pem": "junk\n"}}
+{"name": "s_server-option-psk_session-unreadable", "args": ["s_server", "-psk_session", "junk.pem", "-nocert"], "files": {"junk.pem": "junk\n"}}
+{"name": "s_server-option-id_prefix-32", "args": ["s_server", "-id_prefix", "0123456789abcdef0123456789abcdef", "-psk_session", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-recv_max_early_data-negative", "args": ["s_server", "-recv_max_early_data", "-1"]}

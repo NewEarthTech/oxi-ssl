@@ -5612,6 +5612,12 @@
     "s-client-option-proxy-user": [
       "stderr"
     ],
+    "s-client-option-psk-session": [
+      "stderr"
+    ],
+    "s-client-option-psk-session-unreadable": [
+      "stderr"
+    ],
     "s-client-option-rand": [
       "stderr"
     ],
@@ -5744,10 +5750,22 @@
     "s-server-option-chaincastore": [
       "stderr"
     ],
+    "s-server-option-id-prefix": [
+      "stderr"
+    ],
+    "s-server-option-id-prefix-32": [
+      "stderr"
+    ],
     "s-server-option-propquery": [
       "stderr"
     ],
     "s-server-option-provider": [
+      "stderr"
+    ],
+    "s-server-option-psk-session": [
+      "stderr"
+    ],
+    "s-server-option-psk-session-unreadable": [
       "stderr"
     ],
     "s-server-option-rand": [
@@ -15347,6 +15365,17 @@
     "s-client-requestcafile-dev-zero",
     "s-client-requestcafile-folder",
     "s-server-cafile-dev-zero-names",
-    "s-server-cafile-folder-names"
+    "s-server-cafile-folder-names",
+    "s-server-no-ticket",
+    "s-server-option-recv-max-early-data",
+    "s-client-option-psk-session",
+    "s-server-option-psk-session",
+    "s-server-option-context",
+    "s-server-option-id-prefix",
+    "s-server-option-no-cache",
+    "s-client-option-psk-session-unreadable",
+    "s-server-option-psk-session-unreadable",
+    "s-server-option-id-prefix-32",
+    "s-server-option-recv-max-early-data-negative"
   ]
 }

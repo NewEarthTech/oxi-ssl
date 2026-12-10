@@ -11,7 +11,7 @@ use super::tls12::{TLS12, key_for, test_psk};
 use super::{NOW, Pair, connect, pair_with, pump, pump_at};
 use crate::extension::{EXTENDED_MASTER_SECRET, SESSION_TICKET};
 use crate::message::kind;
-use crate::resumption::{MemorySessionCache, Session12, SessionCache};
+use crate::resumption::{Cached, MemorySessionCache, Session12, SessionCache};
 use crate::tls12::prf::MasterSecret;
 use crate::{
     AlertDescription, ClientAuth, Connection, Error, MemorySessionStore, ServerConfigBuilder,
@@ -468,12 +468,15 @@ fn the_session_cache_keeps_a_bounded_number_and_drops_the_expired() {
         peer_chain: Vec::new().into(),
     };
     let cache = MemorySessionCache::new(2);
-    cache.put([1; 32], session(1));
-    cache.put([2; 32], session(2));
-    cache.put([3; 32], session(3));
+    cache.put([1; 32], Cached::Tls12(session(1)));
+    cache.put([2; 32], Cached::Tls12(session(2)));
+    cache.put([3; 32], Cached::Tls12(session(3)));
     assert_eq!(cache.len(), 2, "the oldest pushed out");
     assert!(cache.get(&[1; 32], NOW).is_none());
-    let found = cache.get(&[3; 32], NOW).expect("kept");
+    assert!(!cache.contains(&[1; 32]) && cache.contains(&[3; 32]));
+    let Some(Cached::Tls12(found)) = cache.get(&[3; 32], NOW) else {
+        panic!("kept");
+    };
     assert_eq!(found.master.as_bytes(), &[3; 48]);
     assert!(
         cache.get(&[3; 31], NOW).is_none(),
@@ -483,7 +486,7 @@ fn the_session_cache_keeps_a_bounded_number_and_drops_the_expired() {
     assert_eq!(cache.len(), 1, "the expired dropped");
     assert!(cache.get(&[3; 32], UnixTime(NOW.0 + 100)).is_some());
     let none = MemorySessionCache::new(0);
-    none.put([1; 32], session(1));
+    none.put([1; 32], Cached::Tls12(session(1)));
     assert_eq!(none.len(), 0);
 }
 
@@ -493,9 +496,16 @@ fn a_server_without_a_cache_or_tickets_keeps_no_session() {
     let (client, _) = handshake(&pair, 140);
     assert!(store.is_empty(), "no ID, no ticket");
     assert!(!client.is_resumed());
-    let (pair, store) = resumable12(SUITE, true, |s| s.num_tickets(0).session_cache_size(0));
+    let (pair, store) = resumable12(SUITE, true, |s| {
+        s.stateful_tickets(true).session_cache_size(0)
+    });
     handshake(&pair, 141);
     assert!(store.is_empty());
+    // num_tickets is TLS 1.3's count, as OpenSSL's is: TLS 1.2 still
+    // issues its ticket.
+    let (pair, store) = resumable12(SUITE, true, |s| s.num_tickets(0).session_cache_size(0));
+    handshake(&pair, 142);
+    assert_eq!(store.len(), 1, "a ticket");
 }
 
 #[test]
@@ -1009,4 +1019,87 @@ fn without_ephemeral_resumption_no_session_of_an_ephemeral_exchange_is_kept() {
             assert_eq!(store.len(), usize::from(!ephemeral), "{suite:?} {tickets}");
         }
     }
+}
+
+#[test]
+fn stateful_tickets_turn_tls12_tickets_off_and_resume_by_session_id() {
+    // As `s_server -no_ticket` does: the client asks for a ticket, gets a
+    // session ID, prefixed as configured, and resumes with it.
+    let (pair, store) = resumable12(SUITE, true, |s| {
+        s.stateful_tickets(true).session_id_prefix(b"abc")
+    });
+    handshake(&pair, 900);
+    let session = store.take_tls12(Some("localhost")).expect("a session");
+    assert!(session.ticket.is_none(), "no ticket");
+    assert_eq!(session.id.len(), 32);
+    assert_eq!(&session.id[..3], b"abc");
+    store.put_tls12(Some("localhost"), session);
+    let (client, server) = handshake(&pair, 910);
+    assert!(client.is_resumed() && server.is_resumed());
+}
+
+#[test]
+fn a_prefix_of_32_bytes_leaves_one_session_id() {
+    // The second full handshake draws only the ID the cache holds, and
+    // fails with internal_error, as OpenSSL's `-id_prefix` of 32 bytes
+    // does.
+    let (pair, _) = resumable12(SUITE, false, |s| s.session_id_prefix(&[7; 40]));
+    handshake(&pair, 920);
+    let (other, _) = resumable12(SUITE, false, |s| s);
+    let client = Connection::client(
+        Arc::clone(&other.client),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(930)),
+        NOW,
+    );
+    let mut client = client.expect("client starts");
+    let mut server = Connection::server(
+        Arc::clone(&pair.server),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(931)),
+    );
+    assert_eq!(
+        pump(&mut client, &mut server),
+        Err(Error::SessionIdUnavailable)
+    );
+    assert_eq!(
+        Error::SessionIdUnavailable.alert(),
+        AlertDescription::InternalError
+    );
+}
+
+#[test]
+fn a_session_id_never_opens_a_tls_1_3_session_nor_the_reverse() {
+    let cache = MemorySessionCache::new(4);
+    let session = Session12 {
+        suite: SUITE,
+        master: MasterSecret::from_slice(SUITE, &[1; 48]).expect("48 bytes"),
+        issued: NOW,
+        lifetime: 100,
+        server_name: None,
+        psk_identity: None,
+        peer_chain: Vec::new().into(),
+    };
+    cache.put([9; 32], Cached::Tls12(session));
+    assert!(matches!(cache.get(&[9; 32], NOW), Some(Cached::Tls12(_))));
+    let (pair, _) = resumable12(SUITE, false, |s| s.stateful_tickets(true));
+    let server_cache = pair.server.session_cache().expect("a cache");
+    let Some(Cached::Tls12(session)) = cache.get(&[9; 32], NOW) else {
+        panic!("kept");
+    };
+    server_cache.put([9; 32], Cached::Tls12(session));
+    assert!(
+        crate::server::ticket_session(&pair.server, &[9; 32], NOW).is_none(),
+        "a TLS 1.2 session ID offered as a TLS 1.3 ticket"
+    );
+    // Nor does it push the TLS 1.2 session out of the cache of a server
+    // that takes stateful tickets once.
+    let (pair, _) = resumable12(SUITE, false, |s| {
+        s.stateful_tickets(true).max_early_data(1024)
+    });
+    let server_cache = pair.server.session_cache().expect("a cache");
+    let Some(Cached::Tls12(session)) = cache.get(&[9; 32], NOW) else {
+        panic!("kept");
+    };
+    server_cache.put([9; 32], Cached::Tls12(session));
+    assert!(crate::server::ticket_session(&pair.server, &[9; 32], NOW).is_none());
+    assert!(server_cache.contains(&[9; 32]), "still kept");
 }

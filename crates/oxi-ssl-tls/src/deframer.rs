@@ -262,12 +262,14 @@ pub struct RecordReader {
     /// record of another type.
     change_cipher_specs_dropped: u8,
     /// How many bytes of protected records may still be dropped unread
-    /// before record protection starts.
-    early_data_skip: usize,
+    /// before record protection starts, each counted as its length less a
+    /// tag; `None` drops none.
+    early_data_skip: Option<usize>,
     /// How many bytes of protected records that fail to open may still be
-    /// dropped: the 0-RTT data a server refused without a
-    /// HelloRetryRequest, until the first record that opens (§4.3.10).
-    trial_skip: usize,
+    /// dropped, counted the same way: the 0-RTT data a server refused
+    /// without a HelloRetryRequest, until the first record that opens
+    /// (§4.3.10); `None` once one opens.
+    trial_skip: Option<usize>,
     /// The longest `TLSInnerPlaintext` a protected record may hold: the
     /// `record_size_limit` this side sent, once the peer agreed to it (RFC
     /// 8449), or 2^14 + 1.
@@ -343,20 +345,24 @@ impl RecordReader {
     }
 
     /// Drops protected records that arrive before record protection
-    /// starts, up to `budget` bytes of them in all: the 0-RTT data a server
-    /// skips after it answers a ClientHello offering early data with a
-    /// HelloRetryRequest (§4.3.10). A budget of 0 ends the skipping.
-    pub fn skip_early_data(&mut self, budget: usize) {
+    /// starts, up to `budget` bytes of them in all, each counted as its
+    /// length less a 16-byte tag: the 0-RTT data a server skips after it
+    /// answers a ClientHello offering early data with a HelloRetryRequest
+    /// (§4.3.10). Past the budget a record is
+    /// [`Error::TooMuchEarlyData`]; `None` ends the skipping.
+    pub fn skip_early_data(&mut self, budget: Option<usize>) {
         self.early_data_skip = budget;
     }
 
     /// Drops protected records that fail to open, up to `budget` bytes of
-    /// them in all, until one opens: the 0-RTT data a server skips when it
+    /// them in all, counted as [`skip_early_data`](Self::skip_early_data)
+    /// counts them, until one opens: the 0-RTT data a server skips when it
     /// refuses it without a HelloRetryRequest, trying the handshake key on
     /// each record (§4.3.10). Past the budget a record that fails to open
-    /// is `bad_record_mac`.
+    /// is [`Error::TooMuchEarlyData`], as OpenSSL's server ends it with
+    /// `unexpected_message`.
     pub(crate) fn trial_skip(&mut self, budget: usize) {
-        self.trial_skip = budget;
+        self.trial_skip = Some(budget);
     }
 
     /// Refuses, with `record_overflow`, every record from now on whose
@@ -422,7 +428,7 @@ impl RecordReader {
             // An application_data record in the clear is TLSPlaintext, up to
             // 2^14 bytes; both oracles answer a longer one at its header
             // with record_overflow.
-            let protected = self.opener.is_some() || self.early_data_skip > 0;
+            let protected = self.opener.is_some() || self.early_data_skip.is_some();
             let (limit, other_limit) = match &self.opener {
                 Some(RecordOpener::Tls12(_)) => (MAX_CIPHERTEXT_LEN_12, MAX_CIPHERTEXT_LEN_12),
                 _ if protected => (MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN),
@@ -468,26 +474,28 @@ impl RecordReader {
                 return Ok(Some((framed.content_type, start..start + content.len())));
             }
             if framed.content_type == ContentType::ApplicationData {
+                // A record too short to hold a tag still counts a byte, so
+                // that no run of them is skipped for free.
+                let skipped = fragment.len().saturating_sub(TAG_LEN).max(1);
                 let Some(RecordOpener::Tls13(opener)) = &mut self.opener else {
-                    if fragment.len() <= self.early_data_skip {
-                        self.early_data_skip -= fragment.len();
-                        continue;
-                    }
-                    return Err(Error::UnexpectedRecord);
+                    let Some(budget) = self.early_data_skip.as_mut() else {
+                        return Err(Error::UnexpectedRecord);
+                    };
+                    *budget = budget.checked_sub(skipped).ok_or(Error::TooMuchEarlyData)?;
+                    continue;
                 };
                 let opened = opener.open_in_place(
                     framed.content_type,
                     &framed.header,
                     &mut self.deframer.buffer[fragment.clone()],
                 );
-                if opened == Err(Error::BadRecordMac) && self.trial_skip > 0 {
-                    if fragment.len() > self.trial_skip {
-                        return Err(Error::BadRecordMac);
-                    }
-                    self.trial_skip -= fragment.len();
+                if opened == Err(Error::BadRecordMac)
+                    && let Some(budget) = self.trial_skip.as_mut()
+                {
+                    *budget = budget.checked_sub(skipped).ok_or(Error::TooMuchEarlyData)?;
                     continue;
                 }
-                self.trial_skip = 0;
+                self.trial_skip = None;
                 let (content_type, len) = opened?;
                 if let Some(log) = log.as_deref_mut() {
                     log.inner_type(Direction::Received, content_type.code());
@@ -623,7 +631,7 @@ impl MessageReader {
     }
 
     /// See [`RecordReader::skip_early_data`].
-    pub fn skip_early_data(&mut self, budget: usize) {
+    pub fn skip_early_data(&mut self, budget: Option<usize>) {
         self.records.skip_early_data(budget);
     }
 
@@ -1003,20 +1011,34 @@ mod tests {
 
     #[test]
     fn early_data_records_are_dropped_up_to_the_budget() {
-        let mut reader = RecordReader::new();
-        reader.skip_early_data(30);
         let record = |len: usize| {
             let mut bytes = vec![23, 3, 3, 0, len as u8];
             bytes.resize(5 + len, 0xee);
             bytes
         };
+        let mut reader = RecordReader::new();
+        reader.skip_early_data(Some(8));
         reader.push(&record(20));
         reader.push(&[]);
         assert!(
             matches!(reader.next_plaintext(), Ok(None)),
-            "20 of 30 bytes dropped"
+            "a record of 20 counts 4 of 8"
         );
         reader.push(&record(20));
+        assert!(matches!(reader.next_plaintext(), Ok(None)), "8 of 8");
+        reader.push(&record(17));
+        assert_eq!(reader.next_plaintext().err(), Some(Error::TooMuchEarlyData));
+        let mut reader = RecordReader::new();
+        reader.skip_early_data(Some(0));
+        reader.push(&record(17));
+        assert_eq!(
+            reader.next_plaintext().err(),
+            Some(Error::TooMuchEarlyData),
+            "a budget of 0 skips none"
+        );
+        let mut reader = RecordReader::new();
+        reader.skip_early_data(None);
+        reader.push(&record(17));
         assert_eq!(reader.next_plaintext().err(), Some(Error::UnexpectedRecord));
     }
 

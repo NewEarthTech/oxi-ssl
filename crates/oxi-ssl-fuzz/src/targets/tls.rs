@@ -4,7 +4,10 @@
 //! The first input byte sets how the rest is read. Bit 7 picks protected
 //! records, bit 6 allows the compatibility `change_cipher_spec`, and the
 //! low six bits less one give how many bytes each push hands the reader.
-//! Plaintext input is a stream of records. Protected input is a list of
+//! Plaintext input is a stream of records, read once as it comes and once
+//! by a reader that skips protected records before record protection, as
+//! a server skips refused 0-RTT data, up to a budget of 97 bytes for each
+//! byte a push hands it. Protected input is a list of
 //! inner plaintexts, each a 16-bit length and its bytes, that the target
 //! seals under fixed TLS_AES_128_GCM_SHA256 keys, as RFC 9846 §5.2 and
 //! §5.3 lay out, so the reader opens them and parses what it finds.
@@ -31,7 +34,8 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
     let change_cipher_spec = control & 0x40 != 0;
     if control & 0x80 == 0 {
         return combine([
-            read(stream, chunk, change_cipher_spec, None),
+            read(stream, chunk, change_cipher_spec, None, None),
+            read(stream, chunk, change_cipher_spec, None, Some(chunk * 97)),
             deframe(stream),
         ]);
     }
@@ -39,7 +43,13 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
         return Outcome::Rejected;
     };
     let records = protect(&keys, stream);
-    read(&records, chunk, change_cipher_spec, Some(Opener::new(keys)))
+    read(
+        &records,
+        chunk,
+        change_cipher_spec,
+        Some(Opener::new(keys)),
+        None,
+    )
 }
 
 /// The record keys of a fixed traffic secret.
@@ -50,11 +60,19 @@ fn keys() -> Option<TrafficKeys> {
 }
 
 /// Feeds `stream` to a record reader `chunk` bytes at a time, and each
-/// handshake record's content to a reassembler.
-fn read(stream: &[u8], chunk: usize, change_cipher_spec: bool, opener: Option<Opener>) -> Outcome {
+/// handshake record's content to a reassembler; with `skip`, the reader
+/// drops protected records up to that budget first.
+fn read(
+    stream: &[u8],
+    chunk: usize,
+    change_cipher_spec: bool,
+    opener: Option<Opener>,
+    skip: Option<usize>,
+) -> Outcome {
     let mut reader = RecordReader::new();
     reader.allow_change_cipher_spec(change_cipher_spec);
     reader.allow_clear_alerts(change_cipher_spec);
+    reader.skip_early_data(skip);
     if let Some(opener) = opener {
         reader.set_opener(opener);
     }

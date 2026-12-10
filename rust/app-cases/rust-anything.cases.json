@@ -28641,6 +28641,14 @@
       "digest": "9b5084c8d6535d8c4053f13e152dabf4caa988bf00f26a41cd45c039e22c34c5",
       "wild": []
     },
+    "s-client-option-psk-session": {
+      "digest": "7fdb9f85158f7a7cd2348c6630b65a3ecd4feaf04f277822268d6d976fdbe158",
+      "wild": []
+    },
+    "s-client-option-psk-session-unreadable": {
+      "digest": "b8cb34ec063eb18f6a961e83a50222a6e234d2c158191094d89eef2ce4bbf133",
+      "wild": []
+    },
     "s-client-option-rand": {
       "digest": "32a457319a904032454c2669c432e692370f59eee882007a01cb53a9d05953a8",
       "wild": []
@@ -28985,6 +28993,10 @@
       "digest": "5ad6bb38e8b8b58e6f8360d546b559b3de5cc171ebd8b322cf2bfa584a2d2a2f",
       "wild": []
     },
+    "s-server-no-ticket": {
+      "digest": "8627dfb9a3aa6da5bb27c7794fcb0391a6ab3945bf7f7da1e2725a96da640034",
+      "wild": []
+    },
     "s-server-nocert-psk-keylogfile-unwritable": {
       "digest": "e62ae51780f282e8ee003160b1e88f0a2bafeacf8afb2e291a83f2c75e9fda33",
       "wild": []
@@ -29029,6 +29041,10 @@
       "digest": "8e619f31097ab792138cdbb35cc14b1c753f8153668d5b21f1fa0f1fa391058b",
       "wild": []
     },
+    "s-server-option-context": {
+      "digest": "479f42a322cd269ea6a4ecdfb20f34fb76a487577fdfc557406f866b73c05504",
+      "wild": []
+    },
     "s-server-option-crl-download": {
       "digest": "d16aa87c31a29aa47452b48cd8fd76a710550e9f5a47bef6365148569538a03c",
       "wild": []
@@ -29061,6 +29077,14 @@
       "digest": "5916b0f7a87d93baec7fd0d4d8c22722ee96e2fd2957080c91d3bb91545ff0b1",
       "wild": []
     },
+    "s-server-option-id-prefix": {
+      "digest": "d83a689a76cc9c4a78c1940a1db9ab0faa0d118a1fbe2301e2e529fc04599f08",
+      "wild": []
+    },
+    "s-server-option-id-prefix-32": {
+      "digest": "2a25603569c052f3ba0058529bd582268c6b4eeefb8139c265536df98d88d553",
+      "wild": []
+    },
     "s-server-option-ignore-unexpected-eof": {
       "digest": "d18580100d6f3cf09abce72cd6f70c14b75337b0538b70b5f776a1ec50ff7758",
       "wild": []
@@ -29091,6 +29115,10 @@
     },
     "s-server-option-no-ca-names": {
       "digest": "c030acfef80710b784bb3d279493f8164a47eb0dda5a3e2b25d0ee6408e18cb6",
+      "wild": []
+    },
+    "s-server-option-no-cache": {
+      "digest": "e803aee48f1ed319fdb21b365165a505647752487087695f2020c3858c627428",
       "wild": []
     },
     "s-server-option-no-dhe": {
@@ -29145,6 +29173,14 @@
       "digest": "148f89a1fb8481ac5a46be7385d661f865a7c9728777aa4126b1d7d8a2818bf8",
       "wild": []
     },
+    "s-server-option-psk-session": {
+      "digest": "976826407efd9875d760250acb7b836a2808cd3701072ef1b0c20c432ba1b08f",
+      "wild": []
+    },
+    "s-server-option-psk-session-unreadable": {
+      "digest": "c0380bf07151c8420c84f61afbfa0e6eeffb71e86b6e0af1c8bed6c7c56682c4",
+      "wild": []
+    },
     "s-server-option-rand": {
       "digest": "0a3ee01fb07337895b0af40eca6d9391bb4d0baab3fbdeefb6a01e49efc7e60a",
       "wild": []
@@ -29155,6 +29191,14 @@
     },
     "s-server-option-record-padding": {
       "digest": "776b69cab19e646596a3a36b41b84a4218c1670cb013f3dd28e8195f33c46e87",
+      "wild": []
+    },
+    "s-server-option-recv-max-early-data": {
+      "digest": "482272bbfa817e0b832be7bf48edac4a57d0be7836822ff9c39b5a860812566a",
+      "wild": []
+    },
+    "s-server-option-recv-max-early-data-negative": {
+      "digest": "568ee9473b12c74e9828c691dcbbfb161debd6e8553de134e3c5935e93259238",
       "wild": []
     },
     "s-server-option-serverpref": {

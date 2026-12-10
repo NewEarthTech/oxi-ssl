@@ -686,8 +686,10 @@ fn an_unknown_identity_gets_a_stand_in_as_long_as_a_known_key() {
             .build()
             .expect("server config");
         let mut rng = crate::test_support::TestRng::new(352);
-        let known = psk_or_stand_in(&config, b"Client_identity", &mut rng).expect("a key");
-        let unknown = psk_or_stand_in(&config, b"stranger", &mut rng).expect("a key");
+        let known =
+            psk_or_stand_in(&config, config.psk_for(b"Client_identity"), &mut rng).expect("a key");
+        let unknown =
+            psk_or_stand_in(&config, config.psk_for(b"stranger"), &mut rng).expect("a key");
         assert_eq!(known.len(), key_len);
         assert_eq!(unknown.len(), key_len);
         assert_ne!(unknown[..], [0; 48][..key_len], "drawn, not zeros");

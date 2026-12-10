@@ -21,6 +21,7 @@ mod rsa_timing;
 mod server_name;
 mod signatures;
 mod stapling;
+mod stateful;
 mod tls12;
 mod tls12_dhe;
 mod tls12_exchange;

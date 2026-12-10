@@ -38,9 +38,7 @@ use zeroize::Zeroizing;
 
 use crate::codec::{CodeSet, U16List};
 use crate::config::{CertifiedKey, ClientAuth, EXTERNAL_PSK_SUITE, MAX_RECORD_SIZE_LIMIT};
-use crate::connection::{
-    Context, EARLY_DATA_SKIP, EarlyData, EarlySkip, Phase, RecordWriter, Session, Traffic,
-};
+use crate::connection::{Context, EarlyData, EarlySkip, Phase, RecordWriter, Session, Traffic};
 use crate::extension::{
     self, ALPN, CERTIFICATE_AUTHORITIES, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry,
     MAX_FRAGMENT_LENGTH, OfferedPsks, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_KEY_EXCHANGE_MODES,
@@ -56,7 +54,9 @@ use crate::message::{
     encode, encode_certificate, encode_certificate_request, encode_certificate_verify,
     encode_finished, encode_server_hello, kind,
 };
-use crate::resumption::{SessionState, TICKET_AGE_TOLERANCE};
+use crate::resumption::{
+    Cached, SESSION_ID_LEN, SessionState, TICKET_AGE_TOLERANCE, TicketIssuer, new_session_id,
+};
 use crate::signature::{Signer, certificate_verify_content};
 use crate::tls12::server::psk_or_stand_in;
 use crate::tls12::{self, FALLBACK_SCSV};
@@ -327,7 +327,7 @@ impl WaitClientHello {
             cx.out.change_cipher_spec()?;
         }
         if choice.early_data {
-            cx.early_skip = EarlySkip::AfterRetry;
+            cx.early_skip = EarlySkip::AfterRetry(early_skip_budget(&self.config));
             cx.session.early_data = EarlyData::Rejected;
         }
         cx.session.hello_retried = true;
@@ -531,7 +531,12 @@ impl WaitClientHello {
         let server = handshake.server_handshake_traffic_secret(&hash)?;
         let client = handshake.client_handshake_traffic_secret(&hash)?;
         cx.log("SERVER_HANDSHAKE_TRAFFIC_SECRET", server.as_bytes());
-        cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client.as_bytes());
+        // Under 0-RTT data the client's handshake secret is logged when
+        // its EndOfEarlyData brings the key into use, as OpenSSL's server
+        // logs it, so a handshake that fails in the 0-RTT data logs none.
+        if !early_accepted {
+            cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client.as_bytes());
+        }
         cx.out.set_keys(&server)?;
         // The client's limit holds every protected record from here on
         // (RFC 8449 §4), and the server answers with its own.
@@ -623,7 +628,9 @@ impl WaitClientHello {
                 .as_ref()
                 .and_then(Resumed::ticket)
                 .map_or(0, |state| state.max_early_data);
-            let allowed = allowed.min(config.max_early_data());
+            let allowed = allowed
+                .min(config.max_early_data())
+                .min(config.recv_max_early_data());
             cx.session.early_open = true;
             cx.session.early_data_left = usize::try_from(allowed).unwrap_or(usize::MAX);
             return Ok(server_phase(WaitEndOfEarlyData {
@@ -638,10 +645,7 @@ impl WaitClientHello {
         cx.read_fragment_limit = read_fragment_limit;
         drop(client);
         if choice.early_data && first_hello {
-            let configured = usize::try_from(config.max_early_data()).unwrap_or(usize::MAX);
-            cx.early_skip = EarlySkip::Trial(
-                EARLY_DATA_SKIP.max(configured.saturating_add(EARLY_DATA_SKIP - (1 << 14))),
-            );
+            cx.early_skip = EarlySkip::Trial(early_skip_budget(&config));
         }
         Ok(match verifier {
             Some((verifier, required)) => server_phase(WaitClientCertificate {
@@ -765,19 +769,21 @@ const MAX_IDENTITIES_TRIED: usize = 8;
 
 /// The first pre-shared key among the client's identities that the server
 /// can resume with, in a mode both sides take: an external key it holds,
-/// when the chosen suite has its hash, SHA-256; or a ticket it sealed,
-/// within its lifetime, of the chosen suite's hash, with a post-quantum
-/// group when the session it came from had one, and with a client
-/// certificate when the server requires one. Unknown and unusable
-/// identities are passed over (§4.3.11), and so is every one after the
-/// first [`MAX_IDENTITIES_TRIED`]; no binder is checked here.
+/// when the chosen suite has its hash; or a ticket it issued, within its
+/// lifetime, of the chosen suite's hash, with a post-quantum group when the
+/// session it came from had one, and with a client certificate when the
+/// server requires one. Unknown and unusable identities are passed over
+/// (§4.3.11), and so is every one after the first [`MAX_IDENTITIES_TRIED`];
+/// no binder is checked here.
 ///
 /// A server without a certificate has no full handshake to fall back on,
 /// so when nothing answers it takes the first identity as an external key
-/// it holds and draws a stand-in for it, as TLS 1.2 does for an unknown
-/// identity (RFC 4279 §2): its binder fails as a wrong key's does. An
-/// external key is drawn through the same [`psk_or_stand_in`], so that a
-/// known and an unknown identity cost the same.
+/// under the chosen suite and draws a stand-in for it, as TLS 1.2 does for
+/// an unknown identity (RFC 4279 §2): its binder fails as a wrong key's
+/// does, and so does that of a key of another hash, as OpenSSL 4.1.1's
+/// server fails both with `decrypt_error`. An external key is drawn
+/// through the same [`psk_or_stand_in`], so that a known and an unknown
+/// identity cost the same.
 ///
 /// # Errors
 ///
@@ -796,10 +802,9 @@ fn find_psk(
         (false, true) => false,
         (false, false) => return Ok(None),
     };
-    let external_ok = choice.suite.hash() == EXTERNAL_PSK_SUITE.hash();
     let requires_client = matches!(config.client_auth(), ClientAuth::Required(_));
     let external = |index: usize, identity: &[u8], rng: &mut dyn Rng| -> Result<_, Error> {
-        let key = psk_or_stand_in(config, identity, rng)?;
+        let key = psk_or_stand_in(config, config.tls13_psk_for(identity), rng)?;
         let identity = identity.to_vec();
         let psk = ChosenPsk::External { key, identity };
         Ok(Some(Resumed { index, psk, dhe }))
@@ -810,35 +815,59 @@ fn find_psk(
         .take(MAX_IDENTITIES_TRIED)
         .enumerate()
     {
-        if config.psk_for(identity.identity).is_some() {
-            if external_ok {
+        if let Some(psk) = config.tls13_psk_for(identity.identity) {
+            if psk.suite().hash() == choice.suite.hash() {
                 return external(index, identity.identity, rng);
             }
             continue;
         }
-        let Some(state) = config
-            .ticket_openers()
-            .and_then(|keys| SessionState::open(keys, identity.identity))
-        else {
+        let Some(state) = ticket_session(config, identity.identity, now) else {
             continue;
         };
-        let issued = state.issued.0;
-        let alive = issued <= now.0.saturating_add(TICKET_AGE_TOLERANCE)
-            && now.0.saturating_sub(issued) <= u64::from(state.lifetime);
         let hash_ok = state.suite.hash() == choice.suite.hash();
         let group_ok = !dhe
             || !state.group.is_some_and(NamedGroup::is_post_quantum)
             || choice.group.is_post_quantum();
         let client_ok = !requires_client || !state.client_chain.is_empty();
-        if alive && hash_ok && group_ok && client_ok {
+        if hash_ok && group_ok && client_ok {
             let psk = ChosenPsk::Ticket(state);
             return Ok(Some(Resumed { index, psk, dhe }));
         }
     }
     match offered.identities.first() {
-        Some(first) if !config.certified() && external_ok => external(0, first.identity, rng),
+        Some(first) if !config.certified() => external(0, first.identity, rng),
         _ => Ok(None),
     }
+}
+
+/// The session of a ticket the server issued and can still resume: a
+/// stateful ticket, an identity of exactly the 32 bytes of a session ID,
+/// names a TLS 1.3 session in the session cache, and any other identity
+/// is opened as a sealed ticket. A ticket of another server, or one whose
+/// session has left the cache or outlived its lifetime, gives `None`.
+///
+/// A server that takes 0-RTT data takes a stateful ticket's session out of
+/// the cache as it finds it, so that the ticket resumes once (§8.1), as
+/// OpenSSL's server does with anti-replay on.
+pub(crate) fn ticket_session(
+    config: &ServerConfig,
+    identity: &[u8],
+    now: UnixTime,
+) -> Option<SessionState> {
+    if let Ok(id) = <[u8; SESSION_ID_LEN]>::try_from(identity) {
+        let cache = config.session_cache()?;
+        let Cached::Tls13(state) = cache.get(&id, now)? else {
+            return None;
+        };
+        // Only a TLS 1.3 session goes, so that a TLS 1.2 session ID offered
+        // as a ticket cannot push its session out.
+        if config.takes_early_data() {
+            cache.remove(&id);
+        }
+        return Some(state);
+    }
+    let state = SessionState::open(config.ticket_openers()?, identity)?;
+    state.is_valid_at(now).then_some(state)
 }
 
 /// Whether the server takes the 0-RTT data of a resumed ClientHello
@@ -868,7 +897,7 @@ fn takes_early_data(
     let server_age = now.0.saturating_sub(state.issued.0).saturating_mul(1000);
     let fresh = server_age.abs_diff(client_age) <= TICKET_AGE_TOLERANCE * 1000;
     let usable = resumed.index == 0
-        && config.max_early_data() > 0
+        && config.takes_early_data()
         && state.max_early_data > 0
         && state.suite == choice.suite
         && state.alpn.as_deref() == choice.alpn
@@ -897,17 +926,12 @@ fn choose<'h>(
     let suite = match retry {
         Some(retry) if suites.contains(retry.suite.code()) => retry.suite,
         Some(_) => return Err(Error::IllegalParameter),
-        // A server without a certificate runs on its external keys, whose
-        // hash is SHA-256.
+        // A server without a certificate runs on its external keys; with
+        // keys of both versions, whose hash is SHA-256 here, it puts the
+        // SHA-256 suites first, as OpenSSL's server does with `-psk`.
         None => {
-            let usable: Vec<CipherSuite> = config
-                .cipher_suites()
-                .iter()
-                .copied()
-                .filter(|suite| config.certified() || suite.hash() == EXTERNAL_PSK_SUITE.hash())
-                .collect();
             let mut ordered = crate::config::in_order(
-                &usable,
+                config.cipher_suites(),
                 |suite| suite.code(),
                 hello.cipher_suites.iter(),
                 config.suite_by_server(),
@@ -917,6 +941,9 @@ fn choose<'h>(
                 && hello.cipher_suites.iter().next() == Some(chacha.code())
             {
                 ordered.sort_by_key(|&suite| suite != chacha);
+            }
+            if config.prefers_sha256() {
+                ordered.sort_by_key(|suite| suite.hash() != EXTERNAL_PSK_SUITE.hash());
             }
             ordered.first().copied().ok_or(Error::NoCommonCipherSuite)?
         }
@@ -1072,24 +1099,45 @@ fn check_shares(shares: &[KeyShareEntry<'_>], groups: &CodeSet) -> Result<(), Er
     Ok(())
 }
 
+/// How much refused 0-RTT data a server skips: its records' lengths less
+/// their tags, up to its `recv_max_early_data` and the 104 bytes OpenSSL's
+/// server skips beyond it for padding and content types, measured against
+/// 4.1.1; none at all when that limit is 0.
+fn early_skip_budget(config: &ServerConfig) -> usize {
+    match usize::try_from(config.recv_max_early_data()) {
+        Ok(0) => 0,
+        Ok(limit) => limit.saturating_add(EARLY_SKIP_ALLOWANCE),
+        Err(_) => usize::MAX,
+    }
+}
+
+/// The refused 0-RTT bytes skipped beyond `recv_max_early_data`.
+const EARLY_SKIP_ALLOWANCE: usize = 104;
+
 /// Sends `count` NewSessionTickets (§4.7.1) under the current write key,
 /// each with the next nonce of the connection and a fresh
-/// `ticket_age_add`, when the server has a ticket key and kept the
+/// `ticket_age_add`, when the server issues tickets and kept the
 /// resumption secret, which it does only for a client whose
-/// `psk_key_exchange_modes` names a mode the server takes. A ticket that
-/// would be too long for its field, which a long client certificate chain
-/// makes, is not sent.
+/// `psk_key_exchange_modes` names a mode the server takes. A sealed ticket
+/// that would be too long for its field, which a long client certificate
+/// chain makes, is not sent; a stateful ticket is the new session ID its
+/// session is kept under in the cache.
+///
+/// # Errors
+///
+/// [`Error::Random`] when `rng` fails, and
+/// [`Error::SessionIdUnavailable`] when no session ID is free.
 pub(crate) fn send_tickets(
     config: &ServerConfig,
-    session: &Session,
+    session: &mut Session,
     traffic: &mut Traffic,
     count: usize,
     rng: &mut dyn Rng,
     now: UnixTime,
     out: &mut RecordWriter,
 ) -> Result<(), Error> {
-    let (Some(keys), Some(resumption), Some(suite)) = (
-        config.ticket_keys(),
+    let (Some(issuer), Some(resumption), Some(suite)) = (
+        config.ticket_issuer(),
         traffic.resumption.as_ref(),
         session.suite,
     ) else {
@@ -1111,17 +1159,35 @@ pub(crate) fn send_tickets(
             alpn: session.alpn.clone(),
             client_chain: session.peer_certificates.clone(),
         };
-        let ticket = match state.seal(keys, rng) {
-            Ok(ticket) => ticket,
-            Err(Error::InvalidConfig) => break,
-            Err(error) => return Err(error),
+        let (lifetime, age_add, max_early_data) =
+            (state.lifetime, state.age_add, state.max_early_data);
+        let ticket = match &issuer {
+            TicketIssuer::Sealed(keys) => match state.seal(keys, rng) {
+                Ok(ticket) => ticket,
+                Err(Error::InvalidConfig) => break,
+                Err(error) => return Err(error),
+            },
+            TicketIssuer::Stateful(cache) => {
+                // The tickets before one that finds no ID go out before
+                // the alert, as OpenSSL's do.
+                let id = match new_session_id(config.session_id_prefix(), *cache, rng) {
+                    Ok(id) => id,
+                    Err(error) => {
+                        out.flush()?;
+                        return Err(error);
+                    }
+                };
+                cache.put(id, Cached::Tls13(state));
+                session.cached_id = Some(id);
+                id.to_vec()
+            }
         };
         let message = NewSessionTicket {
-            lifetime: state.lifetime,
-            age_add: state.age_add,
+            lifetime,
+            age_add,
             nonce: &nonce,
             ticket: &ticket,
-            max_early_data: (state.max_early_data > 0).then_some(state.max_early_data),
+            max_early_data: (max_early_data > 0).then_some(max_early_data),
         }
         .encode()?;
         out.handshake(&message);
@@ -1158,6 +1224,10 @@ impl WaitEndOfEarlyData {
             return Err(Error::DecodeError);
         }
         self.finish.transcript.add(encoded);
+        cx.log(
+            "CLIENT_HANDSHAKE_TRAFFIC_SECRET",
+            self.client_handshake.as_bytes(),
+        );
         cx.read_key = Some(self.client_handshake.traffic_keys()?);
         cx.read_limit = self.read_limit;
         cx.read_fragment_limit = self.read_fragment_limit;
@@ -1271,7 +1341,7 @@ impl WaitClientFinished {
         cx.read_key = Some(client_traffic.traffic_keys()?);
         let modes = cx.session.psk_modes;
         let wants_tickets =
-            config.ticket_keys().is_some() && (modes.dhe || (modes.ke && config.psk_ke()));
+            config.ticket_issuer().is_some() && (modes.dhe || (modes.ke && config.psk_ke()));
         let resumption = match wants_tickets {
             true => Some(main.resumption_secret(&transcript.hash()?)?),
             false => None,
