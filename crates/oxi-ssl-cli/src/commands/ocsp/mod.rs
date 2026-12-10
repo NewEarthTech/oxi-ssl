@@ -16,10 +16,10 @@
 //!
 //! Every behavior below that no document names comes from running both
 //! oracles (docs/research/cli-ocsp.md). The provider options are read as
-//! ADR 0012 places them (`Providers::take`). Not here: `-url https://`,
-//! which needs TLS in this command; the PKCS #12 forms of the certificate
-//! options; and `-x509_strict`, the Suite B modes and `-allow_proxy_certs`,
-//! which `verify` lacks too.
+//! ADR 0012 places them (`Providers::take`). An `https` responder is
+//! reached over TLS, through a proxy in a `CONNECT` tunnel. Not here: the
+//! PKCS #12 forms of the certificate options; and `-x509_strict`, the
+//! Suite B modes and `-allow_proxy_certs`, which `verify` lacks too.
 
 pub mod index;
 mod serve;
@@ -415,11 +415,18 @@ fn run_inner(
         // that is no OCSPResponse is an error querying the responder; a
         // server that does not speak TLS is named first.
         let sent = post.send(request.to_der());
-        if matches!(sent, Err(crate::http::ClientError::NotTls)) {
-            say!(
+        match &sent {
+            Err(crate::http::ClientError::NotTls) => say!(
                 io.stderr,
                 "The server does not support (a suitable version of) TLS"
-            );
+            ),
+            Err(crate::http::ClientError::TunnelRefused(why)) => {
+                say!(io.stderr, b"ocsp: HTTP CONNECT failed, ", why);
+            }
+            Err(crate::http::ClientError::TunnelSilent) => {
+                say!(io.stderr, "ocsp: HTTP CONNECT timed out");
+            }
+            _ => {}
         }
         match sent.ok().and_then(|der| OcspResponse::from_der(&der).ok()) {
             Some(response) => response,

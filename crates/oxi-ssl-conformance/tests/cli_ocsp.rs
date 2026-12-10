@@ -29,7 +29,9 @@
 //! this test runs on loopback with oxi-ssl-tls, whose certificate no
 //! client trusts and which answers with a fixture response: both must send
 //! the same request, name the host by SNI alike, and print the same
-//! (`https_requests_match_the_oracles`).
+//! (`https_requests_match_the_oracles`); and through a `CONNECT` proxy the
+//! test runs too, the same tunnel request and the same lines for each of
+//! the proxy's answers (`https_through_a_proxy_matches_the_oracles`).
 //!
 //! [`DIFFERENCES`] lists what oxi-ssl prints otherwise, with its rule
 //! (docs/research/cli-ocsp.md); the test fails when one no longer
@@ -845,6 +847,276 @@ fn plain_http_server() -> (
         }
     });
     (port, done, server)
+}
+
+/// How the test proxy answers a `CONNECT`.
+#[derive(Clone, Copy, Debug)]
+enum ProxyAnswer {
+    /// `200` with LF line ends and a header line, then a tunnel to the
+    /// responder's port.
+    Tunnel,
+    /// These bytes, then the connection closed.
+    Says(&'static [u8]),
+    /// Nothing, until the client closes.
+    Silent,
+    /// `200` after 1.5 seconds, then nothing, until the client closes.
+    LateThenSilent,
+}
+
+/// A `CONNECT` proxy on loopback that answers each connection, until
+/// `done`, as its [`ProxyAnswer`] says, and keeps each request's head.
+/// Every read and write runs under the deadline, and the wait for a
+/// connection ends at `done`.
+struct ConnectProxy {
+    port: u16,
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    seen: std::thread::JoinHandle<Vec<Vec<u8>>>,
+}
+
+impl ConnectProxy {
+    fn start(answer: ProxyAnswer, upstream: u16) -> Self {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicBool;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("binds");
+        let port = listener.local_addr().expect("address").port();
+        let done = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&done);
+        let seen = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            while let Some(mut tcp) = accept(&listener, &stop) {
+                let _ = tcp.set_nonblocking(false);
+                let _ = tcp.set_read_timeout(Some(DEADLINE));
+                let _ = tcp.set_write_timeout(Some(DEADLINE));
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && head.len() < 8192 {
+                    match tcp.read(&mut byte) {
+                        Ok(1) => head.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                seen.push(head);
+                match answer {
+                    ProxyAnswer::Tunnel => tunnel(tcp, upstream),
+                    ProxyAnswer::Says(bytes) => {
+                        let _ = tcp.write_all(bytes);
+                    }
+                    ProxyAnswer::Silent => until_closed(&mut tcp),
+                    ProxyAnswer::LateThenSilent => {
+                        std::thread::sleep(Duration::from_millis(1500));
+                        let _ = tcp.write_all(b"HTTP/1.0 200 OK\r\n\r\n");
+                        until_closed(&mut tcp);
+                    }
+                }
+            }
+            seen
+        });
+        Self { port, done, seen }
+    }
+
+    /// The head of every request, once the clients have run.
+    fn finish(self) -> Vec<Vec<u8>> {
+        self.done.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.seen.join().expect("proxy")
+    }
+}
+
+/// Reads `tcp` until the client closes it, or the deadline.
+fn until_closed(tcp: &mut TcpStream) {
+    let mut buffer = [0u8; 4096];
+    while matches!(tcp.read(&mut buffer), Ok(n) if n > 0) {}
+}
+
+/// Answers `200` and carries bytes both ways between `client` and the
+/// responder on `upstream` until each side ends, every read under the
+/// deadline.
+fn tunnel(mut client: TcpStream, upstream: u16) {
+    let Ok(mut server) = TcpStream::connect(("127.0.0.1", upstream)) else {
+        return;
+    };
+    let _ = server.set_read_timeout(Some(DEADLINE));
+    let _ = server.set_write_timeout(Some(DEADLINE));
+    let _ = client.write_all(b"HTTP/1.1 200 Connection established\nVia: test\n\n");
+    let (Ok(mut client_back), Ok(mut server_back)) = (client.try_clone(), server.try_clone())
+    else {
+        return;
+    };
+    let back = std::thread::spawn(move || {
+        let _ = std::io::copy(&mut server_back, &mut client_back);
+        let _ = client_back.shutdown(std::net::Shutdown::Write);
+    });
+    let _ = std::io::copy(&mut client, &mut server);
+    let _ = server.shutdown(std::net::Shutdown::Write);
+    let _ = back.join();
+}
+
+/// oxi-ssl and each oracle posting to an `https` responder through a
+/// proxy: the same `CONNECT` request, the same request and SNI inside the
+/// tunnel, and the same lines and exit code whether the proxy opens the
+/// tunnel (named by `-proxy` or `https_proxy`, or passed over by
+/// `-no_proxy`), refuses it, answers what is not HTTP/1.x, sends a line
+/// too short to be a status line, says nothing until `-timeout`, or closes
+/// at once. Every process, connection and read runs under the deadline. A
+/// flood of header lines is left out: the oracles' lines for one depend on
+/// how its bytes arrive.
+#[test]
+fn https_through_a_proxy_matches_the_oracles() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no oracle");
+        return;
+    }
+    let response = std::fs::read(fixtures().join("responses/ca-no-nonce.der")).expect("fixture");
+    // Each answer that opens no tunnel comes with a `-timeout`: the
+    // oracles wait for ever for a status line from a proxy that sends none,
+    // and skip a line shorter than 13 bytes before it.
+    let refused = "-timeout 2";
+    let scenarios: [(ProxyAnswer, &str, &str); 13] = [
+        (ProxyAnswer::Tunnel, "-proxy", ""),
+        (ProxyAnswer::Tunnel, "https_proxy", ""),
+        (ProxyAnswer::Tunnel, "-proxy", "-no_proxy localhost"),
+        (ProxyAnswer::Tunnel, "-proxy", "-timeout 5"),
+        (
+            ProxyAnswer::Says(b"HTTP/1.0 403 Forbidden\r\n\r\n"),
+            "-proxy",
+            refused,
+        ),
+        (
+            ProxyAnswer::Says(b"ab\r\nHTTP/1.0 403 Forbidden\r\n\r\n"),
+            "-proxy",
+            refused,
+        ),
+        (
+            ProxyAnswer::Says(b"not HTTP at all\r\n\r\n"),
+            "-proxy",
+            refused,
+        ),
+        (
+            ProxyAnswer::Says(b"garbage\r\n\r\n"),
+            "-proxy",
+            "-timeout 1",
+        ),
+        (
+            ProxyAnswer::Says(b"HTTP/2 200 OK\r\n\r\n"),
+            "-proxy",
+            refused,
+        ),
+        (ProxyAnswer::Says(b"HTTP/1.0 407 Auth"), "-proxy", refused),
+        (ProxyAnswer::Says(b"HTTP/1.0 200 OK\r\n"), "-proxy", refused),
+        (ProxyAnswer::Silent, "-proxy", "-timeout 1"),
+        (ProxyAnswer::Says(b""), "-proxy", "-timeout 1"),
+    ];
+    let mut failures = Vec::new();
+    for oracle in &oracles {
+        let mut sides = Vec::new();
+        for program in [&oracle.path, &oxi_ssl().to_path_buf()] {
+            let responder = TlsResponder::start(4, response.clone());
+            let responder_port = responder.port;
+            let mut outputs = Vec::new();
+            let mut heads = Vec::new();
+            for (answer, route, extra) in scenarios {
+                let proxy = ConnectProxy::start(answer, responder.port);
+                let at = format!("127.0.0.1:{}", proxy.port);
+                let mut args = words(&format!(
+                    "-issuer certs/ca.pem -serial 16 -no_nonce -CAfile certs/ca.pem {extra}"
+                ));
+                args.extend([
+                    "-url".to_string(),
+                    format!("https://localhost:{}/path", responder.port),
+                ]);
+                let env: Vec<(&str, &str)> = if route == "https_proxy" {
+                    vec![("https_proxy", at.as_str())]
+                } else {
+                    args.extend(["-proxy".to_string(), at.clone()]);
+                    Vec::new()
+                };
+                let output = run_with(program, &args, &env);
+                outputs.push(format!(
+                    "{answer:?} {route} {extra}: exit {:?}\n{}{}",
+                    output.status.code(),
+                    clean(&output.stdout, true, true),
+                    clean(&output.stderr, true, true)
+                ));
+                for head in proxy.finish() {
+                    heads.push(
+                        String::from_utf8_lossy(&head)
+                            .replace(&format!(":{}", responder.port), ":PORT"),
+                    );
+                }
+            }
+            // 3.5.10 sends no SNI; 4.1.1, the parity target, names the host.
+            let named = oracle.at_least(4, 1);
+            let seen: Vec<(Option<String>, String)> = responder
+                .finish()
+                .into_iter()
+                .map(|(name, request)| {
+                    (
+                        name.filter(|_| named),
+                        String::from_utf8_lossy(&request)
+                            .replace(&format!(":{}", responder_port), ":PORT"),
+                    )
+                })
+                .collect();
+            sides.push((outputs, heads, seen));
+        }
+        if sides[0] != sides[1] {
+            failures.push(format!(
+                "{}:\n{:#?}\n{:#?}",
+                oracle.version, sides[0], sides[1]
+            ));
+        }
+        eprintln!(
+            "{}: https through a proxy: {} scenarios, {} CONNECT requests compared",
+            oracle.version,
+            scenarios.len(),
+            sides[0].1.len()
+        );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `-timeout` bounds opening the tunnel and then, from when it opens, the
+/// handshake and the exchange in it, as both oracles bound them: a proxy
+/// that opens the tunnel after 1.5 seconds and then passes nothing on
+/// fails a client with `-timeout 2` after no less than 3.5 seconds, with
+/// the oracle's lines. Only a lower bound is checked, which load cannot
+/// break.
+#[test]
+fn a_tunnel_and_what_runs_in_it_each_get_the_timeout() {
+    let args =
+        words("-issuer certs/ca.pem -serial 16 -no_nonce -timeout 2 -url https://localhost:1/");
+    let mut runs: Vec<(String, (Option<i32>, String, String), Duration)> = Vec::new();
+    let programs = oracles()
+        .into_iter()
+        .map(|oracle| (oracle.version, oracle.path))
+        .chain([("oxi-ssl".to_string(), oxi_ssl().to_path_buf())]);
+    for (name, program) in programs {
+        let proxy = ConnectProxy::start(ProxyAnswer::LateThenSilent, 1);
+        let mut args = args.clone();
+        args.extend(["-proxy".to_string(), format!("127.0.0.1:{}", proxy.port)]);
+        let started = Instant::now();
+        let output = run(&program, &args);
+        let took = started.elapsed();
+        let _ = proxy.finish();
+        let shown = (
+            output.status.code(),
+            clean(&output.stdout, true, true),
+            clean(&output.stderr, true, true),
+        );
+        runs.push((name, shown, took));
+    }
+    for (name, shown, took) in &runs {
+        assert_eq!(
+            shown,
+            &(
+                Some(1),
+                String::new(),
+                "Error querying OCSP responder\n".to_string()
+            ),
+            "{name}"
+        );
+        assert!(took >= &Duration::from_millis(3400), "{name} took {took:?}");
+    }
 }
 
 /// An `https` responder that answers in plain HTTP: oxi-ssl and each

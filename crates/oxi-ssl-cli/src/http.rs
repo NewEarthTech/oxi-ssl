@@ -22,6 +22,9 @@ use std::time::{Duration, Instant};
 use oxi_ssl::tls::{CertificateVerifier, ClientConfig, Stream, UnixTime};
 use oxi_ssl::x509::Certificate;
 
+use crate::net::plain::Plain;
+use crate::net::proxy;
+
 /// The longest line the server reads, its line end included: one byte less
 /// than both oracles' 2,048, at which they refuse a line.
 pub const MAX_LINE: usize = 2047;
@@ -231,6 +234,12 @@ pub enum ClientError {
     /// The server's first bytes over TLS start no TLS record, as from a
     /// server that speaks plain HTTP.
     NotTls,
+    /// The proxy refused to open a tunnel, and why, as the oracles say it
+    /// after `HTTP CONNECT failed, `.
+    TunnelRefused(Vec<u8>),
+    /// The proxy said nothing to a `CONNECT` before the time ran out or it
+    /// closed the connection, which both oracles report as a timeout.
+    TunnelSilent,
 }
 
 impl From<io::Error> for ClientError {
@@ -267,8 +276,12 @@ impl Post<'_> {
     /// [`ClientError::Malformed`] when the path, the `Host` header, or a
     /// header's name or value holds a CR, LF or NUL.
     pub fn message(&self, body: &[u8]) -> Result<Vec<u8>, ClientError> {
-        let proxied = self.proxy.is_some();
-        let mut head = Head::request("POST", self.host, self.port, self.path, proxied)?;
+        self.compose(body, self.proxy.is_some())
+    }
+
+    /// The request, its line naming the responder in full when `absolute`.
+    fn compose(&self, body: &[u8], absolute: bool) -> Result<Vec<u8>, ClientError> {
+        let mut head = Head::request("POST", self.host, self.port, self.path, absolute)?;
         for (name, value) in self.headers {
             head.header(name, value)?;
         }
@@ -318,26 +331,39 @@ impl Post<'_> {
     /// certificate is not checked, as the oracles do not check it (a
     /// self-signed certificate long expired is taken), since the response
     /// carries its own signature, which the command verifies
-    /// (docs/research/cli-ocsp.md, "HTTPS"). Everything ends by `timeout`,
-    /// as over HTTP.
+    /// (docs/research/cli-ocsp.md, "HTTPS"). Through a proxy, the TLS runs
+    /// in a tunnel ([`tunnel`]), and the request in it names the path, as
+    /// to the responder itself. Everything ends by `timeout`, as over HTTP;
+    /// through a proxy, opening the tunnel does, and then the rest, from
+    /// when it opens.
     ///
     /// # Errors
     ///
     /// As for [`Post::send`], a failed handshake among them, which is
     /// [`ClientError::NotTls`] when the server's first bytes start no TLS
-    /// record; [`ClientError::Malformed`] through a proxy, whose `CONNECT`
-    /// tunnel oxi-ssl does not open.
+    /// record, and the proxy's refusal or silence ([`tunnel`]).
     pub fn send_tls(&self, body: &[u8]) -> Result<Vec<u8>, ClientError> {
-        if self.proxy.is_some() {
-            return Err(ClientError::Malformed("proxy"));
-        }
-        let message = self.message(body)?;
+        let message = self.compose(body, false)?;
         let deadline = self.timeout.map(|timeout| Instant::now() + timeout);
-        let mut tcp = connect(self.host, self.port, deadline)?;
-        let transport = Timed {
+        let mut tcp = match &self.proxy {
+            Some((host, port)) => connect(host, *port, deadline)?,
+            None => connect(self.host, self.port, deadline)?,
+        };
+        let mut transport = Timed {
             stream: &mut tcp,
             deadline,
         };
+        if self.proxy.is_some() {
+            tunnel(&mut transport, self.host, self.port)?;
+            // Both oracles give the handshake and the exchange in the
+            // tunnel a `-timeout` of their own, once the proxy's answer
+            // ended in time: headers still coming at the deadline fail.
+            let now = Instant::now();
+            if transport.deadline.is_some_and(|deadline| now >= deadline) {
+                return Err(ClientError::Io);
+            }
+            transport.deadline = self.timeout.map(|timeout| now + timeout);
+        }
         let mut builder = ClientConfig::builder(Arc::new(Unchecked));
         if self.host.parse::<IpAddr>().is_err() {
             builder = builder.server_name(self.host);
@@ -358,6 +384,36 @@ impl Post<'_> {
         let der = read_response(&mut stream)?;
         let _ = stream.close();
         Ok(der)
+    }
+}
+
+/// The shortest line, its line end included, that both oracles take as a
+/// proxy's status line: `HTTP/1.x NNN` and a `\n`. They skip shorter lines
+/// before it, and a proxy that sends none is one that timed out.
+const SHORTEST_STATUS: usize = 13;
+
+/// Opens a `CONNECT` tunnel to `host` and `port` through the proxy at the
+/// far end of `transport`, with the request `s_client -proxy` sends and no
+/// credentials, which neither oracle takes from the proxy's URL, and reads
+/// the answer with `s_client`'s reader ([`proxy::answer`]), its status
+/// line the first of [`SHORTEST_STATUS`] bytes or more.
+///
+/// # Errors
+///
+/// [`ClientError::TunnelRefused`] for a status the oracles refuse;
+/// [`ClientError::TunnelSilent`] when no status line comes back, which the
+/// oracles wait for until `-timeout` and report as a timeout, and without
+/// `-timeout` wait for ever; [`ClientError::Io`] for an answer past
+/// [`proxy::BUDGET`], where they read on until `-timeout`.
+fn tunnel(transport: &mut Timed<'_>, host: &str, port: u16) -> Result<(), ClientError> {
+    let request = proxy::request(host, &port.to_string(), None, None);
+    let mut plain = Plain::new(transport, proxy::BUDGET);
+    plain.send(&request);
+    match proxy::answer(&mut plain, SHORTEST_STATUS) {
+        proxy::Answer::Open => Ok(()),
+        proxy::Answer::Refused(why) => Err(ClientError::TunnelRefused(why)),
+        proxy::Answer::Silent => Err(ClientError::TunnelSilent),
+        proxy::Answer::TooMuch => Err(ClientError::Io),
     }
 }
 
