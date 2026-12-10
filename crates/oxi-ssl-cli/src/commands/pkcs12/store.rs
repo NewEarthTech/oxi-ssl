@@ -25,6 +25,7 @@ use oxi_ssl::pkcs::pkcs12::{BagValue, Error, Limits, Pfx, SafeBag};
 use oxi_ssl::x509::Certificate;
 
 use crate::Io;
+use crate::keys::file::read_secret_file_or_empty;
 use crate::keys::pass;
 use crate::verification::{self, Stop, store_path};
 
@@ -57,8 +58,10 @@ pub fn load(
     io: &mut Io<'_>,
 ) -> Result<Vec<Stored>, Stop> {
     // Read once, through the capped reader: a folder, or a file or FIFO
-    // past 16 MiB, holds nothing, and a FIFO cannot be opened again.
-    let bytes = verification::read_file(&store_path(name), name, what, io)?;
+    // past 16 MiB, holds nothing, and a FIFO cannot be opened again. The
+    // buffer is wiped, since a PKCS #12 file may hold a key in the clear.
+    let bytes = read_secret_file_or_empty(&store_path(name))
+        .map_err(|error| verification::unopened(&error, name, what, io))?;
     if Pfx::from_der(&bytes, &Limits::default()).is_err() {
         let found = verification::certificates(&bytes);
         if found.is_empty() {

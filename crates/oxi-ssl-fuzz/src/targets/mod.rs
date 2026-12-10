@@ -32,6 +32,7 @@ mod tls;
 mod url;
 mod utils;
 mod values;
+mod wrap_ber;
 mod x509;
 
 use crate::mutate::Format;
@@ -197,6 +198,19 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: keys::encrypted_private_key,
+    },
+    Target {
+        name: "wrap-ber",
+        about: "EncryptedPrivateKeyInfo::ber_to_der, which reads OpenSSL's key wrap parameters, against plain BER and a walk of its own",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/wrap-ber/*"],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 256,
+        timeout_ms: 2_000,
+        run: wrap_ber::run,
     },
     Target {
         name: "tls-server",
