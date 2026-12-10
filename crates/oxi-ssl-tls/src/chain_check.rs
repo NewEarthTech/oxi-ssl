@@ -2,24 +2,26 @@
 //! SSL_check_chain(3) judges it, and the extended certificates a side
 //! chooses among by that judgment: the chains `s_server -xcert` and
 //! `s_client -xcert` give, each checked when a certificate is needed, the
-//! check reported, and those found valid alone offered to the usual choice.
+//! check reported, and those found valid whose key signs with a scheme the
+//! peer takes alone offered to the usual choice.
 //!
 //! The rules are the ones `s_server` and `s_client` 4.1.1 print
 //! (docs/research/cli-s-client-server.md, "Extended certificates"): the
-//! end-entity key must sign with a scheme of its family the peer offered
-//! and its curve be one the peer listed; in TLS 1.3 a scheme must take the
-//! key itself, and in TLS 1.2 the end-entity certificate's own signature
-//! must use a scheme the peer offered unless the certificate is
-//! self-issued (an EdDSA or RSASSA-PSS signature never does, as 4.1.1
-//! names no scheme for one). The authorities' signatures and curves, and on a client the
-//! requested names and certificate types, count only under `-strict`.
+//! end-entity key's curve must be one the peer listed; in TLS 1.3 a scheme
+//! both sides take must sign with the key itself, and in TLS 1.2 the
+//! end-entity certificate's own signature must use a scheme the peer
+//! offered unless the certificate is self-issued (an EdDSA or RSASSA-PSS
+//! signature never does, as 4.1.1 names no scheme for one), whatever its
+//! key signs with. The authorities' signatures and curves, and on a client
+//! the requested names, compared as RFC 5280 §7.1 compares names, and the
+//! certificate types, count only under `-strict`.
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{ObjectIdentifier, Reader};
 use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey, SubjectPublicKeyInfo};
-use oxi_ssl_x509::Certificate;
+use oxi_ssl_x509::{Certificate, Name};
 
 use crate::codec::CodeSet;
 use crate::config::CertifiedKey;
@@ -31,16 +33,18 @@ use crate::{Error, SignatureScheme};
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChainCheck {
-    /// The chain can be used: its key signs with a scheme the peer takes,
-    /// on a curve it takes, and (TLS 1.2) the end-entity certificate's
-    /// signature is one it takes; under `-strict`, every other flag too.
+    /// The chain can be used: its end-entity signature and key
+    /// parameters suit the peer; under `-strict`, every other flag but the
+    /// two sign flags too. In TLS 1.2 a chain is valid whose key signs
+    /// with no scheme the peer takes; it is never chosen.
     pub valid: bool,
     /// The end-entity key's family (RSA, RSASSA-PSS, EC, Ed25519, Ed448,
     /// each ML-DSA and SLH-DSA parameter set) has a scheme both sides take.
     pub sign: bool,
     /// The end-entity certificate suits the peer: in TLS 1.3 a scheme both
-    /// sides take signs with its key, in TLS 1.2 its own signature uses a
-    /// scheme the peer offered, or it is self-issued.
+    /// sides take signs with its key, which needs [`sign`](Self::sign); in
+    /// TLS 1.2 its own signature uses a scheme the peer offered, or it is
+    /// self-issued, whether or not its key can sign.
     pub end_entity_signature: bool,
     /// Each authority above it, but a self-issued one, is signed with a
     /// scheme the peer offered.
@@ -52,7 +56,8 @@ pub struct ChainCheck {
     /// The peer's schemes name the end-entity key's family.
     pub explicit_sign: bool,
     /// On a client, an issuer in the chain is one the CertificateRequest
-    /// named, or it named none; always on a server.
+    /// named, as RFC 5280 §7.1 compares names, or it named none; always on
+    /// a server.
     pub issuer_name: bool,
     /// On a client, an RSA or EC key's certificate type is one the
     /// CertificateRequest asked for (none in TLS 1.3); always on a server.
@@ -110,9 +115,9 @@ impl core::fmt::Debug for Extended {
 
 impl Extended {
     /// Checks each certificate against `offer`, reports each check, and
-    /// returns the indices of those found valid, the last of each key
-    /// family kept where two share one, as OpenSSL keeps one certificate
-    /// per kind of key.
+    /// returns the indices of those found valid whose key signs with a
+    /// scheme the peer takes, the last of each key family kept where two
+    /// share one, as OpenSSL keeps one certificate per kind of key.
     ///
     /// # Errors
     ///
@@ -122,7 +127,7 @@ impl Extended {
         for (index, extended) in self.certificates.iter().enumerate() {
             let check = check(extended, offer);
             self.checks.checked(index, &check)?;
-            if check.valid {
+            if check.valid && check.sign {
                 let family = Family::of_private(extended.certified.key());
                 valid.retain(|&kept| {
                     Family::of_private(self.certificates[kept].certified.key()) != family
@@ -242,15 +247,14 @@ pub(crate) fn check(extended: &ExtendedCertificate, offer: &Offer<'_>) -> ChainC
         .schemes
         .iter()
         .any(|&scheme| Family::of_scheme(scheme) == family);
-    let end_entity_signature = sign
-        && if offer.tls13 {
-            offer
-                .schemes
-                .iter()
-                .any(|scheme| certified.schemes().contains(scheme))
-        } else {
-            self_issued(leaf) || signed_as_offered(leaf, offer.cert_schemes)
-        };
+    let end_entity_signature = if offer.tls13 {
+        sign && offer
+            .schemes
+            .iter()
+            .any(|scheme| certified.schemes().contains(scheme))
+    } else {
+        self_issued(leaf) || signed_as_offered(leaf, offer.cert_schemes)
+    };
     let authority_signatures = authorities.iter().all(|authority| {
         self_issued(authority) || signed_as_offered(authority, offer.cert_schemes)
     });
@@ -260,14 +264,10 @@ pub(crate) fn check(extended: &ExtendedCertificate, offer: &Offer<'_>) -> ChainC
         .all(|authority| curve_listed(authority, offer.groups));
     let issuer_name = match offer.authorities {
         Some(names) if !names.is_empty() => {
+            let requested: Vec<Vec<u8>> = names.iter().filter_map(|name| canonical(name)).collect();
             core::iter::once(leaf)
                 .chain(authorities)
-                .any(|certificate| {
-                    let issuer = certificate.issuer().to_der();
-                    names
-                        .iter()
-                        .any(|name| name.as_slice() == issuer.as_slice())
-                })
+                .any(|certificate| requested.contains(&certificate.issuer().canonical()))
         }
         _ => true,
     };
@@ -275,8 +275,7 @@ pub(crate) fn check(extended: &ExtendedCertificate, offer: &Offer<'_>) -> ChainC
         (Some(types), Some(kind)) => types.contains(&kind),
         _ => true,
     };
-    let valid = sign
-        && end_entity_signature
+    let valid = end_entity_signature
         && end_entity_parameters
         && (!offer.strict
             || (authority_signatures && authority_parameters && issuer_name && certificate_type));
@@ -291,6 +290,15 @@ pub(crate) fn check(extended: &ExtendedCertificate, offer: &Offer<'_>) -> ChainC
         issuer_name,
         certificate_type,
     }
+}
+
+/// The canonical form (RFC 5280 §7.1, [`Name::canonical`]) of the name a
+/// request lists, read as BER, as the request's names are; `None` for one
+/// the X.509 reader refuses, such as a PrintableString holding `@`, which
+/// then matches no issuer.
+fn canonical(name: &[u8]) -> Option<Vec<u8>> {
+    let der = oxi_ssl_asn1::ber_to_der(name, &[], name.len()).ok()?;
+    Some(Name::from_der(&der).ok()?.canonical())
 }
 
 /// Whether `certificate`'s subject and issuer names match (RFC 5280

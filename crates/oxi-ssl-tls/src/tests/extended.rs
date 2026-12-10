@@ -675,3 +675,37 @@ fn authority_names_are_read_as_both_oracles_read_them() {
     }
 }
 
+#[test]
+fn a_tls12_chain_its_key_cannot_sign_for_is_valid_and_never_chosen() {
+    // A self-signed RSA certificate offered ECDSA with SHA-256 alone: both
+    // oracles print Overall Validity OK, Sign with EE key NOT OK and EE
+    // signature OK, and choose the P-256 one.
+    let checks = Arc::new(Reported::default());
+    let ecdsa = || alloc::vec![SignatureScheme::EcdsaSecp256r1Sha256];
+    let (client, _, result) = served(
+        alloc::vec![own(super::rsa_key(2048), 1), own(p256_key(2), 2)],
+        checks.clone(),
+        |c| c.protocol_versions(TLS12).signature_schemes(&ecdsa()),
+        |s| s,
+    );
+    result.expect("handshake");
+    let rsa = checks.checks.lock().expect("lock")[0].1;
+    assert!(
+        rsa.valid && !rsa.sign && rsa.end_entity_signature,
+        "{rsa:?}"
+    );
+    assert_eq!(
+        client.peer_certificates()[0].to_der(),
+        self_signed(&p256_key(2), 2).to_der()
+    );
+    // Alone, it is valid and the handshake fails, as 4.1.1's does.
+    let checks = Arc::new(Reported::default());
+    let (_, _, result) = served(
+        alloc::vec![own(super::rsa_key(2048), 1)],
+        checks.clone(),
+        |c| c.protocol_versions(TLS12).signature_schemes(&ecdsa()),
+        |s| s,
+    );
+    assert!(result.is_err());
+    assert_eq!(checks.valid(), [true]);
+}
