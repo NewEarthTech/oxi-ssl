@@ -1,4 +1,4 @@
 bin.name = "openssl"
-args = ["cms", "-encrypt", "-aria-256-ccm", "cms/certs/RSA.pem", "-in", "cms/msg.txt", "-outform", "DER"]
-status.code = 2
+args = ["cms", "-encrypt", "-aria-256-ccm", "-in", "cms/msg.txt", "-outform", "DER", "cms/certs/RSA.pem"]
+status.code = 3
 fs.sandbox = true

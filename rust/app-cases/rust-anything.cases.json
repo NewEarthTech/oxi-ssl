@@ -2178,7 +2178,7 @@
       "wild": []
     },
     "cms-encrypt-aes-ctr-refused": {
-      "digest": "0f5db25fe4c252d13b5f3df93cd6c33ace778f640a619c86db502d20926f70a0",
+      "digest": "3b035f43d5fac106975021e62b0ceed1006cc1796210d3a7349c3a5828545e1d",
       "wild": []
     },
     "cms-encrypt-aes-gcm-pwri-refused": {
@@ -2186,11 +2186,11 @@
       "wild": []
     },
     "cms-encrypt-aes-xts-refused": {
-      "digest": "386136568a9c29ed5186f94d29d475d569ffb62b70c00876388bf83edc35de33",
+      "digest": "45caef6fad6c326234bb22bbaaa267d4681e52639827dfc760d755a73c7a68b4",
       "wild": []
     },
     "cms-encrypt-aria-256-ccm-refused": {
-      "digest": "0ecdf63a03ca38ee332c616e52652925647a3c0bcab77924cdac8588cf8ba9ac",
+      "digest": "48530a3da9aae433fa548aa721976394276ffba207850c108e0b2e70ee6f8824",
       "wild": []
     },
     "cms-encrypt-aria-ccm-refused": {
@@ -2206,7 +2206,7 @@
       "wild": []
     },
     "cms-encrypt-camellia-cfb8-refused": {
-      "digest": "ee5cb01d35fa3763cad70a63716acfac6321d98b3bc80c20abb2c3713d5d4426",
+      "digest": "f4dbaed5f057ab35297ddb9e1c0623120b450ef439974762edee04b1b5e04861",
       "wild": []
     },
     "cms-encrypt-chacha-pwri-refused": {

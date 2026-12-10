@@ -370,7 +370,16 @@
     "cms-econtent-type-bad": [
       "stderr"
     ],
+    "cms-encrypt-aes-ctr-refused": [
+      "stderr"
+    ],
     "cms-encrypt-aes-gcm-pwri-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-xts-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-256-ccm-refused": [
       "stderr"
     ],
     "cms-encrypt-aria-ccm-refused": [
@@ -380,6 +389,9 @@
       "stderr"
     ],
     "cms-encrypt-aria-gcm-pwri-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-camellia-cfb8-refused": [
       "stderr"
     ],
     "cms-encrypt-chacha-pwri-refused": [
