@@ -1609,7 +1609,7 @@ fn connection(
     if let (Some(name), Output::Full, Some(_)) = (&setup.second_name, output, link.offer()) {
         let hellos = if connection.hello_retried() { 2 } else { 1 };
         for _ in 0..hellos {
-            servername_lines(name, sent.as_deref(), link.socket().peer_ip(), io);
+            servername_lines(name, sent.as_deref(), switched, link.socket().peer_ip(), io);
         }
     }
     for line in setup.checks.iter().flat_map(|checks| checks.take()) {
@@ -1719,10 +1719,11 @@ fn connection(
 /// the full output, when `-servername` names a second certificate: where
 /// it came from and when (UTC, as asctime(3) writes it), that ECH is not
 /// set up, the name the client sent and `-servername`'s, and `Switching
-/// server context.` when the two match, case aside.
+/// server context.` when the two match, case aside (`switched`).
 fn servername_lines(
     name: &str,
     sent: Option<&[u8]>,
+    switched: bool,
     peer: Option<std::net::IpAddr>,
     io: &mut Io<'_>,
 ) {
@@ -1751,7 +1752,7 @@ fn servername_lines(
         CALLBACK,
         "Not switching context - no ECH SUCCESS"
     );
-    if sent.is_some_and(|sent| sent.eq_ignore_ascii_case(name.as_bytes())) {
+    if switched {
         say!(io.stdout, "Switching server context.");
     }
 }
