@@ -5453,6 +5453,9 @@
     "rsa-trad-wrong-pass": [
       "stderr"
     ],
+    "s-client-build-chain-refused": [
+      "stderr"
+    ],
     "s-client-cafile-before-keylog": [
       "stderr"
     ],
@@ -5469,6 +5472,9 @@
       "stderr"
     ],
     "s-client-ccm8-ciphersuites": [
+      "stderr"
+    ],
+    "s-client-chaincastore-after-verifycastore": [
       "stderr"
     ],
     "s-client-cipher-bad": [
@@ -5534,6 +5540,21 @@
     "s-client-option-bugs": [
       "stderr"
     ],
+    "s-client-option-build-chain": [
+      "stderr"
+    ],
+    "s-client-option-chaincafile": [
+      "stderr"
+    ],
+    "s-client-option-chaincapath": [
+      "stderr"
+    ],
+    "s-client-option-chaincastore": [
+      "stderr"
+    ],
+    "s-client-option-crl-download": [
+      "stderr"
+    ],
     "s-client-option-fallback-scsv": [
       "stderr"
     ],
@@ -5597,10 +5618,22 @@
     "s-client-option-read-buf": [
       "stderr"
     ],
+    "s-client-option-requestcafile": [
+      "stderr"
+    ],
     "s-client-option-split-send-frag": [
       "stderr"
     ],
     "s-client-option-strict": [
+      "stderr"
+    ],
+    "s-client-option-verifycafile": [
+      "stderr"
+    ],
+    "s-client-option-verifycapath": [
+      "stderr"
+    ],
+    "s-client-option-verifycastore": [
       "stderr"
     ],
     "s-client-option-writerand": [
@@ -5609,10 +5642,34 @@
     "s-client-option-x509-strict": [
       "stderr"
     ],
+    "s-client-option-xcertform": [
+      "stderr"
+    ],
+    "s-client-option-xchain": [
+      "stderr"
+    ],
+    "s-client-option-xchain-build": [
+      "stderr"
+    ],
+    "s-client-option-xkey": [
+      "stderr"
+    ],
+    "s-client-option-xkeyform": [
+      "stderr"
+    ],
     "s-client-option-xmpphost": [
       "stderr"
     ],
     "s-client-policy-bad": [
+      "stderr"
+    ],
+    "s-client-requestcafile-before-alpn": [
+      "stderr"
+    ],
+    "s-client-requestcafile-dev-zero": [
+      "stderr"
+    ],
+    "s-client-requestcafile-folder": [
       "stderr"
     ],
     "s-client-servername-empty": [
@@ -5651,6 +5708,24 @@
     "s-client-tls13-psk": [
       "stderr"
     ],
+    "s-client-verifycafile-before-alpn": [
+      "stderr"
+    ],
+    "s-client-verifycafile-holds-nothing": [
+      "stderr"
+    ],
+    "s-client-xcertform-der": [
+      "stderr"
+    ],
+    "s-server-build-chain-after-stores": [
+      "stderr"
+    ],
+    "s-server-cafile-dev-zero-names": [
+      "stderr"
+    ],
+    "s-server-cafile-folder-names": [
+      "stderr"
+    ],
     "s-server-cafile-missing": [
       "stderr"
     ],
@@ -5658,6 +5733,15 @@
       "stderr"
     ],
     "s-server-ciphersuites-bad": [
+      "stderr"
+    ],
+    "s-server-option-build-chain": [
+      "stderr"
+    ],
+    "s-server-option-chaincafile": [
+      "stderr"
+    ],
+    "s-server-option-chaincastore": [
       "stderr"
     ],
     "s-server-option-propquery": [
@@ -5669,7 +5753,19 @@
     "s-server-option-rand": [
       "stderr"
     ],
+    "s-server-option-verifycafile": [
+      "stderr"
+    ],
+    "s-server-option-verifycastore": [
+      "stderr"
+    ],
     "s-server-option-writerand": [
+      "stderr"
+    ],
+    "s-server-option-xcertform": [
+      "stderr"
+    ],
+    "s-server-option-xkeyform": [
       "stderr"
     ],
     "sess-id-context-too-long-after-missing-in": [
@@ -15207,6 +15303,50 @@
     "smime-decrypt-aria192-ecb",
     "cms-cmsout-print-aria128",
     "cms-cmsout-print-aria192-ecb",
-    "cms-decrypt-aria-secretkey-wrong"
+    "cms-decrypt-aria-secretkey-wrong",
+    "s-client-option-build-chain",
+    "s-client-option-requestcafile",
+    "s-client-option-crl-download",
+    "s-client-option-chaincafile",
+    "s-client-option-chaincapath",
+    "s-client-option-chaincastore",
+    "s-client-option-verifycafile",
+    "s-client-option-verifycapath",
+    "s-client-option-verifycastore",
+    "s-client-option-xkey",
+    "s-client-option-xcert",
+    "s-client-option-xchain",
+    "s-client-option-xchain-build",
+    "s-client-option-xcertform",
+    "s-client-option-xkeyform",
+    "s-server-option-build-chain",
+    "s-server-option-crl-download",
+    "s-server-option-chaincafile",
+    "s-server-option-chaincapath",
+    "s-server-option-chaincastore",
+    "s-server-option-verifycafile",
+    "s-server-option-verifycapath",
+    "s-server-option-verifycastore",
+    "s-server-option-xkey",
+    "s-server-option-xcert",
+    "s-server-option-xchain",
+    "s-server-option-xchain-build",
+    "s-server-option-xcertform",
+    "s-server-option-xkeyform",
+    "s-client-xkey-twice",
+    "s-server-xchain-twice",
+    "s-client-xcert-last-loads-first",
+    "s-client-xcertform-der",
+    "s-client-xcert-key-from-cert-file",
+    "s-client-verifycafile-before-alpn",
+    "s-client-verifycafile-holds-nothing",
+    "s-client-chaincastore-after-verifycastore",
+    "s-client-requestcafile-before-alpn",
+    "s-client-build-chain-refused",
+    "s-server-build-chain-after-stores",
+    "s-client-requestcafile-dev-zero",
+    "s-client-requestcafile-folder",
+    "s-server-cafile-dev-zero-names",
+    "s-server-cafile-folder-names"
   ]
 }

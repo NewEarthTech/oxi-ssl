@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_server", "-crl_download", "-cert", "nonexistent.pem"]
+status.code = 1
+fs.sandbox = true

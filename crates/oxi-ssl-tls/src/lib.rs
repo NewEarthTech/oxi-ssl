@@ -102,6 +102,7 @@
 extern crate alloc;
 
 mod alert;
+mod chain_check;
 mod client;
 mod codec;
 mod config;
@@ -128,6 +129,7 @@ mod tls12;
 mod transcript;
 
 pub use alert::{Alert, AlertDescription, AlertLevel};
+pub use chain_check::{ChainCheck, ChainChecks, ExtendedCertificate};
 pub use config::{
     CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, ExternalPsk,
     KeyLog, OcspStapler, PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime, UnknownName,

@@ -409,6 +409,99 @@ const DIFFERENCES: &[Difference] = &[
         Some(&[Mask::Line(">>> TLS 1.2 Handshake CertificateRequest")]),
         CERTIFICATE_REQUEST,
     ),
+    // The stores, CRL downloads, CA names and extended certificates run
+    // full output on both sides, to show the chain sent and the client's
+    // offer.
+    differs("stores/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs("crl/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs(
+        "request-ca/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
+    differs("xcert/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs(
+        "stores/client-sends-*",
+        Role::Client,
+        Part::Stdout,
+        Some(&[Mask::Line("Shared Requested Signature Algorithms:")]),
+        SHARED_REQUESTED,
+    ),
+    differs(
+        "crl/server-*",
+        Role::Client,
+        Part::Stdout,
+        Some(&[Mask::Line("Shared Requested Signature Algorithms:")]),
+        SHARED_REQUESTED,
+    ),
+    differs(
+        "stores/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SESSION_LINES),
+        SERVER_SESSION,
+    ),
+    differs(
+        "crl/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SESSION_LINES),
+        SERVER_SESSION,
+    ),
+    differs(
+        "request-ca/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SESSION_LINES),
+        SERVER_SESSION,
+    ),
+    differs(
+        "xcert/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SESSION_LINES),
+        SERVER_SESSION,
+    ),
+    differs(
+        "stores/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SHARED_LINES),
+        SHARED_LISTS,
+    ),
+    differs(
+        "crl/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SHARED_LINES),
+        SHARED_LISTS,
+    ),
+    differs(
+        "request-ca/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SHARED_LINES),
+        SHARED_LISTS,
+    ),
+    differs(
+        "xcert/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SHARED_LINES),
+        SHARED_LISTS,
+    ),
+];
+/// The server's PEM session after `ACCEPT`, which oxi-ssl does not print.
+const SESSION_LINES: &[Mask] = &[
+    Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
+    Mask::Line("-----END SSL SESSION PARAMETERS-----"),
+];
+/// The lists the server shares with the client's offer.
+const SHARED_LINES: &[Mask] = &[
+    Mask::Line("Shared Signature Algorithms:"),
+    Mask::Line("Shared groups:"),
 ];
 /// A TLS 1.3 server that requires a certificate refuses the client after
 /// the client's handshake has ended; the oracle's client reads that alert
@@ -4236,6 +4329,20 @@ impl oxi_ssl::tls::OcspStapler for RawStaple {
     }
 }
 
+/// The first connection `listener` takes within [`START`], blocking, or
+/// `None` when none comes.
+fn accept_in_time(listener: &TcpListener) -> Option<TcpStream> {
+    listener.set_nonblocking(true).ok()?;
+    let start = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return stream.set_nonblocking(false).ok().map(|()| stream),
+            Err(_) if start.elapsed() < START => thread::sleep(Duration::from_millis(10)),
+            Err(_) => return None,
+        }
+    }
+}
+
 /// A TLS server of the library on `listener` that staples `staple` and
 /// serves one connection, as far as its peer takes it, under a deadline.
 fn library_server(
@@ -4257,7 +4364,7 @@ fn library_server(
         .expect("a server");
     let config = std::sync::Arc::new(config);
     thread::spawn(move || {
-        let Ok((mut socket, _)) = listener.accept() else {
+        let Some(mut socket) = accept_in_time(&listener) else {
             return;
         };
         let _ = socket.set_read_timeout(Some(Duration::from_secs(10)));
@@ -4299,7 +4406,7 @@ fn proxy(
     status: Option<Vec<u8>>,
 ) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
-        let Ok((mut client, _)) = listener.accept() else {
+        let Some(mut client) = accept_in_time(&listener) else {
             return Vec::new();
         };
         let Ok(mut server) = TcpStream::connect(("127.0.0.1", server)) else {
@@ -5836,7 +5943,9 @@ fn an_end_without_close_notify() {
                 let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
                 let port = listener.local_addr().expect("address").port();
                 let server = thread::spawn(move || {
-                    let (mut stream, _) = listener.accept().expect("accepts");
+                    let Some(mut stream) = accept_in_time(&listener) else {
+                        return;
+                    };
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                     let mut tls = library_peer(Role::Client, oxi_ssl::tls::ProtocolVersion::Tls13);
                     let mut buf = vec![0u8; 1 << 16];
@@ -6021,4 +6130,953 @@ fn unix_domain_sockets() {
         assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
         let _ = fs::remove_file(&path);
     }
+}
+
+/// `cases` run as the full-output cases run: the suite pinned on both
+/// sides and, in TLS 1.3, no tickets, which the oracle's client may or may
+/// not stay to read; a case whose name ends in `tls1_2` runs TLS 1.2, the
+/// rest TLS 1.3.
+fn pinned(mut cases: Vec<Case>) -> Vec<Case> {
+    for case in &mut cases {
+        let version = if case.name.ends_with("tls1_2") {
+            "-tls1_2"
+        } else {
+            "-tls1_3"
+        };
+        case.server.extend(staple_version(version));
+        for client in &mut case.clients {
+            client.args.extend(strings(&staple_pin(version)));
+        }
+    }
+    cases
+}
+
+/// An OCSP fixture's path, as a command-line argument.
+fn ocsp_path(relative: &str) -> String {
+    ocsp_fixture(relative)
+        .to_str()
+        .expect("utf-8 path")
+        .to_string()
+}
+
+/// A folder of test-time files for `test`, made afresh for each run of the
+/// test binary.
+fn made_dir(test: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("cli_s_client_server/{test}-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+    dir
+}
+
+/// `-verifyCA*` and `-chainCA*`, `-build_chain`, and the chain each side
+/// sends: a certificate without one goes with the path its store finds
+/// above it, the anchor included, from `-chainCAfile` when given and the
+/// trust store otherwise; `-build_chain` builds a path that verifies, from
+/// the given chain alone when there is one; the peer is checked against
+/// `-verifyCA*` in place of the trust store. TLS 1.3 runs the ML-DSA chain,
+/// TLS 1.2 the OCSP fixtures' Ed25519 one.
+#[test]
+fn separate_stores_and_chains() {
+    let dir = made_dir("stores");
+    let path = |name: &str| dir.join(name).to_str().expect("utf-8 path").to_string();
+    let read = |relative: &str| fs::read(fixture(relative)).expect("fixture");
+    fs::write(
+        path("bundle.pem"),
+        [read("chain/intermediate.pem"), read("chain/root.pem")].concat(),
+    )
+    .expect("bundle");
+    // A hashed folder holding the root, as `-verifyCApath` reads it.
+    let root = certificate_at(&fixture("chain/root.pem"));
+    let hashed = dir.join("hashed");
+    fs::create_dir_all(&hashed).expect("folder");
+    fs::write(
+        hashed.join(format!(
+            "{:08x}.0",
+            oxi_ssl::x509::subject_hash(root.subject())
+        )),
+        read("chain/root.pem"),
+    )
+    .expect("hashed root");
+    let ed_bundle = path("ed-bundle.pem");
+    fs::write(
+        &ed_bundle,
+        [
+            fs::read(ocsp_fixture("certs/int.pem")).expect("int"),
+            fs::read(ocsp_fixture("certs/ca.pem")).expect("ca"),
+        ]
+        .concat(),
+    )
+    .expect("ed bundle");
+    let leaf = || {
+        vec![
+            "-cert".to_string(),
+            fixture("chain/leaf.pem"),
+            "-key".into(),
+            fixture("chain/leaf.key"),
+        ]
+    };
+    let mut cases = Vec::new();
+    // What the server sends, and how the client's stores check it.
+    for (name, server, client) in [
+        (
+            "auto-cafile",
+            vec!["-CAfile", "@bundle.pem"],
+            vec!["-CAfile", "%chain/root.pem"],
+        ),
+        (
+            "auto-partial",
+            vec!["-CAfile", "%chain/intermediate.pem"],
+            vec!["-CAfile", "%chain/root.pem"],
+        ),
+        (
+            "auto-chaincafile",
+            vec!["-chainCAfile", "@bundle.pem"],
+            vec!["-CAfile", "%chain/root.pem"],
+        ),
+        (
+            "chaincafile-over-cafile",
+            vec!["-CAfile", "@bundle.pem", "-chainCAfile", "%chain/root.pem"],
+            vec!["-CAfile", "%chain/root.pem"],
+        ),
+        (
+            "verifycafile-builds-nothing",
+            vec!["-verifyCAfile", "@bundle.pem"],
+            vec!["-CAfile", "%chain/root.pem"],
+        ),
+        (
+            "build-chain",
+            vec!["-build_chain", "-CAfile", "@bundle.pem"],
+            vec!["-CAfile", "%chain/root.pem"],
+        ),
+        (
+            "build-chain-given",
+            vec![
+                "-build_chain",
+                "-cert_chain",
+                "@bundle.pem",
+                "-CAfile",
+                "%bad/stranger-root.pem",
+            ],
+            vec!["-CAfile", "%chain/root.pem"],
+        ),
+        (
+            "given-chain-alone",
+            vec![
+                "-cert_chain",
+                "%chain/intermediate.pem",
+                "-CAfile",
+                "@bundle.pem",
+            ],
+            vec!["-CAfile", "%chain/root.pem"],
+        ),
+        (
+            "verifycafile",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec!["-verifyCAfile", "%chain/root.pem"],
+        ),
+        (
+            "verifycafile-over-cafile",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec![
+                "-CAfile",
+                "%chain/root.pem",
+                "-verifyCAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
+        (
+            "verifycafile-under-stranger",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec![
+                "-CAfile",
+                "%bad/stranger-root.pem",
+                "-verifyCAfile",
+                "%chain/root.pem",
+            ],
+        ),
+        (
+            "verifycapath",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec!["-verifyCApath", "@hashed"],
+        ),
+        (
+            "verifycastore",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec!["-verifyCAstore", "@bundle.pem"],
+        ),
+    ] {
+        let resolve = |args: &[&str]| -> Vec<String> {
+            args.iter()
+                .map(|arg| match (arg.strip_prefix('@'), arg.strip_prefix('%')) {
+                    (Some(made), _) => path(made),
+                    (_, Some(fixed)) => fixture(fixed),
+                    _ => (*arg).to_string(),
+                })
+                .collect()
+        };
+        let mut server_args = leaf();
+        server_args.extend(resolve(&server));
+        cases.push(Case::new(
+            &format!("stores/server-sends-{name}"),
+            server_args,
+            resolve(&client),
+            PING,
+        ));
+    }
+    // What the client sends, and how the server's stores check it.
+    for (name, client) in [
+        ("auto", vec!["-CAfile", "@bundle.pem"]),
+        (
+            "chaincafile",
+            vec![
+                "-chainCAfile",
+                "@bundle.pem",
+                "-CAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
+        (
+            "build-chain",
+            vec!["-build_chain", "-CAfile", "@bundle.pem"],
+        ),
+        (
+            "build-chain-given",
+            vec!["-build_chain", "-cert_chain", "@bundle.pem"],
+        ),
+    ] {
+        let client_args: Vec<String> =
+            leaf()
+                .into_iter()
+                .chain(client.iter().map(|arg| {
+                    match (arg.strip_prefix('@'), arg.strip_prefix('%')) {
+                        (Some(made), _) => path(made),
+                        (_, Some(fixed)) => fixture(fixed),
+                        _ => (*arg).to_string(),
+                    }
+                }))
+                .collect();
+        let mut server = identity("ed25519");
+        server.extend(strings(&["-brief", "-verify", "5", "-verifyCAfile"]));
+        server.push(fixture("chain/root.pem"));
+        server.extend(["-CAfile".to_string(), fixture("bad/stranger-root.pem")]);
+        cases.push(Case::new(
+            &format!("stores/client-sends-{name}"),
+            server,
+            client_args,
+            PING,
+        ));
+    }
+    // A server that refuses an incomplete chain shows the client's: TLS 1.2,
+    // whose refusal reaches the client during its handshake.
+    cases.push(Case::new(
+        "stores/client-sends-chaincafile-checked-tls1_2",
+        strings(&[
+            "-brief",
+            "-Verify",
+            "5",
+            "-verify_return_error",
+            "-verifyCAfile",
+        ])
+        .into_iter()
+        .chain([ocsp_path("certs/ca.pem")])
+        .chain(identity("ed25519"))
+        .collect(),
+        vec![
+            "-cert".to_string(),
+            ocsp_path("certs/leaf-int.pem"),
+            "-key".into(),
+            ocsp_path("keys/leaf-int.pem"),
+            "-chainCAfile".into(),
+            ed_bundle.clone(),
+            "-CAfile".into(),
+            fixture("bad/stranger-root.pem"),
+        ],
+        PING,
+    ));
+    // TLS 1.2, with the Ed25519 chain.
+    let ed_leaf = vec![
+        "-cert".to_string(),
+        ocsp_path("certs/leaf-int.pem"),
+        "-key".into(),
+        ocsp_path("keys/leaf-int.pem"),
+    ];
+    for (name, server) in [
+        ("auto", vec!["-CAfile".to_string(), ed_bundle.clone()]),
+        (
+            "build-chain",
+            vec![
+                "-build_chain".to_string(),
+                "-chainCAfile".into(),
+                ed_bundle.clone(),
+            ],
+        ),
+    ] {
+        let mut server_args = ed_leaf.clone();
+        server_args.extend(server);
+        cases.push(Case::new(
+            &format!("stores/{name}-tls1_2"),
+            server_args,
+            vec!["-CAfile".to_string(), ocsp_path("certs/ca.pem")],
+            PING,
+        ));
+    }
+    matrix("separate_stores_and_chains", &pinned(cases));
+}
+
+/// A certificate read from `path`.
+fn certificate_at(path: &str) -> oxi_ssl::x509::Certificate {
+    oxi_ssl::x509::Certificate::from_pem(&fs::read(path).expect("certificate")).expect("PEM")
+}
+
+/// The files a [`CrlResponder`] serves, by name.
+type Served = std::sync::Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
+/// Serves CRLs over HTTP on a loopback port until dropped: `GET /NAME`
+/// answers 200 with the file of that name, anything else 404.
+struct CrlResponder {
+    port: u16,
+    files: Served,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl CrlResponder {
+    fn start() -> Self {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let port = listener.local_addr().expect("an address").port();
+        listener.set_nonblocking(true).expect("nonblocking");
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let files: Served = std::sync::Arc::default();
+        let served = files.clone();
+        let thread = thread::spawn(move || {
+            while !stopping.load(Ordering::Relaxed) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
+                    head.push(byte[0]);
+                }
+                let target = String::from_utf8_lossy(&head)
+                    .split(' ')
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_string();
+                let found = served
+                    .lock()
+                    .expect("files")
+                    .iter()
+                    .find(|(name, _)| target == format!("/{name}"))
+                    .map(|(_, body)| body.clone());
+                let answer = match found {
+                    Some(body) => [
+                        format!(
+                            "HTTP/1.0 200 OK\r\nContent-Type: application/pkix-crl\r\nContent-Length: {}\r\n\r\n",
+                            body.len()
+                        )
+                        .into_bytes(),
+                        body,
+                    ]
+                    .concat(),
+                    None => b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
+                };
+                let _ = stream.write_all(&answer);
+            }
+        });
+        Self {
+            port,
+            files,
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for CrlResponder {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A CA and leaves whose CRL distribution points name a responder's port,
+/// made for each run of the test: `good` (a clean CRL), `revoked` (a CRL
+/// that revokes it), `missing` (a 404); `int` and `under-int` a chain
+/// below the CA whose two CRLs are missing.
+struct CrlFiles {
+    dir: PathBuf,
+    files: Vec<(String, Vec<u8>)>,
+}
+
+impl CrlFiles {
+    fn make(dir: &Path, port: u16) -> Self {
+        use oxi_ssl::asn1::DateTime;
+        use oxi_ssl::pkcs::PrivateKey;
+        use oxi_ssl::pkey::ed25519::SigningKey;
+        use oxi_ssl::x509::name::attribute;
+        use oxi_ssl::x509::{
+            Algorithm, AttributeValue, BasicConstraints, CertificateBuilder, CrlBuilder,
+            CrlDistributionPoints, DistributionPoint, DistributionPointName, Extension,
+            GeneralName, KeyUsage, Name, RevokedCertificate, Validity,
+        };
+        fs::create_dir_all(dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+        let name = |text: &str| {
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+        };
+        let date = |year: u16| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+        let key = |seed: u8| PrivateKey::from(SigningKey::from_seed(&[seed; 32]));
+        let algorithm =
+            |key: &PrivateKey| Algorithm::for_key(key.algorithm(), None).expect("Ed25519");
+        let validity = Validity::new(date(2026), date(2036));
+        let (ca_key, int_key, leaf_key) = (key(41), key(42), key(43));
+        let ca_extensions = || {
+            [
+                Extension::from_value(
+                    true,
+                    &BasicConstraints {
+                        ca: true,
+                        path_len_constraint: None,
+                    },
+                ),
+                Extension::from_value(
+                    true,
+                    &KeyUsage::new(KeyUsage::KEY_CERT_SIGN | KeyUsage::CRL_SIGN).expect("usage"),
+                ),
+            ]
+        };
+        let point = |path: &str| {
+            Extension::from_value(
+                false,
+                &CrlDistributionPoints(vec![DistributionPoint {
+                    distribution_point: Some(DistributionPointName::FullName(vec![
+                        GeneralName::Uri(format!("http://127.0.0.1:{port}/{path}")),
+                    ])),
+                    reasons: None,
+                    crl_issuer: None,
+                }]),
+            )
+        };
+        let issue = |serial: u64,
+                     (issuer, subject): (&str, &str),
+                     public: &PrivateKey,
+                     signer: &PrivateKey,
+                     ca: bool,
+                     crl: Option<&str>| {
+            let mut builder = CertificateBuilder::new(
+                serial.into(),
+                name(issuer),
+                validity,
+                name(subject),
+                &public.public_key(),
+            );
+            if ca {
+                for extension in ca_extensions() {
+                    builder = builder.extension(extension);
+                }
+            }
+            if let Some(path) = crl {
+                builder = builder.extension(point(path));
+            }
+            builder
+                .sign_deterministic(signer, algorithm(signer))
+                .expect("certificate")
+        };
+        let crl = |revoked: Option<u64>| {
+            let mut builder = CrlBuilder::new(name("crl-ca"), date(2026)).next_update(date(2036));
+            if let Some(serial) = revoked {
+                builder = builder.revoke(RevokedCertificate::new(serial.into(), date(2026)));
+            }
+            builder
+                .sign_deterministic(&ca_key, algorithm(&ca_key))
+                .expect("crl")
+                .into_der()
+        };
+        let write = |file: &str, text: &str| {
+            fs::write(dir.join(file), text).unwrap_or_else(|err| panic!("{file}: {err}"));
+        };
+        write(
+            "ca.pem",
+            &issue(1, ("crl-ca", "crl-ca"), &ca_key, &ca_key, true, None).to_pem(),
+        );
+        write(
+            "int.pem",
+            &issue(
+                2,
+                ("crl-ca", "crl-int"),
+                &int_key,
+                &ca_key,
+                true,
+                Some("missing-int.crl"),
+            )
+            .to_pem(),
+        );
+        for (serial, leaf, path) in [
+            (3, "good", "ca.crl"),
+            (4, "revoked", "rev.crl"),
+            (5, "missing", "missing.crl"),
+        ] {
+            write(
+                &format!("{leaf}.pem"),
+                &issue(
+                    serial,
+                    ("crl-ca", "localhost"),
+                    &leaf_key,
+                    &ca_key,
+                    false,
+                    Some(path),
+                )
+                .to_pem(),
+            );
+        }
+        write(
+            "under-int.pem",
+            &issue(
+                6,
+                ("crl-int", "localhost"),
+                &leaf_key,
+                &int_key,
+                false,
+                Some("missing-leaf.crl"),
+            )
+            .to_pem(),
+        );
+        write("leaf.key", &leaf_key.to_pem());
+        let clean = crl(None);
+        let pem = oxi_ssl::x509::CertificateRevocationList::from_der(&clean)
+            .expect("crl")
+            .to_pem();
+        write("clean.crl.pem", &pem);
+        Self {
+            dir: dir.to_path_buf(),
+            files: vec![("ca.crl".into(), clean), ("rev.crl".into(), crl(Some(4)))],
+        }
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.dir
+            .join(name)
+            .to_str()
+            .expect("utf-8 path")
+            .to_string()
+    }
+}
+
+/// `-crl_download` in both commands: the client fetches the CRLs a check
+/// needs from the certificates' distribution points, `-CRL`'s passed over,
+/// and names each that gives none just before the failure it causes; the
+/// server does so only for a check against a `-verifyCA*` store, as 4.1.1
+/// does.
+#[test]
+fn crl_download_in_both_roles() {
+    // The responder listens before the leaves name its port.
+    let responder = CrlResponder::start();
+    let files = CrlFiles::make(&made_dir("crl-download"), responder.port);
+    responder
+        .files
+        .lock()
+        .expect("files")
+        .extend(files.files.iter().cloned());
+    let mut cases = Vec::new();
+    let served = |leaf: &str, more: &[String]| {
+        let mut args = vec![
+            "-cert".to_string(),
+            files.path(&format!("{leaf}.pem")),
+            "-key".into(),
+            files.path("leaf.key"),
+        ];
+        args.extend(more.iter().cloned());
+        args
+    };
+    for version in ["", "-tls1_2"] {
+        for leaf in ["good", "revoked", "missing"] {
+            for (name, client) in [
+                ("download", &["-crl_check", "-crl_download"][..]),
+                ("download-brief", &["-crl_check", "-crl_download", "-brief"]),
+                (
+                    "download-return-error",
+                    &["-crl_check", "-crl_download", "-verify_return_error"],
+                ),
+                ("no-check", &["-crl_download"]),
+            ] {
+                let mut client_args = vec!["-CAfile".to_string(), files.path("ca.pem")];
+                client_args.extend(strings(client));
+                cases.push(Case::new(
+                    &format!("crl/client-{leaf}-{name}{version}"),
+                    served(leaf, &[]),
+                    client_args,
+                    PING,
+                ));
+            }
+        }
+    }
+    // -CRL's CRL neither stops the download nor counts.
+    cases.push(Case::new(
+        "crl/client-crl-file-passed-over",
+        served("missing", &[]),
+        vec![
+            "-CAfile".to_string(),
+            files.path("ca.pem"),
+            "-CRL".into(),
+            files.path("clean.crl.pem"),
+            "-crl_check".into(),
+            "-crl_download".into(),
+        ],
+        PING,
+    ));
+    // Two failed downloads, each before its certificate's failure.
+    cases.push(Case::new(
+        "crl/client-chain",
+        served(
+            "under-int",
+            &["-cert_chain".to_string(), files.path("int.pem")],
+        ),
+        strings(&["-crl_check_all", "-crl_download", "-CAfile"])
+            .into_iter()
+            .chain([files.path("ca.pem")])
+            .collect(),
+        PING,
+    ));
+    // The server downloads for a check against -verifyCAfile alone.
+    for store in ["-CAfile", "-verifyCAfile"] {
+        for leaf in ["good", "revoked", "missing"] {
+            let mut server = identity("ed25519");
+            server.extend(strings(&["-brief", "-verify", "5", store]));
+            server.push(files.path("ca.pem"));
+            server.extend(strings(&["-crl_check", "-crl_download"]));
+            cases.push(Case::new(
+                &format!("crl/server{store}-{leaf}"),
+                server,
+                served(leaf, &[]),
+                PING,
+            ));
+        }
+    }
+    matrix("crl_download_in_both_roles", &pinned(cases));
+    drop(responder);
+}
+
+/// `s_client -requestCAfile`: the subjects of the file's certificates,
+/// each once, in a TLS 1.3 ClientHello's `certificate_authorities`, which
+/// `s_server`'s full output prints under `Acceptable server certificate CA
+/// names`; none for a file without certificates, and none in TLS 1.2.
+#[test]
+fn client_certificate_authorities() {
+    let dir = made_dir("request-ca");
+    let path = |name: &str| dir.join(name).to_str().expect("utf-8 path").to_string();
+    let read = |relative: &str| fs::read(fixture(relative)).expect("fixture");
+    fs::write(
+        path("twice.pem"),
+        [
+            read("chain/root.pem"),
+            read("chain/intermediate.pem"),
+            read("chain/root.pem"),
+        ]
+        .concat(),
+    )
+    .expect("file");
+    fs::write(path("empty.pem"), b"").expect("file");
+    let mut cases = Vec::new();
+    for (name, server, client) in [
+        (
+            "two",
+            vec![],
+            vec!["-requestCAfile".to_string(), path("twice.pem")],
+        ),
+        (
+            "oneline",
+            strings(&["-nameopt", "oneline"]),
+            vec!["-requestCAfile".to_string(), path("twice.pem")],
+        ),
+        (
+            "empty",
+            vec![],
+            vec!["-requestCAfile".to_string(), path("empty.pem")],
+        ),
+        (
+            "tls1_2",
+            vec![],
+            vec![
+                "-requestCAfile".to_string(),
+                path("twice.pem"),
+                "-tls1_2".into(),
+            ],
+        ),
+        (
+            "brief",
+            strings(&["-brief"]),
+            vec!["-requestCAfile".to_string(), fixture("chain/root.pem")],
+        ),
+    ] {
+        let mut server_args = identity("ed25519");
+        server_args.extend(server);
+        cases.push(Case::new(
+            &format!("request-ca/{name}"),
+            server_args,
+            client,
+            PING,
+        ));
+    }
+    matrix("client_certificate_authorities", &pinned(cases));
+}
+
+/// `-xcert`, `-xkey`, `-xchain` and `-xchain_build`: each extended
+/// certificate is checked against the peer's offer as SSL_check_chain(3)
+/// does, the check printed, and those found valid alone are chosen among;
+/// none valid fails a server's handshake and sends a client's no
+/// certificate.
+#[test]
+fn extended_certificates() {
+    let ec = || identity("ecdsa_secp256r1_sha256");
+    let x = |name: &str| {
+        vec![
+            "-xcert".to_string(),
+            fixture(&format!("self/{name}.pem")),
+            "-xkey".into(),
+            fixture(&format!("self/{name}.key")),
+        ]
+    };
+    let ml_chain = || {
+        vec![
+            "-xcert".to_string(),
+            fixture("chain/leaf.pem"),
+            "-xkey".into(),
+            fixture("chain/leaf.key"),
+            "-xchain".into(),
+            fixture("chain/intermediate.pem"),
+        ]
+    };
+    let p256 = || {
+        vec![
+            "-xcert".to_string(),
+            ocsp_path("certs/resp-P-256.pem"),
+            "-xkey".into(),
+            ocsp_path("keys/resp-P-256.pem"),
+        ]
+    };
+    let join = |parts: &[Vec<String>]| parts.concat();
+    let mut cases = Vec::new();
+    // The server's checks.
+    for (name, server, client) in [
+        (
+            "one-valid",
+            join(&[ec(), x("ed25519")]),
+            strings(&["-brief"]),
+        ),
+        (
+            "none-valid",
+            join(&[ec(), x("ed25519")]),
+            strings(&["-brief", "-sigalgs", "ecdsa_secp256r1_sha256"]),
+        ),
+        (
+            "second-valid",
+            join(&[ec(), x("ed25519"), x("rsa_pss_rsae")]),
+            strings(&[
+                "-brief",
+                "-sigalgs",
+                "rsa_pss_rsae_sha256:ecdsa_secp256r1_sha256",
+            ]),
+        ),
+        (
+            "both-valid-client-order",
+            join(&[ec(), x("rsa_pss_rsae"), x("ed25519")]),
+            trusting("ed25519")
+                .into_iter()
+                .chain(strings(&["-brief"]))
+                .collect(),
+        ),
+        (
+            "authority-signature",
+            join(&[ec(), ml_chain()]),
+            strings(&["-brief", "-sigalgs", "mldsa44"]),
+        ),
+        (
+            "authority-signature-strict",
+            join(&[ec(), ml_chain(), strings(&["-strict"])]),
+            strings(&["-brief", "-sigalgs", "mldsa44"]),
+        ),
+        (
+            "authority-offered",
+            join(&[ec(), ml_chain()]),
+            strings(&["-brief", "-sigalgs", "mldsa44:mldsa87"]),
+        ),
+        (
+            "key-only-tls1_3",
+            join(&[ec(), p256()]),
+            strings(&["-brief", "-sigalgs", "ecdsa_secp256r1_sha256"]),
+        ),
+        (
+            "signature-tls1_2",
+            join(&[ec(), p256()]),
+            strings(&["-brief", "-tls1_2", "-sigalgs", "ecdsa_secp256r1_sha256"]),
+        ),
+        (
+            "signature-offered-tls1_2",
+            join(&[ec(), p256()]),
+            strings(&[
+                "-brief",
+                "-tls1_2",
+                "-sigalgs",
+                "ecdsa_secp256r1_sha256:ed25519",
+            ]),
+        ),
+        (
+            "curve-not-listed",
+            join(&[ec(), p256()]),
+            strings(&["-brief", "-groups", "x25519"]),
+        ),
+        (
+            "self-issued-tls1_2",
+            join(&[ec(), x("ecdsa_secp256r1_sha256")]),
+            strings(&["-brief", "-tls1_2", "-sigalgs", "ecdsa_secp384r1_sha384"]),
+        ),
+        (
+            "same-family-last-kept",
+            join(&[
+                ec(),
+                x("ed25519"),
+                vec![
+                    "-xcert".to_string(),
+                    ocsp_path("certs/leaf16.pem"),
+                    "-xkey".into(),
+                    ocsp_path("keys/leaf16.pem"),
+                ],
+            ]),
+            vec![
+                "-brief".to_string(),
+                "-verify_return_error".into(),
+                "-CAfile".into(),
+                ocsp_path("certs/ca.pem"),
+            ],
+        ),
+        (
+            "curve-has-no-scheme",
+            join(&[ec(), x("ecdsa_secp256r1_sha256")]),
+            strings(&["-brief", "-sigalgs", "ecdsa_secp384r1_sha384"]),
+        ),
+        (
+            "nameopt",
+            join(&[ec(), x("ed25519"), strings(&["-nameopt", "oneline"])]),
+            strings(&["-brief"]),
+        ),
+    ] {
+        cases.push(Case::new(
+            &format!("xcert/server-{name}"),
+            server,
+            client,
+            PING,
+        ));
+    }
+    // Chains sent, built and refused.
+    let bundle_dir = made_dir("xcert");
+    let bundle = bundle_dir.join("bundle.pem");
+    fs::write(
+        &bundle,
+        [
+            fs::read(fixture("chain/intermediate.pem")).expect("int"),
+            fs::read(fixture("chain/root.pem")).expect("root"),
+        ]
+        .concat(),
+    )
+    .expect("bundle");
+    let bundle = bundle.to_str().expect("utf-8 path").to_string();
+    let leaf_x = || {
+        vec![
+            "-xcert".to_string(),
+            fixture("chain/leaf.pem"),
+            "-xkey".into(),
+            fixture("chain/leaf.key"),
+        ]
+    };
+    let root_client = vec!["-CAfile".to_string(), fixture("chain/root.pem")];
+    for (name, server) in [
+        (
+            "auto-chain",
+            join(&[ec(), leaf_x(), vec!["-CAfile".into(), bundle.clone()]]),
+        ),
+        (
+            "chain-built",
+            join(&[
+                ec(),
+                leaf_x(),
+                vec!["-xchain_build".into(), "-CAfile".into(), bundle.clone()],
+            ]),
+        ),
+        (
+            "chain-unbuilt",
+            join(&[ec(), leaf_x(), strings(&["-xchain_build"])]),
+        ),
+    ] {
+        cases.push(Case::new(
+            &format!("xcert/server-{name}"),
+            server,
+            root_client.clone(),
+            PING,
+        ));
+    }
+    // The client's checks, against the server's request.
+    for (name, server, client) in [
+        (
+            "issuer-named",
+            strings(&["-verify", "5", "-CAfile"])
+                .into_iter()
+                .chain([fixture("chain/root.pem")])
+                .collect(),
+            join(&[strings(&["-brief"]), ml_chain()]),
+        ),
+        (
+            "issuer-not-named",
+            strings(&["-verify", "5", "-CAfile"])
+                .into_iter()
+                .chain([fixture("bad/stranger-root.pem")])
+                .collect(),
+            join(&[strings(&["-brief"]), ml_chain()]),
+        ),
+        (
+            "issuer-not-named-strict",
+            strings(&["-verify", "5", "-CAfile"])
+                .into_iter()
+                .chain([fixture("bad/stranger-root.pem")])
+                .collect(),
+            join(&[strings(&["-brief", "-strict"]), ml_chain()]),
+        ),
+        (
+            "none-valid",
+            strings(&["-verify", "5", "-client_sigalgs", "ecdsa_secp256r1_sha256"]),
+            join(&[strings(&["-brief"]), x("ed25519"), ec()]),
+        ),
+        (
+            "type-tls1_3",
+            strings(&["-verify", "5"]),
+            join(&[strings(&["-brief"]), p256()]),
+        ),
+        (
+            "type-tls1_2",
+            strings(&["-verify", "5"]),
+            join(&[strings(&["-brief", "-tls1_2"]), p256()]),
+        ),
+        (
+            "not-asked",
+            vec![],
+            join(&[strings(&["-brief"]), x("ed25519")]),
+        ),
+    ] {
+        let mut server_args = identity("ed25519");
+        server_args.push("-brief".into());
+        server_args.extend(server);
+        cases.push(Case::new(
+            &format!("xcert/client-{name}"),
+            server_args,
+            client,
+            PING,
+        ));
+    }
+    matrix("extended_certificates", &pinned(cases));
 }

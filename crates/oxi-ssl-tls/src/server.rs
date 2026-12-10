@@ -42,13 +42,13 @@ use crate::connection::{
     Context, EARLY_DATA_SKIP, EarlyData, EarlySkip, Phase, RecordWriter, Session, Traffic,
 };
 use crate::extension::{
-    self, ALPN, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry, MAX_FRAGMENT_LENGTH,
-    OfferedPsks, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_KEY_EXCHANGE_MODES, PskModes,
-    RECORD_SIZE_LIMIT, SERVER_NAME, SIGNATURE_ALGORITHMS, STATUS_REQUEST, SUPPORTED_GROUPS,
-    SUPPORTED_VERSIONS, TLS12, TLS13, offers_tls13, read_client_shares, read_cookie, read_empty,
-    read_group_list, read_max_fragment_length, read_offered_psks, read_protocols, read_psk_modes,
-    read_record_size_limit, read_scheme_list, read_server_name, read_status_request,
-    read_supported_versions, write_protocols,
+    self, ALPN, CERTIFICATE_AUTHORITIES, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry,
+    MAX_FRAGMENT_LENGTH, OfferedPsks, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_KEY_EXCHANGE_MODES,
+    PskModes, RECORD_SIZE_LIMIT, SERVER_NAME, SIGNATURE_ALGORITHMS, STATUS_REQUEST,
+    SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS12, TLS13, offers_tls13, read_client_shares,
+    read_cookie, read_empty, read_group_list, read_max_fragment_length, read_offered_psks,
+    read_protocols, read_psk_modes, read_record_size_limit, read_scheme_list, read_server_name,
+    read_status_request, read_supported_versions, write_protocols,
 };
 use crate::group;
 use crate::message::{
@@ -247,6 +247,12 @@ impl WaitClientHello {
         };
         let choice = choose(&self.config, &hello, extensions, self.retry.as_ref())?;
         self.config.check_name(choice.server_name.as_deref())?;
+        // The authorities the client names (§4.2.4), which the server
+        // reports and does not choose by, as OpenSSL's does.
+        cx.session.requested_authorities = extensions
+            .get(CERTIFICATE_AUTHORITIES)
+            .map(crate::message::read_authorities_extension)
+            .transpose()?;
         let resumed = match &offered {
             Some(offered) => find_psk(&self.config, offered, &choice, cx.now, cx.rng)?,
             None => None,
@@ -386,8 +392,41 @@ impl WaitClientHello {
             None => {
                 let chosen = config.certificates_for(choice.server_name.as_deref())?;
                 let preference = config.signature_schemes();
+                let pool: Vec<&CertifiedKey> = match config.extended() {
+                    Some(extended) => {
+                        let groups: Option<CodeSet> = hello
+                            .extensions
+                            .as_ref()
+                            .and_then(|extensions| extensions.get(SUPPORTED_GROUPS))
+                            .and_then(|data| read_group_list(data).ok())
+                            .map(|list| list.iter().collect());
+                        let shared = crate::chain_check::shared_schemes(
+                            choice.scheme_order.iter(),
+                            preference,
+                            true,
+                        );
+                        let offer = crate::chain_check::Offer {
+                            tls13: true,
+                            schemes: &shared,
+                            cert_schemes: &choice.schemes,
+                            groups: groups.as_ref(),
+                            authorities: None,
+                            certificate_types: None,
+                            strict: config.strict(),
+                        };
+                        let valid = extended.select(&offer)?;
+                        if valid.is_empty() {
+                            return Err(Error::NoCertificate);
+                        }
+                        valid
+                            .into_iter()
+                            .map(|index| extended.certificates[index].certified())
+                            .collect()
+                    }
+                    None => chosen.candidates.iter().collect(),
+                };
                 let candidates = crate::config::by_client_order(
-                    chosen.candidates,
+                    &pool,
                     |certified| {
                         certified
                             .schemes()

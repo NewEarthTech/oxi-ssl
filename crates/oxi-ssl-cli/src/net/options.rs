@@ -461,7 +461,8 @@ pub fn client(
     }
     // `-prefer_no_dhe_kex` changes nothing on a client: the server picks;
     // nor does `-strict`, whose checks of a client's own chain never
-    // changed what 4.1.1's client sent.
+    // changed what 4.1.1's client sent, but for the extended certificates'
+    // checks, which `s_client` sets.
     builder
         .middlebox_compatibility(!tls.no_middlebox)
         .encrypt_then_mac(!tls.no_etm)

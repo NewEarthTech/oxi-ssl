@@ -129,3 +129,4 @@ pkey	ML-DSA signature hints	crates/oxi-ssl-pkey/src/ml_dsa/encoding.rs	hint_bit_
 pkey	RSA-PSS encoded message	crates/oxi-ssl-pkey/src/rsa/pss.rs	verify	signatures
 symm	CBC padding (PKCS #7)	crates/oxi-ssl-symm/src/cbc.rs	padding_length	decrypted messages
 tls	TLS 1.2 CBC record padding and MAC	crates/oxi-ssl-tls/src/tls12/cbc.rs	check_padding	peers
+tls	certificate_authorities (ClientHello, CertificateRequest)	crates/oxi-ssl-tls/src/message.rs	read_authorities_extension	peers

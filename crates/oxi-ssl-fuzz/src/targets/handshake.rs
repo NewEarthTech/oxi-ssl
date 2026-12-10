@@ -38,10 +38,10 @@ use oxi_ssl_asn1::DateTime;
 use oxi_ssl_pkcs::PrivateKey;
 use oxi_ssl_pkey::ed25519;
 use oxi_ssl_tls::{
-    AntiReplay, CertificateVerifier, CertifiedKey, CipherSuite, ClientAuth, ClientConfig,
-    Connection, ContentType, Deframer, Error, KeyLog, NamedGroup, OcspStapler, Opener,
-    ProtocolVersion, Sealer, ServerConfig, SessionStore, Ticket, TicketKey, TrafficSecret,
-    UnixTime,
+    AntiReplay, CertificateVerifier, CertifiedKey, ChainCheck, ChainChecks, CipherSuite,
+    ClientAuth, ClientConfig, Connection, ContentType, Deframer, Error, ExtendedCertificate,
+    KeyLog, NamedGroup, OcspStapler, Opener, ProtocolVersion, Sealer, ServerConfig, SessionStore,
+    Ticket, TicketKey, TrafficSecret, UnixTime,
 };
 use oxi_ssl_x509::{Algorithm, AttributeValue, Certificate, CertificateBuilder, Name, Validity};
 
@@ -63,6 +63,16 @@ thread_local! {
 }
 
 struct Secrets;
+
+/// Takes every extended certificate's check, which the fuzzed offers
+/// reach.
+pub(crate) struct AnyCheck;
+
+impl ChainChecks for AnyCheck {
+    fn checked(&self, _index: usize, _check: &ChainCheck) -> Result<(), Error> {
+        Ok(())
+    }
+}
 
 impl KeyLog for Secrets {
     fn log(&self, label: &str, _client_random: &[u8; 32], secret: &[u8]) {
@@ -166,10 +176,13 @@ fn every_group() -> Vec<NamedGroup> {
 
 /// A client that offers every group but sends an X25519 share, keeps
 /// tickets, offers 0-RTT data, sends GREASE values, offers a
-/// `max_fragment_length` and pads its records; and a server that takes
-/// every group in one tuple, so the X25519 share serves, asks for a client
-/// certificate, issues tickets under a fixed key, takes 0-RTT data, and
-/// pads its records, so the fuzzed records carry padding to strip.
+/// `max_fragment_length`, names a certificate authority, pads its records
+/// and answers a CertificateRequest with an extended certificate; and a
+/// server that takes every group in one tuple, so the X25519 share
+/// serves, asks for a client certificate, issues tickets under a fixed
+/// key, takes 0-RTT data, pads its records, and serves an extended
+/// certificate, so the fuzzed records carry padding to strip and the
+/// fuzzed offers reach the authorities' reading and the checks.
 fn build() -> Option<Peers> {
     let verifier: Arc<dyn CertificateVerifier> = Arc::new(AcceptAll);
     let client = ClientConfig::builder(Arc::clone(&verifier))
@@ -177,7 +190,11 @@ fn build() -> Option<Peers> {
         .key_shares(&[NamedGroup::X25519])
         .server_name("localhost")
         .alpn_protocols(&[b"h2", b"http/1.1"])
-        .client_certificate(identity(2)?)
+        .extended_client_certificates(
+            vec![ExtendedCertificate::new(identity(2)?, Vec::new())],
+            Arc::new(AnyCheck),
+        )
+        .certificate_authorities(&[identity(5)?.chain().first()?.clone()])
         .session_store(Arc::new(Tickets))
         .early_data(true)
         .status_request(true)
@@ -189,6 +206,10 @@ fn build() -> Option<Peers> {
         .ok()?;
     let authority = identity(5)?.chain().first()?.clone();
     let server = ServerConfig::builder(vec![identity(1)?])
+        .extended_certificates(
+            vec![ExtendedCertificate::new(identity(1)?, Vec::new())],
+            Arc::new(AnyCheck),
+        )
         .groups(&every_group())
         .server_preference(true)
         .prioritize_chacha(true)

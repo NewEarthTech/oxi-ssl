@@ -16,6 +16,8 @@ use oxi_ssl_x509::{
     date_time_from_unix,
 };
 
+use crate::chain_check::{self, ChainChecks, Extended, ExtendedCertificate};
+use crate::codec::CodeSet;
 use crate::resumption::{MAX_TICKET_LIFETIME, SessionCache, TicketKeys};
 use crate::{
     AntiReplay, CipherSuite, Error, MessageCallback, NamedGroup, ProtocolVersion, SessionStore,
@@ -740,19 +742,27 @@ impl Common {
 /// list in a field of 16-bit length (RFC 9846 §4.2.4), and in TLS 1.3
 /// (`tls13`) the list's extension beside that of the `schemes` signature
 /// schemes, in an extension block of 16-bit length (§4.3.2).
-fn authorities_fit(authorities: &[Vec<u8>], tls13: bool, schemes: usize) -> bool {
-    let total: usize = authorities.iter().map(|name| name.len() + 2).sum();
+fn request_authorities_fit(authorities: &[Vec<u8>], tls13: bool, schemes: usize) -> bool {
     // Each extension's type and length, and each list's length.
-    let beside = 4 + 2 + 4 + 2 + 2 * schemes;
+    let beside = 4 + 2 + 2 * schemes;
     let room = if tls13 {
-        0xffff_usize.saturating_sub(beside)
+        0xffff_usize.saturating_sub(beside + 4)
     } else {
-        0xffff
+        0xffff + 2
     };
+    authorities_fit(authorities, room)
+}
+
+/// Whether a list of `authorities` fits in `room` bytes with its own
+/// length (RFC 9846 §4.2.4): each name 1 to 2^16 - 1 bytes with its own
+/// length, the list's contents at most 2^16 - 1.
+fn authorities_fit(authorities: &[Vec<u8>], room: usize) -> bool {
+    let total: usize = authorities.iter().map(|name| name.len() + 2).sum();
     authorities
         .iter()
         .all(|name| (1..=0xffff).contains(&name.len()))
-        && total <= room
+        && total <= 0xffff
+        && total + 2 <= room
 }
 
 /// The candidates both sides take, `ours` in the order the server follows:
@@ -837,6 +847,13 @@ pub struct ClientConfig {
     max_fragment_length: Option<u8>,
     grease: bool,
     fallback_scsv: bool,
+    /// The DER names a TLS 1.3 ClientHello's `certificate_authorities`
+    /// lists.
+    certificate_authorities: Vec<Vec<u8>>,
+    /// Extended certificates, which replace `certificate` when set.
+    extended: Option<Extended>,
+    /// Whether every flag of an extended certificate's check counts.
+    strict: bool,
 }
 
 impl ClientConfig {
@@ -867,6 +884,9 @@ impl ClientConfig {
                 max_fragment_length: None,
                 grease: false,
                 fallback_scsv: false,
+                certificate_authorities: Vec::new(),
+                extended: None,
+                strict: false,
             },
         }
     }
@@ -1027,6 +1047,74 @@ impl ClientConfig {
     pub(crate) fn fallback_scsv(&self) -> bool {
         self.fallback_scsv
     }
+
+    pub(crate) fn certificate_authorities(&self) -> &[Vec<u8>] {
+        &self.certificate_authorities
+    }
+
+    /// The certificate to answer a CertificateRequest with, and the scheme
+    /// it signs its CertificateVerify with, or `None` for an empty
+    /// Certificate. `requested` holds the request's schemes in its order,
+    /// `authorities` the names it lists and, in TLS 1.2, `types` its
+    /// certificate types. The certificate is the configured one, or among
+    /// the extended certificates, each checked and reported, the first
+    /// found valid that signs with a scheme the request takes: in TLS 1.3
+    /// the client's first such scheme, in TLS 1.2 the server's, of a
+    /// certificate type the request names.
+    ///
+    /// # Errors
+    ///
+    /// The error a check's report returned.
+    pub(crate) fn answer(
+        &self,
+        tls13: bool,
+        requested: &[u16],
+        authorities: Option<&[Vec<u8>]>,
+        types: Option<&[u8]>,
+    ) -> Result<Option<(&CertifiedKey, SignatureScheme)>, Error> {
+        let offered: CodeSet = requested.iter().copied().collect();
+        let pick = |certified: &CertifiedKey| -> Option<SignatureScheme> {
+            if tls13 {
+                certified.choose_scheme(self.client_signature_schemes(), |scheme| {
+                    offered.contains(scheme.code())
+                })
+            } else {
+                let kind = crate::Tls12Authentication::of_private(certified.key())?;
+                if !types
+                    .unwrap_or_default()
+                    .contains(&kind.certificate_type()?)
+                {
+                    return None;
+                }
+                certified
+                    .choose_scheme_tls12(self.client_signature_schemes(), requested.iter().copied())
+            }
+        };
+        let Some(extended) = &self.extended else {
+            return Ok(self
+                .certificate()
+                .and_then(|certified| pick(certified).map(|scheme| (certified, scheme))));
+        };
+        let shared = chain_check::shared_schemes(
+            requested.iter().copied(),
+            self.client_signature_schemes(),
+            tls13,
+        );
+        let offer = chain_check::Offer {
+            tls13,
+            schemes: &shared,
+            cert_schemes: &offered,
+            groups: None,
+            authorities,
+            certificate_types: if tls13 { Some(&[]) } else { types },
+            strict: self.strict,
+        };
+        let valid = extended.select(&offer)?;
+        Ok(valid.into_iter().find_map(|index| {
+            let certified = extended.certificates[index].certified();
+            pick(certified).map(|scheme| (certified, scheme))
+        }))
+    }
 }
 
 impl fmt::Debug for ClientConfig {
@@ -1147,6 +1235,44 @@ impl ClientConfigBuilder {
     /// set.
     pub fn server_name(mut self, name: &str) -> Self {
         self.config.server_name = Some(String::from(name));
+        self
+    }
+
+    /// The certificate authorities a TLS 1.3 ClientHello names in
+    /// `certificate_authorities` (RFC 9846 §4.2.4), by the subjects of
+    /// `authorities`, as `s_client -requestCAfile` names those of its file;
+    /// none by default, and never in TLS 1.2, which has no such extension.
+    pub fn certificate_authorities(mut self, authorities: &[Certificate]) -> Self {
+        self.config.certificate_authorities = authorities
+            .iter()
+            .map(|authority| authority.subject().to_der())
+            .collect();
+        self
+    }
+
+    /// Extended certificates, as `s_client -xcert` gives them: when a
+    /// CertificateRequest comes, each is checked against it ([`ChainCheck`](crate::ChainCheck))
+    /// and the check reported to `checks`, in order, and the client answers
+    /// with one found valid in place of
+    /// [`client_certificate`](ClientConfigBuilder::client_certificate)'s,
+    /// or with no certificate when none is.
+    pub fn extended_client_certificates(
+        mut self,
+        certificates: Vec<ExtendedCertificate>,
+        checks: Arc<dyn ChainChecks>,
+    ) -> Self {
+        self.config.extended = Some(Extended {
+            certificates: certificates.into(),
+            checks,
+        });
+        self
+    }
+
+    /// Whether an extended client certificate is valid only when every
+    /// flag of its check holds, as under `s_client -strict`; off by
+    /// default.
+    pub fn strict(mut self, on: bool) -> Self {
+        self.config.strict = on;
         self
     }
 
@@ -1340,8 +1466,12 @@ impl ClientConfigBuilder {
     /// a key share for a group not offered; an ALPN name of 0 or over 255
     /// bytes; a server name that is empty or not ASCII; a
     /// `record_size_limit` outside 64 to 2^14 + 1; a `max_send_fragment`
-    /// outside 512 to 2^14; a padding block over 2^14; or a
-    /// `max_fragment_length` other than 512, 1024, 2048, and 4096.
+    /// outside 512 to 2^14; a padding block over 2^14; a
+    /// `max_fragment_length` other than 512, 1024, 2048, and 4096; or
+    /// certificate authorities whose names an extension block cannot hold.
+    /// A ClientHello whose extensions together outgrow their block, as
+    /// such names beside a large offer can make it, is refused with the
+    /// same error before anything is sent.
     pub fn build(self) -> Result<ClientConfig, Error> {
         let config = self.config;
         config.common.check()?;
@@ -1357,7 +1487,9 @@ impl ClientConfigBuilder {
             .as_deref()
             .is_none_or(|name| !name.is_empty() && name.len() <= 0xfff0 && name.is_ascii());
         let fragment_ok = config.max_fragment_length != Some(0);
-        if !shares_ok || !name_ok || !fragment_ok {
+        // The list beside its own extension header in an extension block.
+        let authorities_ok = authorities_fit(&config.certificate_authorities, 0xffff - 4);
+        if !shares_ok || !name_ok || !fragment_ok || !authorities_ok {
             return Err(Error::InvalidConfig);
         }
         Ok(config)
@@ -1394,16 +1526,19 @@ impl fmt::Debug for ClientAuth {
 /// candidate is returned as it is. Each code of the client's list costs a
 /// scan of the candidates' few usable codes, however long the list.
 pub(crate) fn by_client_order<'c>(
-    candidates: &'c [CertifiedKey],
+    candidates: &[&'c CertifiedKey],
     usable: impl Fn(&CertifiedKey) -> Vec<u16>,
     order: crate::codec::U16List<'_>,
 ) -> Vec<&'c CertifiedKey> {
     let mut ranked: Vec<(usize, &CertifiedKey)> = candidates
         .iter()
-        .map(|certified| (usize::MAX, certified))
+        .map(|&certified| (usize::MAX, certified))
         .collect();
     if candidates.len() > 1 {
-        let codes: Vec<Vec<u16>> = candidates.iter().map(&usable).collect();
+        let codes: Vec<Vec<u16>> = candidates
+            .iter()
+            .map(|&certified| usable(certified))
+            .collect();
         for (position, code) in order.iter().enumerate() {
             for (rank, codes) in ranked.iter_mut().zip(&codes) {
                 if rank.0 == usize::MAX && codes.contains(&code) {
@@ -1482,6 +1617,8 @@ pub struct ServerConfig {
     certificate_authorities: Vec<Vec<u8>>,
     resume_ephemeral: bool,
     strict: bool,
+    /// Extended certificates, which replace the default set when set.
+    extended: Option<Extended>,
 }
 
 /// What a server does with a client's `server_name` that names none of
@@ -1543,6 +1680,7 @@ impl ServerConfig {
                 certificate_authorities: Vec::new(),
                 resume_ephemeral: true,
                 strict: false,
+                extended: None,
             },
             certificates: Certificates {
                 default: certificates,
@@ -1639,6 +1777,11 @@ impl ServerConfig {
     /// client's signature schemes and groups cover.
     pub(crate) fn strict(&self) -> bool {
         self.strict
+    }
+
+    /// The extended certificates, which replace the default set.
+    pub(crate) fn extended(&self) -> Option<&Extended> {
+        self.extended.as_ref()
     }
 
     pub(crate) fn alpn_protocols(&self) -> &[Vec<u8>] {
@@ -2025,6 +2168,25 @@ impl ServerConfigBuilder {
         self
     }
 
+    /// Extended certificates, as `s_server -xcert` gives them: when a full
+    /// handshake needs a certificate, each is checked against the client's
+    /// offer ([`ChainCheck`](crate::ChainCheck)), with every flag counting
+    /// under [`strict`](ServerConfigBuilder::strict), and the check
+    /// reported to `checks`, in order; those found valid replace the
+    /// default certificates for the choice, and with none valid the
+    /// handshake fails with `handshake_failure`.
+    pub fn extended_certificates(
+        mut self,
+        certificates: Vec<ExtendedCertificate>,
+        checks: Arc<dyn ChainChecks>,
+    ) -> Self {
+        self.config.extended = Some(Extended {
+            certificates: certificates.into(),
+            checks,
+        });
+        self
+    }
+
     /// The ALPN protocols to accept, in preference order.
     pub fn alpn_protocols(mut self, protocols: &[&[u8]]) -> Self {
         self.config.common.alpn_protocols = protocols.iter().map(|name| name.to_vec()).collect();
@@ -2292,12 +2454,14 @@ impl ServerConfigBuilder {
                         .iter()
                         .any(|(other, _)| other.eq_ignore_ascii_case(name))
             });
-        let certified = !certificates.default.is_empty() || !certificates.by_name.is_empty();
+        let certified = !certificates.default.is_empty()
+            || !certificates.by_name.is_empty()
+            || config.extended.is_some();
         if !names_ok
             || !(certified || has_psk)
             || config.common.versions.is_empty()
             || config.ticket_lifetime > MAX_TICKET_LIFETIME
-            || !authorities_fit(
+            || !request_authorities_fit(
                 &config.certificate_authorities,
                 config.common.versions.contains(&ProtocolVersion::Tls13),
                 config.requested_schemes().len(),

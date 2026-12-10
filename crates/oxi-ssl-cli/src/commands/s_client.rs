@@ -43,6 +43,7 @@ use crate::keys::file::KeySource;
 use crate::keys::file::read_secret;
 use crate::keys::pass;
 use crate::net::address::{self, Family, HostPort};
+use crate::net::chains::{self, Chains};
 use crate::net::hello;
 use crate::net::input::{self, Event};
 use crate::net::keylog::KeyLogFile;
@@ -408,7 +409,7 @@ const TAIL: [Entry; 9] = [
     Entry::Param("host:port", "Where to connect; same as -connect option"),
 ];
 
-const ENTRIES: [Entry; 146] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 163] = join(&[&HEAD, &chains::CLIENT_ENTRIES, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -454,6 +455,9 @@ struct Request<'a> {
     pass: Option<&'a [u8]>,
     names: NameOptions,
     trust: Trust<'a>,
+    /// The separate stores, `-build_chain`, `-crl_download`,
+    /// `-requestCAfile` and the extended certificates.
+    chains: Chains<'a>,
     validation: Validation,
     crls: Vec<&'a [u8]>,
     return_error: bool,
@@ -557,6 +561,7 @@ fn parse<'a>(
         pass: None,
         names: NameOptions::new(),
         trust: Trust::default(),
+        chains: Chains::default(),
         validation: Validation::new()?,
         crls: Vec::new(),
         return_error: false,
@@ -628,7 +633,9 @@ fn option<'a>(
             return Err(Stop(1));
         }
     }
-    if request.validation.option("s_client", name, value, io)? || request.trust.option(name, value)
+    if request.validation.option("s_client", name, value, io)?
+        || request.trust.option(name, value)
+        || request.chains.option("s_client", name, value, io)?
     {
         return Ok(());
     }
@@ -759,6 +766,9 @@ fn option<'a>(
 struct Setup {
     /// `-proxy_pass`'s password.
     proxy_password: Option<zeroize::Zeroizing<Vec<u8>>>,
+    /// The extended certificates' checks, printed as each handshake makes
+    /// them.
+    checks: Option<Arc<chains::Checks>>,
     /// `None` when the flags leave no version oxi-ssl speaks: the oracle
     /// fails such a handshake with "no protocols available", once it has
     /// connected, and so does `s_client`.
@@ -872,18 +882,19 @@ fn prepare(
         Some(name) => Some(load_certificate(name, "client certificate", io)?),
         None => None,
     };
-    let mut chain: Vec<Certificate> = client_certificate.into_iter().collect();
-    if let Some(name) = request.cert_chain {
-        chain.extend(load_certificates(
+    let given_chain = match request.cert_chain {
+        Some(name) => Some(load_certificates(
             name,
             "certificates of client certificate chain",
             io,
-        )?);
-    }
+        )?),
+        None => None,
+    };
     let mut trust_crls = Vec::new();
     for name in &request.crls {
         trust_crls.push(load_crls(name, "CRL", io)?);
     }
+    let extended = request.chains.load_extended(io)?;
     // The oracle makes its TLS context here, which fails with no line of
     // its own when the providers loaded hold none of its algorithms.
     if !request.providers.fetch() {
@@ -897,6 +908,24 @@ fn prepare(
         say!(io.stderr, line);
         Stop(1)
     })?;
+    // Under `-crl_download` the CRLs a check uses are those it downloads:
+    // the oracle passes over `-CRL`'s, so they neither stop a download nor
+    // count.
+    if request.chains.crl_download {
+        trust_crls.clear();
+    }
+    let (verify_store, chain_store) = request.chains.load_stores(
+        &trust_crls,
+        "Error loading store locations for server cert verification and client cert chain building",
+        io,
+    )?;
+    let requested_names = match request.chains.request_ca_file {
+        Some(name) => Some(chains::authority_names(name).ok_or_else(|| {
+            say!(io.stderr, "Error loading CA names");
+            Stop(1)
+        })?),
+        None => None,
+    };
     let alpn = match request.tls.alpn {
         Some(value) => Some(names::alpn(value).ok_or_else(|| {
             say!(io.stderr, "Error parsing -alpn argument");
@@ -921,6 +950,42 @@ fn prepare(
         );
         Stop(1)
     })?;
+    // The client's chain is completed from the chain store, or the trust
+    // store without one; `-build_chain` refuses a chain it cannot verify.
+    let own_store = chain_store.as_ref().unwrap_or(&store);
+    let client_certified = match (client_key, client_certificate) {
+        (Some(key), Some(leaf)) => {
+            let chain = chains::chain_for(
+                &leaf,
+                given_chain.as_deref(),
+                own_store,
+                request.chains.build,
+            )
+            .ok_or_else(|| {
+                say!(io.stderr, "error building certificate chain");
+                Stop(1)
+            })?;
+            Some(CertifiedKey::new(chain, key).map_err(|_| {
+                say!(io.stderr, "error setting certificate");
+                Stop(1)
+            })?)
+        }
+        _ => None,
+    };
+    let extended: Vec<chains::Loaded> = extended
+        .into_iter()
+        .map(|given| given.finish(own_store))
+        .collect();
+    let checks = (!extended.is_empty())
+        .then(|| Arc::new(chains::Checks::new(&extended, request.names.flags())));
+    let extended = extended
+        .into_iter()
+        .map(chains::Loaded::extended)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| {
+            say!(io.stderr, "error setting certificate");
+            Stop(1)
+        })?;
     let keylog = match request.tls.keylog {
         Some(name) => Some(Arc::new(
             KeyLogFile::open(&crate::opts::path(name)).map_err(|_| {
@@ -958,14 +1023,15 @@ fn prepare(
     };
     let checker = Arc::new(
         Checker::new(
-            store,
+            verify_store.unwrap_or(store),
             request.validation.clone(),
             Purpose::SslServer,
             request.return_error,
             detail,
             request.names.flags(),
         )
-        .ocsp_check(request.ocsp_check),
+        .ocsp_check(request.ocsp_check)
+        .crl_download(request.chains.crl_download),
     );
     let mut builder = ClientConfig::builder(checker.clone())
         .status_request(request.status)
@@ -992,12 +1058,16 @@ fn prepare(
     if let Some(psk) = psk {
         builder = builder.psk(psk);
     }
-    if let (Some(key), false) = (client_key, chain.is_empty()) {
-        let certified = CertifiedKey::new(chain, key).map_err(|_| {
-            say!(io.stderr, "error setting certificate");
-            Stop(1)
-        })?;
+    if let Some(certified) = client_certified {
         builder = builder.client_certificate(certified);
+    }
+    if let Some(names) = &requested_names {
+        builder = builder.certificate_authorities(names);
+    }
+    if let Some(checks) = &checks {
+        builder = builder
+            .extended_client_certificates(extended, checks.clone())
+            .strict(request.tls.strict);
     }
     let config = if settings.versions.is_empty() {
         None
@@ -1009,6 +1079,7 @@ fn prepare(
     };
     Ok(Setup {
         proxy_password,
+        checks,
         config,
         checker,
         sni,
@@ -1309,6 +1380,9 @@ fn connection(
         say!(io.stderr, "Can't use SSL_get_servername");
     }
     for line in &verdict.lines {
+        say!(io.stderr, line);
+    }
+    for line in setup.checks.iter().flat_map(|checks| checks.take()) {
         say!(io.stderr, line);
     }
     let summary = Summary {

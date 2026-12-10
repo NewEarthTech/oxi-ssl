@@ -8670,3 +8670,47 @@
 {"name": "cms-cmsout-print-aria128", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128.der", "-print"]}
 {"name": "cms-cmsout-print-aria192-ecb", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-print"]}
 {"name": "cms-decrypt-aria-secretkey-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0e", "-secretkeyid", "01"]}
+{"name": "s_client-option-build_chain", "args": ["s_client", "-build_chain", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-requestCAfile", "args": ["s_client", "-requestCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-crl_download", "args": ["s_client", "-crl_download", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-chainCAfile", "args": ["s_client", "-chainCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-chainCApath", "args": ["s_client", "-chainCApath", ".", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-chainCAstore", "args": ["s_client", "-chainCAstore", "file:nonexistent", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-verifyCAfile", "args": ["s_client", "-verifyCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-verifyCApath", "args": ["s_client", "-verifyCApath", ".", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-verifyCAstore", "args": ["s_client", "-verifyCAstore", "file:nonexistent", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xkey", "args": ["s_client", "-xkey", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xcert", "args": ["s_client", "-xcert", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xchain", "args": ["s_client", "-xchain", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xchain_build", "args": ["s_client", "-xchain_build", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xcertform", "args": ["s_client", "-xcertform", "PEM", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xkeyform", "args": ["s_client", "-xkeyform", "PEM", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-option-build_chain", "args": ["s_server", "-build_chain", "-cert", "x509/ca.pem", "-key", "keys/ED25519.pem", "-no-CAfile", "-no-CApath"]}
+{"name": "s_server-option-crl_download", "args": ["s_server", "-crl_download", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-chainCAfile", "args": ["s_server", "-chainCAfile", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-chainCApath", "args": ["s_server", "-chainCApath", "nonexistent", "-nocert"]}
+{"name": "s_server-option-chainCAstore", "args": ["s_server", "-chainCAstore", "file:nonexistent", "-nocert"]}
+{"name": "s_server-option-verifyCAfile", "args": ["s_server", "-verifyCAfile", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-verifyCApath", "args": ["s_server", "-verifyCApath", "nonexistent", "-nocert"]}
+{"name": "s_server-option-verifyCAstore", "args": ["s_server", "-verifyCAstore", "file:nonexistent", "-nocert"]}
+{"name": "s_server-option-xkey", "args": ["s_server", "-xcert", "x509/ca.pem", "-xkey", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-xcert", "args": ["s_server", "-xcert", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-xchain", "args": ["s_server", "-xcert", "x509/ca.pem", "-xkey", "keys/ED25519.pem", "-xchain", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-xchain_build", "args": ["s_server", "-xchain_build", "-xcert", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-xcertform", "args": ["s_server", "-xcertform", "DER", "-xcert", "x509/ca.pem", "-nocert"]}
+{"name": "s_server-option-xkeyform", "args": ["s_server", "-xkeyform", "DER", "-xcert", "x509/ca.pem", "-xkey", "keys/ED25519.pem", "-nocert"]}
+{"name": "s_client-xkey-twice", "args": ["s_client", "-xkey", "a.pem", "-xkey", "b.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-xchain-twice", "args": ["s_server", "-xcert", "x509/ca.pem", "-xchain", "a.pem", "-xchain", "b.pem", "-nocert"]}
+{"name": "s_client-xcert-last-loads-first", "args": ["s_client", "-xcert", "first.pem", "-xcert", "second.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-xcertform-der", "args": ["s_client", "-xcert", "x509/ca.pem", "-xcertform", "DER", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-xcert-key-from-cert-file", "args": ["s_client", "-xcert", "x509/ca.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-verifyCAfile-before-alpn", "args": ["s_client", "-alpn", "", "-verifyCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-verifyCAfile-holds-nothing", "args": ["s_client", "-verifyCAfile", "keys/ED25519.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-chainCAstore-after-verifyCAstore", "args": ["s_client", "-chainCAstore", "file:a", "-verifyCAstore", "file:b", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-requestCAfile-before-alpn", "args": ["s_client", "-alpn", "", "-requestCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-build_chain-refused", "args": ["s_client", "-build_chain", "-cert", "x509/ca.pem", "-key", "keys/ED25519.pem", "-no-CAfile", "-no-CApath", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-build_chain-after-stores", "args": ["s_server", "-build_chain", "-cert", "x509/ca.pem", "-key", "keys/ED25519.pem", "-verifyCAfile", "nonexistent.pem"]}
+{"name": "s_client-requestCAfile-dev-zero", "args": ["s_client", "-requestCAfile", "/dev/zero", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-requestCAfile-folder", "args": ["s_client", "-requestCAfile", "x509", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-CAfile-dev-zero-names", "args": ["s_server", "-verify", "1", "-CAfile", "/dev/zero", "-nocert"]}
+{"name": "s_server-CAfile-folder-names", "args": ["s_server", "-verify", "1", "-CAfile", "x509", "-nocert"]}

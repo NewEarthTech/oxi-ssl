@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_client", "-xcert", "first.pem", "-xcert", "second.pem", "-connect", "127.0.0.1:1"]
+status.code = 1
+fs.sandbox = true

@@ -4,6 +4,7 @@
 mod cbc_timing;
 mod cost;
 mod early_data;
+mod extended;
 mod ffdhe13;
 mod grease;
 mod hello_retry;

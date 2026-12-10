@@ -32,17 +32,18 @@ use oxi_ssl::tls::{
     AntiReplay, CertifiedKey, ClientAuth, Connection, GroupKind, NamedGroup, ProtocolVersion,
     ServerConfig, SignatureScheme, UnknownName,
 };
-use oxi_ssl::x509::Purpose;
 use oxi_ssl::x509::name::NameOptions;
+use oxi_ssl::x509::{Certificate, Purpose, TrustStore};
 
 use super::params::Providers;
 use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::KeySource;
+use crate::keys::file::{KeySource, read_file_or_empty};
 use crate::keys::pass;
 use crate::net::address::{self, Family, HostPort};
+use crate::net::chains::{self, Chains, Given};
 use crate::net::files::{self, Answer, Root};
 use crate::net::hello::{self, Listed, Offer};
 use crate::net::input::{self, Event};
@@ -464,7 +465,7 @@ const TAIL: [Entry; 4] = [
     ),
 ];
 
-const ENTRIES: [Entry; 157] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 173] = join(&[&HEAD, &chains::SERVER_ENTRIES, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -517,6 +518,9 @@ struct Request<'a> {
     verify: Option<(i64, bool)>,
     names: NameOptions,
     trust: Trust<'a>,
+    /// The separate stores, `-build_chain`, `-crl_download` and the
+    /// extended certificates.
+    chains: Chains<'a>,
     validation: Validation,
     crls: Vec<&'a [u8]>,
     return_error: bool,
@@ -671,6 +675,7 @@ fn parse<'a>(
         verify: None,
         names: NameOptions::new(),
         trust: Trust::default(),
+        chains: Chains::default(),
         validation: Validation::new()?,
         crls: Vec::new(),
         return_error: false,
@@ -728,7 +733,9 @@ fn option<'a>(
             return Err(Stop(1));
         }
     }
-    if request.validation.option("s_server", name, value, io)? || request.trust.option(name, value)
+    if request.validation.option("s_server", name, value, io)?
+        || request.trust.option(name, value)
+        || request.chains.option("s_server", name, value, io)?
     {
         return Ok(());
     }
@@ -861,6 +868,9 @@ fn option<'a>(
 struct Setup {
     config: Option<Arc<ServerConfig>>,
     checker: Option<Arc<Checker>>,
+    /// The extended certificates' checks, printed as each handshake makes
+    /// them.
+    checks: Option<Arc<chains::Checks>>,
     settings: Settings,
     /// The schemes the default certificate's key signs with.
     own_schemes: Vec<SignatureScheme>,
@@ -887,12 +897,12 @@ impl AntiReplay for NoAntiReplay {
     }
 }
 
-/// A certified key from a key file and a certificate file, named in the
-/// messages with `prefix`: "server certificate" or "second server
-/// certificate", and the key `prefix` and "private key", but for
-/// `-dcert`'s, which the oracle calls "second certificate private key".
-/// The key goes straight into the certified key, which wipes it, and never
-/// through a collection whose buffer would be freed with a copy in it.
+/// A key file and a certificate file, named in the messages with
+/// `prefix`: "server certificate" or "second server certificate", and the
+/// key `prefix` and "private key", but for `-dcert`'s, which the oracle
+/// calls "second certificate private key". The key goes from the file
+/// into the private key, which wipes it, and from there into the certified
+/// key once the chain is set ([`Given::finish`]).
 fn identity(
     (key, key_name): (&[u8], &str),
     cert: &[u8],
@@ -901,7 +911,7 @@ fn identity(
     keyform: Option<FileFormat>,
     passphrase: Option<&[u8]>,
     io: &mut Io<'_>,
-) -> Result<CertifiedKey, Stop> {
+) -> Result<Given, Stop> {
     let source = KeySource {
         path: Some(key),
         format: keyform,
@@ -922,18 +932,49 @@ fn identity(
         );
         return Err(Stop(1));
     };
-    let mut chain = vec![leaf];
-    if let Some(name) = chain_file {
-        chain.extend(load_certificates(
+    let chain = match chain_file {
+        Some(name) => Some(load_certificates(
             name,
             &format!("certificates of {prefix} chain"),
             io,
-        )?);
-    }
-    CertifiedKey::new(chain, private).map_err(|_| {
+        )?),
+        None => None,
+    };
+    Ok(Given {
+        leaf,
+        chain,
+        key: private,
+        build: false,
+        build_from_store: false,
+    })
+}
+
+/// `given` with its chain set from `store` ([`Given::finish`]), as a
+/// certified key: `error building certificate chain` when `-build_chain`
+/// finds no chain, `error setting private key` for a key that is not the
+/// certificate's.
+fn certified_key(given: Given, store: &TrustStore, io: &mut Io<'_>) -> Result<CertifiedKey, Stop> {
+    let loaded = given.finish(store);
+    let Some(chain) = loaded.chain else {
+        say!(io.stderr, "error building certificate chain");
+        return Err(Stop(1));
+    };
+    CertifiedKey::new(chain, loaded.key).map_err(|_| {
         say!(io.stderr, "error setting private key");
         Stop(1)
     })
+}
+
+/// The certificates whose subjects a certificate request names: those of
+/// `-CAfile`, as the oracle's request names them. A folder and a file past
+/// 16 MiB name none. The trust store reads the file first, and both oracles
+/// stop there, as this does, for a folder, `/dev/zero`, a FIFO of zeros and
+/// a long file of zeros; they read a long file to its end, finding the
+/// certificates it starts with, where this stops at the store too.
+fn requested_authorities(name: &[u8]) -> Vec<Certificate> {
+    read_file_or_empty(&store_path(name))
+        .map(|bytes| certificates(&bytes))
+        .unwrap_or_default()
 }
 
 fn prepare(
@@ -970,11 +1011,13 @@ fn prepare(
         None => None,
     };
     let passphrase_bytes = passphrase.as_deref().map(Vec::as_slice);
-    let mut certified = Vec::with_capacity(2);
+    let extended = request.chains.load_extended(io)?;
+    let build = request.chains.build;
+    let mut main = None;
     if !request.nocert {
         let cert = request.cert.unwrap_or(b"server.pem");
         let key = request.key.unwrap_or(cert);
-        certified.push(identity(
+        main = Some(identity(
             (key, "server certificate private key"),
             cert,
             request.cert_chain,
@@ -984,9 +1027,10 @@ fn prepare(
             io,
         )?);
     }
+    let mut dcert = None;
     if let Some(cert) = request.dcert {
         let key = request.dkey.unwrap_or(cert);
-        certified.push(identity(
+        dcert = Some(identity(
             (key, "second certificate private key"),
             cert,
             request.dcert_chain,
@@ -1034,6 +1078,8 @@ fn prepare(
         Some(value) => Some(names::alpn(value).ok_or(Stop(1))?),
         None => None,
     };
+    // The trust store, which fails with no line of the oracle's own, then
+    // the separate stores.
     let trust = Trust {
         ca_file: request.trust.ca_file,
         ca_path: request.trust.ca_path,
@@ -1041,14 +1087,50 @@ fn prepare(
         no_ca_file: request.trust.no_ca_file,
         no_ca_path: request.trust.no_ca_path,
         trusted: None,
-        crls,
+        crls: crls.clone(),
     };
     let store = trust.load().map_err(|_| Stop(1))?;
+    // 4.1.1 downloads CRLs for a check against a store of `-verifyCA*`
+    // alone, and passes over `-CRL`'s then, as `s_client` does.
+    let crl_download = request.chains.crl_download && request.chains.verify_given();
+    if crl_download {
+        crls.clear();
+    }
+    let (verify_store, chain_store) =
+        request
+            .chains
+            .load_stores(&crls, "Error loading store locations", io)?;
     // `-no_dhe` loads no DH parameters; DHE still runs in the RFC 7919
     // groups, as the oracle's does, so the line alone goes.
     if request.output() == Output::Full && !request.no_dhe {
         say!(io.stdout, "Using default temp DH parameters");
     }
+    // Then each certificate's chain is completed from the chain store, or
+    // the trust store without one.
+    let own_store = chain_store.as_ref().unwrap_or(&store);
+    let with_build = |given: Given| Given { build, ..given };
+    let mut certified = Vec::with_capacity(2);
+    for given in main.into_iter().chain(dcert) {
+        certified.push(certified_key(with_build(given), own_store, io)?);
+    }
+    let second = match second {
+        Some(given) => Some(certified_key(with_build(given), own_store, io)?),
+        None => None,
+    };
+    let extended: Vec<chains::Loaded> = extended
+        .into_iter()
+        .map(|given| given.finish(own_store))
+        .collect();
+    let checks = (!extended.is_empty())
+        .then(|| Arc::new(chains::Checks::new(&extended, request.names.flags())));
+    let extended = extended
+        .into_iter()
+        .map(chains::Loaded::extended)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| {
+            say!(io.stderr, "error setting private key");
+            Stop(1)
+        })?;
     let stapler = request.status.on.then(|| {
         let source = if request.status.files.is_empty() {
             Source::Responder {
@@ -1095,14 +1177,17 @@ fn prepare(
         validation.options.max_depth = usize::try_from(depth).unwrap_or(0);
     }
     let checker = request.verify.map(|_| {
-        Arc::new(Checker::new(
-            store,
-            validation,
-            Purpose::SslClient,
-            request.return_error,
-            detail,
-            request.names.flags(),
-        ))
+        Arc::new(
+            Checker::new(
+                verify_store.unwrap_or(store),
+                validation,
+                Purpose::SslClient,
+                request.return_error,
+                detail,
+                request.names.flags(),
+            )
+            .crl_download(crl_download),
+        )
     });
     let own_schemes = certified
         .first()
@@ -1155,8 +1240,7 @@ fn prepare(
         let authorities = request
             .trust
             .ca_file
-            .and_then(|name| std::fs::read(store_path(name)).ok())
-            .map(|bytes| certificates(&bytes))
+            .map(requested_authorities)
             .unwrap_or_default();
         if !authorities.is_empty() {
             builder = builder.certificate_authorities(&authorities);
@@ -1175,6 +1259,9 @@ fn prepare(
     }
     if let Some(stapler) = &stapler {
         builder = builder.ocsp_stapler(stapler.clone());
+    }
+    if let Some(checks) = &checks {
+        builder = builder.extended_certificates(extended, checks.clone());
     }
     // With no certificate, the library serves the TLS 1.2 PSK suites
     // alone; a server that has no pre-shared key either, or only TLS 1.3,
@@ -1200,6 +1287,7 @@ fn prepare(
     Ok(Setup {
         config,
         checker,
+        checks,
         settings,
         own_schemes,
         msg,
@@ -1330,6 +1418,9 @@ fn connection(
     let result = link.handshake(&mut connection);
     let log = setup.msg.as_deref();
     msg::drain(log, io.stdout);
+    for line in setup.checks.iter().flat_map(|checks| checks.take()) {
+        say!(io.stderr, line);
+    }
     for line in setup
         .stapler
         .iter()
@@ -1383,7 +1474,7 @@ fn connection(
                 say!(io.stdout, line);
             }
         }
-        Output::Full => full_lines(&connection, &offer, &setup.settings, &request.tls, io),
+        Output::Full => full_lines(&connection, &offer, setup, request, io),
         Output::Quiet => {}
     }
     let early = early_data(&mut connection);
@@ -1554,10 +1645,12 @@ fn temp_key(group: NamedGroup) -> String {
 fn full_lines(
     connection: &Connection,
     offer: &Offer,
-    settings: &Settings,
-    tls: &Tls<'_>,
+    setup: &Setup,
+    request: &Request<'_>,
     io: &mut Io<'_>,
 ) {
+    let settings = &setup.settings;
+    let tls = &request.tls;
     let shared: Vec<u16> = offer.suites.clone();
     if !shared.is_empty() {
         say!(
@@ -1631,6 +1724,9 @@ fn full_lines(
             hello::names(&ours, hello::group_name)
         );
     }
+    for line in client_authorities(connection, request.names.flags()) {
+        say!(io.stdout, line);
+    }
     let suite = connection
         .cipher_suite()
         .map(|suite| suite.name())
@@ -1649,6 +1745,33 @@ fn full_lines(
     for line in tls.keying_material(connection) {
         say!(io.stdout, line);
     }
+}
+
+/// The certificate authorities a TLS 1.3 client named in its ClientHello
+/// (`s_client -requestCAfile`), as the full output and the `-www` page
+/// print them after the client's groups: `---`, a heading and one name to a
+/// line; nothing when it named none.
+fn client_authorities(
+    connection: &Connection,
+    flags: oxi_ssl::x509::name::NameFlags,
+) -> Vec<Vec<u8>> {
+    let names: Vec<oxi_ssl::x509::Name> = connection
+        .requested_certificate_authorities()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|der| oxi_ssl::x509::Name::from_der(der).ok())
+        .collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let heading = [
+        b"---".to_vec(),
+        b"Acceptable server certificate CA names".to_vec(),
+    ];
+    heading
+        .into_iter()
+        .chain(names.iter().map(|name| summary::name(name, flags)))
+        .collect()
 }
 
 /// Data both ways: the client's to stdout, or reversed lines back with
@@ -2197,6 +2320,10 @@ fn status_page(
             hello::names(groups, hello::group_name)
         ));
     }
+    for line in client_authorities(connection, request.names.flags()) {
+        page.push_str(&String::from_utf8_lossy(&line));
+        page.push('\n');
+    }
     let suite = connection
         .cipher_suite()
         .map(|suite| suite.name())
@@ -2281,6 +2408,56 @@ mod tests {
                 "Could not open file or uri for loading server certificate private key from /nonexistent/x.pem: No such file or directory\n"
             )
         );
+    }
+
+    /// `-CAfile` past 16 MiB, a folder, `/dev/zero` and a FIFO of zeros
+    /// name no authority, each read stopping at the bound. The command
+    /// stops before that at the trust store, as both oracles stop there for
+    /// each (`verify depth is 1`, then their error stack, and no `ACCEPT`),
+    /// though they find the root a long file starts with.
+    #[test]
+    fn long_ca_files_name_no_authorities() {
+        use crate::keys::file::flood;
+
+        let root = std::fs::read(fixture("chain/root.pem")).expect("fixture");
+        let long = flood::oversized("server-names-long", &root);
+        let short = flood::file("server-names-short", &root);
+        let folder = short.parent().expect("a folder").to_path_buf();
+        let named = |path: &std::path::Path| {
+            super::requested_authorities(path.to_str().expect("utf-8").as_bytes()).len()
+        };
+        assert_eq!(named(&short), 1);
+        assert_eq!(named(&long), 0);
+        assert_eq!(named(&folder), 0);
+        #[cfg(unix)]
+        {
+            assert_eq!(named(std::path::Path::new("/dev/zero")), 0);
+            let (fifo, writer) = flood::fifo("server-names-fifo");
+            assert_eq!(named(&fifo), 0);
+            flood::assert_stopped(writer);
+        }
+        let device = cfg!(unix).then(|| "/dev/zero".to_string());
+        let refused = [long.name(), folder.to_string_lossy().into_owned()]
+            .into_iter()
+            .chain(device);
+        for ca in refused {
+            let (sent, received) = mpsc::channel();
+            let given = ca.clone();
+            std::thread::spawn(move || {
+                let _ = sent.send(run(
+                    &["s_server", "-verify", "1", "-CAfile", &given, "-nocert"],
+                    b"",
+                ));
+            });
+            let (code, out, err) = received
+                .recv_timeout(Duration::from_secs(60))
+                .expect("refused before it listens");
+            assert_eq!(
+                (code, out.as_str(), err.as_str()),
+                (1, "", "verify depth is 1\n"),
+                "{ca}"
+            );
+        }
     }
 
     /// The TLS fixtures of `scripts/tls-fixtures.sh`.
@@ -3885,16 +4062,28 @@ mod tests {
 
     /// An HTTP responder on a loopback port that answers each POST with
     /// `response`, or, with none, keeps each connection and answers
-    /// nothing, for `connections` connections.
+    /// nothing, for `connections` connections, each awaited for at most
+    /// [`DEADLINE`].
     fn responder(response: Option<Vec<u8>>, connections: usize) -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
         let port = listener.local_addr().expect("address").port();
+        listener.set_nonblocking(true).expect("non-blocking");
         std::thread::spawn(move || {
             let mut held = Vec::new();
             for _ in 0..connections {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
+                let start = Instant::now();
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(_) if start.elapsed() < DEADLINE => {
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(_) => return,
+                    }
                 };
+                if stream.set_nonblocking(false).is_err() {
+                    return;
+                }
                 let Some(response) = &response else {
                     held.push(stream);
                     continue;

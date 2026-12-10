@@ -24,7 +24,6 @@ use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
 use zeroize::Zeroize;
 
-use crate::codec::CodeSet;
 use crate::config::{BoxedRng, ClientAuth, Padding};
 use crate::deframer::append_wiping;
 use crate::deframer::{MessageReader, Received};
@@ -148,8 +147,9 @@ pub(crate) struct Session {
     /// On a client of TLS 1.2, the certificate types of the server's
     /// CertificateRequest.
     pub(crate) requested_certificate_types: Option<Vec<u8>>,
-    /// On a client, the certificate authorities the server's
-    /// CertificateRequest named, as DER.
+    /// The certificate authorities the peer named, as DER: on a client,
+    /// the server's CertificateRequest's; on a server, the TLS 1.3
+    /// ClientHello's.
     pub(crate) requested_authorities: Option<Vec<Vec<u8>>>,
 }
 
@@ -1103,13 +1103,16 @@ impl Connection {
         self.session.requested_certificate_types.as_deref()
     }
 
-    /// On a client, the certificate authorities the server's
-    /// CertificateRequest named (TLS 1.3's `certificate_authorities`, RFC
-    /// 9846 §4.2.4; TLS 1.2's `certificate_authorities`, RFC 5246 §7.4.4),
-    /// each the DER of a Name, in the server's order, as `s_client` prints
-    /// them under "Acceptable client certificate CA names". `None` on a
-    /// server, on a client the server asked for no certificate, and for a
-    /// TLS 1.3 request without the extension.
+    /// The certificate authorities the peer named, each the DER of a Name,
+    /// in its order: on a client, those of the server's CertificateRequest
+    /// (TLS 1.3's `certificate_authorities`, RFC 9846 §4.2.4; TLS 1.2's
+    /// `certificate_authorities`, RFC 5246 §7.4.4), as `s_client` prints
+    /// them under "Acceptable client certificate CA names"; on a server,
+    /// those of a TLS 1.3 ClientHello's `certificate_authorities`, as
+    /// `s_server` prints them under "Acceptable server certificate CA
+    /// names". `None` when the peer named none: a client the server asked
+    /// for no certificate, a TLS 1.3 request or ClientHello without the
+    /// extension, and a TLS 1.2 server.
     pub fn requested_certificate_authorities(&self) -> Option<&[Vec<u8>]> {
         self.session.requested_authorities.as_deref()
     }
@@ -1584,7 +1587,6 @@ impl Connection {
                 .get(SIGNATURE_ALGORITHMS)
                 .ok_or(Error::MissingExtension)?,
         )?;
-        let schemes: CodeSet = list.iter().collect();
         self.session.requested_schemes = Some(list.iter().collect());
         self.session.requested_authorities = crate::message::requested_authorities(&request)?;
         let Phase::Connected(traffic) = &mut self.phase else {
@@ -1595,13 +1597,15 @@ impl Connection {
         }
         let mut transcript = traffic.transcript.clone().ok_or(Error::UnexpectedMessage)?;
         transcript.add(encoded);
-        let certified = config.certificate().and_then(|certified| {
-            certified
-                .choose_scheme(config.client_signature_schemes(), |scheme| {
-                    schemes.contains(scheme.code())
-                })
-                .map(|scheme| (certified, scheme))
-        });
+        let certified = config.answer(
+            true,
+            self.session
+                .requested_schemes
+                .as_deref()
+                .unwrap_or_default(),
+            self.session.requested_authorities.as_deref(),
+            None,
+        )?;
         let chain = certified.map_or(&[][..], |(certified, _)| certified.chain());
         let message =
             encode_certificate(request.context, chain.iter().map(Certificate::to_der), &[])?;

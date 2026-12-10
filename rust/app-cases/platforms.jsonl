@@ -292,3 +292,5 @@
 {"name": "rehash-providers-propquery-fips-yes", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
 {"name": "rehash-providers-propquery-empty", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
 {"name": "rehash-providers-provparam", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "s-client-requestcafile-dev-zero", "only": "unix", "why": "it reads /dev/zero, which Windows lacks"}
+{"name": "s-server-cafile-dev-zero-names", "only": "unix", "why": "it reads /dev/zero, which Windows lacks"}
