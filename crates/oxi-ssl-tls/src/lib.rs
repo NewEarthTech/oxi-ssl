@@ -60,7 +60,8 @@
 //!   store; only sessions with the extended master secret resume (RFC
 //!   7627). 0-RTT data (§2.3)
 //!   goes in with [`Connection::send_early_data`]; a server that takes it
-//!   refuses a replayed ClientHello through an [`AntiReplay`] record.
+//!   resumes each ticket once, recording sealed ones in an [`AntiReplay`]
+//!   record, so no ClientHello's 0-RTT data is taken twice.
 //! - Post-handshake client authentication (§4.7.2), certificate choice by
 //!   `server_name` (RFC 6066), `record_size_limit` (RFC 8449), and OCSP
 //!   stapling (RFC 6066 §8): a client asks with `status_request` and

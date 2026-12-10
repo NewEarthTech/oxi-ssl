@@ -66,15 +66,21 @@ fn a_ticket_whose_session_left_the_cache_gives_a_full_handshake() {
     second.server = Arc::clone(&first.server);
     run(&second, 1050);
     assert_eq!(second_store.len(), 1);
+    assert_eq!(first.server.session_cache_overflows(), 1);
     let (client, _) = run(&first, 1060);
     assert!(!client.is_resumed(), "pushed out of the cache");
     assert_eq!(first_store.len(), 1, "a new ticket");
-    // And one past its lifetime.
+    // A session not found is no timeout, and the new one pushes another out.
+    assert_eq!(first.server.session_cache_timeouts(), 0);
+    assert_eq!(first.server.session_cache_overflows(), 2);
+    // And one past its lifetime, which counts a timeout.
     let (pair, _) = resumable(|c| c, |s| stateful(s).ticket_lifetime(100));
     run(&pair, 1070);
     let (mut client, mut server) = session(&pair, 1080);
     super::pump_at(&mut client, &mut server, UnixTime(NOW.0 + 200)).expect("handshake");
     assert!(!client.is_resumed(), "expired");
+    assert_eq!(pair.server.session_cache_timeouts(), 1);
+    assert_eq!(pair.server.session_cache_overflows(), 0);
 }
 
 #[test]
@@ -120,6 +126,7 @@ fn a_server_that_takes_early_data_resumes_a_stateful_ticket_once() {
             identity: ticket.identity.clone(),
             alpn: ticket.alpn.clone(),
             server_certificates: ticket.server_certificates.clone(),
+            server_name: ticket.server_name.clone(),
             ..ticket
         };
         store.put(None, ticket);

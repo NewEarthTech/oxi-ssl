@@ -506,6 +506,7 @@ pub(crate) fn clone_ticket(ticket: &crate::Ticket) -> crate::Ticket {
         alpn: ticket.alpn.clone(),
         record_size_limit: ticket.record_size_limit,
         server_certificates: ticket.server_certificates.clone(),
+        server_name: ticket.server_name.clone(),
     }
 }
 

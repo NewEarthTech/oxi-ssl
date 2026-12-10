@@ -141,8 +141,9 @@ impl Ticket {
     /// The ticket in OpenSSL's session form (the module's table): the
     /// resumption PSK as the master secret, the time it was received, its
     /// lifetime, `ticket_age_add`, `max_early_data`, the ALPN protocol, the
-    /// group of the full handshake, and the server's end-entity
-    /// certificate. OpenSSL keeps no chain, so the others are left out. The
+    /// group of the full handshake, the server name the server
+    /// acknowledged, and the server's end-entity certificate. OpenSSL keeps
+    /// no chain, so the others are left out. The
     /// session ID, which TLS 1.3 does not use, is the SHA-256 of the
     /// ticket.
     ///
@@ -161,7 +162,7 @@ impl Ticket {
             timeout: u64::from(self.lifetime),
             peer: self.server_certificates.first().map(Certificate::to_der),
             verify_result: 0,
-            hostname: None,
+            hostname: self.server_name.as_deref().map(str::as_bytes),
             psk_identity: None,
             lifetime_hint: Some(u64::from(self.lifetime)),
             ticket: Some(&self.identity),
@@ -451,6 +452,17 @@ impl<'a> Fields<'a> {
         u32::try_from(lifetime.min(u64::from(MAX_TICKET_LIFETIME))).ok()
     }
 
+    /// The server name, which must be UTF-8.
+    fn server_name(&self) -> Result<Option<String>, Error> {
+        self.hostname
+            .map(|name| {
+                core::str::from_utf8(name)
+                    .map(String::from)
+                    .map_err(|_| Error::InvalidSession)
+            })
+            .transpose()
+    }
+
     /// The server's certificate, as the only one of its chain.
     fn peer_chain(&self) -> Result<Vec<Certificate>, Error> {
         if self.verify_result != 0 {
@@ -473,6 +485,7 @@ impl<'a> Fields<'a> {
             Some(code) => Some(NamedGroup::from_code(code).ok_or(Error::InvalidSession)?),
         };
         Ok(Ticket {
+            server_name: self.server_name()?,
             suite,
             // A PSK not as long as the suite's hash does not convert.
             psk: ResumptionPsk::from_bytes(suite, self.master)
@@ -502,14 +515,7 @@ impl<'a> Fields<'a> {
             None if self.session_id.is_empty() => return Err(Error::InvalidSession),
             None => (self.session_id.to_vec(), None),
         };
-        let server_name = match self.hostname {
-            Some(name) => Some(
-                core::str::from_utf8(name)
-                    .map_err(|_| Error::InvalidSession)?
-                    .into(),
-            ),
-            None => None,
-        };
+        let server_name = self.server_name()?;
         Ok(Tls12Session {
             id,
             ticket,

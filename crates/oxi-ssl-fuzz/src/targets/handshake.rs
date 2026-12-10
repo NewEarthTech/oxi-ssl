@@ -104,11 +104,11 @@ impl SessionStore for Tickets {
     }
 }
 
-/// Takes every ClientHello's 0-RTT data, so a run replays the same way.
+/// Resumes every ticket again, so a run replays the same way.
 struct FirstUse;
 
 impl AntiReplay for FirstUse {
-    fn first_use(&self, _client_random: &[u8; 32], _expires: UnixTime, _now: UnixTime) -> bool {
+    fn first_use(&self, _ticket: &[u8; 32], _expires: UnixTime, _now: UnixTime) -> bool {
         true
     }
 }

@@ -472,6 +472,7 @@ fn the_session_cache_keeps_a_bounded_number_and_drops_the_expired() {
     cache.put([2; 32], Cached::Tls12(session(2)));
     cache.put([3; 32], Cached::Tls12(session(3)));
     assert_eq!(cache.len(), 2, "the oldest pushed out");
+    assert_eq!(cache.overflows(), 1);
     assert!(cache.get(&[1; 32], NOW).is_none());
     assert!(!cache.contains(&[1; 32]) && cache.contains(&[3; 32]));
     let Some(Cached::Tls12(found)) = cache.get(&[3; 32], NOW) else {
@@ -482,8 +483,10 @@ fn the_session_cache_keeps_a_bounded_number_and_drops_the_expired() {
         cache.get(&[3; 31], NOW).is_none(),
         "an ID of another length"
     );
+    assert_eq!(cache.timeouts(), 0, "none found expired yet");
     assert!(cache.get(&[2; 32], UnixTime(NOW.0 + 101)).is_none());
     assert_eq!(cache.len(), 1, "the expired dropped");
+    assert_eq!(cache.timeouts(), 1);
     assert!(cache.get(&[3; 32], UnixTime(NOW.0 + 100)).is_some());
     let none = MemorySessionCache::new(0);
     none.put([1; 32], Cached::Tls12(session(1)));
@@ -1036,6 +1039,29 @@ fn stateful_tickets_turn_tls12_tickets_off_and_resume_by_session_id() {
     store.put_tls12(Some("localhost"), session);
     let (client, server) = handshake(&pair, 910);
     assert!(client.is_resumed() && server.is_resumed());
+}
+
+#[test]
+fn a_connection_that_fails_after_its_session_was_kept_drops_it() {
+    // As OpenSSL's server drops the session of a connection that ends on
+    // a fatal alert: the session ID kept as the handshake ended is gone
+    // once a record that fails to open ends the connection, and the next
+    // offer of it gets a full handshake.
+    let (pair, store) = resumable12(SUITE, false, |s| s);
+    let (mut client, mut server) = handshake(&pair, 940);
+    let session = store.take_tls12(Some("localhost")).expect("a session");
+    let id: [u8; 32] = session.id[..].try_into().expect("32 bytes");
+    let cache = pair.server.session_cache().expect("a cache");
+    assert!(cache.contains(&id), "kept");
+    client.send(b"data").expect("sends");
+    let mut data = client.take_output();
+    let last = data.len() - 1;
+    data[last] ^= 1;
+    assert_eq!(server.receive(&data, NOW), Err(Error::BadRecordMac));
+    assert!(!cache.contains(&id), "dropped with the connection");
+    store.put_tls12(Some("localhost"), session);
+    let (client, _) = handshake(&pair, 950);
+    assert!(!client.is_resumed());
 }
 
 #[test]

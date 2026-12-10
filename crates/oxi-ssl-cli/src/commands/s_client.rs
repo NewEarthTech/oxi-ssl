@@ -28,8 +28,9 @@ use std::sync::Arc;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    CertifiedKey, ClientConfig, Connection, EarlyData, Error as TlsError, ExtendedCertificate,
-    ProtocolVersion, SavedSession, SignatureScheme,
+    Alert, AlertDescription, CertifiedKey, ClientConfig, Connection, ContentType, EarlyData,
+    Error as TlsError, ExtendedCertificate, ProtocolVersion, SavedSession, SignatureScheme,
+    write_plaintext,
 };
 use oxi_ssl::x509::name::NameOptions;
 use oxi_ssl::x509::{Certificate, Purpose};
@@ -40,7 +41,7 @@ use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::KeySource;
-use crate::keys::file::{read_secret_capped, too_large};
+use crate::keys::file::read_secret_capped;
 use crate::keys::pass;
 use crate::net::address::{self, Family, HostPort};
 use crate::net::chains::{self, Chains};
@@ -802,6 +803,10 @@ struct Setup {
     /// The verify result of the last connection's chain, which the
     /// sessions it gives carry, as the oracle's do.
     verify_result: std::sync::atomic::AtomicU64,
+    /// Whether `-sess_in`'s session allows 0-RTT data and was made for a
+    /// name the server acknowledged other than the one sent, under which
+    /// the oracle refuses `-early_data` (RFC 9846 §4.6.1).
+    early_data_misnamed: bool,
     /// The certificate of `-psk_session`'s session, which the oracle
     /// prints as the server's when the server takes the session's key.
     psk_peer: Option<Certificate>,
@@ -1053,10 +1058,15 @@ fn prepare(
         None => request.target.sni().map(String::from),
     };
     let sessions = Arc::new(Arrivals::new());
+    let mut early_data_misnamed = false;
     // A session the TLS library will not resume (a failed verification,
     // no extended master secret, a TLS 1.3 external PSK) leaves a full
     // handshake, where the oracle resumes.
     if let Some(Ok(saved)) = saved.as_deref().map(|pem| SavedSession::from_pem(pem)) {
+        if let SavedSession::Tls13(ticket) = &saved {
+            early_data_misnamed =
+                ticket.max_early_data() > 0 && !ticket.early_data_goes_to(sni.as_deref());
+        }
         sessions.load(sni.as_deref(), saved);
     }
     let detail = match request.output() {
@@ -1153,6 +1163,7 @@ fn prepare(
         sessions,
         msg,
         verify_result: std::sync::atomic::AtomicU64::new(0),
+        early_data_misnamed,
         psk_verify_result: psk_session.as_ref().map_or(0, Session::verify_result),
         psk_peer: psk_session.and_then(|session| session.peer().cloned()),
         names_too_long: matches!(requested_names, Some(chains::Requested::TooLong)),
@@ -1448,12 +1459,27 @@ fn connection(
             say!(io.stderr, "Cannot open early data file");
             return Ended::Done(1);
         };
+        // A session made for another name: the oracle refuses its 0-RTT
+        // data before the ClientHello, which it never sends, and sends
+        // internal_error in the clear instead.
+        let misnamed = setup.early_data_misnamed;
+        let mut counts = (link.handshake_read, link.handshake_written);
+        if misnamed {
+            drop(connection.take_output());
+            msg::drain(setup.msg.as_deref(), &mut std::io::sink());
+            let alert = clear_internal_error();
+            link.write_raw(&alert);
+            counts = (0, alert.len());
+        }
         // A session that allows none sends none, and reads nothing; the
         // server's refusal drops what was sent: the oracle sends it no
         // second time.
-        if connection.send_early_data(&[]).is_ok() && !early_data_fits(&mut connection, file) {
+        if misnamed
+            || (connection.send_early_data(&[]).is_ok() && !early_data_fits(&mut connection, file))
+        {
             // More than the session allows: the oracle fails as it writes
-            // the data past that, after the ClientHello and what it allows.
+            // the chunk past that, after the ClientHello and the chunks it
+            // allows, with internal_error under the 0-RTT keys.
             say!(io.stderr, "Error writing early data");
             let _ = link.flush(&mut connection);
             drain(setup, io);
@@ -1467,7 +1493,6 @@ fn connection(
                     unstarted: false,
                     held: None,
                 };
-                let counts = (link.handshake_read, link.handshake_written);
                 full_summary(request, &connection, counts, &summary, io);
             }
             return Ended::Done(1);
@@ -1664,21 +1689,34 @@ fn suite_name(connection: &Connection) -> &'static str {
         .unwrap_or("(NONE)")
 }
 
-/// Sends `file` whole as 0-RTT data, read to at most [`MAX_INPUT`] bytes,
-/// and says whether the session allowed all of it. A folder reads as
-/// nothing, as the oracle's sends nothing of one; a file past
-/// [`MAX_INPUT`], such as `/dev/zero` or an endless FIFO, is more than any
-/// session allows, as the oracle finds once it has written what the
-/// session allows.
+/// The chunks the oracle reads `-early_data`'s file in and writes as
+/// 0-RTT data, each whole or not at all.
+const EARLY_DATA_CHUNK: usize = 16_384;
+
+/// Sends `file` as 0-RTT data in chunks of [`EARLY_DATA_CHUNK`] bytes, each
+/// whole or none of it, as the oracle writes it, and says whether the
+/// session allowed all of it: a chunk past what it allows is not sent, and
+/// ends the connection with `internal_error`. The file is read to at most
+/// [`MAX_INPUT`] bytes and one more, so a file past that, such as
+/// `/dev/zero` or an endless FIFO, sends a chunk past what any session
+/// allows; a folder reads as nothing, as the oracle's sends nothing of one.
 fn early_data_fits(connection: &mut Connection, file: std::fs::File) -> bool {
     let size = file.metadata().map_or(0, |metadata| metadata.len());
-    match read_secret_capped(file, size, MAX_INPUT) {
-        Ok(data) => connection
-            .send_early_data(&data)
-            .is_ok_and(|sent| sent == data.len()),
-        Err(error) if error.kind() == too_large().kind() => false,
-        Err(_) => true,
-    }
+    let most = MAX_INPUT + 1;
+    let Ok(data) = read_secret_capped(std::io::Read::take(file, most), size, most) else {
+        return true;
+    };
+    data.chunks(EARLY_DATA_CHUNK)
+        .all(|chunk| connection.send_whole_early_data(chunk).is_ok())
+}
+
+/// `internal_error` as a record in the clear, as the oracle's first record,
+/// which sends the ClientHello's record version.
+fn clear_internal_error() -> Vec<u8> {
+    let alert = Alert::new(AlertDescription::InternalError).encode();
+    let mut record = Vec::new();
+    let _ = write_plaintext(ContentType::Alert, 0x0301, &alert, &mut record);
+    record
 }
 
 /// The certificate of `-psk_session`'s session when `connection` resumed

@@ -432,18 +432,23 @@ impl ExternalPsk {
     /// that is empty or over 65,535 bytes: the pre-master secret and the
     /// ClientKeyExchange give each a two-byte length.
     pub fn new(identity: &[u8], key: &[u8]) -> Result<Self, Error> {
+        if key.is_empty() {
+            return Err(Error::InvalidConfig);
+        }
         Self::with_suite(identity, key, EXTERNAL_PSK_SUITE)
     }
 
     /// The pre-shared key `key`, under `identity`, whose TLS 1.3 hash is
     /// that of `suite`: a server takes it only with a suite of that hash,
     /// any of them, as OpenSSL takes a session's key for `-psk_session`.
+    /// An empty key is taken here, as OpenSSL takes a session's empty
+    /// master secret for `-psk_session`.
     ///
     /// # Errors
     ///
-    /// As for [`new`](ExternalPsk::new).
+    /// [`Error::InvalidConfig`] for an identity or a key over 65,535 bytes.
     pub fn with_suite(identity: &[u8], key: &[u8], suite: CipherSuite) -> Result<Self, Error> {
-        if identity.len() > 0xffff || key.is_empty() || key.len() > 0xffff {
+        if identity.len() > 0xffff || key.len() > 0xffff {
             return Err(Error::InvalidConfig);
         }
         Ok(Self {
@@ -1623,8 +1628,8 @@ const DEFAULT_SESSION_CACHE: usize = 1024;
 /// default when its tickets allow fewer: OpenSSL's `recv_max_early_data`
 /// (SSL_CTX_set_max_early_data(3)).
 const DEFAULT_RECV_MAX_EARLY_DATA: u32 = 1 << 14;
-/// How many ClientHellos the default [`StrikeRegister`](crate::StrikeRegister)
-/// records.
+/// How many sealed tickets the default
+/// [`StrikeRegister`](crate::StrikeRegister) records.
 #[cfg(feature = "std")]
 const DEFAULT_STRIKES: usize = 4096;
 
@@ -1997,6 +2002,21 @@ impl ServerConfig {
     /// session cache`; 0 without a cache.
     pub fn session_cache_len(&self) -> usize {
         self.session_cache().map_or(0, SessionCache::len)
+    }
+
+    /// How many sessions clients offered that the session cache held past
+    /// their lifetime, and dropped, as OpenSSL's `SSL_CTX_sess_timeouts`
+    /// counts them for `s_server`'s `session cache timeouts`; 0 without a
+    /// cache.
+    pub fn session_cache_timeouts(&self) -> usize {
+        self.session_cache().map_or(0, SessionCache::timeouts)
+    }
+
+    /// How many sessions the session cache pushed out to make room for new
+    /// ones, as OpenSSL's `SSL_CTX_sess_cache_full` counts them for
+    /// `s_server`'s `cache full overflows`; 0 without a cache.
+    pub fn session_cache_overflows(&self) -> usize {
+        self.session_cache().map_or(0, SessionCache::overflows)
     }
 
     /// The first bytes of every session ID and stateful ticket.
@@ -2434,8 +2454,8 @@ impl ServerConfigBuilder {
     /// server takes, whatever an older ticket allows, and at most
     /// [`recv_max_early_data`](ServerConfigBuilder::recv_max_early_data);
     /// 0, the default, takes none and sends tickets that do not allow it,
-    /// as OpenSSL's default does. A server that takes 0-RTT data refuses
-    /// any ClientHello its anti-replay record has seen
+    /// as OpenSSL's default does. A server that takes 0-RTT data resumes
+    /// each ticket once, as OpenSSL's does with anti-replay on
     /// ([`anti_replay`](ServerConfigBuilder::anti_replay)).
     pub fn max_early_data(mut self, bytes: u32) -> Self {
         self.config.max_early_data = bytes;
@@ -2483,10 +2503,11 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// How the server makes sure it accepts the 0-RTT data of a
-    /// ClientHello at most once (§8). With the `std` feature a server that
-    /// takes 0-RTT data and has none gets a
-    /// [`StrikeRegister`](crate::StrikeRegister) of 4,096 records.
+    /// How a server that takes 0-RTT data makes sure it resumes each sealed
+    /// ticket once, so that it accepts no ClientHello's 0-RTT data twice
+    /// (§8); a stateful ticket's session leaves the cache as it is used.
+    /// With the `std` feature a server that takes 0-RTT data and has none
+    /// gets a [`StrikeRegister`](crate::StrikeRegister) of 4,096 records.
     pub fn anti_replay(mut self, anti_replay: Arc<dyn AntiReplay>) -> Self {
         self.config.anti_replay = Some(anti_replay);
         self

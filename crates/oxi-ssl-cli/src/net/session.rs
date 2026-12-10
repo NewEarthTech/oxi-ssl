@@ -77,6 +77,9 @@ pub const MAX_ID: usize = 32;
 const EXTENDED_MASTER_SECRET: u64 = 1;
 /// The timeout OpenSSL gives a session that names none.
 const DEFAULT_TIMEOUT: u64 = 3;
+/// The longest master secret both oracles read in a session; one longer
+/// fails as the session does not read.
+const MAX_MASTER: usize = 512;
 
 const TIME: u32 = 1;
 const TIMEOUT: u32 = 2;
@@ -137,6 +140,9 @@ impl Session {
             return None;
         }
         let master = Zeroizing::new(r.read::<OctetString>().ok()?.as_bytes().to_vec());
+        if master.len() > MAX_MASTER {
+            return None;
+        }
         let mut session = Self {
             version,
             suite,
@@ -174,6 +180,21 @@ impl Session {
                 TIME | TIMEOUT | VERIFY_RESULT | LIFETIME_HINT | FLAGS | AGE_ADD
                 | MAX_EARLY_DATA | MAX_FRAGMENT_LENGTH | GROUP => {
                     let value = field.read::<u64>().ok()?;
+                    // The largest each takes, as both oracles read them
+                    // (`uint64_c2i: too large` past them): the times
+                    // signed 64-bit, the verify result signed 32-bit, the
+                    // TLS 1.3 numbers and the group 32-bit.
+                    let most = match number {
+                        TIME | TIMEOUT => i64::MAX.unsigned_abs(),
+                        VERIFY_RESULT => u64::from(i32::MAX.unsigned_abs()),
+                        AGE_ADD | MAX_EARLY_DATA | MAX_FRAGMENT_LENGTH | GROUP => {
+                            u64::from(u32::MAX)
+                        }
+                        _ => u64::MAX,
+                    };
+                    if value > most {
+                        return None;
+                    }
                     match number {
                         TIME => session.time = value,
                         TIMEOUT => session.timeout = value,
@@ -276,9 +297,9 @@ impl Session {
 
     /// The TLS 1.3 external key `-psk_session` makes of the session under
     /// `identity`: its master secret, the resumption PSK, under its suite's
-    /// hash (SSL_CTX_set_psk_use_session_callback(3)); `None` for a session
-    /// of another version, or with an empty secret, which OpenSSL refuses
-    /// as a bad PSK.
+    /// hash (SSL_CTX_set_psk_use_session_callback(3)), an empty one
+    /// included, as both oracles take it; `None` for a session of another
+    /// version.
     pub fn external_psk(&self, identity: &[u8]) -> Option<ExternalPsk> {
         if self.version != TLS13 {
             return None;
@@ -660,6 +681,54 @@ pub(crate) mod tests {
         };
         assert!(Session::from_der(&sequence(&[&head, &time]), 0).is_some());
         assert!(Session::from_der(&sequence(&[&head, &time, &time]), 0).is_none());
+    }
+
+    /// A TLS 1.3 session of TLS_AES_256_GCM_SHA384 with `master`, and
+    /// `field` of tag `tag`, as `Session::to_der` writes it.
+    fn tls13(master: &[u8], tag: u32, field: u64) -> Vec<u8> {
+        let mut w = oxi_ssl::asn1::Writer::new();
+        w.sequence(|w| {
+            w.write(&super::FORMAT);
+            w.write(&super::TLS13);
+            w.write(&oxi_ssl::asn1::OctetString::new(&[0x13, 0x02]));
+            w.write(&oxi_ssl::asn1::OctetString::new(&[]));
+            w.write(&oxi_ssl::asn1::OctetString::new(master));
+            w.explicit(tag, |w| w.write(&field));
+        });
+        w.into_vec()
+    }
+
+    #[test]
+    fn masters_and_numbers_past_what_the_oracles_read_are_refused() {
+        // A master secret of up to 512 bytes, an empty one included, as
+        // both oracles' `sess_id` and `-psk_session` read them.
+        for (len, taken) in [(0, true), (512, true), (513, false), (65_536, false)] {
+            let der = tls13(&vec![7; len], super::TIME, 1);
+            let session = Session::from_der(&der, 0);
+            assert_eq!(session.is_some(), taken, "{len}");
+            if let Some(session) = session {
+                assert!(session.external_psk(b"id").is_some(), "{len}");
+            }
+        }
+        // Each number to its largest, and one past.
+        let signed64 = i64::MAX.unsigned_abs();
+        let signed32 = u64::from(i32::MAX.unsigned_abs());
+        let unsigned32 = u64::from(u32::MAX);
+        for (tag, most) in [
+            (super::TIME, signed64),
+            (super::TIMEOUT, signed64),
+            (super::VERIFY_RESULT, signed32),
+            (super::AGE_ADD, unsigned32),
+            (super::MAX_EARLY_DATA, unsigned32),
+            (super::MAX_FRAGMENT_LENGTH, unsigned32),
+            (super::GROUP, unsigned32),
+        ] {
+            assert!(Session::from_der(&tls13(&[7; 48], tag, most), 0).is_some());
+            assert!(Session::from_der(&tls13(&[7; 48], tag, most + 1), 0).is_none());
+        }
+        for tag in [super::LIFETIME_HINT, super::FLAGS] {
+            assert!(Session::from_der(&tls13(&[7; 48], tag, u64::MAX), 0).is_some());
+        }
     }
 
     #[test]

@@ -96,6 +96,9 @@ pub(crate) struct Session {
     pub(crate) ocsp_responses: Vec<Option<Vec<u8>>>,
     pub(crate) alpn: Option<Vec<u8>>,
     pub(crate) server_name: Option<String>,
+    /// On a client of TLS 1.3, whether the server acknowledged its
+    /// `server_name` in the EncryptedExtensions (RFC 6066 §3).
+    pub(crate) server_name_acknowledged: bool,
     /// On a client of TLS 1.3, whether it has read the server's
     /// EncryptedExtensions.
     pub(crate) encrypted_extensions_read: bool,
@@ -882,6 +885,25 @@ impl Connection {
         self.settle(result).map(|()| len)
     }
 
+    /// Seals all of `data` as 0-RTT data or none of it, as OpenSSL's
+    /// `SSL_write_early_data` does: data past what the ticket still allows
+    /// is not sent, and the connection ends with an `internal_error` alert
+    /// under the 0-RTT keys, as OpenSSL's client ends it. Otherwise as
+    /// [`send_early_data`](Connection::send_early_data).
+    ///
+    /// # Errors
+    ///
+    /// As for [`send_early_data`](Connection::send_early_data), and
+    /// [`Error::EarlyDataUnavailable`] for data past what the ticket
+    /// allows, which ends the connection.
+    pub fn send_whole_early_data(&mut self, data: &[u8]) -> Result<(), Error> {
+        let open = matches!(self.phase, Phase::Client(_)) && self.session.early_open;
+        if open && data.len() > self.session.early_data_left {
+            return self.settle(Err(Error::EarlyDataUnavailable));
+        }
+        self.send_early_data(data).map(drop)
+    }
+
     /// What became of 0-RTT data: whether the client offered it and the
     /// server took it.
     pub fn early_data(&self) -> EarlyData {
@@ -1564,6 +1586,10 @@ impl Connection {
             alpn: session.alpn.clone(),
             record_size_limit: session.peer_record_size_limit,
             server_certificates: session.peer_certificates.clone(),
+            server_name: session
+                .server_name
+                .clone()
+                .filter(|_| session.server_name_acknowledged),
         };
         store.put(session.server_name.as_deref(), ticket);
         Ok(())

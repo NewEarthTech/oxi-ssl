@@ -10,11 +10,12 @@
 //! A client keeps each ticket it receives as a [`Ticket`] in a
 //! [`SessionStore`] the caller can see, and takes one out to resume.
 //!
-//! A server that accepts 0-RTT data asks an [`AntiReplay`] whether it has
-//! seen the ClientHello before (§8.2). [`StrikeRegister`] records the
-//! `ClientHello.random` of each ClientHello whose 0-RTT data it accepts,
-//! for as long as the freshness check of §8.3 would still pass a replay of
-//! it, and holds at most a fixed number of them.
+//! A server that takes 0-RTT data resumes each ticket once (§8.1), so that
+//! no ClientHello's 0-RTT data is taken twice: a stateful ticket's session
+//! leaves the cache as it is found, and the server asks an [`AntiReplay`]
+//! whether it has seen a sealed ticket before. [`StrikeRegister`] records
+//! each sealed ticket until it expires, holds at most a fixed number of
+//! them, and fails closed when it is full.
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -693,6 +694,15 @@ pub(crate) trait SessionCache: Send + Sync {
 
     /// How many sessions are kept, valid or not.
     fn len(&self) -> usize;
+
+    /// How many sessions [`get`](SessionCache::get) found past their
+    /// lifetime and dropped, as OpenSSL's `SSL_CTX_sess_timeouts` counts
+    /// them.
+    fn timeouts(&self) -> usize;
+
+    /// How many sessions [`put`](SessionCache::put) pushed out to make
+    /// room, as OpenSSL's `SSL_CTX_sess_cache_full` counts them.
+    fn overflows(&self) -> usize;
 }
 
 /// Where a server's TLS 1.3 tickets come from.
@@ -739,7 +749,7 @@ pub(crate) fn new_session_id(
 
 /// A [`SessionCache`] in memory of at most `capacity` sessions: a new
 /// session pushes out the oldest when it is full, and a session found
-/// after its lifetime is dropped.
+/// after its lifetime is dropped; it counts both.
 #[cfg(feature = "std")]
 pub(crate) struct MemorySessionCache {
     capacity: usize,
@@ -752,6 +762,8 @@ struct Sessions {
     by_id: std::collections::HashMap<[u8; SESSION_ID_LEN], Cached>,
     /// The IDs in the order their sessions came, oldest first.
     order: alloc::collections::VecDeque<[u8; SESSION_ID_LEN]>,
+    timeouts: usize,
+    overflows: usize,
 }
 
 #[cfg(feature = "std")]
@@ -775,6 +787,7 @@ impl SessionCache for MemorySessionCache {
                 break;
             };
             sessions.by_id.remove(&oldest);
+            sessions.overflows += 1;
         }
         if self.capacity == 0 {
             return;
@@ -791,6 +804,7 @@ impl SessionCache for MemorySessionCache {
         if !valid {
             sessions.by_id.remove(&id);
             sessions.order.retain(|kept| *kept != id);
+            sessions.timeouts += 1;
             return None;
         }
         sessions.by_id.get(&id).map(Cached::duplicate)
@@ -812,6 +826,14 @@ impl SessionCache for MemorySessionCache {
 
     fn len(&self) -> usize {
         self.inner.lock().map_or(0, |sessions| sessions.by_id.len())
+    }
+
+    fn timeouts(&self) -> usize {
+        self.inner.lock().map_or(0, |sessions| sessions.timeouts)
+    }
+
+    fn overflows(&self) -> usize {
+        self.inner.lock().map_or(0, |sessions| sessions.overflows)
     }
 }
 
@@ -848,9 +870,29 @@ pub struct Ticket {
     /// The server's chain, shared with the connection and its other
     /// tickets, so a ticket costs no copy of it.
     pub(crate) server_certificates: Arc<[Certificate]>,
+    /// The name the client sent in `server_name`, when the server
+    /// acknowledged it.
+    pub(crate) server_name: Option<String>,
 }
 
 impl Ticket {
+    /// The name the client sent in `server_name` in the session, when the
+    /// server acknowledged it (RFC 6066 §3): 0-RTT data under the ticket
+    /// goes to that name alone (§4.6.1), as OpenSSL's client sends it.
+    pub fn server_name(&self) -> Option<&str> {
+        self.server_name.as_deref()
+    }
+
+    /// Whether 0-RTT data under the ticket may go to `server_name`, the
+    /// name a ClientHello sends: the server acknowledged no name in the
+    /// ticket's session, or this one, byte for byte (§4.6.1), as OpenSSL's
+    /// client holds it.
+    pub fn early_data_goes_to(&self, server_name: Option<&str>) -> bool {
+        self.server_name
+            .as_deref()
+            .is_none_or(|name| Some(name) == server_name)
+    }
+
     /// The cipher suite of the session; a resumption must use a suite
     /// with the same hash.
     pub fn suite(&self) -> CipherSuite {
@@ -1088,29 +1130,35 @@ impl fmt::Debug for MemorySessionStore {
     }
 }
 
-/// Decides whether a server may accept the 0-RTT data of a ClientHello: at
-/// most once for any one ClientHello (§8).
+/// Decides whether a server that takes 0-RTT data may resume a sealed
+/// ticket: once (§8.1), so that no ticket's 0-RTT data is taken twice, as
+/// OpenSSL's server takes each ticket once with anti-replay on.
 ///
-/// The server asks only for a ClientHello whose PSK binder it has checked
-/// and whose ticket age passed the freshness check of §8.3, so a replay
-/// that arrives after `expires` fails that check and needs no record.
+/// The server asks for each sealed ticket it opens within its lifetime,
+/// before it checks the binder or decides on the 0-RTT data, so a
+/// ClientHello whose data it refuses, for its ticket age or after a
+/// HelloRetryRequest, still uses the ticket up: the client sends refused
+/// data again after the handshake (§4.3.10), and a replay of that
+/// ClientHello must not deliver it a second time. A ticket past `expires`
+/// no longer opens and needs no record.
 pub trait AntiReplay: Send + Sync {
-    /// Records the ClientHello with `client_random`, and returns whether it
-    /// is the first time: true accepts its 0-RTT data. A record must last
-    /// until `expires`; an implementation that cannot keep one must return
-    /// false.
-    fn first_use(&self, client_random: &[u8; 32], expires: UnixTime, now: UnixTime) -> bool;
+    /// Records the ticket named `ticket`, and returns whether it is the
+    /// first time: true resumes it, false makes a full handshake. A record
+    /// must last until `expires`, the end of the ticket's lifetime; an
+    /// implementation that cannot keep one must return false, and false
+    /// for that ticket until `expires`.
+    fn first_use(&self, ticket: &[u8; 32], expires: UnixTime, now: UnixTime) -> bool;
 }
 
-/// An [`AntiReplay`] that records the `ClientHello.random` of each
-/// ClientHello whose 0-RTT data the server accepts (§8.2), until the
-/// freshness window of its ticket has passed.
+/// An [`AntiReplay`] that records each sealed ticket the server resumes
+/// until the ticket expires.
 ///
-/// It holds at most `capacity` records, each 32 bytes of random and an
-/// 8-byte expiry in a hash set and a queue, about 100 bytes with their
-/// overhead, so 4,096 records take about 400 KiB. When it is full, every
-/// 0-RTT offer is refused until records expire: the handshakes still
-/// resume, as 1-RTT, so a flood of ClientHellos costs 0-RTT and nothing
+/// It holds at most `capacity` records, each a ticket's 32-byte name and
+/// an 8-byte expiry in a hash set and a heap, about 100 bytes with their
+/// overhead, so 4,096 records take about 400 KiB. When it is full, it
+/// refuses the ticket, and from then on every ticket that expires no later,
+/// as it cannot tell them from the one it could not record: it fails
+/// closed, and a flood of tickets costs resumption and 0-RTT and nothing
 /// else.
 #[cfg(feature = "std")]
 pub struct StrikeRegister {
@@ -1122,9 +1170,11 @@ pub struct StrikeRegister {
 #[derive(Default)]
 struct Strikes {
     seen: std::collections::HashSet<[u8; 32]>,
-    /// The records in the order they were made, which is their order of
-    /// expiry to within the freshness tolerance.
-    order: alloc::collections::VecDeque<([u8; 32], UnixTime)>,
+    /// The records, the first to expire on top.
+    order: alloc::collections::BinaryHeap<core::cmp::Reverse<(UnixTime, [u8; 32])>>,
+    /// The latest expiry of a ticket refused for want of room: every ticket
+    /// that expires no later is refused.
+    refused_through: Option<UnixTime>,
 }
 
 #[cfg(feature = "std")]
@@ -1150,22 +1200,26 @@ impl StrikeRegister {
 
 #[cfg(feature = "std")]
 impl AntiReplay for StrikeRegister {
-    fn first_use(&self, client_random: &[u8; 32], expires: UnixTime, now: UnixTime) -> bool {
+    fn first_use(&self, ticket: &[u8; 32], expires: UnixTime, now: UnixTime) -> bool {
         let Ok(mut strikes) = self.inner.lock() else {
             return false;
         };
-        while let Some(&(random, until)) = strikes.order.front() {
+        while let Some(&core::cmp::Reverse((until, name))) = strikes.order.peek() {
             if until >= now {
                 break;
             }
-            strikes.order.pop_front();
-            strikes.seen.remove(&random);
+            strikes.order.pop();
+            strikes.seen.remove(&name);
         }
-        if strikes.seen.contains(client_random) || strikes.order.len() >= self.capacity {
+        if strikes.seen.contains(ticket) || strikes.refused_through >= Some(expires) {
             return false;
         }
-        strikes.seen.insert(*client_random);
-        strikes.order.push_back((*client_random, expires));
+        if strikes.order.len() >= self.capacity {
+            strikes.refused_through = Some(expires);
+            return false;
+        }
+        strikes.seen.insert(*ticket);
+        strikes.order.push(core::cmp::Reverse((expires, *ticket)));
         true
     }
 }

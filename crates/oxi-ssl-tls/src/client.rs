@@ -302,12 +302,14 @@ fn take_session12(config: &ClientConfig, now: UnixTime) -> Option<Tls12Session> 
 }
 
 /// Whether to offer 0-RTT data with `ticket`: the configuration asks for
-/// it, the ticket allows it, and the ticket's suite and ALPN protocol, if
-/// any, are offered, since 0-RTT data goes under them (§4.3.10), as
-/// OpenSSL decides.
+/// it, the ticket allows it, the ticket's suite and ALPN protocol, if any,
+/// are offered, since 0-RTT data goes under them (§4.3.10), and the
+/// client sends the name the server acknowledged in the ticket's session,
+/// if it did (§4.6.1), as OpenSSL decides.
 fn early_data_viable(config: &ClientConfig, ticket: &Ticket) -> bool {
     config.early_data()
         && ticket.max_early_data > 0
+        && ticket.early_data_goes_to(config.server_name())
         && config.cipher_suites().contains(&ticket.suite)
         && ticket.alpn.as_ref().is_none_or(|alpn| {
             config
@@ -423,24 +425,21 @@ fn is_ip_literal(name: &str) -> bool {
 
 /// The TLS 1.3 suites a first ClientHello offers: the configured ones in
 /// their order, except that with a ticket its own suite comes first and the
-/// others of its hash next. A server that follows the client's order, as
-/// OpenSSL's does, then picks a suite the ticket's PSK resumes (§4.3.11)
-/// and its 0-RTT data was sent under (§4.3.10), where the configured order
+/// others of its hash next, and without one the suites of the external
+/// key's hash come first. A server that follows the client's order, as
+/// OpenSSL's does, then picks a suite the PSK resumes (§4.3.11) and a
+/// ticket's 0-RTT data was sent under (§4.3.10), where the configured order
 /// alone, ChaCha20-Poly1305 first by default, would lose both with a ticket
-/// of AES-256-GCM, such as a session file `s_client` wrote.
+/// or a key of SHA-384, such as a session file `s_client` wrote. An
+/// external key carries no 0-RTT data, so only its hash counts, and a
+/// SHA-256 key keeps ChaCha20-Poly1305 first.
 fn tls13_suites(config: &ClientConfig, ticket: Option<&Ticket>) -> Vec<CipherSuite> {
     let mut suites = config.cipher_suites().to_vec();
-    if let Some(ticket) = ticket {
-        suites.sort_by_key(|&suite| {
-            if suite == ticket.suite {
-                0
-            } else if suite.hash() == ticket.suite.hash() {
-                1
-            } else {
-                2
-            }
-        });
-    }
+    let own = ticket.map(|ticket| ticket.suite);
+    let hash = own
+        .or_else(|| config.tls13_psk().map(|psk| psk.suite()))
+        .map(CipherSuite::hash);
+    suites.sort_by_key(|&suite| (Some(suite) != own, Some(suite.hash()) != hash));
     suites
 }
 
@@ -1053,11 +1052,10 @@ impl WaitEncryptedExtensions {
             }
             cx.session.alpn = Some(name.to_vec());
         }
-        if extensions
-            .get(SERVER_NAME)
-            .is_some_and(|data| !data.is_empty())
-        {
-            return Err(Error::DecodeError);
+        match extensions.get(SERVER_NAME) {
+            Some([]) => cx.session.server_name_acknowledged = true,
+            Some(_) => return Err(Error::DecodeError),
+            None => {}
         }
         if let Some(data) = extensions.get(SUPPORTED_GROUPS) {
             read_group_list(data)?;

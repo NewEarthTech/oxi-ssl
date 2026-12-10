@@ -957,14 +957,14 @@ impl Setup {
     }
 }
 
-/// An anti-replay record that takes every ClientHello, for
+/// An anti-replay record that resumes every ticket again, for
 /// `-no_anti_replay`.
 struct NoAntiReplay;
 
 impl AntiReplay for NoAntiReplay {
     fn first_use(
         &self,
-        _client_random: &[u8; 32],
+        _ticket: &[u8; 32],
         _expires: oxi_ssl::tls::UnixTime,
         _now: oxi_ssl::tls::UnixTime,
     ) -> bool {
@@ -1388,7 +1388,7 @@ fn prepare(
         .session_cache_size(if request.sessions.no_cache {
             0
         } else {
-            SESSION_CACHE
+            SESSION_CACHE - 1
         });
     if let Some(prefix) = request.sessions.id_prefix {
         builder = builder.session_id_prefix(prefix);
@@ -1446,8 +1446,13 @@ struct Counters {
     /// The sessions the server's cache holds, by session ID or stateful
     /// ticket.
     items: usize,
-    /// The most sessions the cache holds: `s_server`'s 128, or OpenSSL's
-    /// default of 20,480 under `-no_cache`, which sets no size.
+    /// The sessions clients offered that the cache held expired.
+    timeouts: usize,
+    /// The sessions the cache pushed out to make room.
+    overflows: usize,
+    /// The size the oracle's cache is given and prints: `s_server`'s 128,
+    /// or OpenSSL's default of 20,480 under `-no_cache`, which sets no
+    /// size.
     allowed: usize,
 }
 
@@ -1459,6 +1464,8 @@ impl Counters {
             hits: 0,
             misses: 0,
             items: 0,
+            timeouts: 0,
+            overflows: 0,
             allowed: if request.sessions.no_cache {
                 20_480
             } else {
@@ -1478,14 +1485,26 @@ impl Counters {
             format!("{:4} server accepts that finished", self.finished),
             format!("{:4} session cache hits", self.hits),
             format!("{:4} session cache misses", self.misses),
-            "   0 session cache timeouts".to_string(),
+            format!("{:4} session cache timeouts", self.timeouts),
             "   0 callback cache hits".to_string(),
-            format!("   0 cache full overflows ({} allowed)", self.allowed),
+            format!(
+                "{:4} cache full overflows ({} allowed)",
+                self.overflows, self.allowed
+            ),
         ]
+    }
+
+    /// Reads the counts the server's session cache keeps.
+    fn read_cache(&mut self, config: &ServerConfig) {
+        self.items = config.session_cache_len();
+        self.timeouts = config.session_cache_timeouts();
+        self.overflows = config.session_cache_overflows();
     }
 }
 
-/// How many sessions `s_server` keeps, as its cache size.
+/// The size of `s_server`'s session cache. The oracle's holds one session
+/// fewer, 127, and pushes the oldest out for the 128th, so the TLS
+/// library's cache is given that many.
 const SESSION_CACHE: usize = 128;
 
 fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<'_>) -> u8 {
@@ -1533,7 +1552,7 @@ fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<
     };
     if output == Output::Full {
         if let Some(config) = &setup.config {
-            counters.items = config.session_cache_len();
+            counters.read_cache(config);
         }
         for line in counters.lines() {
             say!(io.stdout, line);
@@ -1637,7 +1656,7 @@ fn connection(
         Some(ProtocolVersion::Tls13) if connection.is_resumed() => counters.hits += 1,
         _ => {}
     }
-    counters.items = config.session_cache_len();
+    counters.read_cache(config);
     if result.is_err() {
         // A handshake that finished and then found no free ID for a
         // stateful ticket counts as finished, as the oracle's does.
@@ -4710,8 +4729,12 @@ mod tests {
                 "127.0.0.1",
                 &[
                     (trusting_ec(&["-ign_eof", "-sess_out", path]), GET.to_vec()),
+                    // The client stays past its stdin's end for the
+                    // server's answer: the page, or the alert that ends
+                    // the handshake after it, which a client that left at
+                    // stdin's end could miss on a busy machine.
                     (
-                        trusting_ec(&["-sess_in", path, "-early_data", early]),
+                        trusting_ec(&["-ign_eof", "-sess_in", path, "-early_data", early]),
                         b"\r\n\r\n".to_vec(),
                     ),
                 ],
@@ -4722,6 +4745,72 @@ mod tests {
             assert!(out.contains("Early data was accepted"), "{limit}:\n{ran}");
             assert_eq!(*code != 0, ends, "{limit}:\n{ran}");
         }
+    }
+
+    /// The type and length of each record in `bytes`.
+    fn record_heads(bytes: &[u8]) -> Vec<(u8, usize)> {
+        let mut heads = Vec::new();
+        let mut at = 0;
+        while let Some(head) = bytes.get(at..at + 5) {
+            let len = usize::from(u16::from_be_bytes([head[3], head[4]]));
+            heads.push((head[0], len));
+            at += 5 + len;
+        }
+        heads
+    }
+
+    #[test]
+    fn an_early_data_chunk_past_the_session_s_limit_is_not_sent() {
+        // 201 bytes under a session of 200: after the ClientHello and the
+        // compatibility change_cipher_spec, s_client sends no data, only
+        // internal_error under the 0-RTT keys, 2 bytes, its type and a
+        // 16-byte tag, as the oracle does.
+        let dir = scratch("early-over");
+        let file = dir.join("session.pem");
+        let _ = std::fs::remove_file(&file);
+        let path = file.to_str().unwrap_or_default();
+        let early = dir.join("early.txt");
+        let _ = std::fs::write(&early, [b'x'; 201]);
+        let early = early.to_str().unwrap_or_default();
+        let ran = sessions_at(
+            &server(
+                EC,
+                &["-www", "-tls1_3", "-early_data", "-max_early_data", "200"],
+            ),
+            "127.0.0.1",
+            &[(trusting_ec(&["-ign_eof", "-sess_out", path]), GET.to_vec())],
+        );
+        assert!(file.is_file(), "a session:\n{ran}");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let port = listener.local_addr().expect("address").port();
+        listener.set_nonblocking(true).expect("non-blocking");
+        let reader = std::thread::spawn(move || {
+            let start = Instant::now();
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(_) if start.elapsed() < DEADLINE => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => return Vec::new(),
+                }
+            };
+            let mut sent = Vec::new();
+            if stream.set_nonblocking(false).is_ok() {
+                let _ = stream.set_read_timeout(Some(DEADLINE));
+                let _ = stream.read_to_end(&mut sent);
+            }
+            sent
+        });
+        let args = trusting_ec(&["-sess_in", path, "-early_data", early]);
+        let (code, _, err) = client_at("127.0.0.1", port, &args, b"");
+        let sent = reader.join().expect("reads");
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("Error writing early data"), "{err}");
+        let heads = record_heads(&sent);
+        assert_eq!(heads.len(), 3, "{heads:?}");
+        assert_eq!((heads[0].0, heads[1]), (22, (20, 1)), "{heads:?}");
+        assert_eq!(heads[2], (23, 2 + 1 + 16), "{heads:?}");
     }
 
     #[test]
