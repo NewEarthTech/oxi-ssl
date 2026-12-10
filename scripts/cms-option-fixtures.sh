@@ -33,6 +33,15 @@
 #              two-key Triple-DES in ECB mode (des-ede) to RSA, P-256 (by
 #              its other name, des-ede-ecb), KEK and password recipients,
 #              smime's des-ede and AES-128 in ECB mode to RSA (smime-*.der),
+#              RFC 3217's Triple-DES wrap over msg.txt's first 64 bytes
+#              (des3-wrap*.der) to RSA, P-256 (by its other name,
+#              DES3-WRAP), KEK, password (under an AES-128-CBC -kekcipher:
+#              without one the oracle crashes) and ML-KEM recipients, and
+#              smime's to RSA, over empty content, over 4,080 and 8,192 bytes
+#              of msg.txt repeated (which the oracle cannot read: it wraps
+#              8,192 bytes as two wraps of 4,096), and the 64 bytes' message
+#              to RSA with its last byte changed, so its checksum fails
+#              (des3-wrap-bad-checksum.der),
 #              cofactor ECDH on P-256 and
 #              P-384 under SHA-1, SHA-256 and SHA-384, RSA-PSS signatures
 #              with a 20-byte, the longest, and the digest's salt, and two
@@ -139,6 +148,39 @@ enc des-ede-kek.der -des-ede -secretkey 000102030405060708090a0b0c0d0e0f -secret
 enc des-ede-pwri.der -des-ede -pwri_password fixture
 senc smime-des-ede.der -des-ede certs/RSA.pem
 senc smime-aes128-ecb.der -aes-128-ecb certs/RSA.pem
+# RFC 3217's wrap takes content of whole 8-byte blocks.
+wenc() {
+  local command=$1 file=$2 input=$3 about=$4
+  shift 4
+  o "$command" -encrypt -binary -in "options/$input" -outform DER -out "options/$file" "$@"
+  log "options/$file" "$command -encrypt -binary $* over $about"
+}
+head -c 64 inputs/msg.txt >options/whole.tmp
+: >options/empty.tmp
+for _ in $(seq 121); do cat inputs/msg.txt; done >options/repeated.tmp
+head -c 4080 options/repeated.tmp >options/4080.tmp
+head -c 8192 options/repeated.tmp >options/8192.tmp
+first64="msg.txt's first 64 bytes"
+wenc cms des3-wrap.der whole.tmp "$first64" -id-smime-alg-CMS3DESwrap certs/RSA.pem
+wenc cms des3-wrap-kari.der whole.tmp "$first64" -DES3-WRAP -recip certs/ecdh.pem
+wenc cms des3-wrap-kek.der whole.tmp "$first64" -id-smime-alg-CMS3DESwrap \
+  -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
+wenc cms des3-wrap-pwri.der whole.tmp "$first64" -id-smime-alg-CMS3DESwrap -pwri_password fixture \
+  -kekcipher aes-128-cbc
+wenc cms des3-wrap-kem.der whole.tmp "$first64" -id-smime-alg-CMS3DESwrap -recip certs/kem.pem
+wenc smime smime-des3-wrap.der whole.tmp "$first64" -des3-wrap certs/RSA.pem
+wenc cms des3-wrap-empty.der empty.tmp "empty content" -id-smime-alg-CMS3DESwrap certs/RSA.pem
+wenc cms des3-wrap-4080.der 4080.tmp "4,080 bytes of msg.txt repeated" -id-smime-alg-CMS3DESwrap \
+  certs/RSA.pem
+wenc cms des3-wrap-8192.der 8192.tmp "8,192 bytes of msg.txt repeated" -id-smime-alg-CMS3DESwrap \
+  certs/RSA.pem
+rm options/whole.tmp options/empty.tmp options/repeated.tmp options/4080.tmp options/8192.tmp
+cp options/des3-wrap.der options/des3-wrap-bad-checksum.der
+last=$(($(wc -c <options/des3-wrap.der) - 1))
+byte=$(od -An -tu1 -j "$last" -N1 options/des3-wrap.der | tr -d ' \n')
+printf "\\$(printf '%03o' $((byte ^ 1)))" |
+  dd of=options/des3-wrap-bad-checksum.der bs=1 seek="$last" conv=notrunc status=none
+log options/des3-wrap-bad-checksum.der "des3-wrap.der with its last byte changed, so its checksum fails"
 enc cofactor.der -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
 enc cofactor-sha256.der -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
 enc cofactor-p384.der -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384

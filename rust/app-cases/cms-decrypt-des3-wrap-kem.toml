@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/des3-wrap-kem.der", "-inkey", "cms/keys/kem.pem"]
+status.code = 0
+fs.sandbox = true

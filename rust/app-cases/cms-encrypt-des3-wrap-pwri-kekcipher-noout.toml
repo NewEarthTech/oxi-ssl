@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["cms", "-encrypt", "-binary", "-noout", "-DES3-WRAP", "-in", "m64.txt", "-pwri_password", "x", "-kekcipher", "aes-128-cbc"]
+status.code = 0
+fs.sandbox = true
+fs.base = "cms-encrypt-des3-wrap-pwri-kekcipher-noout.in"

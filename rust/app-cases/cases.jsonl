@@ -9047,3 +9047,35 @@
 {"name": "smime-encrypt-des3-wrap-refused-stream-der", "args": ["smime", "-encrypt", "-des3-wrap", "-stream", "-in", "cms/msg.txt", "-outform", "DER", "cms/certs/RSA.pem"]}
 {"name": "smime-encrypt-gcm-ec-refused-stream", "args": ["smime", "-encrypt", "-aes-128-gcm", "-stream", "-in", "cms/msg.txt", "cms/certs/P-256.pem"]}
 {"name": "smime-encrypt-aes-ctr-ec-refused", "args": ["smime", "-encrypt", "-aes-128-ctr", "-in", "cms/msg.txt", "cms/certs/P-256.pem"]}
+{"name": "cms-decrypt-des3-wrap", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/des3-wrap.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-des3-wrap-kari", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/des3-wrap-kari.der", "-inkey", "cms/keys/ecdh.pem"]}
+{"name": "cms-decrypt-des3-wrap-kek", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/des3-wrap-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-des3-wrap-kek-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/des3-wrap-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0e", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-des3-wrap-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/des3-wrap-pwri.der", "-pwri_password", "fixture"]}
+{"name": "cms-decrypt-des3-wrap-pwri-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/des3-wrap-pwri.der", "-pwri_password", "wrong"]}
+{"name": "cms-decrypt-des3-wrap-kem", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/des3-wrap-kem.der", "-inkey", "cms/keys/kem.pem"]}
+{"name": "cms-decrypt-des3-wrap-empty", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/des3-wrap-empty.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-decrypt-des3-wrap", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/smime-des3-wrap.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-smime-des3-wrap", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/smime-des3-wrap.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-cmsout-print-des3-wrap", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/des3-wrap.der", "-print"]}
+{"name": "cms-cmsout-print-smime-des3-wrap", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/smime-des3-wrap.der", "-print"]}
+{"name": "cms-encrypt-des3-wrap-noout", "args": ["cms", "-encrypt", "-binary", "-noout", "-id-smime-alg-CMS3DESwrap", "-in", "m64.txt", "cms/certs/RSA.pem"], "files": {"m64.txt": "Content-Type: text/plain\r\n\r\nA message signed for the CMS fixture"}}
+{"name": "cms-encrypt-des3-wrap-pwri-kekcipher-noout", "args": ["cms", "-encrypt", "-binary", "-noout", "-DES3-WRAP", "-in", "m64.txt", "-pwri_password", "x", "-kekcipher", "aes-128-cbc"], "files": {"m64.txt": "Content-Type: text/plain\r\n\r\nA message signed for the CMS fixture"}}
+{"name": "cms-encrypt-des3-wrap-refused", "args": ["cms", "-encrypt", "-id-smime-alg-CMS3DESwrap", "-in", "cms/msg.txt", "-outform", "DER", "-out", "out.bin", "cms/certs/RSA.pem"]}
+{"name": "smime-encrypt-des3-wrap-refused", "args": ["smime", "-encrypt", "-des3-wrap", "-in", "cms/msg.txt", "-out", "out.bin", "cms/certs/RSA.pem"]}
+{"name": "cms-encrypt-des3-wrap-empty-stream", "args": ["cms", "-encrypt", "-id-smime-alg-CMS3DESwrap", "-stream", "-in", "empty.txt", "cms/certs/RSA.pem"], "files": {"empty.txt": ""}}
+{"name": "smime-encrypt-des3-wrap-empty-stream-pem", "args": ["smime", "-encrypt", "-des3-wrap", "-stream", "-in", "empty.txt", "-outform", "PEM", "-out", "out.bin", "cms/certs/RSA.pem"], "files": {"empty.txt": ""}}
+{"name": "cms-encrypt-des3-wrap-empty-stream-der", "args": ["cms", "-encrypt", "-binary", "-DES3-WRAP", "-stream", "-in", "empty.txt", "-outform", "DER", "cms/certs/RSA.pem"], "files": {"empty.txt": ""}}
+{"name": "smime-encrypt-noout-cipher", "args": ["smime", "-encrypt", "-noout", "-aes128", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "smime-encrypt-unknown-unknown", "args": ["smime", "-encrypt", "-foo", "-bar", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "smime-encrypt-unknown-cipher", "args": ["smime", "-encrypt", "-nooutx", "-aes128", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "cms-encrypt-unknown-cipher", "args": ["cms", "-encrypt", "-foo", "-aes128", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "cms-encrypt-unknown-unknown-inline", "args": ["cms", "-encrypt", "-foo", "-bogus=1", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "cms-encrypt-unknown-bad-inform", "args": ["cms", "-encrypt", "-foo", "-inform", "XYZ", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "smime-encrypt-unknown-needs-value", "args": ["smime", "-encrypt", "-foo", "-in"]}
+{"name": "smime-encrypt-sign-conflict", "args": ["smime", "-encrypt", "-sign", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "smime-sign-encrypt-conflict", "args": ["smime", "-sign", "-encrypt", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "smime-verify-pk7out-conflict", "args": ["smime", "-verify", "-pk7out", "-in", "cms/msg.txt"]}
+{"name": "smime-encrypt-unknown-sign-conflict", "args": ["smime", "-encrypt", "-foo", "-sign", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "smime-encrypt-encrypt", "args": ["smime", "-encrypt", "-encrypt", "-noout", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "cms-sign-encrypt-last-wins", "args": ["cms", "-sign", "-encrypt", "-noout", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}

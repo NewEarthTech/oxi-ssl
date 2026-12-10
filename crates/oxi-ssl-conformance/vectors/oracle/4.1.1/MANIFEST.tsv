@@ -6189,6 +6189,16 @@ cms/options/des-ede-kek.der	cms -encrypt -des-ede -secretkey 0001020304050607080
 cms/options/des-ede-pwri.der	cms -encrypt -des-ede -pwri_password fixture
 cms/options/smime-des-ede.der	smime -encrypt -des-ede certs/RSA.pem
 cms/options/smime-aes128-ecb.der	smime -encrypt -aes-128-ecb certs/RSA.pem
+cms/options/des3-wrap.der	cms -encrypt -binary -id-smime-alg-CMS3DESwrap certs/RSA.pem over msg.txt's first 64 bytes
+cms/options/des3-wrap-kari.der	cms -encrypt -binary -DES3-WRAP -recip certs/ecdh.pem over msg.txt's first 64 bytes
+cms/options/des3-wrap-kek.der	cms -encrypt -binary -id-smime-alg-CMS3DESwrap -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01 over msg.txt's first 64 bytes
+cms/options/des3-wrap-pwri.der	cms -encrypt -binary -id-smime-alg-CMS3DESwrap -pwri_password fixture -kekcipher aes-128-cbc over msg.txt's first 64 bytes
+cms/options/des3-wrap-kem.der	cms -encrypt -binary -id-smime-alg-CMS3DESwrap -recip certs/kem.pem over msg.txt's first 64 bytes
+cms/options/smime-des3-wrap.der	smime -encrypt -binary -des3-wrap certs/RSA.pem over msg.txt's first 64 bytes
+cms/options/des3-wrap-empty.der	cms -encrypt -binary -id-smime-alg-CMS3DESwrap certs/RSA.pem over empty content
+cms/options/des3-wrap-4080.der	cms -encrypt -binary -id-smime-alg-CMS3DESwrap certs/RSA.pem over 4,080 bytes of msg.txt repeated
+cms/options/des3-wrap-8192.der	cms -encrypt -binary -id-smime-alg-CMS3DESwrap certs/RSA.pem over 8,192 bytes of msg.txt repeated
+cms/options/des3-wrap-bad-checksum.der	des3-wrap.der with its last byte changed, so its checksum fails
 cms/options/cofactor.der	cms -encrypt -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
 cms/options/cofactor-sha256.der	cms -encrypt -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
 cms/options/cofactor-p384.der	cms -encrypt -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["smime", "-verify", "-pk7out", "-in", "cms/msg.txt"]
+status.code = 0
+fs.sandbox = true
