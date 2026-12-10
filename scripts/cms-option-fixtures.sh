@@ -20,7 +20,11 @@
 #              ECB mode to a password recipient, ARIA-128 and ARIA-256 in CBC
 #              mode and ARIA-192 in ECB mode to RSA, ARIA to P-256, KEK and
 #              password recipients, ARIA-256 in ECB mode to a password
-#              recipient, cofactor ECDH on P-256 and
+#              recipient, ARIA-128 in CFB, ARIA-192 in OFB, ARIA-256 in CTR and
+#              ARIA-128 in GCM mode to RSA, ARIA-192 in GCM mode to P-256 and
+#              ARIA-256 in GCM mode to a KEK recipient, ARIA-128 in CFB mode
+#              to a password recipient (which the oracle cannot unwrap
+#              itself), cofactor ECDH on P-256 and
 #              P-384 under SHA-1, SHA-256 and SHA-384, RSA-PSS signatures
 #              with a 20-byte, the longest, and the digest's salt, and two
 #              signers for -verify_partial: msg.txt signed by ED25519 with
@@ -98,6 +102,13 @@ enc aria-kari.der -aria192 -recip certs/ecdh.pem
 enc aria-kek.der -aria256 -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
 enc aria-pwri.der -aria128 -pwri_password fixture
 enc aria-ecb-pwri.der -aria-256-ecb -pwri_password fixture
+enc aria128-cfb.der -aria-128-cfb certs/RSA.pem
+enc aria192-ofb.der -aria-192-ofb certs/RSA.pem
+enc aria256-ctr.der -aria-256-ctr certs/RSA.pem
+enc aria128-gcm.der -aria-128-gcm certs/RSA.pem
+enc aria-gcm-kari.der -aria-192-gcm -recip certs/ecdh.pem
+enc aria-gcm-kek.der -aria-256-gcm -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
+enc aria-cfb-pwri.der -aria-128-cfb -pwri_password fixture
 enc cofactor.der -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
 enc cofactor-sha256.der -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
 enc cofactor-p384.der -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384

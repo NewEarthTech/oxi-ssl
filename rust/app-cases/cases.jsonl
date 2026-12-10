@@ -8721,6 +8721,23 @@
 {"name": "cms-decrypt-aria-ecb-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-ecb-pwri.der", "-pwri_password", "fixture"]}
 {"name": "smime-decrypt-aria128", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128.der", "-inkey", "cms/keys/RSA.pem"]}
 {"name": "smime-decrypt-aria192-ecb", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-decrypt-aria128-cfb", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128-cfb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-decrypt-aria256-ctr", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria256-ctr.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-decrypt-aria128-gcm", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128-gcm.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-encrypt-aria-gcm-refused", "args": ["smime", "-encrypt", "-aria-128-gcm", "-in", "cms/msg.txt", "-outform", "DER", "cms/certs/RSA.pem"]}
 {"name": "cms-cmsout-print-aria128", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128.der", "-print"]}
 {"name": "cms-cmsout-print-aria192-ecb", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria192-ecb.der", "-print"]}
 {"name": "cms-decrypt-aria-secretkey-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0e", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-aria128-cfb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128-cfb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria192-ofb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria192-ofb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria256-ctr", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria256-ctr.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria128-gcm", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128-gcm.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aria-gcm-kari", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-gcm-kari.der", "-inkey", "cms/keys/ecdh.pem"]}
+{"name": "cms-decrypt-aria-gcm-kek", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-gcm-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-aria-gcm-kek-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-gcm-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0e", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-aria128-gcm-wrong-key", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128-gcm.der", "-inkey", "cms/keys/rsa2.pem"]}
+{"name": "cms-decrypt-aria128-cfb-out", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria128-cfb.der", "-inkey", "cms/keys/RSA.pem", "-out", "out.txt"]}
+{"name": "cms-decrypt-aria-cfb-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-cfb-pwri.der", "-pwri_password", "fixture"]}
+{"name": "cms-cmsout-print-aria128-cfb", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128-cfb.der", "-print"]}
+{"name": "cms-cmsout-print-aria128-gcm", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128-gcm.der", "-print"]}
+{"name": "cms-encrypteddata-aria-gcm-refused", "args": ["cms", "-EncryptedData_encrypt", "-aria-128-gcm", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-in", "cms/msg.txt", "-outform", "DER"]}
