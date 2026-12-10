@@ -26,6 +26,7 @@ pkcs	PublicKey (SPKI, PKCS #1)	crates/oxi-ssl-pkcs/src/key.rs	PublicKey>::from_d
 pkcs	PrivateKeyInfo	crates/oxi-ssl-pkcs/src/pkcs8.rs	PrivateKeyInfo>::decode	key files
 pkcs	SubjectPublicKeyInfo	crates/oxi-ssl-pkcs/src/spki.rs	SubjectPublicKeyInfo>::decode	key files, certificates
 pkcs	EncryptedPrivateKeyInfo, PBES2 parameters	crates/oxi-ssl-pkcs/src/encrypted.rs	EncryptedPrivateKeyInfo>::decode	key files
+pkcs	EncryptedPrivateKeyInfo::ber_to_der, OpenSSL's key wrap parameters	crates/oxi-ssl-pkcs/src/encrypted.rs	EncryptedPrivateKeyInfo>::ber_to_der	key files, PKCS #12 files
 pkcs	DhParameters (PKCS #3, X9.42)	crates/oxi-ssl-pkcs/src/dh_der.rs	DhParameters>::from_der_with	parameter files
 pkcs	PKCS #12 PFX	crates/oxi-ssl-pkcs/src/pkcs12/pfx.rs	Pfx>::from_der	files
 pkcs	PKCS #12 bags	crates/oxi-ssl-pkcs/src/pkcs12/bag.rs	from_der	files
