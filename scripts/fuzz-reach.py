@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Which fuzz targets reach each parser (docs/research/fuzz-coverage.md).
 
-Replays each target's seeds, committed corpus, and the corpus of any run
-folders given through the coverage build scripts/fuzz.sh makes, counts the
-calls of every function from the raw profiles, and prints the table of
-scripts/fuzz-parsers.tsv: each parser with the targets that called it.
+Replays each target's seed files, the seeds it makes itself, its committed
+corpus, and the corpus of any run folders given through the coverage build
+scripts/fuzz.sh makes, counts the calls of every function from the raw
+profiles, and prints the table of scripts/fuzz-parsers.tsv: each parser with
+the targets that called it. A target with no input to replay reaches
+nothing, and says so.
 
     scripts/fuzz-reach.py [--runs DIR]... [--keep DIR] [target...]
 
@@ -49,11 +51,16 @@ def demangler():
 
 def calls(target, runs, work, profdata, cov, demangle):
     """The functions the target's replay calls: (file, name) -> calls."""
-    files = subprocess.check_output([BIN, "seeds", target], text=True).split()
+    generated = os.path.join(work, "generated")
+    files = subprocess.check_output(
+        [BIN, "seeds", target, "--generated", generated], text=True
+    ).splitlines()
     for run in runs:
         corpus = os.path.join(run, target, "corpus")
         if os.path.isdir(corpus):
             files += [os.path.join(corpus, name) for name in sorted(os.listdir(corpus))]
+    if not files:
+        return []
     env = dict(os.environ, LLVM_PROFILE_FILE=os.path.join(work, "replay-%p.profraw"))
     for start in range(0, len(files), 400):
         subprocess.run(
@@ -64,6 +71,8 @@ def calls(target, runs, work, profdata, cov, demangle):
             check=False,
         )
     raws = [os.path.join(work, name) for name in os.listdir(work) if name.endswith(".profraw")]
+    if not raws:
+        return []
     merged = os.path.join(work, "merged.profdata")
     subprocess.run([profdata, "merge", "-sparse", *raws, "-o", merged], check=True)
     for raw in raws:
@@ -122,7 +131,10 @@ def main():
     for target in targets:
         with tempfile.TemporaryDirectory(dir=os.path.join(ROOT, "target/fuzz")) as work:
             found[target] = calls(target, options.runs, work, profdata, cov, demangle)
-        print(f"{target}: {len(found[target])} functions called", file=sys.stderr)
+        if found[target]:
+            print(f"{target}: {len(found[target])} functions called", file=sys.stderr)
+        else:
+            print(f"{target}: no inputs replayed, so it reaches nothing", file=sys.stderr)
         if options.keep:
             with open(os.path.join(options.keep, f"{target}.fn"), "w") as kept:
                 for file, function, count in sorted(found[target]):
