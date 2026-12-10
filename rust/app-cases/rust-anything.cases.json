@@ -2673,6 +2673,10 @@
       "digest": "76a905fdde2d7a9832466e1b8e14d7a1cbabbf339c96721ac04c54eefda4e6d9",
       "wild": []
     },
+    "cms-sign-empty-file": {
+      "digest": "1147d1bcb5096e0f0fd2af0911723a8f05a1b09ec2fa8c8a7b48bf92990c23dc",
+      "wild": []
+    },
     "cms-sign-in-missing": {
       "digest": "f203c2e8e3391ceb2a46eda334dec17803e97d6cea25e8a1745c2cdb08661806",
       "wild": []
@@ -5831,6 +5835,14 @@
     },
     "dgst-sign-ed25519": {
       "digest": "cc1bbde80b4c5fe3c74e5e73ce1397ad5e241c8bd7889fe72147c9c5d2f77584",
+      "wild": []
+    },
+    "dgst-sign-ed25519-empty-file": {
+      "digest": "cf0beefb3de4523c4094d65ff307fe947f39bba8ff9d95825be0e4ca1064b65b",
+      "wild": []
+    },
+    "dgst-sign-ed25519-pagemap": {
+      "digest": "c65d461c359340210bd583166715c2b8d0d19ef7b34ab03f4aead5b5b0715414",
       "wild": []
     },
     "dgst-sign-ed448": {

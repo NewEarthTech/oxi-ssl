@@ -1120,6 +1120,9 @@
     "dgst-sign-dh-key": [
       "stderr"
     ],
+    "dgst-sign-ed25519-pagemap": [
+      "stderr"
+    ],
     "dgst-sign-encrypted-wrong": [
       "stderr"
     ],
@@ -15302,6 +15305,8 @@
     "dgst-verify-ecdsa-garbage",
     "dgst-verify-ecdsa-wrong-signature",
     "dgst-verify-ecdsa-dev-zero",
+    "dgst-sign-ed25519-empty-file",
+    "dgst-sign-ed25519-pagemap",
     "rand-providers-default",
     "rand-providers-base",
     "rand-providers-default-base",
@@ -15534,6 +15539,7 @@
     "cms-cmsout-print-aria128-cfb",
     "cms-cmsout-print-aria128-gcm",
     "cms-encrypteddata-aria-gcm-refused",
+    "cms-sign-empty-file",
     "s-client-option-build-chain",
     "s-client-option-requestcafile",
     "s-client-option-crl-download",
