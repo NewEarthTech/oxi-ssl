@@ -476,9 +476,10 @@ impl Providers {
 /// fetches as if none were given. Otherwise every clause but a preference
 /// (`?`) and a dropped property (`-`) must hold. The default provider has
 /// one property, `provider`, the string `default`; any other name it lacks
-/// is read as the string `no`, so `fips=no` holds, and a number never
-/// equals a property it lacks, so `fips!=1` fails while `provider!=1`
-/// holds. A quoted value keeps its case; an unquoted one is lowercased.
+/// is read as the string `no`, so `fips=no` holds, and a test of a
+/// number against a name it lacks fails, `=` and `!=` alike, so `fips!=1`
+/// fails while `provider!=1` holds. A quoted value keeps its case; an
+/// unquoted one is lowercased.
 pub fn matches_default(query: &[u8]) -> bool {
     let Some(clauses) = Query(query).clauses() else {
         return true;
