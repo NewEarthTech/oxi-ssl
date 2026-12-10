@@ -28,9 +28,9 @@ use std::sync::Arc;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    Alert, AlertDescription, CertifiedKey, ClientConfig, Connection, ContentType, EarlyData,
-    Error as TlsError, ExtendedCertificate, ProtocolVersion, SavedSession, SignatureScheme,
-    write_plaintext,
+    Alert, AlertDescription, CertifiedKey, ClientConfig, Connection, ContentType, Direction,
+    EarlyData, Error as TlsError, ExtendedCertificate, Message, MessageCallback, MessageKind,
+    ProtocolVersion, SavedSession, SignatureScheme, write_plaintext,
 };
 use oxi_ssl::x509::name::NameOptions;
 use oxi_ssl::x509::{Certificate, Purpose};
@@ -1446,8 +1446,11 @@ fn connection(
     let Some(mut connection) = started else {
         // No ClientHello can be built: names past its list, or extensions
         // past their block. The oracle fails the handshake there, after
-        // connecting, and prints the summary of one that never began.
-        let counts = (link.handshake_read, link.handshake_written);
+        // connecting, with internal_error in the clear, and prints the
+        // summary of one that never began.
+        let written = send_clear_internal_error(link, setup);
+        drain(setup, io);
+        let counts = (link.handshake_read, link.handshake_written + written);
         unstarted_summary(request, setup, counts, io);
         if request.prexit {
             unstarted_summary(request, setup, counts, io);
@@ -1467,9 +1470,7 @@ fn connection(
         if misnamed {
             drop(connection.take_output());
             msg::drain(setup.msg.as_deref(), &mut std::io::sink());
-            let alert = clear_internal_error();
-            link.write_raw(&alert);
-            counts = (0, alert.len());
+            counts = (0, send_clear_internal_error(link, setup));
         }
         // A session that allows none sends none, and reads nothing; the
         // server's refusal drops what was sent: the oracle sends it no
@@ -1710,13 +1711,29 @@ fn early_data_fits(connection: &mut Connection, file: std::fs::File) -> bool {
         .all(|chunk| connection.send_whole_early_data(chunk).is_ok())
 }
 
-/// `internal_error` as a record in the clear, as the oracle's first record,
-/// which sends the ClientHello's record version.
-fn clear_internal_error() -> Vec<u8> {
+/// Sends `internal_error` as a record in the clear, as the oracle sends it
+/// for its first record, under the ClientHello's record version, and
+/// reports it to `-msg` as the oracle does: the record header under TLS
+/// 1.0's version, the alert under TLS 1.3's. Returns the bytes written.
+fn send_clear_internal_error(link: &mut Link<'_>, setup: &Setup) -> usize {
     let alert = Alert::new(AlertDescription::InternalError).encode();
     let mut record = Vec::new();
     let _ = write_plaintext(ContentType::Alert, 0x0301, &alert, &mut record);
-    record
+    if let (Some(log), Some((header, _))) = (setup.msg.as_deref(), record.split_at_checked(5)) {
+        for (version, kind, bytes) in [
+            (0x0301, MessageKind::RecordHeader, header),
+            (0x0304, MessageKind::Alert, &alert[..]),
+        ] {
+            log.message(&Message {
+                direction: Direction::Sent,
+                version,
+                kind,
+                bytes,
+            });
+        }
+    }
+    link.write_raw(&record);
+    record.len()
 }
 
 /// The certificate of `-psk_session`'s session when `connection` resumed

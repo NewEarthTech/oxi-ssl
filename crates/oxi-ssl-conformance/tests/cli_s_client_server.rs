@@ -621,13 +621,6 @@ const DIFFERENCES: &[Difference] = &[
         SHARED_LISTS,
     ),
     differs(
-        "unbuilt-hello/*",
-        Role::Client,
-        Part::Bytes,
-        None,
-        UNSENT_ALERT,
-    ),
-    differs(
         "servername/full-*",
         Role::Server,
         Part::Stdout,
@@ -696,11 +689,6 @@ const SMALL_DH: &str = "the library refuses DH groups under 2048 bits";
 /// reached the server's Certificate.
 const REFUSED_AFTER_FINISHED: &str =
     "the library's client prints no peer or session of a TLS 1.2 handshake the server refused";
-/// A ClientHello no one can build, its names past its list or its
-/// extensions past their block: 4.1.1 sends an `internal_error` alert in
-/// the clear (7 bytes written); the TLS library makes no connection of a
-/// ClientHello it cannot build, so oxi-ssl writes none.
-const UNSENT_ALERT: &str = "the library sends no alert for a ClientHello it cannot build";
 /// The cases whose options pin no suite, which `DIFFERENCES` names by this
 /// word.
 const UNPINNED: &str = "<no -cipher or -ciphersuites>";
@@ -1604,10 +1592,16 @@ impl Block {
         self.fields().is_some_and(|(_, k, _, _)| k == kind)
     }
 
-    /// The first record header a client writes, 0x0301: where a connection
-    /// starts.
-    fn starts_connection(&self) -> bool {
-        self.head.ends_with("TLS 1.0, RecordHeader [length 0005]")
+    /// Whether a connection starts at `blocks[index]`: the record header of
+    /// a client's first ClientHello, 0x0301. A server's alert under 0x0301,
+    /// as 3.5.10's answer to a ClientHello it never got, starts none.
+    fn starts_connection(blocks: &[Block], index: usize) -> bool {
+        blocks.get(index).is_some_and(|block| {
+            block.head.ends_with("TLS 1.0, RecordHeader [length 0005]")
+                && blocks
+                    .get(index + 1)
+                    .is_some_and(|next| next.head.ends_with("ClientHello"))
+        })
     }
 
     fn is_close_notify(&self) -> bool {
@@ -1656,8 +1650,8 @@ fn split_msg(bytes: &[u8]) -> (String, Vec<Block>) {
 fn msg_text(blocks: &[Block]) -> String {
     let (mut sent, mut received) = (String::new(), String::new());
     let mut reading = true;
-    for block in blocks {
-        if block.starts_connection() {
+    for (index, block) in blocks.iter().enumerate() {
+        if Block::starts_connection(blocks, index) {
             reading = true;
         }
         let line = match block.fields() {
@@ -1750,8 +1744,8 @@ fn received(blocks: &[Block]) -> Vec<Block> {
 /// One side's blocks, connection by connection.
 fn connections(blocks: &[Block]) -> Vec<Vec<Block>> {
     let mut out: Vec<Vec<Block>> = Vec::new();
-    for block in blocks {
-        if block.starts_connection() || out.is_empty() {
+    for (index, block) in blocks.iter().enumerate() {
+        if Block::starts_connection(blocks, index) || out.is_empty() {
             out.push(Vec::new());
         }
         if let Some(last) = out.last_mut() {
@@ -7577,8 +7571,9 @@ fn client_certificate_authorities() {
     }
     // Names that fill the list but leave the extensions past their block,
     // and names past the list: no ClientHello can be built, and the
-    // client ends after connecting with the summary of a handshake that
-    // never began.
+    // client sends `internal_error` in the clear after connecting and ends
+    // with the summary of a handshake that never began; `-msg` prints the
+    // alert's record.
     for (name, count) in [("extensions-overflow", 3_120), ("list-too-long", 4_000)] {
         fs::write(path(&format!("{name}.pem")), numbered_names(count)).expect("file");
         cases.push(Case::new(
@@ -7588,6 +7583,18 @@ fn client_certificate_authorities() {
             PING,
         ));
     }
+    let mut server = identity("ed25519");
+    server.push("-msg".into());
+    cases.push(Case::new(
+        "unbuilt-hello/list-too-long-msg",
+        server,
+        vec![
+            "-requestCAfile".to_string(),
+            path("list-too-long.pem"),
+            "-msg".into(),
+        ],
+        PING,
+    ));
     matrix("client_certificate_authorities", &pinned(cases));
 }
 
