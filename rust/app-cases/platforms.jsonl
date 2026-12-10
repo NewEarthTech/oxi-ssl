@@ -292,3 +292,4 @@
 {"name": "rehash-providers-propquery-fips-yes", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
 {"name": "rehash-providers-propquery-empty", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
 {"name": "rehash-providers-provparam", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "dgst-verify-ecdsa-dev-zero", "only": "unix", "why": "it reads a device under /dev/, which Windows does not have"}

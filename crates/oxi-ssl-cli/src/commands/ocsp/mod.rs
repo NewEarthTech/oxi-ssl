@@ -1033,10 +1033,13 @@ fn first_certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certifi
     super::pkcs12::store::certificates(file, what, io).map(|mut found| found.swap_remove(0))
 }
 
-/// The bytes of a `-reqin` or `-respin` file. A folder, and a file past 16
-/// MiB, hold no request or response ([`read_file_or_empty`]).
+/// The first element of a `-reqin` or `-respin` file, all of it both
+/// oracles read: what follows the request or response is left unread, as
+/// no signature covers it. Bytes that start no element are given whole, for
+/// the parser to refuse. A folder, and a file past 16 MiB, hold no request
+/// or response ([`read_file_or_empty`]).
 fn read_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
-    read_file_or_empty(&opts::path(file)).map_err(|error| {
+    let mut bytes = read_file_or_empty(&opts::path(file)).map_err(|error| {
         say!(
             io.stderr,
             "Can't open \"",
@@ -1045,7 +1048,11 @@ fn read_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
             super::strerror(&error)
         );
         Stop(1)
-    })
+    })?;
+    if let Ok((_, first)) = oxi_ssl::asn1::ber_to_der_prefix(&bytes, &[], bytes.len()) {
+        bytes.truncate(first);
+    }
+    Ok(bytes)
 }
 
 /// A response read from DER, or the oracle's message.

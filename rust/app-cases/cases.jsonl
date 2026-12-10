@@ -8514,6 +8514,14 @@
 {"name": "dgst-providers-propquery-absent-number", "args": ["dgst", "-propquery", "fips!=1", "-sha256", "keys/msg.txt"]}
 {"name": "dgst-providers-propquery-present-number", "args": ["dgst", "-propquery", "provider!=0x1", "-sha256", "keys/msg.txt"]}
 {"name": "dgst-providers-propquery-spaced-prefix", "args": ["dgst", "-propquery", "fips=yes,? x", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-verify-rsa-trailing", "args": ["dgst", "-sha256", "-verify", "keys/RSA.pub", "-signature", "keys/RSA.sha256.trail.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-ed25519-trailing", "args": ["dgst", "-verify", "keys/ED25519.pub", "-signature", "keys/ED25519.trail.sig", "keys/msg.txt"]}
+{"name": "dgst-prverify-ed25519-trailing", "args": ["dgst", "-prverify", "keys/ED25519.pem", "-signature", "keys/ED25519.trail.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-ml-dsa-trailing", "args": ["dgst", "-verify", "keys/ML-DSA-44.pub", "-signature", "keys/ML-DSA-44.trail.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-ecdsa-trailing", "args": ["dgst", "-sha256", "-verify", "keys/P-256.pub", "-signature", "keys/P-256.msg.trail.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-ecdsa-garbage", "args": ["dgst", "-sha256", "-verify", "keys/P-256.pub", "-signature", "g.sig", "keys/msg.txt"], "files": {"g.sig": "garbage\n"}}
+{"name": "dgst-verify-ecdsa-wrong-signature", "args": ["dgst", "-sha256", "-verify", "keys/P-384.pub", "-signature", "keys/P-256.msg.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-ecdsa-dev-zero", "args": ["dgst", "-sha256", "-verify", "keys/P-256.pub", "-signature", "/dev/zero", "keys/msg.txt"]}
 {"name": "rand-providers-default", "args": ["rand", "-provider", "default", "-hex", "4"]}
 {"name": "rand-providers-base", "args": ["rand", "-provider", "base", "-hex", "4"]}
 {"name": "rand-providers-default-base", "args": ["rand", "-provider", "default", "-provider", "base", "-hex", "4"]}
@@ -8577,6 +8585,11 @@
 {"name": "ocsp-providers-provparam", "args": ["ocsp", "-provparam", "a=b", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
 {"name": "ocsp-providers-provparam-malformed", "args": ["ocsp", "-provparam", "x", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
 {"name": "ocsp-providers-provparam-unloaded", "args": ["ocsp", "-provparam", "bogus:a=b", "-respin", "ocsp/responses/ca.der", "-noverify", "-resp_text"]}
+{"name": "ocsp-reqin-trailing", "args": ["ocsp", "-reqin", "ocsp/requests/plain.trail.der", "-req_text"]}
+{"name": "ocsp-reqin-trailing-reqout", "args": ["ocsp", "-reqin", "ocsp/requests/plain.trail.der", "-reqout", "out.der"]}
+{"name": "ocsp-respin-trailing", "args": ["ocsp", "-respin", "ocsp/responses/ca.trail.der", "-resp_text", "-noverify"]}
+{"name": "ocsp-respin-trailing-respout", "args": ["ocsp", "-respin", "ocsp/responses/ca.trail.der", "-noverify", "-respout", "out.der"]}
+{"name": "ocsp-verify-ca-trailing", "args": ["ocsp", "-respin", "ocsp/responses/ca.trail.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
 {"name": "list-providers-default", "args": ["list", "-provider", "default", "-cipher-algorithms", "-select", "aes-128-cbc"]}
 {"name": "list-providers-default-base", "args": ["list", "-provider", "default", "-provider", "base", "-cipher-algorithms", "-select", "aes-128-cbc"]}
 {"name": "list-providers-path", "args": ["list", "-provider-path", ".", "-cipher-algorithms", "-select", "aes-128-cbc"]}
