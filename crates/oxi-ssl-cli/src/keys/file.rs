@@ -319,17 +319,39 @@ pub fn read_mapped(file: std::fs::File) -> std::io::Result<Vec<u8>> {
 ///
 /// The error of opening or reading any other file.
 pub fn read_file_or_empty(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    or_empty(path, read_capped)
+}
+
+/// The file at `path` as [`read_file_or_empty`] reads it, in a buffer
+/// wiped on drop, as [`read_secret_capped`] reads it: a file that may hold
+/// a key in the clear, such as a PKCS #12 file written with `-keypbe NONE`.
+///
+/// # Errors
+///
+/// The error of opening or reading any other file.
+pub fn read_secret_file_or_empty(path: &std::path::Path) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    or_empty(path, |file, size| read_secret_capped(file, size, MAX_INPUT))
+}
+
+/// What `read` makes of the file at `path` and its length, but nothing for
+/// a folder or for a file `read` finds past its bound.
+fn or_empty<T: Default>(
+    path: &std::path::Path,
+    read: impl FnOnce(std::fs::File, u64) -> std::io::Result<T>,
+) -> std::io::Result<T> {
     if path.is_dir() {
-        return Ok(Vec::new());
+        return Ok(T::default());
     }
-    match read_file_capped(path) {
+    let file = std::fs::File::open(path)?;
+    let size = file.metadata().map_or(0, |meta| meta.len());
+    match read(file, size) {
         Err(error)
             if matches!(
                 error.kind(),
                 ErrorKind::FileTooLarge | ErrorKind::IsADirectory
             ) =>
         {
-            Ok(Vec::new())
+            Ok(T::default())
         }
         read => read,
     }
@@ -918,6 +940,60 @@ mod tests {
         assert_eq!((read.ok(), reader.smallest), (Some(data), 8 * 1024));
     }
 
+    /// A reader that hands out `data` 4 KiB at a time and notes, without
+    /// allocating, the first eight buffers it reads into, by the addresses
+    /// each starts and ends at: the slice it is given starts as many bytes
+    /// into its buffer as it has handed out, and runs to the buffer's end.
+    struct Watch<'a> {
+        data: &'a [u8],
+        handed: usize,
+        buffers: [(usize, usize); 8],
+        seen: usize,
+    }
+
+    impl std::io::Read for Watch<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let at = buf.as_ptr().addr();
+            let buffer = (at - self.handed, at + buf.len());
+            if self.seen == 0 || self.buffers.get(self.seen - 1) != Some(&buffer) {
+                if let Some(slot) = self.buffers.get_mut(self.seen) {
+                    *slot = buffer;
+                }
+                self.seen += 1;
+            }
+            let n = buf.len().min(4096).min(self.data.len());
+            buf[..n].copy_from_slice(&self.data[..n]);
+            self.data = &self.data[n..];
+            self.handed += n;
+            Ok(n)
+        }
+    }
+
+    /// A secret grows by moving into a new buffer while the one it fills
+    /// is still held, to be wiped as it drops, so each buffer lies apart
+    /// from the one before it. A buffer grown in place, as `Vec::reserve`
+    /// may grow it, overlaps the one before, and leaves the old bytes
+    /// unwiped when it moves instead, which only a probe of freed memory
+    /// sees.
+    #[test]
+    fn a_secret_grows_into_a_buffer_apart_from_the_last() {
+        let data = vec![7u8; 100_000];
+        let mut reader = Watch {
+            data: &data,
+            handed: 0,
+            buffers: [(0, 0); 8],
+            seen: 0,
+        };
+        let read = read_secret(&mut reader, 0).map(|buf| buf.len());
+        assert_eq!(read.ok(), Some(data.len()));
+        let buffers = &reader.buffers[..reader.seen.min(8)];
+        assert!(buffers.len() >= 4, "{buffers:x?}");
+        for pair in buffers.windows(2) {
+            let ((start, end), (next_start, next_end)) = (pair[0], pair[1]);
+            assert!(next_end <= start || end <= next_start, "{buffers:x?}");
+        }
+    }
+
     /// A regular file is read whole, however long, as the oracle maps one;
     /// a folder and a FIFO are refused unread.
     #[cfg(unix)]
@@ -942,6 +1018,34 @@ mod tests {
             Some(ErrorKind::InvalidInput)
         );
         flood::assert_stopped(writer);
+    }
+
+    /// A file a store opens reads into a wiped buffer as the plain reader
+    /// reads it: whole, and a folder and a file past the bound as empty.
+    #[test]
+    fn a_secret_file_reads_as_the_plain_reader_reads_it() {
+        use super::{flood, read_file_or_empty, read_secret_file_or_empty};
+
+        let long = flood::oversized("secret-file", b"x");
+        let folder = long.parent().expect("folder");
+        let short = folder.join("short");
+        std::fs::write(&short, b"a key").expect("writes");
+        for (path, expected) in [(&*long, &b""[..]), (folder, b""), (&short, b"a key")] {
+            let secret: zeroize::Zeroizing<Vec<u8>> =
+                read_secret_file_or_empty(path).expect("reads");
+            let plain = read_file_or_empty(path).expect("reads");
+            assert_eq!(
+                (secret.as_slice(), plain.as_slice()),
+                (expected, expected),
+                "{}",
+                path.display()
+            );
+        }
+        let missing = read_secret_file_or_empty(&folder.join("missing"));
+        assert_eq!(
+            missing.map_err(|error| error.kind()).err(),
+            Some(ErrorKind::NotFound)
+        );
     }
 
     /// A regular file is read as far as its size says, as the oracle maps
