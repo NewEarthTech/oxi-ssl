@@ -921,9 +921,12 @@ impl Ticket {
         &self.server_certificates
     }
 
-    /// Whether the ticket may still be used at `now` (§4.3.11.1).
+    /// Whether the ticket may still be used at `now` (§4.3.11.1); never
+    /// one of lifetime 0, which says to discard it at once (§4.6.1).
     pub fn is_valid_at(&self, now: UnixTime) -> bool {
-        now.0 >= self.received.0 && now.0 - self.received.0 <= u64::from(self.lifetime)
+        self.lifetime > 0
+            && now.0 >= self.received.0
+            && now.0 - self.received.0 <= u64::from(self.lifetime)
     }
 
     /// The `obfuscated_ticket_age` of the ticket at `now`: its age in

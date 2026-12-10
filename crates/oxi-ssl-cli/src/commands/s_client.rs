@@ -1091,7 +1091,12 @@ fn prepare(
     // A session the TLS library will not resume (a failed verification,
     // no extended master secret, a TLS 1.3 external PSK) leaves a full
     // handshake, where the oracle resumes.
-    if let Some(Ok(saved)) = saved.as_deref().map(|pem| SavedSession::from_pem(pem)) {
+    // The session as `sess_id` reads it, a start time of 0 now among
+    // them, which is what the TLS library resumes.
+    if let Some(Ok(saved)) = saved
+        .as_ref()
+        .map(|session| SavedSession::from_der(&session.to_resumable_der()))
+    {
         if let SavedSession::Tls13(ticket) = &saved {
             early_session = Some(EarlySession {
                 suite: ticket.suite(),
@@ -1203,14 +1208,15 @@ fn prepare(
     })
 }
 
-/// The `-sess_in` file, read whole, once `sess_id` would read it: `Can't
+/// The `-sess_in` file's session, as `sess_id` would read it: `Can't
 /// open session file NAME` otherwise.
-fn read_session(name: &[u8], io: &mut Io<'_>) -> Result<zeroize::Zeroizing<Vec<u8>>, Stop> {
-    let bytes = std::fs::File::open(crate::opts::path(name))
+fn read_session(name: &[u8], io: &mut Io<'_>) -> Result<Session, Stop> {
+    let now = u64::try_from(crate::verification::now()).unwrap_or(0);
+    let session = std::fs::File::open(crate::opts::path(name))
         .ok()
         .and_then(session::read)
-        .filter(|bytes| Session::from_pem(bytes, 0).is_some());
-    bytes.ok_or_else(|| {
+        .and_then(|bytes| Session::from_pem(&bytes, now));
+    session.ok_or_else(|| {
         say!(io.stderr, "Can't open session file ", name);
         Stop(1)
     })

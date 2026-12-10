@@ -13,8 +13,10 @@
 //! Unlike the TLS library's reader, which takes only what its client can
 //! resume, this one takes what `sess_id` prints: any protocol version, a
 //! failed verification, no extended master secret. It writes a session back
-//! as 4.1.1 does: the start time, the timeout, the session ID context and
-//! the group always, the other numbers only when they are not 0. Beside the
+//! as 4.1.1 does: the session ID context and the group always, the other
+//! numbers only when they are not 0. It reads a start time or timeout of 0
+//! as none given, now and 3 seconds, and keeps the others as 4.1.1 does,
+//! in nanoseconds in 64 bits, wrapping. Beside the
 //! library's table it takes tag 17, the code of the `max_fragment_length`
 //! agreed (RFC 6066 §4), which 4.1.1's `s_client` saves and `sess_id -text`
 //! does not print. It refuses a suite the TLS library has no name for and
@@ -104,15 +106,16 @@ pub struct Session {
     suite: u16,
     id: Vec<u8>,
     master: Zeroizing<Vec<u8>>,
-    time: u64,
-    timeout: u64,
+    time: Nanos,
+    timeout: Nanos,
     peer: Option<Certificate>,
     context: Vec<u8>,
     verify_result: u64,
     hostname: Option<Vec<u8>>,
     psk_hint: Option<Vec<u8>>,
     psk_identity: Option<Vec<u8>>,
-    lifetime_hint: u64,
+    /// The ticket's lifetime hint, 0 included when the file gives one.
+    lifetime_hint: Option<u64>,
     ticket: Option<Vec<u8>>,
     flags: u64,
     age_add: u64,
@@ -148,15 +151,15 @@ impl Session {
             suite,
             id,
             master,
-            time: now,
-            timeout: DEFAULT_TIMEOUT,
+            time: Nanos::from_seconds(now),
+            timeout: Nanos::from_seconds(DEFAULT_TIMEOUT),
             peer: None,
             context: Vec::new(),
             verify_result: 0,
             hostname: None,
             psk_hint: None,
             psk_identity: None,
-            lifetime_hint: 0,
+            lifetime_hint: None,
             ticket: None,
             flags: 0,
             age_add: 0,
@@ -196,10 +199,15 @@ impl Session {
                         return None;
                     }
                     match number {
-                        TIME => session.time = value,
-                        TIMEOUT => session.timeout = value,
+                        // Both oracles read a time or timeout of 0 as none
+                        // given, and keep the others as nanoseconds in 64
+                        // bits, wrapping.
+                        TIME if value == 0 => {}
+                        TIMEOUT if value == 0 => {}
+                        TIME => session.time = Nanos::from_seconds(value),
+                        TIMEOUT => session.timeout = Nanos::from_seconds(value),
                         VERIFY_RESULT => session.verify_result = value,
-                        LIFETIME_HINT => session.lifetime_hint = value,
+                        LIFETIME_HINT => session.lifetime_hint = Some(value),
                         FLAGS => session.flags = value,
                         AGE_ADD => session.age_add = value,
                         MAX_EARLY_DATA => session.max_early_data = value,
@@ -235,6 +243,17 @@ impl Session {
 
     /// The session's DER, as 4.1.1 writes it.
     pub fn to_der(&self) -> Zeroizing<Vec<u8>> {
+        self.der(false)
+    }
+
+    /// The session's DER for the TLS library to resume: as
+    /// [`Session::to_der`] writes it, but with a lifetime hint of 0 kept,
+    /// which ends a TLS 1.3 ticket in the library as in both oracles.
+    pub fn to_resumable_der(&self) -> Zeroizing<Vec<u8>> {
+        self.der(true)
+    }
+
+    fn der(&self, zero_hint: bool) -> Zeroizing<Vec<u8>> {
         let mut w = Writer::new();
         w.sequence(|w| {
             w.write(&FORMAT);
@@ -252,8 +271,13 @@ impl Session {
                     w.explicit(tag, |w| w.write(&OctetString::new(value)));
                 }
             };
-            number(w, TIME, self.time, true);
-            number(w, TIMEOUT, self.timeout, true);
+            // Each in whole seconds, and only when that is not 0, as 4.1.1
+            // writes them.
+            for (tag, value) in [(TIME, self.time), (TIMEOUT, self.timeout)] {
+                if value.seconds() != 0 {
+                    w.explicit(tag, |w| w.write(&value.seconds()));
+                }
+            }
             if let Some(peer) = &self.peer {
                 w.explicit(PEER, |w| {
                     if let Ok(element) = Reader::new(peer.to_der()).read_element() {
@@ -266,7 +290,10 @@ impl Session {
             octets(w, HOSTNAME, self.hostname.as_deref());
             octets(w, PSK_HINT, self.psk_hint.as_deref());
             octets(w, PSK_IDENTITY, self.psk_identity.as_deref());
-            number(w, LIFETIME_HINT, self.lifetime_hint, false);
+            match self.lifetime_hint {
+                Some(0) if zero_hint => w.explicit(LIFETIME_HINT, |w| w.write(&0u64)),
+                hint => number(w, LIFETIME_HINT, hint.unwrap_or(0), false),
+            }
             octets(w, TICKET, self.ticket.as_deref());
             number(w, FLAGS, self.flags, false);
             number(w, AGE_ADD, self.age_add, false);
@@ -292,7 +319,7 @@ impl Session {
     /// the epoch, as OpenSSL's server finds a `-psk_session` session
     /// timed out.
     pub fn expired_at(&self, now: u64) -> bool {
-        self.time.saturating_add(self.timeout) < now
+        self.time.seconds().saturating_add(self.timeout.seconds()) < now
     }
 
     /// The TLS 1.3 external key `-psk_session` makes of the session under
@@ -372,19 +399,21 @@ impl Session {
             self.psk_hint.as_deref().unwrap_or(b"None"),
         ]);
         line(&[b"    SRP username: None"]);
-        if self.lifetime_hint != 0 {
-            line(&[format!(
-                "    TLS session ticket lifetime hint: {} (seconds)",
-                self.lifetime_hint
-            )
-            .as_bytes()]);
+        if let Some(hint) = self.lifetime_hint.filter(|&hint| hint != 0) {
+            line(&[format!("    TLS session ticket lifetime hint: {hint} (seconds)").as_bytes()]);
         }
         if let Some(dump) = &ticket {
             line(&[b"    TLS session ticket:"]);
             line(&[dump.as_bytes()]);
         }
-        line(&[format!("    Start Time: {}", self.time).as_bytes()]);
-        line(&[format!("    Timeout   : {} (sec)", self.timeout).as_bytes()]);
+        // A time or timeout that wrapped to 0 prints no line, as both
+        // oracles print none.
+        if !self.time.is_zero() {
+            line(&[format!("    Start Time: {}", self.time.seconds()).as_bytes()]);
+        }
+        if !self.timeout.is_zero() {
+            line(&[format!("    Timeout   : {} (sec)", self.timeout.seconds()).as_bytes()]);
+        }
         line(&[format!(
             "    Verify return code: {} ({})",
             self.verify_result,
@@ -568,6 +597,30 @@ const VERIFY_ERRORS: [VerifyErrorKind; 44] = [
     VerifyErrorKind::CrlPathValidationError,
     VerifyErrorKind::DifferentCrlScope,
 ];
+
+/// A session's start time or timeout as both oracles keep one: in
+/// nanoseconds in 64 bits, wrapping, so one past 18,446,744,073 seconds
+/// reads as what is left over (`9223372036854775807` as `18446744072`,
+/// `18446744074` as 0.29 seconds, printed `0` and written not at all), and
+/// one that wraps to 0 exactly (2^55) as none, printed not at all either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Nanos(u64);
+
+impl Nanos {
+    const PER_SECOND: u64 = 1_000_000_000;
+
+    fn from_seconds(seconds: u64) -> Self {
+        Self(seconds.wrapping_mul(Self::PER_SECOND))
+    }
+
+    fn seconds(self) -> u64 {
+        self.0 / Self::PER_SECOND
+    }
+
+    fn is_zero(self) -> bool {
+        self.0 == 0
+    }
+}
 
 /// The text of a verify result, as OpenSSL's verify errors name it.
 pub fn verify_text(code: u64) -> &'static str {
@@ -754,5 +807,58 @@ pub(crate) mod tests {
             text.contains("    Start Time: 1234\n    Timeout   : 3 (sec)\n"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn times_read_print_and_write_as_both_oracles_keep_them() {
+        // What 4.1.1's and 3.5.10's `sess_id -text` print and `-outform
+        // DER` writes of each time and timeout: 0 is none given, now and 3
+        // seconds; the others wrap as nanoseconds in 64 bits; one that wraps
+        // to 0 exactly prints and writes nothing.
+        let seconds_of = |tag: u32, value: u64| {
+            let session = Session::from_der(&tls13(&[7; 48], tag, value), 1234).expect("reads");
+            let text = String::from_utf8_lossy(&session.text()).into_owned();
+            let label = if tag == super::TIME {
+                "    Start Time: "
+            } else {
+                "    Timeout   : "
+            };
+            let printed = text
+                .lines()
+                .find_map(|line| line.strip_prefix(label))
+                .map(|rest| rest.trim_end_matches(" (sec)").to_string());
+            let again = Session::from_der(&session.to_der(), 99).expect("reads again");
+            let written = String::from_utf8_lossy(&again.text())
+                .lines()
+                .find_map(|line| line.strip_prefix(label))
+                .map(|rest| rest.trim_end_matches(" (sec)").to_string());
+            (printed, written)
+        };
+        let some = |text: &str| Some(text.to_string());
+        for (tag, value, printed) in [
+            (super::TIME, 0, some("1234")),
+            (super::TIME, 1, some("1")),
+            (super::TIME, 18_446_744_073, some("18446744073")),
+            (super::TIME, 18_446_744_074, some("0")),
+            (super::TIME, 18_446_744_080, some("6")),
+            (super::TIME, 20_000_000_000, some("1553255926")),
+            (super::TIME, i64::MAX.unsigned_abs(), some("18446744072")),
+            (super::TIME, 1 << 55, None),
+            (super::TIMEOUT, 0, some("3")),
+            (super::TIMEOUT, 18_446_744_080, some("6")),
+            (super::TIMEOUT, i64::MAX.unsigned_abs(), some("18446744072")),
+            (super::TIMEOUT, 1 << 55, None),
+        ] {
+            let (shown, kept) = seconds_of(tag, value);
+            assert_eq!(shown, printed, "{tag} {value}");
+            // Written back as printed, but one written as 0 or not at all
+            // reads again as none given: now, here 99, or 3 seconds.
+            let expected = match printed.as_deref() {
+                Some("0") | None if tag == super::TIME => some("99"),
+                None => some("3"),
+                _ => printed,
+            };
+            assert_eq!(kept, expected, "{tag} {value} written");
+        }
     }
 }

@@ -194,6 +194,13 @@ const DIFFERENCES: &[Difference] = &[
     ),
     differs("early/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
     differs(
+        "sess-in/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
+    differs(
         "early-full/*",
         Role::Client,
         Part::Bytes,
@@ -1015,6 +1022,9 @@ struct Client {
     stdin: Vec<u8>,
     hold_until: Option<&'static str>,
     swapped: bool,
+    /// A session file made, as the client starts, from one an earlier
+    /// client wrote.
+    edit: Option<Edit>,
 }
 
 impl Client {
@@ -1024,7 +1034,56 @@ impl Client {
             stdin: PING.to_vec(),
             hold_until,
             swapped: false,
+            edit: None,
         }
+    }
+}
+
+/// A session file `to`, made from `from` with the number field under the
+/// context tag `tag` set to `value`.
+#[derive(Clone, Copy, Debug)]
+struct Edit {
+    from: &'static str,
+    to: &'static str,
+    tag: u32,
+    value: u64,
+}
+
+impl Edit {
+    /// Writes `to` in `dir`, the fields in their tags' order.
+    fn apply(self, dir: &Path) {
+        use oxi_ssl::asn1::{Class, Reader, Writer};
+        let pem =
+            fs::read(dir.join(self.from)).unwrap_or_else(|err| panic!("{}: {err}", self.from));
+        let block = oxi_ssl::pem::decode(&pem).expect("PEM");
+        let mut outer = Reader::new(block.contents());
+        let mut fields = outer.read_sequence().expect("a session");
+        let mut elements = Vec::new();
+        while !fields.is_empty() {
+            elements.push(fields.read_element().expect("a field"));
+        }
+        let mut w = Writer::new();
+        w.sequence(|w| {
+            let mut placed = false;
+            for element in &elements {
+                let tag = element.tag();
+                let number = (tag.class() == Class::ContextSpecific).then(|| tag.number());
+                if !placed && number.is_some_and(|number| number >= self.tag) {
+                    w.explicit(self.tag, |w| w.write(&self.value));
+                    placed = true;
+                    if number == Some(self.tag) {
+                        continue;
+                    }
+                }
+                w.element(tag, element.contents());
+            }
+            if !placed {
+                w.explicit(self.tag, |w| w.write(&self.value));
+            }
+        });
+        let pem = oxi_ssl::pem::encode("SSL SESSION PARAMETERS", &w.into_vec());
+        fs::write(dir.join(self.to), pem.as_bytes())
+            .unwrap_or_else(|err| panic!("{}: {err}", self.to));
     }
 }
 
@@ -1052,6 +1111,7 @@ impl Case {
                 stdin: stdin.to_vec(),
                 hold_until: None,
                 swapped: false,
+                edit: None,
             }],
             both: true,
             listening: true,
@@ -1234,6 +1294,9 @@ fn run_on_a_port(
             .chain(sess_out.map(String::as_str))
         {
             let _ = fs::remove_file(dir.join(file));
+        }
+        if let Some(edit) = client_run.edit {
+            edit.apply(dir);
         }
         let client = if client_run.swapped { oracle } else { client };
         let start = Instant::now();
@@ -8871,6 +8934,48 @@ fn sessions_review_fixes() {
             client,
             PING,
         ));
+    }
+    // `-sess_in` with a field at an edge both oracles' clients read: a
+    // start time of 0, which is now, and a group past 16 bits or of no
+    // name, which neither oracle's client uses, so each resumes; and a
+    // lifetime hint of 0, which ends a TLS 1.3 ticket and is none in TLS
+    // 1.2.
+    for (name, tag, value) in [
+        ("time-0", 1, 0),
+        ("hint-0", 9, 0),
+        ("group-65536", 19, 65_536),
+        ("group-unnamed", 19, 0x1234),
+    ] {
+        for (version, pin) in [
+            ("-tls1_3", ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]),
+            ("-tls1_2", ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]),
+        ] {
+            let mut server = identity("ecdsa_secp256r1_sha256");
+            server.extend(strings(&["-brief", version]));
+            let client = |extra: &[&str]| {
+                let mut args = trusting("ecdsa_secp256r1_sha256");
+                args.extend(strings(&[version, pin[0], pin[1]]));
+                args.extend(strings(extra));
+                args
+            };
+            // Brief, so that it prints no ticket, which 3.5.10's server
+            // does not send after resuming and 4.1.1's sends as the client
+            // ends; a resumption prints no `Hash used` or `Signature type`.
+            let mut edited = Client::new(client(&["-brief", "-sess_in", "edited.pem"]), None);
+            edited.edit = Some(Edit {
+                from: "edge-session.pem",
+                to: "edited.pem",
+                tag,
+                value,
+            });
+            cases.push(Case {
+                name: format!("sess-in/{name}{version}"),
+                server,
+                clients: vec![saving(client(&[]), "edge-session.pem"), edited],
+                both: true,
+                listening: true,
+            });
+        }
     }
     // Master secrets of 0, 512 and 513 bytes, and a timeout of 2^63.
     let files = [
