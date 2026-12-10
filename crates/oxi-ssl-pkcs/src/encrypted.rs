@@ -258,9 +258,10 @@ const SEMIBLOCK: usize = 8;
 /// encryptionScheme, the same four bytes every time: an identifier in the
 /// long form with a leading 0x80 octet, which DER does not allow, for tag
 /// number 0, constructed, and a length of 0. Both run the wraps under their
-/// default IVs whatever the parameters hold, and read any element there,
-/// none included; oxi-ssl writes these bytes, so that a key file is
-/// OpenSSL's byte for byte, and reads anything there as OpenSSL does.
+/// default IVs whatever the parameters hold, and read these bytes, any one
+/// element, or none there; oxi-ssl writes these bytes, so that a key file
+/// is OpenSSL's byte for byte, and reads what OpenSSL reads there but two
+/// tags no BER reader takes, which nothing writes.
 const WRAP_PARAMETERS: [u8; 4] = [0x3f, 0x80, 0x00, 0x00];
 
 /// One row of the cipher registry: the cipher, OpenSSL's name, the aliases
@@ -920,9 +921,9 @@ struct Scheme<'a> {
 
 impl<'a> Scheme<'a> {
     /// Reads `SEQUENCE { algorithm OBJECT IDENTIFIER, parameters ANY
-    /// OPTIONAL }`, the parameters one DER element unless the cipher is a
-    /// key wrap, whose parameters OpenSSL writes as [`WRAP_PARAMETERS`] and
-    /// reads whatever they hold.
+    /// OPTIONAL }`, the parameters one DER element or, as OpenSSL writes a
+    /// key wrap's, [`WRAP_PARAMETERS`], which [`Scheme::iv`] refuses for
+    /// every other cipher.
     fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
         let element = reader.read_element()?;
         if element.tag() != Tag::SEQUENCE {
@@ -940,7 +941,7 @@ impl<'a> Scheme<'a> {
             .get(2 + oid.as_bytes().len()..)
             .filter(|rest| !rest.is_empty());
         let cipher = Pbes2Cipher::from_oid(&oid);
-        if cipher.is_none_or(|cipher| cipher.mode().in_place()) {
+        if parameters != Some(WRAP_PARAMETERS.as_slice()) {
             AlgorithmIdentifier::new(oid, parameters)?;
         }
         Ok(Self { cipher, parameters })
@@ -1695,7 +1696,9 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// missing parameters, an iteration count of 0 or above 2^31 − 1, a
     /// keyLength that is not the cipher's, PRF parameters other than NULL,
     /// or an IV not of the cipher's IV length; and [`Error::Der`] for
-    /// parameters that are not DER, but a key wrap's, which are not read.
+    /// parameters that are not DER, but OpenSSL's for a key wrap
+    /// (`3f 80 00 00`), and for an encryptionScheme whose parameters are
+    /// more than one element.
     pub fn parameters(&self) -> Result<Pbes2Parameters, Error> {
         Pbes2Parameters::from_algorithm(&self.algorithm)
     }
@@ -2120,7 +2123,7 @@ mod tests {
     }
 
     /// A key wrap's encryptionScheme is written with OpenSSL's four bytes
-    /// and read with anything in their place, none included, since the
+    /// and read with any one element in their place, or none, since the
     /// wrap runs under its default IV; a key is written under KW only when
     /// it is whole semiblocks, two at least.
     #[test]
@@ -2184,18 +2187,21 @@ mod tests {
 
     /// OpenSSL's wrap parameters, which BER refuses, are read where a wrap's
     /// encryptionScheme holds them and nowhere else: not inside an OCTET
-    /// STRING, and not after another cipher's identifier.
+    /// STRING, not after another cipher's identifier, and not after
+    /// anything but the wrap's identifier, such as a NULL.
     #[test]
     fn ber_to_der_reads_openssls_wrap_parameters_only_where_they_belong() {
-        let scheme = |oid: &str| {
+        let scheme_after = |oid: &str, between: &[u8]| {
             let mut writer = Writer::new();
             writer.write(&ObjectIdentifier::from_dotted(oid));
             let mut contents = writer.into_vec();
+            contents.extend_from_slice(between);
             contents.extend_from_slice(&WRAP_PARAMETERS);
             let mut writer = Writer::new();
             writer.element(oxi_ssl_asn1::Tag::SEQUENCE, &contents);
             writer.into_vec()
         };
+        let scheme = |oid: &str| scheme_after(oid, &[]);
         let wrap = scheme("2.16.840.1.101.3.4.1.5");
         let mut writer = Writer::new();
         writer.sequence(|w| {
@@ -2215,6 +2221,107 @@ mod tests {
         );
         let cbc = scheme("2.16.840.1.101.3.4.1.2");
         assert!(EncryptedPrivateKeyInfo::ber_to_der(&cbc, 1024).is_err());
+        let after_null = scheme_after("2.16.840.1.101.3.4.1.5", &[0x05, 0x00]);
+        assert!(EncryptedPrivateKeyInfo::ber_to_der(&after_null, 1024).is_err());
+    }
+
+    /// `der`, an EncryptedPrivateKeyInfo under PBES2, with the bytes after
+    /// its encryptionScheme's identifier replaced by `raw`, whatever they
+    /// hold.
+    fn with_scheme_bytes(der: &[u8], raw: &[u8]) -> Vec<u8> {
+        let mut reader = Reader::new(der);
+        let mut info = reader.read_sequence().expect("EncryptedPrivateKeyInfo");
+        let mut algorithm = info.read_sequence().expect("AlgorithmIdentifier");
+        let data = info.read_element().expect("encryptedData");
+        let pbes2 = algorithm.read::<ObjectIdentifier>().expect("PBES2");
+        let mut fields = algorithm.read_sequence().expect("PBES2-params");
+        let kdf = fields.read_element().expect("keyDerivationFunc");
+        let mut scheme = fields.read_sequence().expect("encryptionScheme");
+        let mut contents = Writer::new();
+        contents.write(&scheme.read::<ObjectIdentifier>().expect("cipher"));
+        let mut contents = contents.into_vec();
+        contents.extend_from_slice(raw);
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.sequence(|w| {
+                w.write(&pbes2);
+                w.sequence(|w| {
+                    w.element(kdf.tag(), kdf.contents());
+                    w.element(oxi_ssl_asn1::Tag::SEQUENCE, &contents);
+                });
+            });
+            w.element(data.tag(), data.contents());
+        });
+        writer.into_vec()
+    }
+
+    /// Each form of a key wrap's parameters gets one answer from the strict
+    /// readers (`from_der`, then `parameters` and `decrypt`, or
+    /// `EncryptionScheme::from_algorithm` for scrypt) and from
+    /// `PrivateKey::from_encrypted_der`, which reads BER: OpenSSL's four
+    /// bytes, none, and one element are read, as both oracles read them,
+    /// and the rest are refused, as both oracles refuse them. Two forms
+    /// differ, each for a reason of its own: BER's indefinite length, which
+    /// only the BER reader takes, and a high tag number with a leading zero
+    /// group, which only OpenSSL takes and nothing writes.
+    #[test]
+    fn every_reader_gives_a_key_wraps_parameters_one_answer() {
+        // (parameters, read as BER, read as DER)
+        const FORMS: [(&[u8], bool, bool); 17] = [
+            (&WRAP_PARAMETERS, true, true),
+            (&[], true, true),
+            (&[0x05, 0x00], true, true),
+            (
+                &[0x04, 0x08, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6],
+                true,
+                true,
+            ),
+            (&[0x04, 0x00], true, true),
+            (&[0x30, 0x00], true, true),
+            (&[0x3f, 0x81, 0x00, 0x00], true, true),
+            (&[0x30, 0x80, 0x00, 0x00], true, false),
+            (&[0x05, 0x00, 0x05, 0x00], false, false),
+            (&[0xff], false, false),
+            (&[0x04, 0x05, 0x00], false, false),
+            (&[0x3f, 0x00, 0x00, 0x00], false, false),
+            (&[0x3f, 0x80, 0x01, 0x00], false, false),
+            (&[0x3f, 0x80, 0x00, 0x00, 0x05, 0x00], false, false),
+            (&[0x05, 0x00, 0x3f, 0x80, 0x00, 0x00], false, false),
+            (&[0x1f, 0x80, 0x00, 0x00], false, false),
+            (&[0x3f, 0x80, 0x80, 0x00, 0x00], false, false),
+        ];
+        let key = crate::PrivateKey::from(oxi_ssl_pkey::ed25519::SigningKey::from_seed(&[7; 32]));
+        let plaintext = key.to_der();
+        let pbkdf2 = parameters(Pbes2Cipher::Aes128Wrap, Pbkdf2Prf::HMAC_SHA256);
+        let scrypt = ScryptParameters {
+            salt: vec![1; 16],
+            params: oxi_ssl_hash::scrypt::Params { n: 16, r: 1, p: 1 },
+            cipher: Pbes2Cipher::Aes256WrapPad,
+            iv: Vec::new(),
+        };
+        for scheme in [
+            crate::pkcs12::EncryptionScheme::Pbes2(pbkdf2),
+            crate::pkcs12::EncryptionScheme::Scrypt(scrypt),
+        ] {
+            let der = EncryptedPrivateKeyInfo::encrypt_with_scheme(&plaintext, b"pass", &scheme)
+                .expect("encrypts");
+            for (raw, ber, strict) in FORMS {
+                let edited = with_scheme_bytes(&der, raw);
+                let full = crate::PrivateKey::from_encrypted_der(&edited, b"pass")
+                    .is_ok_and(|read| *read.to_der() == *plaintext);
+                let info = EncryptedPrivateKeyInfo::from_der(&edited).expect("parses");
+                let parsed = match scheme {
+                    crate::pkcs12::EncryptionScheme::Scrypt(_) => {
+                        crate::pkcs12::EncryptionScheme::from_algorithm(&info.algorithm).is_ok()
+                    }
+                    _ => {
+                        info.parameters().is_ok()
+                            && info.decrypt(b"pass").is_ok_and(|read| *read == *plaintext)
+                    }
+                };
+                assert_eq!((full, parsed), (ber, strict), "{scheme:?} {raw:02x?}");
+            }
+        }
     }
 
     /// A wrapped key that is changed anywhere, or opened under another

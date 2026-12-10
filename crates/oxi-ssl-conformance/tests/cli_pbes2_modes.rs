@@ -287,6 +287,132 @@ fn kw_refuses_a_key_that_is_not_whole_semiblocks() {
     }
 }
 
+/// `der`, an EncryptedPrivateKeyInfo under PBES2, with the bytes after its
+/// encryptionScheme's identifier replaced by `raw`, whatever they hold.
+fn with_scheme_bytes(der: &[u8], raw: &[u8]) -> Vec<u8> {
+    use oxi_ssl::asn1::{ObjectIdentifier, Reader, Tag, Writer};
+
+    let mut reader = Reader::new(der);
+    let mut info = reader.read_sequence().expect("EncryptedPrivateKeyInfo");
+    let mut algorithm = info.read_sequence().expect("AlgorithmIdentifier");
+    let data = info.read_element().expect("encryptedData");
+    let pbes2 = algorithm.read::<ObjectIdentifier>().expect("PBES2");
+    let mut fields = algorithm.read_sequence().expect("PBES2-params");
+    let kdf = fields.read_element().expect("keyDerivationFunc");
+    let mut scheme = fields.read_sequence().expect("encryptionScheme");
+    let mut contents = Writer::new();
+    contents.write(&scheme.read::<ObjectIdentifier>().expect("cipher"));
+    let mut contents = contents.into_vec();
+    contents.extend_from_slice(raw);
+    let mut writer = Writer::new();
+    writer.sequence(|w| {
+        w.sequence(|w| {
+            w.write(&pbes2);
+            w.sequence(|w| {
+                w.element(kdf.tag(), kdf.contents());
+                w.element(Tag::SEQUENCE, &contents);
+            });
+        });
+        w.element(data.tag(), data.contents());
+    });
+    writer.into_vec()
+}
+
+/// A key wrap's parameters, replaced by each of 17 forms in a key the
+/// oracle wrote under KW: `pkcs8` and `pkey` read the forms the oracle
+/// reads, printing the same key, and refuse the forms it refuses, but two
+/// that OpenSSL alone reads, high tag numbers with a leading zero group,
+/// which no BER reader takes and nothing writes.
+#[test]
+fn a_key_wraps_parameters_read_as_the_oracle_reads_them() {
+    const OPENSSL_ONLY: [&[u8]; 2] = [&[0x1f, 0x80, 0x00, 0x00], &[0x3f, 0x80, 0x80, 0x00, 0x00]];
+    const FORMS: [&[u8]; 17] = [
+        &[0x3f, 0x80, 0x00, 0x00],
+        &[],
+        &[0x05, 0x00],
+        &[0x04, 0x08, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6],
+        &[0x04, 0x00],
+        &[0x30, 0x00],
+        &[0x3f, 0x81, 0x00, 0x00],
+        &[0x30, 0x80, 0x00, 0x00],
+        &[0x05, 0x00, 0x05, 0x00],
+        &[0xff],
+        &[0x04, 0x05, 0x00],
+        &[0x3f, 0x00, 0x00, 0x00],
+        &[0x3f, 0x80, 0x01, 0x00],
+        &[0x3f, 0x80, 0x00, 0x00, 0x05, 0x00],
+        &[0x05, 0x00, 0x3f, 0x80, 0x00, 0x00],
+        &[0x1f, 0x80, 0x00, 0x00],
+        &[0x3f, 0x80, 0x80, 0x00, 0x00],
+    ];
+    for oracle in oracles() {
+        let bench = Bench::new("wrap-parameters", &oracle);
+        let dir = &bench.dir;
+        Side::Oracle(&oracle).stdout(
+            dir,
+            &[
+                "pkcs8",
+                "-topk8",
+                "-in",
+                "ed.pem",
+                "-v2",
+                "aes-128-wrap",
+                "-passout",
+                "pass:secret",
+                "-outform",
+                "DER",
+                "-out",
+                "kw.der",
+            ],
+        );
+        let der = fs::read(dir.join("kw.der")).unwrap_or_else(|err| panic!("kw.der: {err}"));
+        let (mut read, mut refused) = (0, 0);
+        for form in FORMS {
+            fs::write(dir.join("v.der"), with_scheme_bytes(&der, form))
+                .unwrap_or_else(|err| panic!("v.der: {err}"));
+            for command in ["pkcs8", "pkey"] {
+                let args = [
+                    command,
+                    "-inform",
+                    "DER",
+                    "-in",
+                    "v.der",
+                    "-passin",
+                    "pass:secret",
+                ];
+                let theirs = Side::Oracle(&oracle).run(dir, &args);
+                let ours = Side::Oxi.run(dir, &args);
+                if OPENSSL_ONLY.contains(&form) {
+                    assert!(
+                        theirs.status.success(),
+                        "{} {command} {form:02x?}",
+                        oracle.version
+                    );
+                    assert!(!ours.status.success(), "oxi-ssl {command} {form:02x?}");
+                    continue;
+                }
+                assert_eq!(
+                    (ours.status.success(), &ours.stdout),
+                    (theirs.status.success(), &theirs.stdout),
+                    "{} {command} {form:02x?}: {}",
+                    oracle.version,
+                    String::from_utf8_lossy(&ours.stderr)
+                );
+                if theirs.status.success() {
+                    read += 1;
+                } else {
+                    refused += 1;
+                }
+            }
+        }
+        assert_eq!((read, refused), (16, 14), "{}", oracle.version);
+        eprintln!(
+            "{}: {read} wrap parameter forms read and {refused} refused alike",
+            oracle.version
+        );
+    }
+}
+
 #[test]
 fn the_key_commands_write_and_read_the_new_ciphers_both_ways() {
     for oracle in oracles() {
