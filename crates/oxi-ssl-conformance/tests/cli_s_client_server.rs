@@ -8907,10 +8907,13 @@ fn sessions_review_fixes() {
             strings(&["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]),
             strings(&["-brief", "-cipher", "ECDHE-ECDSA-AES128-GCM-SHA256"]),
         ),
+        // In TLS 1.3 the server refuses the certificate after the client's
+        // handshake has ended, so the client waits for that alert rather
+        // than racing it to the end of stdin.
         (
             "refused-certificate-tls1_3",
             refused_client.clone(),
-            [strings(&["-brief"]), identity("ed25519")].concat(),
+            [strings(&["-brief", "-ign_eof"]), identity("ed25519")].concat(),
         ),
         (
             "refused-certificate-tls1_2",
