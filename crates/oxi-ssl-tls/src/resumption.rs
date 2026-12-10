@@ -849,9 +849,29 @@ pub struct Ticket {
     /// The server's chain, shared with the connection and its other
     /// tickets, so a ticket costs no copy of it.
     pub(crate) server_certificates: Arc<[Certificate]>,
+    /// The name the client sent in `server_name`, when the server
+    /// acknowledged it.
+    pub(crate) server_name: Option<String>,
 }
 
 impl Ticket {
+    /// The name the client sent in `server_name` in the session, when the
+    /// server acknowledged it (RFC 6066 §3): 0-RTT data under the ticket
+    /// goes to that name alone (§4.6.1), as OpenSSL's client sends it.
+    pub fn server_name(&self) -> Option<&str> {
+        self.server_name.as_deref()
+    }
+
+    /// Whether 0-RTT data under the ticket may go to `server_name`, the
+    /// name a ClientHello sends: the server acknowledged no name in the
+    /// ticket's session, or this one, byte for byte (§4.6.1), as OpenSSL's
+    /// client holds it.
+    pub fn early_data_goes_to(&self, server_name: Option<&str>) -> bool {
+        self.server_name
+            .as_deref()
+            .is_none_or(|name| Some(name) == server_name)
+    }
+
     /// The cipher suite of the session; a resumption must use a suite
     /// with the same hash.
     pub fn suite(&self) -> CipherSuite {

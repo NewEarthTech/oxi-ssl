@@ -120,6 +120,7 @@ fn a_server_that_takes_early_data_resumes_a_stateful_ticket_once() {
             identity: ticket.identity.clone(),
             alpn: ticket.alpn.clone(),
             server_certificates: ticket.server_certificates.clone(),
+            server_name: ticket.server_name.clone(),
             ..ticket
         };
         store.put(None, ticket);

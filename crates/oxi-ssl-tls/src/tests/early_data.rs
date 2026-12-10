@@ -146,6 +146,36 @@ fn zero_rtt_data_streams_in_records_up_to_the_ticket_s_limit() {
     assert_eq!(&buf[..40_000], &data[..40_000]);
 }
 
+/// 0-RTT data sent whole or not at all, as OpenSSL's client sends it: what
+/// does not fit what the ticket allows is not sent, and the connection
+/// ends with `internal_error` after what was.
+#[test]
+fn zero_rtt_data_past_the_ticket_s_limit_sent_whole_ends_with_internal_error() {
+    let pair = early_pair(100, |c| c, |s| s);
+    let (mut client, mut server) = session(&pair, 525);
+    assert_eq!(client.send_whole_early_data(&[1; 60]), Ok(()));
+    assert_eq!(
+        client.send_whole_early_data(&[2; 41]),
+        Err(Error::EarlyDataUnavailable)
+    );
+    assert!(!client.is_handshaking(), "ended");
+    assert_eq!(client.early_data_sent(), 60);
+    assert_eq!(
+        server.receive(&client.take_output(), NOW),
+        Err(Error::PeerAlert(crate::AlertDescription::InternalError))
+    );
+    let mut buf = [0u8; 128];
+    assert_eq!(server.read_early_data(&mut buf), 60);
+    // A connection that offered no 0-RTT data goes on.
+    let pair = early_pair(0, |c| c, |s| s);
+    let (mut client, _) = session(&pair, 527);
+    assert_eq!(
+        client.send_whole_early_data(b"x"),
+        Err(Error::EarlyDataUnavailable)
+    );
+    assert!(client.is_handshaking());
+}
+
 #[test]
 fn a_server_that_takes_none_refuses_zero_rtt_and_still_resumes() {
     let pair = with_server(early_pair(16_384, |c| c, |s| s), |s| s);
@@ -313,6 +343,63 @@ fn a_ticket_a_full_register_refused_stays_refused_once_there_is_room() {
     assert_eq!(replay.early_data(), EarlyData::Rejected, "replayed");
     let mut buf = [0u8; 16];
     assert_eq!(replay.read_early_data(&mut buf), 0);
+}
+
+/// A ticket from a server that acknowledged the client's name carries no
+/// 0-RTT data to another name (RFC 9846 §4.6.1), as OpenSSL's client
+/// refuses it, and still resumes; one from a server that acknowledged no
+/// name carries it to any.
+#[test]
+fn zero_rtt_goes_only_to_the_name_the_server_acknowledged() {
+    for (acknowledged, to, offered) in [
+        (true, "alpha.example", true),
+        (true, "beta.example", false),
+        (true, "Alpha.example", false),
+        (false, "beta.example", true),
+    ] {
+        let store = Arc::new(crate::MemorySessionStore::new(16));
+        let server = |s: ServerConfigBuilder| {
+            let s = s.ticket_key(ticket_key(7)).max_early_data(16_384);
+            match acknowledged {
+                true => s.certificates_for_name(
+                    "alpha.example",
+                    alloc::vec![super::identity(ml_dsa_key(40), 1).0],
+                ),
+                false => s,
+            }
+        };
+        let named = |name: &str| {
+            pair_with(
+                ml_dsa_key(40),
+                |c| {
+                    c.session_store(store.clone())
+                        .early_data(true)
+                        .server_name(name)
+                },
+                server,
+            )
+        };
+        run(&named("alpha.example"), 760);
+        let ticket = store.take(Some("alpha.example")).expect("a ticket");
+        // Through a session file, as `s_client -sess_out` and `-sess_in`
+        // carry it under another name.
+        let der = ticket.to_der().expect("writes");
+        let ticket = crate::Ticket::from_der(&der).expect("reads");
+        let expected = acknowledged.then_some("alpha.example");
+        assert_eq!(ticket.server_name(), expected, "{acknowledged}");
+        store.put(Some(to), ticket);
+        let pair = named(to);
+        let (mut client, mut server) = session(&pair, 762);
+        let case = format!("{acknowledged} {to}");
+        assert_eq!(client.send_early_data(b"x").is_ok(), offered, "{case}");
+        pump(&mut client, &mut server).expect("handshake");
+        assert!(client.is_resumed(), "{case}");
+        let expected = match offered {
+            true => EarlyData::Accepted,
+            false => EarlyData::NotOffered,
+        };
+        assert_eq!(client.early_data(), expected, "{case}");
+    }
 }
 
 /// A register of two takes each ticket once, keeps it to its expiry in any
