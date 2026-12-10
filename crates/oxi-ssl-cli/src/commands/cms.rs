@@ -32,7 +32,8 @@
 //! nothing.
 //!
 //! Not here (`docs/research/cli-cms.md`): compression (4.1.1 has none
-//! either), the ciphers the CMS library does not encrypt with, and the
+//! either), the ciphers the CMS library does not encrypt with (refused
+//! with the oracle's reasons), and the
 //! validation options the X.509 library has no setting for.
 
 mod load;
@@ -301,11 +302,14 @@ impl ReceiptOptions<'_> {
 }
 
 /// The cipher an option named: one the CMS library encrypts content with,
-/// or another the oracle knows.
+/// another the oracle knows, or one whose parameters the oracle cannot
+/// write (ARIA-CCM, XTS), which it takes as a name and refuses when it
+/// comes to write the content.
 #[derive(Clone, Copy, Debug)]
 enum ContentCipherChoice {
     Cms(ContentCipher),
     Other(&'static super::enc::cipher::Cipher),
+    Unwritable,
 }
 
 /// The message the first element of `bytes` holds, as the commands read a
@@ -526,8 +530,15 @@ fn cipher_named(name: &[u8]) -> Option<ContentCipherChoice> {
     if let Some(cipher) = cms {
         return Some(ContentCipherChoice::Cms(cipher));
     }
+    if matches!(
+        text.as_str(),
+        "aria-128-ccm" | "aria-192-ccm" | "aria-256-ccm"
+    ) {
+        return Some(ContentCipherChoice::Unwritable);
+    }
     match super::enc::cipher::Lookup::find(name) {
         super::enc::cipher::Lookup::Cipher(cipher) => Some(ContentCipherChoice::Other(cipher)),
+        super::enc::cipher::Lookup::Xts => Some(ContentCipherChoice::Unwritable),
         _ => None,
     }
 }
@@ -1797,6 +1808,27 @@ fn kem_digest(name: &[u8]) -> Option<Digest> {
     }
 }
 
+/// Refuses a content cipher the CMS library does not encrypt with, as the
+/// oracle does, exit 3 with its reasons: for want of an identifier, or,
+/// when `unwritable`, as one whose parameters it cannot write.
+fn refuse_cipher(flavor: Flavor, unwritable: bool, io: &mut Io<'_>) -> Stop {
+    if flavor == Flavor::Smime {
+        say!(io.stderr, "Error creating PKCS#7 structure");
+    }
+    match (flavor, unwritable) {
+        (Flavor::Cms, false) => {
+            reason(io, "CMS", "unsupported content encryption algorithm", "");
+        }
+        (Flavor::Smime, false) => reason(io, "PKCS7", "cipher has no object identifier", ""),
+        (Flavor::Cms, true) => {
+            reason(io, "digital envelope", "unsupported cipher", "");
+            reason(io, "CMS", "cipher parameter initialisation error", "");
+        }
+        (Flavor::Smime, true) => reason(io, "digital envelope", "unsupported cipher", ""),
+    }
+    Stop(3)
+}
+
 fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), Stop> {
     let flavor = request.flavor;
     // The input is opened, or read whole, first, as the oracle does.
@@ -1808,15 +1840,8 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
     let cipher = match request.cipher {
         None => ContentCipher::Aes256Cbc,
         Some(ContentCipherChoice::Cms(cipher)) => cipher,
-        Some(ContentCipherChoice::Other(other)) => {
-            say!(
-                io.stderr,
-                flavor.name(),
-                ": the CMS library does not encrypt with ",
-                other.name
-            );
-            return Err(Stop(3));
-        }
+        Some(ContentCipherChoice::Other(_)) => return Err(refuse_cipher(flavor, false, io)),
+        Some(ContentCipherChoice::Unwritable) => return Err(refuse_cipher(flavor, true, io)),
     };
     let mut builder = EnvelopedDataBuilder::new(&[]).cipher(cipher);
     if flavor == Flavor::Smime {
@@ -1917,8 +1942,15 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
     }
     if let Some(password) = request.pwri_password {
         let mut recipient = Recipient::password(password);
-        if let Some(cipher) = request.kek_cipher {
-            recipient = recipient.kek_cipher(cipher);
+        match request.kek_cipher {
+            Some(cipher) => recipient = recipient.kek_cipher(cipher),
+            None if cipher.is_authenticated() => {
+                // RFC 3211's key wrap needs a block mode, and the oracle
+                // will not pick one in the content cipher's place.
+                reason(io, "CMS", "unsupported kek algorithm", "");
+                return Err(Stop(3));
+            }
+            None => {}
         }
         builder = builder.recipient(recipient);
     }

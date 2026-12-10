@@ -8755,6 +8755,32 @@
 {"name": "cms-cmsout-print-aria128-cfb", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128-cfb.der", "-print"]}
 {"name": "cms-cmsout-print-aria128-gcm", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128-gcm.der", "-print"]}
 {"name": "cms-encrypteddata-aria-gcm-refused", "args": ["cms", "-EncryptedData_encrypt", "-aria-128-gcm", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-encrypt-aria-cfb1-refused", "args": ["cms", "-encrypt", "-aria-128-cfb1", "-in", "cms/msg.txt", "-outform", "DER", "cms/certs/RSA.pem"]}
+{"name": "cms-encrypt-aria-ccm-refused", "args": ["cms", "-encrypt", "-aria-128-ccm", "-in", "cms/msg.txt", "-outform", "DER", "cms/certs/RSA.pem"]}
+{"name": "cms-encrypt-aria-gcm-pwri-refused", "args": ["cms", "-encrypt", "-aria-128-gcm", "-pwri_password", "x", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-decrypt-aes128-cfb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aes128-cfb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aes256-ofb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aes256-ofb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-camellia192-cfb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia192-cfb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-camellia128-ofb", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia128-ofb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-camellia256-ctr", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia256-ctr.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-decrypt-aes-ofb-kek", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aes-ofb-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-aes-ofb-kek-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aes-ofb-kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0e", "-secretkeyid", "01"]}
+{"name": "cms-decrypt-camellia-ctr-kari", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia-ctr-kari.der", "-inkey", "cms/keys/ecdh.pem"]}
+{"name": "cms-decrypt-camellia-ofb-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia-ofb-pwri.der", "-pwri_password", "fixture"]}
+{"name": "cms-decrypt-camellia-ofb-pwri-wrong", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia-ofb-pwri.der", "-pwri_password", "wrong"]}
+{"name": "cms-decrypt-aes-cfb-pwri", "args": ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aes-cfb-pwri.der", "-pwri_password", "fixture"]}
+{"name": "smime-decrypt-aes256-ofb", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/aes256-ofb.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-decrypt-camellia256-ctr", "args": ["smime", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia256-ctr.der", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-cmsout-print-aes128-cfb", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aes128-cfb.der", "-print"]}
+{"name": "cms-cmsout-print-camellia256-ctr", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/camellia256-ctr.der", "-print"]}
+{"name": "cms-encrypt-aes-ctr-refused", "args": ["cms", "-encrypt", "-aes-128-ctr", "cms/certs/RSA.pem", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-encrypt-camellia-cfb8-refused", "args": ["cms", "-encrypt", "-camellia-192-cfb8", "cms/certs/RSA.pem", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "smime-encrypt-aria-cfb1-refused", "args": ["smime", "-encrypt", "-aria-128-cfb1", "-in", "cms/msg.txt", "-outform", "DER", "cms/certs/RSA.pem"]}
+{"name": "cms-encrypt-aria-256-ccm-refused", "args": ["cms", "-encrypt", "-aria-256-ccm", "cms/certs/RSA.pem", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "smime-encrypt-aria-ccm-refused", "args": ["smime", "-encrypt", "-aria-192-ccm", "-in", "cms/msg.txt", "-outform", "DER", "cms/certs/RSA.pem"]}
+{"name": "cms-encrypt-aes-xts-refused", "args": ["cms", "-encrypt", "-aes-128-xts", "cms/certs/RSA.pem", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-encrypt-aes-gcm-pwri-refused", "args": ["cms", "-encrypt", "-aes-256-gcm", "-pwri_password", "x", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-encrypt-chacha-pwri-refused", "args": ["cms", "-encrypt", "-chacha20-poly1305", "-pwri_password", "x", "-in", "cms/msg.txt", "-outform", "DER"]}
 {"name": "cms-sign-empty-file", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-in", "e.txt", "-nodetach", "-no_signing_time", "-binary", "-outform", "DER"], "files": {"e.txt": ""}}
 {"name": "s_client-option-build_chain", "args": ["s_client", "-build_chain", "-connect", "127.0.0.1:1"]}
 {"name": "s_client-option-requestCAfile", "args": ["s_client", "-requestCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
