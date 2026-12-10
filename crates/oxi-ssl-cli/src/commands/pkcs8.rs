@@ -33,8 +33,8 @@ use oxi_ssl::asn1::ber_to_der;
 use oxi_ssl::hash::{Algorithm, scrypt};
 use oxi_ssl::pkcs::pkcs12::{EncryptionScheme, Pkcs12PbeCipher, Pkcs12PbeParameters};
 use oxi_ssl::pkcs::{
-    EncryptedPrivateKeyInfo, Error, KeyAlgorithm, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf,
-    PrivateKey, PrivateKeyInfo, ScryptParameters,
+    EncryptedPrivateKeyInfo, KeyAlgorithm, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf, PrivateKey,
+    PrivateKeyInfo, ScryptParameters,
 };
 use oxi_ssl::rand::{Rng, SystemRng};
 use zeroize::Zeroizing;
@@ -46,7 +46,9 @@ use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, Input, KeySource, create_output, open_input, read_secret_capped};
+use crate::keys::file::{
+    Access, Input, KeySource, Output, create_output, open_input, read_secret_capped,
+};
 use crate::keys::pass::{self, PASSWORDS_FAILURE};
 use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value, integer};
@@ -344,6 +346,10 @@ fn convert(request: &Pkcs8Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         };
         drop(input);
         let key = source.private_key(&request.codecs, io).map_err(|_| 1u8)?;
+        // The oracle opens the output once it has the key, before it asks
+        // for the passphrase, sets the scheme up, and encrypts, so each of
+        // those failures leaves the file empty.
+        let mut out = open_output(request, io)?;
         let encoded = if request.nocrypt {
             let encoding = Encoding {
                 der: request.der_out,
@@ -357,7 +363,7 @@ fn convert(request: &Pkcs8Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         } else {
             encrypt(request, &key, passphrases.output, io)?
         };
-        return write_output(request, &encoded, io);
+        return write_output(&mut out, &encoded, io);
     }
     // A file that does not read, such as a folder, reads as nothing.
     let bytes = read_all(input, io).unwrap_or_default();
@@ -416,7 +422,8 @@ fn convert(request: &Pkcs8Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         say!(io.stderr, "Error converting key");
         1u8
     })?;
-    write_output(request, &encoded, io)
+    let mut out = open_output(request, io)?;
+    write_output(&mut out, &encoded, io)
 }
 
 /// The whole input, in a buffer wiped on drop, up to 16 MiB: longer input
@@ -502,17 +509,8 @@ fn encrypt(
     let der = key
         .to_der_with(&request.codecs.encode_options(key.algorithm()))
         .map_err(|_| Failure::Encrypt.say(io))?;
-    let encrypted = match EncryptedPrivateKeyInfo::encrypt_with_scheme(&der, &passout, &scheme) {
-        Ok(encrypted) => encrypted,
-        // scrypt's parameters, and the memory they ask for, are checked
-        // when the oracle sets the scheme up.
-        Err(Error::InvalidParameters | Error::TooManyIterations)
-            if matches!(scheme, EncryptionScheme::Scrypt(_)) =>
-        {
-            return Err(Failure::Setup.say(io));
-        }
-        Err(_) => return Err(Failure::Encrypt.say(io)),
-    };
+    let encrypted = EncryptedPrivateKeyInfo::encrypt_with_scheme(&der, &passout, &scheme)
+        .map_err(|_| Failure::Encrypt.say(io))?;
     Ok(if request.der_out {
         Zeroizing::new(encrypted)
     } else {
@@ -536,6 +534,11 @@ fn scheme(request: &Pkcs8Request<'_>) -> Result<EncryptionScheme, Failure> {
             r: u32::try_from(r).map_err(|_| Failure::Setup)?,
             p: u32::try_from(p).map_err(|_| Failure::Setup)?,
         };
+        // scrypt's parameters, and the memory and work they ask for, are
+        // checked when the oracle sets the scheme up; a key the cipher does
+        // not take fails later, as the encryption.
+        scrypt::check(&params, &scrypt::Limits::default(), cipher.key_len())
+            .map_err(|_| Failure::Setup)?;
         return Ok(EncryptionScheme::Scrypt(ScryptParameters {
             salt: random_bytes(request.salt_len.unwrap_or(PBES2_SALT_LEN)),
             params,
@@ -585,10 +588,13 @@ fn random_bytes(len: usize) -> Vec<u8> {
     bytes
 }
 
-/// Writes the encoded key to `-out` or stdout.
-fn write_output(request: &Pkcs8Request<'_>, encoded: &[u8], io: &mut Io<'_>) -> Result<u8, u8> {
-    let mut out =
-        create_output(request.out, Access::Private, Some("pkcs8"), io).map_err(|_| 1u8)?;
+/// Opens `-out`, or stdout.
+fn open_output<'a>(request: &Pkcs8Request<'a>, io: &mut Io<'_>) -> Result<Output<'a>, u8> {
+    create_output(request.out, Access::Private, Some("pkcs8"), io).map_err(|_| 1u8)
+}
+
+/// Writes the encoded key to `out`.
+fn write_output(out: &mut Output<'_>, encoded: &[u8], io: &mut Io<'_>) -> Result<u8, u8> {
     match out.write_all(encoded, io.stdout) {
         Ok(()) => Ok(0),
         Err(error) => Ok(out.failed("pkcs8", &error, io.stderr)),

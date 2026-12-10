@@ -391,25 +391,27 @@ pub fn store_path(name: &[u8]) -> Cow<'_, Path> {
 ///
 /// [`Stop`] after the message.
 pub fn read_file(path: &Path, name: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
-    match read_file_or_empty(path) {
-        Ok(bytes) => Ok(bytes),
-        Err(error) => {
-            let reason = if error.kind() == ErrorKind::PermissionDenied {
-                String::new()
-            } else {
-                format!(": {}", strerror(&error))
-            };
-            say!(
-                io.stderr,
-                "Could not open file or uri for loading ",
-                what,
-                " from ",
-                name,
-                reason
-            );
-            Err(Stop(1))
-        }
-    }
+    read_file_or_empty(path).map_err(|error| unopened(&error, name, what, io))
+}
+
+/// Says the oracle's message for the file `name`, holding `what`, that
+/// did not open with `error`: a reason after the name, except for a file
+/// it may not read.
+pub fn unopened(error: &std::io::Error, name: &[u8], what: &str, io: &mut Io<'_>) -> Stop {
+    let reason = if error.kind() == ErrorKind::PermissionDenied {
+        String::new()
+    } else {
+        format!(": {}", strerror(error))
+    };
+    say!(
+        io.stderr,
+        "Could not open file or uri for loading ",
+        what,
+        " from ",
+        name,
+        reason
+    );
+    Stop(1)
 }
 
 /// Every certificate in PEM text, or the one certificate DER bytes hold;
