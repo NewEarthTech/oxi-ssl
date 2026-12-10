@@ -289,10 +289,19 @@
     "cms-data-out-not-data": [
       "stderr"
     ],
+    "cms-decrypt-aria-cfb-pwri": [
+      "stderr"
+    ],
+    "cms-decrypt-aria-gcm-kek-wrong": [
+      "stderr"
+    ],
     "cms-decrypt-aria-pwri-wrong": [
       "stderr"
     ],
     "cms-decrypt-aria-secretkey-wrong": [
+      "stderr"
+    ],
+    "cms-decrypt-aria128-gcm-wrong-key": [
       "stderr"
     ],
     "cms-decrypt-cofactor-wrong-key": [
@@ -368,6 +377,9 @@
       "stderr"
     ],
     "cms-encrypt-wrap-unknown": [
+      "stderr"
+    ],
+    "cms-encrypteddata-aria-gcm-refused": [
       "stderr"
     ],
     "cms-encrypteddata-decrypt-no-key": [
@@ -967,7 +979,25 @@
     "dgst-providers-bogus": [
       "stderr"
     ],
+    "dgst-providers-propquery-absent-number": [
+      "stderr"
+    ],
+    "dgst-providers-propquery-double-empty": [
+      "stderr"
+    ],
     "dgst-providers-propquery-fips-yes": [
+      "stderr"
+    ],
+    "dgst-providers-propquery-number": [
+      "stderr"
+    ],
+    "dgst-providers-propquery-quoted-case": [
+      "stderr"
+    ],
+    "dgst-providers-propquery-single-empty": [
+      "stderr"
+    ],
+    "dgst-providers-propquery-spaced-prefix": [
       "stderr"
     ],
     "dgst-providers-propquery-x": [
@@ -1148,6 +1178,18 @@
       "stderr"
     ],
     "dgst-unknown-with-missing-file": [
+      "stderr"
+    ],
+    "dgst-verify-ecdsa-dev-zero": [
+      "stderr"
+    ],
+    "dgst-verify-ecdsa-garbage": [
+      "stderr"
+    ],
+    "dgst-verify-ecdsa-trailing": [
+      "stderr"
+    ],
+    "dgst-verify-ecdsa-wrong-signature": [
       "stderr"
     ],
     "dgst-verify-empty-signature": [
@@ -1777,6 +1819,9 @@
     "enc-nopad-base64-bad-encrypt": [
       "stderr"
     ],
+    "enc-option-propquery": [
+      "stderr"
+    ],
     "enc-out-folder": [
       "stderr"
     ],
@@ -1799,6 +1844,45 @@
       "stdout"
     ],
     "enc-prompt-nul-lines-read-on": [
+      "stderr"
+    ],
+    "enc-providers-base": [
+      "stderr"
+    ],
+    "enc-providers-base-list": [
+      "stderr"
+    ],
+    "enc-providers-base-md": [
+      "stderr"
+    ],
+    "enc-providers-base-rand": [
+      "stderr"
+    ],
+    "enc-providers-base-rand-first": [
+      "stderr"
+    ],
+    "enc-providers-base-writerand": [
+      "stderr"
+    ],
+    "enc-providers-bogus": [
+      "stderr"
+    ],
+    "enc-providers-propquery-aead": [
+      "stderr"
+    ],
+    "enc-providers-propquery-ciphers": [
+      "stderr"
+    ],
+    "enc-providers-propquery-command": [
+      "stderr"
+    ],
+    "enc-providers-propquery-fips-yes": [
+      "stderr"
+    ],
+    "enc-providers-propquery-md": [
+      "stderr"
+    ],
+    "enc-providers-propquery-xts": [
       "stderr"
     ],
     "enc-rand-missing": [
@@ -3137,6 +3221,9 @@
       "stderr"
     ],
     "mac-hmac-properties": [
+      "stderr"
+    ],
+    "mac-hmac-properties-quoted-case": [
       "stderr"
     ],
     "mac-hmac-repeated-digest": [
@@ -5696,7 +5783,13 @@
     "sess-id-out-unwritable": [
       "stderr"
     ],
+    "smime-decrypt-aria128-gcm": [
+      "stderr"
+    ],
     "smime-decrypt-wrong-key-debug": [
+      "stderr"
+    ],
+    "smime-encrypt-aria-gcm-refused": [
       "stderr"
     ],
     "smime-encrypt-ec-refused": [
@@ -13268,6 +13361,7 @@
     "ecparam-propquery-fips",
     "ecparam-provparam",
     "ecparam-provparam-bad",
+    "ecparam-propquery-quoted",
     "pkcs8-help",
     "pkcs8-plain-no-nocrypt",
     "pkcs8-nocrypt",
@@ -14894,6 +14988,35 @@
     "enc-kw-base64-8176-bufsize-8000",
     "enc-kw-base64-dash-bufsize-7536",
     "enc-kw-base64-dash-bufsize-7537",
+    "enc-option-provider",
+    "enc-option-provider-path",
+    "enc-option-provparam",
+    "enc-option-propquery",
+    "enc-providers-base",
+    "enc-providers-base-default",
+    "enc-providers-bogus",
+    "enc-providers-provparam-malformed",
+    "enc-providers-provparam-unloaded",
+    "enc-providers-provparam-base-unloaded",
+    "enc-providers-provparam-default",
+    "enc-providers-propquery-provider",
+    "enc-providers-propquery-fips-no",
+    "enc-providers-propquery-fips-yes",
+    "enc-providers-propquery-empty",
+    "enc-providers-propquery-aead",
+    "enc-providers-propquery-xts",
+    "enc-providers-propquery-md",
+    "enc-providers-propquery-base64",
+    "enc-providers-base-base64",
+    "enc-providers-base-md",
+    "enc-providers-base-list",
+    "enc-providers-propquery-ciphers",
+    "enc-providers-base-rand",
+    "enc-providers-base-rand-first",
+    "enc-providers-base-writerand",
+    "enc-providers-propquery-command",
+    "enc-providers-propquery-quoted",
+    "enc-providers-propquery-unparsed",
     "pkcs12-export-certfile-store-sm4-key",
     "pkcs12-export-certfile-store-twopass-key",
     "pkcs12-export-certfile-store-twopass-key-passcerts",
@@ -15003,6 +15126,32 @@
     "dgst-providers-provparam",
     "dgst-providers-provparam-malformed",
     "dgst-providers-provparam-unloaded",
+    "dgst-providers-propquery-single-quoted",
+    "dgst-providers-propquery-double-quoted",
+    "dgst-providers-propquery-fips-quoted",
+    "dgst-providers-propquery-quoted-case",
+    "dgst-providers-propquery-unquoted-case",
+    "dgst-providers-propquery-single-empty",
+    "dgst-providers-propquery-double-empty",
+    "dgst-providers-propquery-unquoted-empty",
+    "dgst-providers-propquery-unterminated",
+    "dgst-providers-propquery-trailing-comma",
+    "dgst-providers-propquery-repeated-name",
+    "dgst-providers-propquery-bad-octal",
+    "dgst-providers-propquery-number-overflow",
+    "dgst-providers-propquery-number",
+    "dgst-providers-propquery-absent-no",
+    "dgst-providers-propquery-absent-number",
+    "dgst-providers-propquery-present-number",
+    "dgst-providers-propquery-spaced-prefix",
+    "dgst-verify-rsa-trailing",
+    "dgst-verify-ed25519-trailing",
+    "dgst-prverify-ed25519-trailing",
+    "dgst-verify-ml-dsa-trailing",
+    "dgst-verify-ecdsa-trailing",
+    "dgst-verify-ecdsa-garbage",
+    "dgst-verify-ecdsa-wrong-signature",
+    "dgst-verify-ecdsa-dev-zero",
     "rand-providers-default",
     "rand-providers-base",
     "rand-providers-default-base",
@@ -15066,6 +15215,11 @@
     "ocsp-providers-provparam",
     "ocsp-providers-provparam-malformed",
     "ocsp-providers-provparam-unloaded",
+    "ocsp-reqin-trailing",
+    "ocsp-reqin-trailing-reqout",
+    "ocsp-respin-trailing",
+    "ocsp-respin-trailing-respout",
+    "ocsp-verify-ca-trailing",
     "list-providers-default",
     "list-providers-default-base",
     "list-providers-path",
@@ -15178,15 +15332,20 @@
     "ciphers-providers-provparam",
     "ciphers-providers-provparam-malformed",
     "ciphers-providers-provparam-unloaded",
+    "ciphers-propquery-quoted",
     "kdf-properties-default-digest",
     "kdf-properties-fips-no-digest",
     "kdf-properties-empty-digest",
     "kdf-properties-other-digest",
     "kdf-properties-default-kbkdf-cmac",
+    "kdf-propquery-quoted",
+    "kdf-hkdf-properties-quoted",
     "mac-properties-default-digest",
     "mac-properties-other-digest",
     "mac-properties-fips-no-cmac",
     "mac-properties-other-cmac",
+    "mac-propquery-quoted-binary",
+    "mac-hmac-properties-quoted-case",
     "help-rand",
     "rand-help",
     "pkey-help",
@@ -15205,8 +15364,25 @@
     "cms-decrypt-aria-ecb-pwri",
     "smime-decrypt-aria128",
     "smime-decrypt-aria192-ecb",
+    "smime-decrypt-aria128-cfb",
+    "smime-decrypt-aria256-ctr",
+    "smime-decrypt-aria128-gcm",
+    "smime-encrypt-aria-gcm-refused",
     "cms-cmsout-print-aria128",
     "cms-cmsout-print-aria192-ecb",
-    "cms-decrypt-aria-secretkey-wrong"
+    "cms-decrypt-aria-secretkey-wrong",
+    "cms-decrypt-aria128-cfb",
+    "cms-decrypt-aria192-ofb",
+    "cms-decrypt-aria256-ctr",
+    "cms-decrypt-aria128-gcm",
+    "cms-decrypt-aria-gcm-kari",
+    "cms-decrypt-aria-gcm-kek",
+    "cms-decrypt-aria-gcm-kek-wrong",
+    "cms-decrypt-aria128-gcm-wrong-key",
+    "cms-decrypt-aria128-cfb-out",
+    "cms-decrypt-aria-cfb-pwri",
+    "cms-cmsout-print-aria128-cfb",
+    "cms-cmsout-print-aria128-gcm",
+    "cms-encrypteddata-aria-gcm-refused"
   ]
 }

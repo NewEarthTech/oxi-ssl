@@ -764,6 +764,27 @@ mod tests {
         .0
     }
 
+    /// A `-provider` that fails to load keeps the default provider from
+    /// loading all the same, so a command that writes `-writerand` as it
+    /// stops has no generator, as in the oracle.
+    #[test]
+    fn a_provider_that_fails_to_load_still_displaces_the_default() {
+        for (names, default) in [
+            (&["bogus"][..], false),
+            (&["default", "bogus"][..], true),
+            (&["base"][..], false),
+            (&[][..], true),
+        ] {
+            let mut providers = Providers::default();
+            with_io(b"", |io| {
+                for name in names {
+                    let _ = providers.load("cmd", name.as_bytes(), io);
+                }
+            });
+            assert_eq!(providers.has_default(), default, "{names:?}");
+        }
+    }
+
     #[test]
     fn provider_options_are_taken_as_adr_0012_places_them() {
         for (opt, value) in [

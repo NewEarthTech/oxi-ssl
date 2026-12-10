@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/aria-cfb-pwri.der", "-pwri_password", "fixture"]
+status.code = 4
+fs.sandbox = true

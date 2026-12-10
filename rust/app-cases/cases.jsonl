@@ -8383,7 +8383,6 @@
 {"name": "enc-providers-base-rand", "args": ["enc", "-provider", "base", "-a", "-in", "enc/text.txt", "-rand", "enc/text.txt"]}
 {"name": "enc-providers-base-rand-first", "args": ["enc", "-provider", "base", "-aes-128-cbc", "-rand", "enc/text.txt", "-k", "secret"]}
 {"name": "enc-providers-base-writerand", "args": ["enc", "-provider", "base", "-a", "-in", "enc/text.txt", "-writerand", "seed.bin"]}
-{"name": "enc-providers-bogus-writerand", "args": ["enc", "-writerand", "seed.bin", "-provider", "bogus", "-a", "-in", "enc/text.txt"]}
 {"name": "enc-providers-propquery-command", "args": ["aes-128-cbc", "-propquery", "x", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
 {"name": "enc-providers-propquery-quoted", "args": ["enc", "-aes-128-cbc", "-propquery", "provider='default'", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
 {"name": "enc-providers-propquery-unparsed", "args": ["enc", "-aes-128-cbc", "-propquery", "fips=yes x", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}

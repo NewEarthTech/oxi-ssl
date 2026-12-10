@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-reqin", "ocsp/requests/plain.trail.der", "-reqout", "out.der"]
+status.code = 0
+fs.sandbox = true

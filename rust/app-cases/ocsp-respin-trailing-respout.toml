@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-respin", "ocsp/responses/ca.trail.der", "-noverify", "-respout", "out.der"]
+status.code = 0
+fs.sandbox = true
