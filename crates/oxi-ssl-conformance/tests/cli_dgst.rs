@@ -515,6 +515,70 @@ fn the_digests_beyond_the_hash_functions_match_4_1() {
     }
 }
 
+/// A regular file of length 0 that holds bytes, as `/proc/version` does,
+/// is read to its end, as each oracle reads it, by `dgst` signing the
+/// message itself and by `cms -sign`, which give the oracle's bytes; and
+/// `/proc/self/pagemap`, which never ends, fails `dgst` with exit 1 and no
+/// line but the oracle's error stack, as in 4.1.1, where oxi-ssl stops at
+/// 16 MiB.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_of_length_0_is_read_to_its_end() {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("rust")
+        .join("app-cases")
+        .join("files");
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    let key = text(files.join("keys").join("ED25519.pem"));
+    let signer = text(files.join("cms").join("certs").join("ED25519.pem"));
+    let signer_key = text(files.join("cms").join("keys").join("ED25519.pem"));
+    let lines: Vec<Vec<String>> = vec![
+        args(&["dgst", "-sign", &key, "-hex", "/proc/version"]),
+        args(&["dgst", "-sign", &key, "-hex", "/proc/self/pagemap"]),
+        args(&[
+            "cms",
+            "-sign",
+            "-signer",
+            &signer,
+            "-inkey",
+            &signer_key,
+            "-in",
+            "/proc/version",
+            "-nodetach",
+            "-no_signing_time",
+            "-binary",
+            "-outform",
+            "DER",
+        ]),
+    ];
+    let shown = |output: Output| {
+        let errors: Vec<String> = String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .filter(|line| !line.contains(":error:"))
+            .map(str::to_string)
+            .collect();
+        (output.status.code(), output.stdout, errors)
+    };
+    let oracles: Vec<Oracle> = oxi_ssl_conformance::oracles()
+        .into_iter()
+        .filter(|oracle| oracle.at_least(4, 1))
+        .collect();
+    for oracle in &oracles {
+        for line in &lines {
+            let ours = shown(run(oxi_ssl(), line, b""));
+            let theirs = shown(run(&oracle.path, line, b""));
+            assert_eq!(ours, theirs, "{}: {line:?}", oracle.version);
+        }
+    }
+    eprintln!(
+        "files of length 0: {} lines against {} oracles",
+        lines.len(),
+        oracles.len()
+    );
+}
+
 /// A `-signature` file is read no further than the key's longest
 /// signature, by oxi-ssl as by each oracle: an ECDSA signature of the
 /// longest length on each curve, made by the oracle, verifies with a byte

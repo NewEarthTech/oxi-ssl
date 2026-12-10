@@ -8521,6 +8521,8 @@
 {"name": "dgst-verify-ecdsa-garbage", "args": ["dgst", "-sha256", "-verify", "keys/P-256.pub", "-signature", "g.sig", "keys/msg.txt"], "files": {"g.sig": "garbage\n"}}
 {"name": "dgst-verify-ecdsa-wrong-signature", "args": ["dgst", "-sha256", "-verify", "keys/P-384.pub", "-signature", "keys/P-256.msg.sig", "keys/msg.txt"]}
 {"name": "dgst-verify-ecdsa-dev-zero", "args": ["dgst", "-sha256", "-verify", "keys/P-256.pub", "-signature", "/dev/zero", "keys/msg.txt"]}
+{"name": "dgst-sign-ed25519-empty-file", "args": ["dgst", "-sign", "keys/ED25519.pem", "-hex", "e.txt"], "files": {"e.txt": ""}}
+{"name": "dgst-sign-ed25519-pagemap", "args": ["dgst", "-sign", "keys/ED25519.pem", "-hex", "/proc/self/pagemap"]}
 {"name": "rand-providers-default", "args": ["rand", "-provider", "default", "-hex", "4"]}
 {"name": "rand-providers-base", "args": ["rand", "-provider", "base", "-hex", "4"]}
 {"name": "rand-providers-default-base", "args": ["rand", "-provider", "default", "-provider", "base", "-hex", "4"]}
@@ -8753,6 +8755,7 @@
 {"name": "cms-cmsout-print-aria128-cfb", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128-cfb.der", "-print"]}
 {"name": "cms-cmsout-print-aria128-gcm", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128-gcm.der", "-print"]}
 {"name": "cms-encrypteddata-aria-gcm-refused", "args": ["cms", "-EncryptedData_encrypt", "-aria-128-gcm", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "cms-sign-empty-file", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-in", "e.txt", "-nodetach", "-no_signing_time", "-binary", "-outform", "DER"], "files": {"e.txt": ""}}
 {"name": "s_client-option-build_chain", "args": ["s_client", "-build_chain", "-connect", "127.0.0.1:1"]}
 {"name": "s_client-option-requestCAfile", "args": ["s_client", "-requestCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
 {"name": "s_client-option-crl_download", "args": ["s_client", "-crl_download", "-connect", "127.0.0.1:1"]}

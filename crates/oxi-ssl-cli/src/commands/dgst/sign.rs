@@ -302,12 +302,18 @@ const MAP_FAILED: &str = "Error: failed to use memory-mapped file";
 /// The whole input, for an algorithm that signs the message itself: stdin,
 /// which past 16 MiB, or on a read error, ends the command with no message
 /// but the oracle's error stack, as 4.1.1's does, or a file, which
-/// [`read_mapped`] reads.
+/// [`read_mapped`] reads to its length. A regular file of length 0 may
+/// still hold bytes, as `/proc/version` does, which the oracle reads and
+/// signs: it is read as stdin is, so `/proc/self/pagemap` ends the command
+/// at 16 MiB, where the oracle fails on its own.
 fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
     match path {
         None => read_capped(&mut io.stdin, 0).map_err(|_| 1),
         Some(path) => {
             let file = open_mapped(path, io)?;
+            if file.metadata().is_ok_and(|meta| meta.len() == 0) {
+                return read_capped(file, 0).map_err(|_| 1);
+            }
             read_mapped(file).map_err(|_| fail(io, MAP_FAILED))
         }
     }
