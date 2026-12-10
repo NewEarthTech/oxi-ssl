@@ -56,7 +56,7 @@ use crate::net::session::{self, MAX_ID};
 use crate::net::socket::Listener;
 use crate::net::status::{Source, Stapler};
 use crate::net::summary;
-use crate::net::verifier::{Checker, Detail, Verdict};
+use crate::net::verifier::{Checker, Detail, Failure, Verdict};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 use crate::verification::{
     Stop, Trust, VALIDATION, Validation, certificates, join, load_certificates, load_crls,
@@ -1574,7 +1574,7 @@ fn connection(
     }
     counters.accepts += 1;
     let Some(config) = &setup.config else {
-        closed_with_error(output, io);
+        closed_with_error(output, None, io);
         return Ended::Next;
     };
     let mut connection = Connection::server(config.clone(), Box::new(SystemRng));
@@ -1628,7 +1628,8 @@ fn connection(
             }
             return Ended::Next;
         }
-        closed_with_error(output, io);
+        let failure = verdict.as_ref().and_then(|verdict| verdict.failure);
+        closed_with_error(output, failure, io);
         return Ended::Next;
     }
     counters.finished += 1;
@@ -1681,9 +1682,13 @@ fn connection(
     exchange(request, &mut connection, link, log, io)
 }
 
-/// A handshake that failed: `ERROR` on stderr, then the closing lines.
-fn closed_with_error(output: Output, io: &mut Io<'_>) {
+/// A handshake that failed: `ERROR` on stderr, the check's failure after
+/// it when the client's chain failed one, then the closing lines.
+fn closed_with_error(output: Output, failure: Option<Failure>, io: &mut Io<'_>) {
     say!(io.stderr, "ERROR");
+    if let Some(failure) = failure {
+        say!(io.stderr, "verify error:", failure.text);
+    }
     if output == Output::Full {
         say!(io.stdout, "shutting down SSL");
         say!(io.stdout, "CONNECTION CLOSED");

@@ -581,6 +581,20 @@ const DIFFERENCES: &[Difference] = &[
         ]),
         SHARED_LISTS,
     ),
+    differs(
+        "stores/client-sends-chaincafile-decides-nothing-refused-tls1_2",
+        Role::Client,
+        Part::Stdout,
+        Some(&[
+            Mask::Block("Certificate chain", &["subject="]),
+            Mask::Line("subject="),
+            Mask::Line("issuer="),
+            Mask::Line("no peer certificate available"),
+            Mask::Line("Server public key is "),
+            Mask::Block("SSL-Session:", &["---"]),
+        ]),
+        REFUSED_AFTER_FINISHED,
+    ),
 ];
 /// The server's PEM session after `ACCEPT`, which oxi-ssl does not print.
 const SESSION_LINES: &[Mask] = &[
@@ -602,6 +616,12 @@ const ALERT_AFTER_EOF: &str = "stdin's end is read before the server's late aler
 /// refuses the handshake where 3.5.10's client goes on. 4.1.1 sends 2048
 /// bits and agrees.
 const SMALL_DH: &str = "the library refuses DH groups under 2048 bits";
+/// A TLS 1.2 handshake the server refuses after the client's Finished,
+/// as it refuses the client's chain: the oracle's client prints the
+/// server's chain, its key size and the session it made; oxi-ssl's prints
+/// a summary with no peer and no session, as for a handshake that never
+/// reached the server's Certificate.
+const REFUSED_AFTER_FINISHED: &str = "the library's client prints no peer or session of a TLS 1.2 handshake the server refused";
 /// The cases whose options pin no suite, which `DIFFERENCES` names by this
 /// word.
 const UNPINNED: &str = "<no -cipher or -ciphersuites>";
@@ -6312,8 +6332,10 @@ fn made_dir(test: &str) -> PathBuf {
 /// above it, the anchor included, from `-chainCAfile` when given and the
 /// trust store otherwise; `-build_chain` builds a path that verifies, from
 /// the given chain alone when there is one; the peer is checked against
-/// `-verifyCA*` in place of the trust store. TLS 1.3 runs the ML-DSA chain,
-/// TLS 1.2 the OCSP fixtures' Ed25519 one.
+/// `-verifyCA*` in place of the trust store, and never against the chain
+/// store, which holds the peer's root in the `chaincafile-decides-nothing`
+/// cases. TLS 1.3 runs the ML-DSA chain, TLS 1.2 the OCSP fixtures'
+/// Ed25519 one.
 #[test]
 fn separate_stores_and_chains() {
     let dir = made_dir("stores");
@@ -6434,6 +6456,37 @@ fn separate_stores_and_chains() {
             ],
         ),
         (
+            "chaincafile-decides-nothing",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec![
+                "-chainCAfile",
+                "%chain/root.pem",
+                "-CAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
+        (
+            "chaincafile-decides-nothing-refused",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec![
+                "-verify_return_error",
+                "-chainCAfile",
+                "%chain/root.pem",
+                "-CAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
+        (
+            "chaincafile-beside-stranger-verifycafile",
+            vec!["-cert_chain", "%chain/intermediate.pem"],
+            vec![
+                "-chainCAfile",
+                "%chain/root.pem",
+                "-verifyCAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
+        (
             "verifycapath",
             vec!["-cert_chain", "%chain/intermediate.pem"],
             vec!["-verifyCApath", "@hashed"],
@@ -6529,6 +6582,57 @@ fn separate_stores_and_chains() {
             ed_bundle.clone(),
             "-CAfile".into(),
             fixture("bad/stranger-root.pem"),
+        ],
+        PING,
+    ));
+    // The chain store holds the client's root, and the server's trust
+    // store a stranger, so the check fails unless the chain store decides
+    // it; and beside a stranger `-verifyCAfile`. The refusal runs TLS 1.2,
+    // whose alert reaches the client during its handshake.
+    for (name, server) in [
+        (
+            "client-sends-chaincafile-decides-nothing",
+            vec!["-CAfile".to_string(), fixture("bad/stranger-root.pem")],
+        ),
+        (
+            "client-sends-chaincafile-beside-stranger-verifycafile",
+            vec!["-verifyCAfile".to_string(), fixture("bad/stranger-root.pem")],
+        ),
+    ] {
+        let mut server_args = identity("ed25519");
+        server_args.extend(strings(&["-brief", "-verify", "5", "-chainCAfile"]));
+        server_args.push(fixture("chain/root.pem"));
+        server_args.extend(server);
+        let mut client = leaf();
+        client.extend(["-cert_chain".to_string(), fixture("chain/intermediate.pem")]);
+        cases.push(Case::new(
+            &format!("stores/{name}"),
+            server_args,
+            client,
+            PING,
+        ));
+    }
+    cases.push(Case::new(
+        "stores/client-sends-chaincafile-decides-nothing-refused-tls1_2",
+        strings(&[
+            "-brief",
+            "-Verify",
+            "5",
+            "-verify_return_error",
+            "-chainCAfile",
+        ])
+        .into_iter()
+        .chain([ocsp_path("certs/ca.pem")])
+        .chain(["-CAfile".to_string(), fixture("bad/stranger-root.pem")])
+        .chain(identity("ed25519"))
+        .collect(),
+        vec![
+            "-cert".to_string(),
+            ocsp_path("certs/leaf-int.pem"),
+            "-key".into(),
+            ocsp_path("keys/leaf-int.pem"),
+            "-cert_chain".into(),
+            ocsp_path("certs/int.pem"),
         ],
         PING,
     ));
