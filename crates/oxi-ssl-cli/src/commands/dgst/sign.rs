@@ -251,9 +251,8 @@ fn load_key(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
 fn read_signature(path: &[u8], len: usize, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
     let file = std::fs::File::open(opts::path(path))
         .map_err(|_| fail(io, [b"Error opening signature file ", path].concat()))?;
-    let mut signature = Vec::with_capacity(len);
-    match file.take(len as u64).read_to_end(&mut signature) {
-        Ok(_) if !signature.is_empty() => Ok(signature),
+    match read_capped(file.take(len as u64), len as u64) {
+        Ok(signature) if !signature.is_empty() => Ok(signature),
         _ => Err(fail(io, [b"Error reading signature file ", path].concat())),
     }
 }
