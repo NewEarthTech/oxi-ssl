@@ -306,8 +306,7 @@ const LEGACY_CIPHERS: &[&str] = &[
 
 /// The `-cipher-algorithms` provided entries, in the oracle's order: each
 /// cipher's object identifier, if it has one, then its names, as the oracle
-/// prints them. Left out are those [`LEGACY_CIPHERS`] leaves out, and the
-/// NULL cipher.
+/// prints them. Left out are those [`LEGACY_CIPHERS`] leaves out.
 const PROVIDED_CIPHERS: &[&str] = &[
     "1.2.410.200046.1.1.12, ARIA-256-CBC, ARIA256",
     "2.16.840.1.101.3.4.1.22, AES-192-CBC, AES192",
@@ -375,6 +374,7 @@ const PROVIDED_CIPHERS: &[&str] = &[
     "0.3.4401.5.3.1.9.21, CAMELLIA-192-ECB",
     "1.2.410.200046.1.1.5, ARIA-128-CTR",
     "2.16.840.1.101.3.4.1.21, AES-192-ECB",
+    "NULL",
     "AES-128-CBC-CTS",
     "AES-192-CBC-CTS",
     "AES-256-CBC-CTS",

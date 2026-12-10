@@ -9,10 +9,14 @@
 # sit behind the cipher's heap pointer, which the scan counts as secret
 # wherever it is read; CMAC's subkeys and running state, OCB's L table, the
 # shift registers, and the plaintext are named, and so is the cipher (#0)
-# of the stream cores (CTR, CFB, OFB, CTS): the traditional PEM encryption
-# hands them a cipher keyed from a passphrase (pkcs8.scan), and each mode
-# passes its position, counter or IV to its core by value, so a caller's
-# scan holds them public apart from the cipher. The concrete Aead impls of
+# of the stream cores (CTR, CFB, OFB, CTS) and of the key wrap cores: the
+# traditional PEM encryption and PBES2 hand them a cipher keyed from a
+# passphrase (pkcs8.scan), and each mode passes its position, counter, IV,
+# or direction to its core by value, so a caller's scan holds them public
+# apart from the cipher. The unwraps also name their IV, which they compare
+# in constant time, and KWP's unwrap its result's slot (_0): the closure
+# that runs each under the stack wipe holds the IV, and a caller's scan
+# cannot tell what it lets escape from a secret. The concrete Aead impls of
 # CCM, OCB, and GCM-SIV and every key-taking constructor are rooted too, so
 # the plumbing between them and the cores is scanned. Nonces, IVs, tweaks,
 # lengths, and the direction flags are public.
@@ -52,10 +56,10 @@ root 3cfb12cfb1_decrypt:cipher.0,register,data.0
 root 3ofb9ofb_apply:cipher.0,keystream,data.0
 root 3cts11cts_encrypt:cipher.0,iv,buffer.0
 root 3cts11cts_decrypt:cipher.0,iv,buffer.0
-root 2kw15wrap_semiblocks:s.0
-root 2kw9kw_unwrap:work.0
-root 2kw8kwp_wrap:s.0
-root 2kw10kwp_unwrap:work.0
+root 2kw15wrap_semiblocks:cipher.0,s.0
+root 2kw9kw_unwrap:cipher.0,iv,work.0
+root 2kw8kwp_wrap:cipher.0,s.0
+root 2kw10kwp_unwrap:_0,cipher.0,iv,work.0
 root 4cmac14derive_subkeys:keys
 root 4cmac10mac_update:running,data.0
 root 4cmac10mac_finish:keys,running

@@ -1,9 +1,10 @@
 //! Encrypted private keys: EncryptedPrivateKeyInfo (RFC 5958, section 3)
 //! under PBES2 (RFC 8018, section 6.2) with PBKDF2 (section 5.2) and AES,
-//! Triple DES, Camellia, or ARIA in CBC mode, or AES, Camellia, or ARIA in
-//! ECB mode, as `openssl pkcs8 -topk8 -v2` and `genpkey -<cipher>` write
-//! them, or with scrypt (RFC 7914, section 7) in place of PBKDF2, as `pkcs8
-//! -topk8 -scrypt` writes them.
+//! Triple DES, Camellia, or ARIA in CBC mode, AES, Camellia, or ARIA in ECB,
+//! OFB, or CFB mode, Camellia or ARIA in CTR mode, or AES's key wraps (RFC
+//! 3394 and RFC 5649), as `openssl pkcs8 -topk8 -v2` and `genpkey -<cipher>`
+//! write them, or with scrypt (RFC 7914, section 7) in place of PBKDF2, as
+//! `pkcs8 -topk8 -scrypt` writes them.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -14,8 +15,9 @@ use oxi_ssl_asn1::{Null, ObjectIdentifier, OctetString, Reader, Tag, Writer};
 use oxi_ssl_hash::{Algorithm, pbkdf2, scrypt};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
-    Aes128, Aes192, Aes256, Aria128, Aria192, Aria256, BlockCipher, Camellia128, Camellia192,
-    Camellia256, DesEde3, cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len,
+    Aes128, Aes192, Aes256, AesKw, AesKwp, Aria128, Aria192, Aria256, BlockCipher, Camellia128,
+    Camellia192, Camellia256, Cfb, Ctr, DesEde3, Ofb, cbc_decrypt_in_place, cbc_encrypt_in_place,
+    pkcs7_unpadded_len,
 };
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroizing;
@@ -47,20 +49,27 @@ const MAX_ITERATIONS: u32 = (1 << 31) - 1;
 /// Ryzen 7 6800H (`keys_encrypted.rs`, `pbkdf2_at_the_default_limit`).
 pub(crate) const DEFAULT_MAX_ITERATIONS: u32 = 500_000;
 
-/// A cipher PBES2 encrypts a key with, with the padding of RFC 8018,
-/// appendix B.2.5 (the PKCS#7 padding): AES, Triple DES, Camellia, or ARIA
-/// in CBC mode, the CBC ciphers of OpenSSL 4.1's default provider, or AES,
-/// Camellia, or ARIA in ECB mode, which OpenSSL writes with an empty IV
-/// (an OCTET STRING of no bytes) as the scheme's parameters.
+/// A cipher PBES2 encrypts a key with, each as OpenSSL 4.1's default
+/// provider runs it under PBES2: AES, Triple DES, Camellia, or ARIA in CBC
+/// mode and AES, Camellia, or ARIA in ECB mode, with the padding of RFC
+/// 8018, appendix B.2.5 (the PKCS#7 padding), ECB with an empty IV (an
+/// OCTET STRING of no bytes) as the scheme's parameters; AES, Camellia, or
+/// ARIA in OFB or CFB mode and Camellia or ARIA in CTR mode, with no
+/// padding and a 16-byte IV; and AES's key wraps, KW (RFC 3394) and KWP
+/// (RFC 5649), under their default IVs.
 ///
 /// ```
 /// use oxi_ssl_pkcs::Pbes2Cipher;
 ///
 /// assert_eq!(Pbes2Cipher::from_name("aes256"), Some(Pbes2Cipher::Aes256Cbc));
 /// assert_eq!(Pbes2Cipher::from_name("des3"), Some(Pbes2Cipher::DesEde3Cbc));
+/// assert_eq!(Pbes2Cipher::from_name("id-aes128-wrap"), Some(Pbes2Cipher::Aes128Wrap));
+/// assert_eq!(Pbes2Cipher::from_name("aes-192-cfb8"), Some(Pbes2Cipher::Aes192Cfb));
 /// assert_eq!(Pbes2Cipher::Aes128Cbc.name(), "AES-128-CBC");
 /// assert_eq!(Pbes2Cipher::Camellia192Cbc.key_len(), 24);
 /// assert_eq!(Pbes2Cipher::DesEde3Cbc.block_len(), 8);
+/// assert_eq!(Pbes2Cipher::Aria128Ctr.iv_len(), 16);
+/// assert_eq!(Pbes2Cipher::Aes256WrapPad.iv_len(), 0);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -104,185 +113,274 @@ pub enum Pbes2Cipher {
     Aria192Ecb,
     /// ARIA-256 in ECB mode, `aria-256-ecb`.
     Aria256Ecb,
+    /// AES-128 in OFB mode, `aes-128-ofb`.
+    Aes128Ofb,
+    /// AES-192 in OFB mode, `aes-192-ofb`.
+    Aes192Ofb,
+    /// AES-256 in OFB mode, `aes-256-ofb`.
+    Aes256Ofb,
+    /// AES-128 in CFB mode with 128-bit segments, `aes-128-cfb`, which
+    /// OpenSSL also writes for `aes-128-cfb8` and `aes-128-cfb1`.
+    Aes128Cfb,
+    /// AES-192 in CFB mode with 128-bit segments, `aes-192-cfb`.
+    Aes192Cfb,
+    /// AES-256 in CFB mode with 128-bit segments, `aes-256-cfb`.
+    Aes256Cfb,
+    /// Camellia-128 in OFB mode, `camellia-128-ofb`.
+    Camellia128Ofb,
+    /// Camellia-192 in OFB mode, `camellia-192-ofb`.
+    Camellia192Ofb,
+    /// Camellia-256 in OFB mode, `camellia-256-ofb`.
+    Camellia256Ofb,
+    /// Camellia-128 in CFB mode with 128-bit segments, `camellia-128-cfb`.
+    Camellia128Cfb,
+    /// Camellia-192 in CFB mode with 128-bit segments, `camellia-192-cfb`.
+    Camellia192Cfb,
+    /// Camellia-256 in CFB mode with 128-bit segments, `camellia-256-cfb`.
+    Camellia256Cfb,
+    /// Camellia-128 in CTR mode, `camellia-128-ctr`.
+    Camellia128Ctr,
+    /// Camellia-192 in CTR mode, `camellia-192-ctr`.
+    Camellia192Ctr,
+    /// Camellia-256 in CTR mode, `camellia-256-ctr`.
+    Camellia256Ctr,
+    /// ARIA-128 in OFB mode, `aria-128-ofb`.
+    Aria128Ofb,
+    /// ARIA-192 in OFB mode, `aria-192-ofb`.
+    Aria192Ofb,
+    /// ARIA-256 in OFB mode, `aria-256-ofb`.
+    Aria256Ofb,
+    /// ARIA-128 in CFB mode with 128-bit segments, `aria-128-cfb`.
+    Aria128Cfb,
+    /// ARIA-192 in CFB mode with 128-bit segments, `aria-192-cfb`.
+    Aria192Cfb,
+    /// ARIA-256 in CFB mode with 128-bit segments, `aria-256-cfb`.
+    Aria256Cfb,
+    /// ARIA-128 in CTR mode, `aria-128-ctr`.
+    Aria128Ctr,
+    /// ARIA-192 in CTR mode, `aria-192-ctr`.
+    Aria192Ctr,
+    /// ARIA-256 in CTR mode, `aria-256-ctr`.
+    Aria256Ctr,
+    /// AES-128 key wrap, KW (RFC 3394), `id-aes128-wrap`: the key must be a
+    /// whole number of 8-byte semiblocks, at least two.
+    Aes128Wrap,
+    /// AES-192 key wrap, KW (RFC 3394), `id-aes192-wrap`.
+    Aes192Wrap,
+    /// AES-256 key wrap, KW (RFC 3394), `id-aes256-wrap`.
+    Aes256Wrap,
+    /// AES-128 key wrap with padding, KWP (RFC 5649), `id-aes128-wrap-pad`.
+    Aes128WrapPad,
+    /// AES-192 key wrap with padding, KWP (RFC 5649), `id-aes192-wrap-pad`.
+    Aes192WrapPad,
+    /// AES-256 key wrap with padding, KWP (RFC 5649), `id-aes256-wrap-pad`.
+    Aes256WrapPad,
 }
 
-/// One row of the cipher registry.
+/// The block cipher a PBES2 cipher runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Family {
+    Aes,
+    DesEde3,
+    Camellia,
+    Aria,
+}
+
+/// How a PBES2 cipher runs its block cipher.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// CBC from the IV, over the padded plaintext.
+    Cbc,
+    /// Each block alone, over the padded plaintext; no IV.
+    Ecb,
+    /// OFB from the IV, over the plaintext as it is.
+    Ofb,
+    /// CFB with 128-bit segments from the IV, over the plaintext as it is.
+    Cfb,
+    /// CTR from the IV as the first counter block, over the plaintext as it
+    /// is.
+    Ctr,
+    /// KW under its default IV, over a plaintext of whole semiblocks.
+    Wrap,
+    /// KWP under its default IV, over any plaintext.
+    WrapPad,
+}
+
+impl Mode {
+    /// Whether the plaintext carries the PKCS#7 padding.
+    const fn padded(self) -> bool {
+        matches!(self, Self::Cbc | Self::Ecb)
+    }
+
+    /// Whether the mode runs in place over the ciphertext's length, which a
+    /// key wrap's semiblock of integrity check makes longer.
+    const fn in_place(self) -> bool {
+        !matches!(self, Self::Wrap | Self::WrapPad)
+    }
+
+    /// Whether the mode takes an IV from the scheme's parameters. ECB takes
+    /// none, and the key wraps run under their default IVs, whatever the
+    /// parameters hold.
+    const fn has_iv(self) -> bool {
+        matches!(self, Self::Cbc | Self::Ofb | Self::Cfb | Self::Ctr)
+    }
+
+    /// Whether a ciphertext of `len` bytes can be decrypted under `block`-
+    /// byte blocks: a whole, nonzero number of blocks for the padded modes,
+    /// any length for OFB, CFB, and CTR, and for the key wraps a whole
+    /// number of semiblocks past the semiblock of integrity check, at least
+    /// two for KW and one for KWP.
+    const fn takes_ciphertext(self, len: usize, block: usize) -> bool {
+        match self {
+            Self::Cbc | Self::Ecb => len != 0 && len.is_multiple_of(block),
+            Self::Ofb | Self::Cfb | Self::Ctr => true,
+            Self::Wrap => len.is_multiple_of(SEMIBLOCK) && len >= 3 * SEMIBLOCK,
+            Self::WrapPad => len.is_multiple_of(SEMIBLOCK) && len >= 2 * SEMIBLOCK,
+        }
+    }
+
+    /// Whether a plaintext of `len` bytes can be encrypted: KW takes whole
+    /// semiblocks, at least two, KWP at least a byte, and the other modes
+    /// any length.
+    const fn takes_plaintext(self, len: usize) -> bool {
+        match self {
+            Self::Wrap => len.is_multiple_of(SEMIBLOCK) && len >= 2 * SEMIBLOCK,
+            Self::WrapPad => len != 0,
+            _ => true,
+        }
+    }
+}
+
+/// The 8-byte semiblock of AES's key wraps.
+const SEMIBLOCK: usize = 8;
+
+/// The parameters OpenSSL 4.1.1 and 3.5.10 write in a key wrap's
+/// encryptionScheme, the same four bytes every time: an identifier in the
+/// long form with a leading 0x80 octet, which DER does not allow, for tag
+/// number 0, constructed, and a length of 0. Both run the wraps under their
+/// default IVs whatever the parameters hold, and read any element there,
+/// none included; oxi-ssl writes these bytes, so that a key file is
+/// OpenSSL's byte for byte, and reads anything there as OpenSSL does.
+const WRAP_PARAMETERS: [u8; 4] = [0x3f, 0x80, 0x00, 0x00];
+
+/// One row of the cipher registry: the cipher, OpenSSL's name, the aliases
+/// `-v2` accepts besides the name, the identifier, the block cipher, the
+/// key length, and the mode.
 struct CipherRow {
+    cipher: Pbes2Cipher,
     name: &'static str,
     aliases: &'static [&'static str],
     oid: ObjectIdentifier,
+    family: Family,
     key_len: usize,
-    block_len: usize,
-    ecb: bool,
+    mode: Mode,
 }
 
-impl Pbes2Cipher {
-    /// Every cipher, AES first, the CBC ones before the ECB ones.
-    pub const ALL: [Self; 19] = [
-        Self::Aes128Cbc,
-        Self::Aes192Cbc,
-        Self::Aes256Cbc,
-        Self::DesEde3Cbc,
-        Self::Camellia128Cbc,
-        Self::Camellia192Cbc,
-        Self::Camellia256Cbc,
-        Self::Aria128Cbc,
-        Self::Aria192Cbc,
-        Self::Aria256Cbc,
-        Self::Aes128Ecb,
-        Self::Aes192Ecb,
-        Self::Aes256Ecb,
-        Self::Camellia128Ecb,
-        Self::Camellia192Ecb,
-        Self::Camellia256Ecb,
-        Self::Aria128Ecb,
-        Self::Aria192Ecb,
-        Self::Aria256Ecb,
-    ];
+const fn cipher_row(
+    cipher: Pbes2Cipher,
+    name: &'static str,
+    aliases: &'static [&'static str],
+    oid: &str,
+    family: Family,
+    key_len: usize,
+    mode: Mode,
+) -> CipherRow {
+    CipherRow {
+        cipher,
+        name,
+        aliases,
+        oid: ObjectIdentifier::from_dotted(oid),
+        family,
+        key_len,
+        mode,
+    }
+}
 
-    /// The registry: OpenSSL's name, the aliases `-v2` accepts besides the
-    /// name, the identifier (RFC 3565 section 4.1 and NIST's registry for
-    /// AES, RFC 8018 appendix B.2.2 for Triple DES, RFC 3657 section 2.1 and
-    /// NTT's arc for Camellia, and RFC 5794 for ARIA), and the key and
-    /// block lengths.
-    fn row(self) -> CipherRow {
-        let (name, aliases, oid, key_len): (_, &[&str], _, _) = match self {
-            Self::Aes128Cbc => (
-                "AES-128-CBC",
-                &["aes128", "id-aes128-CBC"],
-                const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.2") },
-                16,
-            ),
-            Self::Aes192Cbc => (
-                "AES-192-CBC",
-                &["aes192", "id-aes192-CBC"],
-                const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.22") },
-                24,
-            ),
-            Self::Aes256Cbc => (
-                "AES-256-CBC",
-                &["aes256", "id-aes256-CBC"],
-                const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.42") },
-                32,
-            ),
-            Self::DesEde3Cbc => (
-                "DES-EDE3-CBC",
-                &["des3"],
-                const { ObjectIdentifier::from_dotted("1.2.840.113549.3.7") },
-                24,
-            ),
-            Self::Camellia128Cbc => (
-                "CAMELLIA-128-CBC",
-                &["camellia128"],
-                const { ObjectIdentifier::from_dotted("1.2.392.200011.61.1.1.1.2") },
-                16,
-            ),
-            Self::Camellia192Cbc => (
-                "CAMELLIA-192-CBC",
-                &["camellia192"],
-                const { ObjectIdentifier::from_dotted("1.2.392.200011.61.1.1.1.3") },
-                24,
-            ),
-            Self::Camellia256Cbc => (
-                "CAMELLIA-256-CBC",
-                &["camellia256"],
-                const { ObjectIdentifier::from_dotted("1.2.392.200011.61.1.1.1.4") },
-                32,
-            ),
-            Self::Aria128Cbc => (
-                "ARIA-128-CBC",
-                &["aria128"],
-                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.2") },
-                16,
-            ),
-            Self::Aria192Cbc => (
-                "ARIA-192-CBC",
-                &["aria192"],
-                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.7") },
-                24,
-            ),
-            Self::Aria256Cbc => (
-                "ARIA-256-CBC",
-                &["aria256"],
-                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.12") },
-                32,
-            ),
-            Self::Aes128Ecb => (
-                "AES-128-ECB",
-                &[],
-                const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.1") },
-                16,
-            ),
-            Self::Aes192Ecb => (
-                "AES-192-ECB",
-                &[],
-                const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.21") },
-                24,
-            ),
-            Self::Aes256Ecb => (
-                "AES-256-ECB",
-                &[],
-                const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.41") },
-                32,
-            ),
-            Self::Camellia128Ecb => (
-                "CAMELLIA-128-ECB",
-                &[],
-                const { ObjectIdentifier::from_dotted("0.3.4401.5.3.1.9.1") },
-                16,
-            ),
-            Self::Camellia192Ecb => (
-                "CAMELLIA-192-ECB",
-                &[],
-                const { ObjectIdentifier::from_dotted("0.3.4401.5.3.1.9.21") },
-                24,
-            ),
-            Self::Camellia256Ecb => (
-                "CAMELLIA-256-ECB",
-                &[],
-                const { ObjectIdentifier::from_dotted("0.3.4401.5.3.1.9.41") },
-                32,
-            ),
-            Self::Aria128Ecb => (
-                "ARIA-128-ECB",
-                &[],
-                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.1") },
-                16,
-            ),
-            Self::Aria192Ecb => (
-                "ARIA-192-ECB",
-                &[],
-                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.6") },
-                24,
-            ),
-            Self::Aria256Ecb => (
-                "ARIA-256-ECB",
-                &[],
-                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.11") },
-                32,
-            ),
-        };
-        let block_len = if self == Self::DesEde3Cbc { 8 } else { 16 };
-        let ecb = matches!(
-            self,
-            Self::Aes128Ecb
-                | Self::Aes192Ecb
-                | Self::Aes256Ecb
-                | Self::Camellia128Ecb
-                | Self::Camellia192Ecb
-                | Self::Camellia256Ecb
-                | Self::Aria128Ecb
-                | Self::Aria192Ecb
-                | Self::Aria256Ecb
-        );
-        CipherRow {
-            name,
-            aliases,
-            oid,
-            key_len,
-            block_len,
-            ecb,
+/// The registry, in the order of [`Pbes2Cipher`]'s variants, so a cipher's
+/// row is at its discriminant: the identifiers are RFC 3565 section 4.1 and
+/// NIST's registry for AES, RFC 8018 appendix B.2.2 for Triple DES, RFC
+/// 3657 section 2.1 and NTT's arc for Camellia, and RFC 5794 for ARIA, as
+/// `openssl list -cipher-algorithms` gives them, one row a line.
+#[rustfmt::skip]
+const CIPHERS: [CipherRow; 49] = {
+    use Family::{Aes, Aria, Camellia, DesEde3};
+    use Mode::{Cbc, Cfb, Ctr, Ecb, Ofb, Wrap, WrapPad};
+    use Pbes2Cipher as C;
+    let rows = [
+        cipher_row(C::Aes128Cbc, "AES-128-CBC", &["aes128", "id-aes128-CBC"], "2.16.840.1.101.3.4.1.2", Aes, 16, Cbc),
+        cipher_row(C::Aes192Cbc, "AES-192-CBC", &["aes192", "id-aes192-CBC"], "2.16.840.1.101.3.4.1.22", Aes, 24, Cbc),
+        cipher_row(C::Aes256Cbc, "AES-256-CBC", &["aes256", "id-aes256-CBC"], "2.16.840.1.101.3.4.1.42", Aes, 32, Cbc),
+        cipher_row(C::DesEde3Cbc, "DES-EDE3-CBC", &["des3"], "1.2.840.113549.3.7", DesEde3, 24, Cbc),
+        cipher_row(C::Camellia128Cbc, "CAMELLIA-128-CBC", &["camellia128"], "1.2.392.200011.61.1.1.1.2", Camellia, 16, Cbc),
+        cipher_row(C::Camellia192Cbc, "CAMELLIA-192-CBC", &["camellia192"], "1.2.392.200011.61.1.1.1.3", Camellia, 24, Cbc),
+        cipher_row(C::Camellia256Cbc, "CAMELLIA-256-CBC", &["camellia256"], "1.2.392.200011.61.1.1.1.4", Camellia, 32, Cbc),
+        cipher_row(C::Aria128Cbc, "ARIA-128-CBC", &["aria128"], "1.2.410.200046.1.1.2", Aria, 16, Cbc),
+        cipher_row(C::Aria192Cbc, "ARIA-192-CBC", &["aria192"], "1.2.410.200046.1.1.7", Aria, 24, Cbc),
+        cipher_row(C::Aria256Cbc, "ARIA-256-CBC", &["aria256"], "1.2.410.200046.1.1.12", Aria, 32, Cbc),
+        cipher_row(C::Aes128Ecb, "AES-128-ECB", &[], "2.16.840.1.101.3.4.1.1", Aes, 16, Ecb),
+        cipher_row(C::Aes192Ecb, "AES-192-ECB", &[], "2.16.840.1.101.3.4.1.21", Aes, 24, Ecb),
+        cipher_row(C::Aes256Ecb, "AES-256-ECB", &[], "2.16.840.1.101.3.4.1.41", Aes, 32, Ecb),
+        cipher_row(C::Camellia128Ecb, "CAMELLIA-128-ECB", &[], "0.3.4401.5.3.1.9.1", Camellia, 16, Ecb),
+        cipher_row(C::Camellia192Ecb, "CAMELLIA-192-ECB", &[], "0.3.4401.5.3.1.9.21", Camellia, 24, Ecb),
+        cipher_row(C::Camellia256Ecb, "CAMELLIA-256-ECB", &[], "0.3.4401.5.3.1.9.41", Camellia, 32, Ecb),
+        cipher_row(C::Aria128Ecb, "ARIA-128-ECB", &[], "1.2.410.200046.1.1.1", Aria, 16, Ecb),
+        cipher_row(C::Aria192Ecb, "ARIA-192-ECB", &[], "1.2.410.200046.1.1.6", Aria, 24, Ecb),
+        cipher_row(C::Aria256Ecb, "ARIA-256-ECB", &[], "1.2.410.200046.1.1.11", Aria, 32, Ecb),
+        cipher_row(C::Aes128Ofb, "AES-128-OFB", &[], "2.16.840.1.101.3.4.1.3", Aes, 16, Ofb),
+        cipher_row(C::Aes192Ofb, "AES-192-OFB", &[], "2.16.840.1.101.3.4.1.23", Aes, 24, Ofb),
+        cipher_row(C::Aes256Ofb, "AES-256-OFB", &[], "2.16.840.1.101.3.4.1.43", Aes, 32, Ofb),
+        cipher_row(C::Aes128Cfb, "AES-128-CFB", &["AES-128-CFB8", "AES-128-CFB1"], "2.16.840.1.101.3.4.1.4", Aes, 16, Cfb),
+        cipher_row(C::Aes192Cfb, "AES-192-CFB", &["AES-192-CFB8", "AES-192-CFB1"], "2.16.840.1.101.3.4.1.24", Aes, 24, Cfb),
+        cipher_row(C::Aes256Cfb, "AES-256-CFB", &["AES-256-CFB8", "AES-256-CFB1"], "2.16.840.1.101.3.4.1.44", Aes, 32, Cfb),
+        cipher_row(C::Camellia128Ofb, "CAMELLIA-128-OFB", &[], "0.3.4401.5.3.1.9.3", Camellia, 16, Ofb),
+        cipher_row(C::Camellia192Ofb, "CAMELLIA-192-OFB", &[], "0.3.4401.5.3.1.9.23", Camellia, 24, Ofb),
+        cipher_row(C::Camellia256Ofb, "CAMELLIA-256-OFB", &[], "0.3.4401.5.3.1.9.43", Camellia, 32, Ofb),
+        cipher_row(C::Camellia128Cfb, "CAMELLIA-128-CFB", &[], "0.3.4401.5.3.1.9.4", Camellia, 16, Cfb),
+        cipher_row(C::Camellia192Cfb, "CAMELLIA-192-CFB", &[], "0.3.4401.5.3.1.9.24", Camellia, 24, Cfb),
+        cipher_row(C::Camellia256Cfb, "CAMELLIA-256-CFB", &[], "0.3.4401.5.3.1.9.44", Camellia, 32, Cfb),
+        cipher_row(C::Camellia128Ctr, "CAMELLIA-128-CTR", &[], "0.3.4401.5.3.1.9.9", Camellia, 16, Ctr),
+        cipher_row(C::Camellia192Ctr, "CAMELLIA-192-CTR", &[], "0.3.4401.5.3.1.9.29", Camellia, 24, Ctr),
+        cipher_row(C::Camellia256Ctr, "CAMELLIA-256-CTR", &[], "0.3.4401.5.3.1.9.49", Camellia, 32, Ctr),
+        cipher_row(C::Aria128Ofb, "ARIA-128-OFB", &[], "1.2.410.200046.1.1.4", Aria, 16, Ofb),
+        cipher_row(C::Aria192Ofb, "ARIA-192-OFB", &[], "1.2.410.200046.1.1.9", Aria, 24, Ofb),
+        cipher_row(C::Aria256Ofb, "ARIA-256-OFB", &[], "1.2.410.200046.1.1.14", Aria, 32, Ofb),
+        cipher_row(C::Aria128Cfb, "ARIA-128-CFB", &[], "1.2.410.200046.1.1.3", Aria, 16, Cfb),
+        cipher_row(C::Aria192Cfb, "ARIA-192-CFB", &[], "1.2.410.200046.1.1.8", Aria, 24, Cfb),
+        cipher_row(C::Aria256Cfb, "ARIA-256-CFB", &[], "1.2.410.200046.1.1.13", Aria, 32, Cfb),
+        cipher_row(C::Aria128Ctr, "ARIA-128-CTR", &[], "1.2.410.200046.1.1.5", Aria, 16, Ctr),
+        cipher_row(C::Aria192Ctr, "ARIA-192-CTR", &[], "1.2.410.200046.1.1.10", Aria, 24, Ctr),
+        cipher_row(C::Aria256Ctr, "ARIA-256-CTR", &[], "1.2.410.200046.1.1.15", Aria, 32, Ctr),
+        cipher_row(C::Aes128Wrap, "AES-128-WRAP", &["AES128-WRAP", "id-aes128-wrap"], "2.16.840.1.101.3.4.1.5", Aes, 16, Wrap),
+        cipher_row(C::Aes192Wrap, "AES-192-WRAP", &["AES192-WRAP", "id-aes192-wrap"], "2.16.840.1.101.3.4.1.25", Aes, 24, Wrap),
+        cipher_row(C::Aes256Wrap, "AES-256-WRAP", &["AES256-WRAP", "id-aes256-wrap"], "2.16.840.1.101.3.4.1.45", Aes, 32, Wrap),
+        cipher_row(C::Aes128WrapPad, "AES-128-WRAP-PAD", &["AES128-WRAP-PAD", "id-aes128-wrap-pad"], "2.16.840.1.101.3.4.1.8", Aes, 16, WrapPad),
+        cipher_row(C::Aes192WrapPad, "AES-192-WRAP-PAD", &["AES192-WRAP-PAD", "id-aes192-wrap-pad"], "2.16.840.1.101.3.4.1.28", Aes, 24, WrapPad),
+        cipher_row(C::Aes256WrapPad, "AES-256-WRAP-PAD", &["AES256-WRAP-PAD", "id-aes256-wrap-pad"], "2.16.840.1.101.3.4.1.48", Aes, 32, WrapPad),
+    ];
+    let mut index = 0;
+    while index < rows.len() {
+        assert!(rows[index].cipher as usize == index, "a row out of order");
+        index += 1;
+    }
+    rows
+};
+
+impl Pbes2Cipher {
+    /// Every cipher, in the order of the variants: the CBC ones, the ECB
+    /// ones, OFB and CFB over AES, OFB, CFB, and CTR over Camellia and over
+    /// ARIA, and AES's key wraps.
+    pub const ALL: [Self; 49] = {
+        let mut all = [Self::Aes128Cbc; 49];
+        let mut index = 0;
+        while index < all.len() {
+            all[index] = CIPHERS[index].cipher;
+            index += 1;
         }
+        all
+    };
+
+    fn row(self) -> &'static CipherRow {
+        &CIPHERS[self as usize]
     }
 
     /// OpenSSL's name, such as `AES-256-CBC`.
@@ -291,14 +389,14 @@ impl Pbes2Cipher {
     }
 
     /// The aliases OpenSSL takes for the cipher besides its name, such as
-    /// `aes256` or `des3`.
+    /// `aes256`, `des3`, or `id-aes128-wrap`.
     pub fn aliases(self) -> &'static [&'static str] {
         self.row().aliases
     }
 
     /// The object identifier of the encryption scheme.
     pub fn oid(self) -> ObjectIdentifier {
-        self.row().oid
+        self.row().oid.clone()
     }
 
     /// The key length in bytes.
@@ -308,16 +406,26 @@ impl Pbes2Cipher {
 
     /// The block length in bytes: 8 for Triple DES and 16 for the others.
     pub fn block_len(self) -> usize {
-        self.row().block_len
+        if self.row().family == Family::DesEde3 {
+            8
+        } else {
+            16
+        }
     }
 
-    /// The IV length in bytes: a block in CBC mode, and none in ECB mode.
+    /// The IV length in bytes: a block in CBC, OFB, CFB, and CTR mode, and
+    /// none in ECB mode or under a key wrap, which runs under its default
+    /// IV.
     pub fn iv_len(self) -> usize {
-        if self.row().ecb {
-            0
+        if self.mode().has_iv() {
+            self.block_len()
         } else {
-            self.row().block_len
+            0
         }
+    }
+
+    fn mode(self) -> Mode {
+        self.row().mode
     }
 
     /// The cipher a name `openssl pkcs8 -v2` accepts for it names, in any
@@ -325,17 +433,22 @@ impl Pbes2Cipher {
     /// identifier in dotted form.
     pub fn from_name(name: &str) -> Option<Self> {
         let oid = name.parse::<ObjectIdentifier>().ok();
-        Self::ALL.into_iter().find(|cipher| {
-            let row = cipher.row();
-            oid == Some(row.oid)
-                || core::iter::once(row.name)
-                    .chain(row.aliases.iter().copied())
-                    .any(|known| known.eq_ignore_ascii_case(name))
-        })
+        CIPHERS
+            .iter()
+            .find(|row| {
+                oid.as_ref() == Some(&row.oid)
+                    || core::iter::once(row.name)
+                        .chain(row.aliases.iter().copied())
+                        .any(|known| known.eq_ignore_ascii_case(name))
+            })
+            .map(|row| row.cipher)
     }
 
     pub(crate) fn from_oid(oid: &ObjectIdentifier) -> Option<Self> {
-        Self::ALL.into_iter().find(|cipher| cipher.oid() == *oid)
+        CIPHERS
+            .iter()
+            .find(|row| row.oid == *oid)
+            .map(|row| row.cipher)
     }
 }
 
@@ -562,13 +675,14 @@ pub struct Pbes2Parameters {
     pub prf: Pbkdf2Prf,
     /// The cipher.
     pub cipher: Pbes2Cipher,
-    /// The CBC initialization vector, one block of the cipher.
+    /// The IV: one block of the cipher in CBC, OFB, CFB, and CTR mode, and
+    /// none in ECB mode or under a key wrap.
     pub iv: Vec<u8>,
 }
 
 impl Pbes2Parameters {
     /// Parameters for `options` with a 16-byte salt and an IV of the
-    /// cipher's block drawn from `rng`, salt first.
+    /// cipher's IV length drawn from `rng`, salt first.
     ///
     /// # Errors
     ///
@@ -620,13 +734,13 @@ impl Pbes2Parameters {
         let mut fields = outer.read_sequence()?;
         outer.finish()?;
         let kdf = AlgorithmIdentifier::decode(&mut fields)?;
-        let scheme = AlgorithmIdentifier::decode(&mut fields)?;
+        let scheme = Scheme::decode(&mut fields)?;
         let depth = fields.clone();
         fields.finish()?;
         if *kdf.oid() != PBKDF2 {
             return Err(Error::UnsupportedEncryption);
         }
-        let cipher = Pbes2Cipher::from_oid(scheme.oid()).ok_or(Error::UnsupportedEncryption)?;
+        let cipher = scheme.cipher.ok_or(Error::UnsupportedEncryption)?;
 
         let mut outer = depth.encapsulated(kdf.parameters().ok_or(Error::InvalidParameters)?)?;
         let mut kdf_fields = outer.read_sequence()?;
@@ -656,7 +770,7 @@ impl Pbes2Parameters {
         };
         kdf_fields.finish()?;
 
-        let iv = pbes2_iv(&scheme, cipher, &depth)?;
+        let iv = scheme.iv(&depth)?;
         Ok(Self {
             salt,
             iterations,
@@ -668,7 +782,8 @@ impl Pbes2Parameters {
 
     /// Writes the encryptionAlgorithm identifier as OpenSSL does: no
     /// keyLength, the PRF left out when it is HMAC-SHA-1 and given NULL
-    /// parameters otherwise.
+    /// parameters otherwise, and the IV as the scheme's parameters, or, for
+    /// a key wrap, the four bytes `3f 80 00 00` OpenSSL writes there.
     pub fn encode(&self, writer: &mut Writer) {
         writer.sequence(|w| {
             w.write(&PBES2);
@@ -686,106 +801,103 @@ impl Pbes2Parameters {
                         }
                     });
                 });
-                w.sequence(|w| {
-                    w.write(&self.cipher.oid());
-                    w.write(&OctetString::new(&self.iv));
-                });
+                encode_scheme(w, self.cipher, &self.iv);
             });
         });
     }
 
     /// Refuses what [`Pbes2Parameters::decrypt`] cannot decrypt, before
     /// anything is derived: more than `max_iterations` iterations, an IV
-    /// that is not one block of the cipher, which hand-built parameters can
-    /// hold, and a ciphertext that is not a whole, nonzero number of the
-    /// cipher's blocks, which a wrong passphrase cannot give.
+    /// not of the cipher's IV length, which hand-built parameters can hold,
+    /// and a ciphertext of a length the mode cannot give, which a wrong
+    /// passphrase cannot give either: not a whole, nonzero number of blocks
+    /// in CBC and ECB mode, and not a whole number of semiblocks past the
+    /// integrity check under a key wrap.
     pub(crate) fn check(&self, ciphertext: &[u8], max_iterations: u32) -> Result<(), Error> {
         if self.iterations.get() > max_iterations {
             return Err(Error::TooManyIterations);
         }
-        let block = self.cipher.block_len();
         if self.iv.len() != self.cipher.iv_len() {
             return Err(Error::InvalidParameters);
         }
-        if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(block) {
-            return Err(Error::DecryptionFailed);
-        }
-        Ok(())
+        check_ciphertext(self.cipher, ciphertext)
     }
 
     /// PBES2's decryption (RFC 8018, section 6.2.2) of `ciphertext`, which
     /// [`Pbes2Parameters::check`] passed, with `passphrase`: the key from
-    /// PBKDF2, CBC over the cipher's blocks in a wiped buffer the
-    /// ciphertext's length, and the padding checked. Returns the plaintext
+    /// PBKDF2, then the cipher (see [`open_keyed`]). Returns the plaintext
     /// whole, padding and all, with what the padding says, which stays
     /// secret: the caller reads the plaintext as far as its own encoding
     /// goes and then asks [`Padding::ends_at`] whether the padding checks
     /// and ends it there. Nothing here fails, so nothing a secret decides
-    /// comes back as an error. Not generic and kept out of line, so that the
-    /// constant-time scans start at it: `pkcs8.scan`, and `pkcs12.scan`
-    /// through the PKCS #12 roots that call it.
-    #[inline(never)]
+    /// comes back as an error.
     pub(crate) fn decrypt(
         &self,
         ciphertext: &[u8],
         passphrase: &[u8],
     ) -> (Zeroizing<Vec<u8>>, Padding) {
-        let mut plaintext = Zeroizing::new(ciphertext.to_vec());
-        self.cbc(passphrase, &mut plaintext, Direction::Decrypt);
-        let padding = Padding::of(&plaintext, self.cipher.block_len());
-        (plaintext, padding)
+        self.open(&self.iv, ciphertext, passphrase)
+    }
+
+    /// [`Pbes2Parameters::decrypt`] under `iv`, the parameters' own. Not
+    /// generic and kept out of line, so that the constant-time scans start
+    /// at it: `pkcs8.scan`, and `pkcs12.scan` through the PKCS #12 roots
+    /// that call it. The IV comes as a parameter of its own, so that the
+    /// scan holds it public, as the file it comes from is.
+    #[inline(never)]
+    fn open(
+        &self,
+        iv: &[u8],
+        ciphertext: &[u8],
+        passphrase: &[u8],
+    ) -> (Zeroizing<Vec<u8>>, Padding) {
+        open_keyed(
+            self.cipher,
+            iv,
+            ciphertext,
+            passphrase,
+            |passphrase, key| {
+                self.key(passphrase, key);
+            },
+        )
     }
 
     /// PBES2's encryption (RFC 8018, section 6.2.1) of `plaintext` with
-    /// `passphrase`: the padding of appendix B.2.5, then CBC in place in the
-    /// buffer the ciphertext is returned in, whose capacity is set once, so
-    /// the plaintext copied into it is encrypted where it lies and leaves no
-    /// copy behind.
+    /// `passphrase` (see [`seal`](Self::seal)).
     ///
     /// # Errors
     ///
     /// [`Error::InvalidParameters`] for an iteration count above 2^31 − 1,
-    /// which no reader takes, or an IV that is not one block of the cipher,
-    /// before anything is derived.
+    /// which no reader takes, an IV not of the cipher's IV length, or a
+    /// plaintext a key wrap does not take, before anything is derived: KW
+    /// takes whole 8-byte semiblocks, at least two, and KWP at least a
+    /// byte.
     pub(crate) fn encrypt(&self, plaintext: &[u8], passphrase: &[u8]) -> Result<Vec<u8>, Error> {
-        let block = self.cipher.block_len();
-        if self.iterations.get() > MAX_ITERATIONS || self.iv.len() != self.cipher.iv_len() {
+        if self.iterations.get() > MAX_ITERATIONS
+            || self.iv.len() != self.cipher.iv_len()
+            || !self.cipher.mode().takes_plaintext(plaintext.len())
+        {
             return Err(Error::InvalidParameters);
         }
-        let pad = block - plaintext.len() % block;
-        let mut ciphertext = Vec::with_capacity(plaintext.len() + pad);
-        ciphertext.extend_from_slice(plaintext);
-        ciphertext.resize(plaintext.len() + pad, pad as u8);
-        self.seal(passphrase, &mut ciphertext);
-        Ok(ciphertext)
+        Ok(self.seal(&self.iv, passphrase, plaintext))
     }
 
-    /// The CBC encryption of [`Pbes2Parameters::encrypt`], on the padded
-    /// plaintext in `buffer`. Not generic and kept out of line, so that the
-    /// constant-time scan starts at it.
+    /// The encryption of [`Pbes2Parameters::encrypt`] under `iv`, the
+    /// parameters' own, which has checked them and the plaintext's length:
+    /// the key from PBKDF2, then the cipher (see [`close_keyed`]). Not
+    /// generic and kept out of line, so that the constant-time scan starts
+    /// at it, with the IV public, as [`Pbes2Parameters::open`] takes it.
     #[inline(never)]
-    fn seal(&self, passphrase: &[u8], buffer: &mut [u8]) {
-        self.cbc(passphrase, buffer, Direction::Encrypt);
-    }
-
-    /// CBC under the cipher keyed from `passphrase`, over `buffer` in place:
-    /// the one place PBKDF2 runs. Each derived key lives in a wiped buffer
-    /// of its exact length and is copied only into the cipher's key
-    /// schedule, and the CBC itself is oxi-ssl-symm's core.
-    fn cbc(&self, passphrase: &[u8], buffer: &mut [u8], direction: Direction) {
-        cbc_keyed(
-            self.cipher,
-            passphrase,
-            &self.iv,
-            buffer,
-            direction,
-            |passphrase, key| self.key(passphrase, key),
-        );
+    fn seal(&self, iv: &[u8], passphrase: &[u8], plaintext: &[u8]) -> Vec<u8> {
+        close_keyed(self.cipher, iv, plaintext, passphrase, |passphrase, key| {
+            self.key(passphrase, key);
+        })
     }
 
     /// PBES2's key from `passphrase`, by PBKDF2 under the parameters, into
-    /// `key`, a wiped buffer of the cipher's key length. Each PRF's hash
-    /// runs as the generic PBKDF2 that `scripts/ct-scans/hash.scan` roots.
+    /// `key`, a wiped buffer of the cipher's key length: the one place
+    /// PBKDF2 runs. Each PRF's hash runs as the generic PBKDF2 that
+    /// `scripts/ct-scans/hash.scan` roots.
     fn key(&self, passphrase: &[u8], key: &mut [u8]) {
         // PBKDF2 refuses only no iterations and keys past 2^32 - 1 blocks of
         // its PRF, which parsed parameters never hold, and every PRF is a
@@ -799,11 +911,230 @@ impl Pbes2Parameters {
     }
 }
 
-/// `cipher`'s mode, CBC from `iv` or ECB, over `buffer` in place, its key
+/// PBES2's encryptionScheme as read: the cipher its identifier names, if
+/// oxi-ssl has it, and the DER of its parameters, unread.
+struct Scheme<'a> {
+    cipher: Option<Pbes2Cipher>,
+    parameters: Option<&'a [u8]>,
+}
+
+impl<'a> Scheme<'a> {
+    /// Reads `SEQUENCE { algorithm OBJECT IDENTIFIER, parameters ANY
+    /// OPTIONAL }`, the parameters one DER element unless the cipher is a
+    /// key wrap, whose parameters OpenSSL writes as [`WRAP_PARAMETERS`] and
+    /// reads whatever they hold.
+    fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+        let element = reader.read_element()?;
+        if element.tag() != Tag::SEQUENCE {
+            return Err(oxi_ssl_asn1::Error::UnexpectedTag {
+                expected: Tag::SEQUENCE,
+                found: element.tag(),
+            }
+            .into());
+        }
+        let contents = element.contents();
+        let oid: ObjectIdentifier = Reader::new(contents).read()?;
+        // An identifier holds at most 127 contents octets, so DER gives its
+        // element one tag octet and one length octet.
+        let parameters = contents
+            .get(2 + oid.as_bytes().len()..)
+            .filter(|rest| !rest.is_empty());
+        let cipher = Pbes2Cipher::from_oid(&oid);
+        if cipher.is_none_or(|cipher| cipher.mode().in_place()) {
+            AlgorithmIdentifier::new(oid, parameters)?;
+        }
+        Ok(Self { cipher, parameters })
+    }
+
+    /// The IV the parameters carry, an OCTET STRING of the cipher's IV
+    /// length read one level below `depth`. An ECB cipher takes no IV, and
+    /// its parameters may be left out, as OpenSSL reads them; NULL in their
+    /// place is refused, as OpenSSL refuses it. A key wrap runs under its
+    /// default IV, whatever its parameters hold.
+    fn iv(&self, depth: &Reader<'_>) -> Result<Vec<u8>, Error> {
+        let cipher = self.cipher.ok_or(Error::UnsupportedEncryption)?;
+        if !cipher.mode().in_place() {
+            return Ok(Vec::new());
+        }
+        let Some(parameters) = self.parameters else {
+            return match cipher.iv_len() {
+                0 => Ok(Vec::new()),
+                _ => Err(Error::InvalidParameters),
+            };
+        };
+        let mut outer = depth.encapsulated(parameters)?;
+        let iv = outer.read::<OctetString>()?.as_bytes().to_vec();
+        outer.finish()?;
+        if iv.len() != cipher.iv_len() {
+            return Err(Error::InvalidParameters);
+        }
+        Ok(iv)
+    }
+}
+
+/// Writes the encryptionScheme for `cipher` and `iv` as OpenSSL does: the
+/// IV as an OCTET STRING, or a key wrap's [`WRAP_PARAMETERS`].
+fn encode_scheme(writer: &mut Writer, cipher: Pbes2Cipher, iv: &[u8]) {
+    if cipher.mode().in_place() {
+        writer.sequence(|w| {
+            w.write(&cipher.oid());
+            w.write(&OctetString::new(iv));
+        });
+    } else {
+        let mut contents = Writer::new();
+        contents.write(&cipher.oid());
+        let mut contents = contents.into_vec();
+        contents.extend_from_slice(&WRAP_PARAMETERS);
+        writer.element(Tag::SEQUENCE, &contents);
+    }
+}
+
+/// What [`EncryptedPrivateKeyInfo::ber_to_der`] reads [`WRAP_PARAMETERS`]
+/// as: an OCTET STRING of two zero bytes, which takes their four bytes'
+/// place, so that no length around it changes.
+const WRAP_PARAMETERS_READ: [u8; 4] = [0x04, 0x02, 0x00, 0x00];
+
+/// Pushes onto `found` the offset, from the address `base`, of the
+/// parameters of each key wrap encryptionScheme OpenSSL wrote among the
+/// elements `reader` holds: a SEQUENCE of the wrap's identifier and
+/// [`WRAP_PARAMETERS`]. It walks every constructed element as far as DER
+/// reads it, one level deeper each time, and reads past every primitive
+/// one; it fails where the input is not DER.
+fn find_wrap_schemes(
+    mut reader: Reader<'_>,
+    base: usize,
+    found: &mut Vec<usize>,
+) -> Result<(), oxi_ssl_asn1::Error> {
+    while !reader.is_empty() {
+        let element = reader.clone().read_element()?;
+        let contents = element.contents();
+        let tag = element.tag();
+        if tag == Tag::SEQUENCE
+            && let Some(identifier) = contents.strip_suffix(&WRAP_PARAMETERS)
+            && names_a_key_wrap(identifier)
+        {
+            found.push(contents.as_ptr().addr() - base + identifier.len());
+            reader.read_element()?;
+        } else if tag.is_constructed() {
+            find_wrap_schemes(reader.read_constructed(tag)?, base, found)?;
+        } else {
+            reader.read_element()?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether `der` is the DER of exactly one object identifier, a key
+/// wrap's.
+fn names_a_key_wrap(der: &[u8]) -> bool {
+    let mut reader = Reader::new(der);
+    let cipher = reader
+        .read::<ObjectIdentifier>()
+        .ok()
+        .and_then(|oid| Pbes2Cipher::from_oid(&oid));
+    reader.finish().is_ok() && cipher.is_some_and(|cipher| !cipher.mode().in_place())
+}
+
+/// Refuses a ciphertext of a length `cipher`'s mode cannot give.
+fn check_ciphertext(cipher: Pbes2Cipher, ciphertext: &[u8]) -> Result<(), Error> {
+    if cipher
+        .mode()
+        .takes_ciphertext(ciphertext.len(), cipher.block_len())
+    {
+        Ok(())
+    } else {
+        Err(Error::DecryptionFailed)
+    }
+}
+
+/// PBES2's decryption of `ciphertext` under `cipher` and `iv`, whose
+/// lengths have been checked, with the key `derive` writes from
+/// `passphrase` into a wiped buffer of the cipher's key length. The modes
+/// that run in place decrypt a wiped copy of the ciphertext and return it
+/// whole: the padded modes with what the PKCS #7 padding says, checked in
+/// constant time by oxi-ssl-symm, the others with all of it as the
+/// plaintext. A key wrap unwraps into a wiped buffer and returns the key
+/// data, or nothing and a padding that never checks when the integrity
+/// check fails, which the unwrap reveals as the decryption's outcome.
+fn open_keyed(
+    cipher: Pbes2Cipher,
+    iv: &[u8],
+    ciphertext: &[u8],
+    passphrase: &[u8],
+    derive: impl FnOnce(&[u8], &mut [u8]),
+) -> (Zeroizing<Vec<u8>>, Padding) {
+    let mode = cipher.mode();
+    if !mode.in_place() {
+        return match wrap_keyed(cipher, passphrase, ciphertext, Direction::Decrypt, derive) {
+            Some(plaintext) => {
+                let len = plaintext.len();
+                (plaintext, Padding::whole(len))
+            }
+            None => (Zeroizing::new(Vec::new()), Padding::refused()),
+        };
+    }
+    let mut plaintext = Zeroizing::new(ciphertext.to_vec());
+    run_keyed(
+        cipher,
+        passphrase,
+        iv,
+        &mut plaintext,
+        Direction::Decrypt,
+        derive,
+    );
+    let padding = if mode.padded() {
+        Padding::of(&plaintext, cipher.block_len())
+    } else {
+        Padding::whole(plaintext.len())
+    };
+    (plaintext, padding)
+}
+
+/// PBES2's encryption of `plaintext` under `cipher` and `iv`, whose
+/// lengths have been checked, with the key `derive` writes from
+/// `passphrase`: for CBC and ECB the padding of appendix B.2.5, then the
+/// cipher in place in the buffer the ciphertext is returned in, whose
+/// capacity is set once, so the plaintext copied into it is encrypted where
+/// it lies and leaves no copy behind; under a key wrap, the wrap, which
+/// does the same in a buffer of its own.
+fn close_keyed(
+    cipher: Pbes2Cipher,
+    iv: &[u8],
+    plaintext: &[u8],
+    passphrase: &[u8],
+    derive: impl FnOnce(&[u8], &mut [u8]),
+) -> Vec<u8> {
+    let mode = cipher.mode();
+    if !mode.in_place() {
+        return wrap_keyed(cipher, passphrase, plaintext, Direction::Encrypt, derive)
+            .map(|mut wrapped| core::mem::take(&mut *wrapped))
+            .unwrap_or_default();
+    }
+    let block = cipher.block_len();
+    let pad = if mode.padded() {
+        block - plaintext.len() % block
+    } else {
+        0
+    };
+    let mut ciphertext = Vec::with_capacity(plaintext.len() + pad);
+    ciphertext.extend_from_slice(plaintext);
+    ciphertext.resize(plaintext.len() + pad, pad as u8);
+    run_keyed(
+        cipher,
+        passphrase,
+        iv,
+        &mut ciphertext,
+        Direction::Encrypt,
+        derive,
+    );
+    ciphertext
+}
+
+/// `cipher`'s mode, which runs in place, over `buffer` from `iv`, its key
 /// derived from `passphrase` by `derive` into a wiped buffer of its exact
 /// length and copied only into the cipher's key schedule; the blocks run
 /// through oxi-ssl-symm's cores.
-fn cbc_keyed(
+fn run_keyed(
     cipher: Pbes2Cipher,
     passphrase: &[u8],
     iv: &[u8],
@@ -811,49 +1142,100 @@ fn cbc_keyed(
     direction: Direction,
     derive: impl FnOnce(&[u8], &mut [u8]),
 ) {
-    let ecb = cipher.row().ecb;
-    match cipher {
-        Pbes2Cipher::Aes128Cbc | Pbes2Cipher::Aes128Ecb => {
+    let mode = cipher.mode();
+    match (cipher.row().family, cipher.key_len()) {
+        (Family::Aes, 16) => {
             let cipher = Aes128::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run16(&cipher, mode, iv, buffer, direction);
         }
-        Pbes2Cipher::Aes192Cbc | Pbes2Cipher::Aes192Ecb => {
+        (Family::Aes, 24) => {
             let cipher = Aes192::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run16(&cipher, mode, iv, buffer, direction);
         }
-        Pbes2Cipher::Aes256Cbc | Pbes2Cipher::Aes256Ecb => {
+        (Family::Aes, _) => {
             let cipher = Aes256::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run16(&cipher, mode, iv, buffer, direction);
         }
-        Pbes2Cipher::DesEde3Cbc => {
+        (Family::DesEde3, _) => {
             let cipher = DesEde3::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run(&cipher, mode == Mode::Ecb, iv, buffer, direction);
         }
-        Pbes2Cipher::Camellia128Cbc | Pbes2Cipher::Camellia128Ecb => {
+        (Family::Camellia, 16) => {
             let cipher = Camellia128::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run16(&cipher, mode, iv, buffer, direction);
         }
-        Pbes2Cipher::Camellia192Cbc | Pbes2Cipher::Camellia192Ecb => {
+        (Family::Camellia, 24) => {
             let cipher = Camellia192::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run16(&cipher, mode, iv, buffer, direction);
         }
-        Pbes2Cipher::Camellia256Cbc | Pbes2Cipher::Camellia256Ecb => {
+        (Family::Camellia, _) => {
             let cipher = Camellia256::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run16(&cipher, mode, iv, buffer, direction);
         }
-        Pbes2Cipher::Aria128Cbc | Pbes2Cipher::Aria128Ecb => {
+        (Family::Aria, 16) => {
             let cipher = Aria128::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run16(&cipher, mode, iv, buffer, direction);
         }
-        Pbes2Cipher::Aria192Cbc | Pbes2Cipher::Aria192Ecb => {
+        (Family::Aria, 24) => {
             let cipher = Aria192::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run16(&cipher, mode, iv, buffer, direction);
         }
-        Pbes2Cipher::Aria256Cbc | Pbes2Cipher::Aria256Ecb => {
+        (Family::Aria, _) => {
             let cipher = Aria256::new(&keyed(passphrase, derive));
-            run(&cipher, ecb, iv, buffer, direction);
+            run16(&cipher, mode, iv, buffer, direction);
         }
     }
+}
+
+/// AES's key wrap `cipher` over `data`, its key derived from `passphrase`
+/// by `derive` as [`run_keyed`] derives it: KW or KWP under the default IV,
+/// wrapping or unwrapping, in oxi-ssl-symm's cores. Returns the result in a
+/// wiped buffer, or `None` when an unwrap's integrity check fails or the
+/// data's length does not fit, which the callers have ruled out.
+fn wrap_keyed(
+    cipher: Pbes2Cipher,
+    passphrase: &[u8],
+    data: &[u8],
+    direction: Direction,
+    derive: impl FnOnce(&[u8], &mut [u8]),
+) -> Option<Zeroizing<Vec<u8>>> {
+    let padded = cipher.mode() == Mode::WrapPad;
+    match cipher.key_len() {
+        16 => wrap_with(
+            Aes128::new(&keyed(passphrase, derive)),
+            padded,
+            data,
+            direction,
+        ),
+        24 => wrap_with(
+            Aes192::new(&keyed(passphrase, derive)),
+            padded,
+            data,
+            direction,
+        ),
+        _ => wrap_with(
+            Aes256::new(&keyed(passphrase, derive)),
+            padded,
+            data,
+            direction,
+        ),
+    }
+}
+
+/// KW, or KWP when `padded`, under `cipher` over `data`.
+fn wrap_with<C: BlockCipher>(
+    cipher: C,
+    padded: bool,
+    data: &[u8],
+    direction: Direction,
+) -> Option<Zeroizing<Vec<u8>>> {
+    let result = match (padded, direction) {
+        (false, Direction::Encrypt) => AesKw::new(cipher).wrap(data),
+        (false, Direction::Decrypt) => AesKw::new(cipher).unwrap(data),
+        (true, Direction::Encrypt) => AesKwp::new(cipher).wrap(data),
+        (true, Direction::Decrypt) => AesKwp::new(cipher).unwrap(data),
+    };
+    result.ok().map(Zeroizing::new)
 }
 
 /// An `N`-byte key `derive` fills from `passphrase`, in a wiped buffer.
@@ -864,30 +1246,6 @@ fn keyed<const N: usize>(
     let mut key = Zeroizing::new([0u8; N]);
     derive(passphrase, &mut *key);
     key
-}
-
-/// The IV a PBES2 encryptionScheme carries in its parameters, an OCTET
-/// STRING of the cipher's IV length read one level below `depth`. An ECB
-/// cipher takes no IV, and its parameters may be left out, as OpenSSL
-/// reads them; NULL in their place is refused, as OpenSSL refuses it.
-fn pbes2_iv(
-    scheme: &AlgorithmIdentifier<'_>,
-    cipher: Pbes2Cipher,
-    depth: &Reader<'_>,
-) -> Result<Vec<u8>, Error> {
-    let Some(parameters) = scheme.parameters() else {
-        return match cipher.iv_len() {
-            0 => Ok(Vec::new()),
-            _ => Err(Error::InvalidParameters),
-        };
-    };
-    let mut outer = depth.encapsulated(parameters)?;
-    let iv = outer.read::<OctetString>()?.as_bytes().to_vec();
-    outer.finish()?;
-    if iv.len() != cipher.iv_len() {
-        return Err(Error::InvalidParameters);
-    }
-    Ok(iv)
 }
 
 /// The parameters of PBES2 with scrypt in place of PBKDF2 (RFC 7914,
@@ -913,7 +1271,8 @@ pub struct ScryptParameters {
     pub params: scrypt::Params,
     /// The cipher.
     pub cipher: Pbes2Cipher,
-    /// The CBC initialization vector, one block of the cipher.
+    /// The IV: one block of the cipher in CBC, OFB, CFB, and CTR mode, and
+    /// none in ECB mode or under a key wrap.
     pub iv: Vec<u8>,
 }
 
@@ -932,13 +1291,13 @@ impl ScryptParameters {
         let mut fields = outer.read_sequence()?;
         outer.finish()?;
         let kdf = AlgorithmIdentifier::decode(&mut fields)?;
-        let scheme = AlgorithmIdentifier::decode(&mut fields)?;
+        let scheme = Scheme::decode(&mut fields)?;
         let depth = fields.clone();
         fields.finish()?;
         if *kdf.oid() != SCRYPT {
             return Err(Error::UnsupportedEncryption);
         }
-        let cipher = Pbes2Cipher::from_oid(scheme.oid()).ok_or(Error::UnsupportedEncryption)?;
+        let cipher = scheme.cipher.ok_or(Error::UnsupportedEncryption)?;
         let mut outer = depth.encapsulated(kdf.parameters().ok_or(Error::InvalidParameters)?)?;
         let mut kdf_fields = outer.read_sequence()?;
         outer.finish()?;
@@ -952,7 +1311,7 @@ impl ScryptParameters {
             return Err(Error::InvalidParameters);
         }
         kdf_fields.finish()?;
-        let iv = pbes2_iv(&scheme, cipher, &depth)?;
+        let iv = scheme.iv(&depth)?;
         let params = scrypt::Params { n, r, p };
         if !valid_scrypt(&params) {
             return Err(Error::InvalidParameters);
@@ -966,7 +1325,8 @@ impl ScryptParameters {
     }
 
     /// Writes the encryptionAlgorithm identifier as OpenSSL does: no
-    /// keyLength.
+    /// keyLength, and the scheme's parameters as
+    /// [`Pbes2Parameters::encode`] writes them.
     pub fn encode(&self, writer: &mut Writer) {
         writer.sequence(|w| {
             w.write(&PBES2);
@@ -980,27 +1340,20 @@ impl ScryptParameters {
                         w.write(&u64::from(self.params.p));
                     });
                 });
-                w.sequence(|w| {
-                    w.write(&self.cipher.oid());
-                    w.write(&OctetString::new(&self.iv));
-                });
+                encode_scheme(w, self.cipher, &self.iv);
             });
         });
     }
 
     /// Refuses, before anything is derived, what [`ScryptParameters::decrypt`]
     /// cannot decrypt or would take longer than `limits` allow: scrypt's
-    /// cost over the limits gives [`Error::TooManyIterations`], an IV that is
-    /// not one block of the cipher [`Error::InvalidParameters`], and a
-    /// ciphertext that is not a whole, nonzero number of blocks
-    /// [`Error::DecryptionFailed`].
+    /// cost over the limits gives [`Error::TooManyIterations`], an IV not of
+    /// the cipher's IV length [`Error::InvalidParameters`], and a ciphertext
+    /// of a length the mode cannot give [`Error::DecryptionFailed`], as
+    /// [`Pbes2Parameters::check`] gives them.
     pub(crate) fn check(&self, ciphertext: &[u8], limits: &scrypt::Limits) -> Result<(), Error> {
         self.check_cost(limits)?;
-        let block = self.cipher.block_len();
-        if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(block) {
-            return Err(Error::DecryptionFailed);
-        }
-        Ok(())
+        check_ciphertext(self.cipher, ciphertext)
     }
 
     /// The checks of [`ScryptParameters::check`] that do not look at the
@@ -1020,22 +1373,39 @@ impl ScryptParameters {
     /// The decryption of `ciphertext`, which [`ScryptParameters::check`]
     /// passed under `limits`, with `passphrase`, as
     /// [`Pbes2Parameters::decrypt`] runs it with scrypt's key: the plaintext
-    /// whole, with what its padding says. Not generic and kept out of line,
-    /// so that `scripts/ct-scans/pkcs8.scan` starts at it; scrypt.scan roots
+    /// whole, with what its padding says. scrypt.scan roots
     /// `oxi_ssl_hash::scrypt::derive`, which reads its memory at addresses
     /// the passphrase decides, as RFC 7914 defines it
     /// (`oxi_ssl_hash::scrypt`).
-    #[inline(never)]
     pub(crate) fn decrypt(
         &self,
         ciphertext: &[u8],
         passphrase: &[u8],
         limits: &scrypt::Limits,
     ) -> (Zeroizing<Vec<u8>>, Padding) {
-        let mut plaintext = Zeroizing::new(ciphertext.to_vec());
-        self.cbc(passphrase, limits, &mut plaintext, Direction::Decrypt);
-        let padding = Padding::of(&plaintext, self.cipher.block_len());
-        (plaintext, padding)
+        self.open(&self.iv, ciphertext, passphrase, limits)
+    }
+
+    /// [`ScryptParameters::decrypt`] under `iv`, the parameters' own, as
+    /// [`Pbes2Parameters::open`] takes it. Not generic and kept out of
+    /// line, so that `scripts/ct-scans/pkcs8.scan` starts at it.
+    #[inline(never)]
+    fn open(
+        &self,
+        iv: &[u8],
+        ciphertext: &[u8],
+        passphrase: &[u8],
+        limits: &scrypt::Limits,
+    ) -> (Zeroizing<Vec<u8>>, Padding) {
+        open_keyed(
+            self.cipher,
+            iv,
+            ciphertext,
+            passphrase,
+            |passphrase, key| {
+                self.key(passphrase, limits, key);
+            },
+        )
     }
 
     /// The encryption of `plaintext` with `passphrase`, as
@@ -1045,49 +1415,42 @@ impl ScryptParameters {
     /// # Errors
     ///
     /// [`Error::InvalidParameters`] for scrypt parameters RFC 7914 refuses,
-    /// or an IV that is not one block of the cipher, and
-    /// [`Error::TooManyIterations`] for a cost over the default limits.
+    /// an IV not of the cipher's IV length, or a plaintext AES's key wrap
+    /// without padding does not take, and [`Error::TooManyIterations`] for a
+    /// cost over the default limits.
     pub(crate) fn encrypt(&self, plaintext: &[u8], passphrase: &[u8]) -> Result<Vec<u8>, Error> {
         let limits = scrypt::Limits::default();
         self.check_cost(&limits)?;
-        let block = self.cipher.block_len();
-        let pad = block - plaintext.len() % block;
-        let mut ciphertext = Vec::with_capacity(plaintext.len() + pad);
-        ciphertext.extend_from_slice(plaintext);
-        ciphertext.resize(plaintext.len() + pad, pad as u8);
-        self.seal(passphrase, &limits, &mut ciphertext);
-        Ok(ciphertext)
+        if !self.cipher.mode().takes_plaintext(plaintext.len()) {
+            return Err(Error::InvalidParameters);
+        }
+        Ok(self.seal(&self.iv, passphrase, &limits, plaintext))
     }
 
-    /// The CBC encryption of [`ScryptParameters::encrypt`], on the padded
-    /// plaintext in `buffer`. Not generic and kept out of line, so that the
-    /// constant-time scan starts at it.
+    /// The encryption of [`ScryptParameters::encrypt`] under `iv`, as
+    /// [`Pbes2Parameters::seal`] runs it with scrypt's key. Not generic and
+    /// kept out of line, so that the constant-time scan starts at it.
     #[inline(never)]
-    fn seal(&self, passphrase: &[u8], limits: &scrypt::Limits, buffer: &mut [u8]) {
-        self.cbc(passphrase, limits, buffer, Direction::Encrypt);
-    }
-
-    fn cbc(
+    fn seal(
         &self,
+        iv: &[u8],
         passphrase: &[u8],
         limits: &scrypt::Limits,
-        buffer: &mut [u8],
-        direction: Direction,
-    ) {
-        cbc_keyed(
-            self.cipher,
-            passphrase,
-            &self.iv,
-            buffer,
-            direction,
-            |passphrase, key| {
-                // `check` has passed the parameters and the limits, and the
-                // key is at most 32 bytes, so the derivation fails only when
-                // the memory cannot be allocated, which leaves the key zero
-                // and the decryption failing as a wrong passphrase does.
-                let _ = scrypt::derive(passphrase, &self.salt, &self.params, limits, key);
-            },
-        );
+        plaintext: &[u8],
+    ) -> Vec<u8> {
+        close_keyed(self.cipher, iv, plaintext, passphrase, |passphrase, key| {
+            self.key(passphrase, limits, key);
+        })
+    }
+
+    /// scrypt's key from `passphrase` under the parameters and `limits`,
+    /// into `key`, a wiped buffer of the cipher's key length.
+    fn key(&self, passphrase: &[u8], limits: &scrypt::Limits, key: &mut [u8]) {
+        // `check` has passed the parameters and the limits, and the key is
+        // at most 32 bytes, so the derivation fails only when the memory
+        // cannot be allocated, which leaves the key zero and the decryption
+        // failing as a wrong passphrase does.
+        let _ = scrypt::derive(passphrase, &self.salt, &self.params, limits, key);
     }
 }
 
@@ -1110,6 +1473,30 @@ fn valid_scrypt(params: &scrypt::Params) -> bool {
 enum Direction {
     Encrypt,
     Decrypt,
+}
+
+/// A 16-byte block cipher in `mode`, which runs in place, over `buffer`
+/// from `iv`: OFB, CFB, and CTR through oxi-ssl-symm's stream cores, and
+/// CBC and ECB through [`run`]. The checks have made the IV the mode's
+/// length; an IV that is not leaves the buffer as it is.
+fn run16<C: BlockCipher>(
+    cipher: &C,
+    mode: Mode,
+    iv: &[u8],
+    buffer: &mut [u8],
+    direction: Direction,
+) {
+    let stream_iv = <&[u8; 16]>::try_from(iv);
+    match (mode, stream_iv) {
+        (Mode::Ofb, Ok(iv)) => Ofb::new(cipher, iv).apply_keystream(buffer),
+        (Mode::Ctr, Ok(iv)) => Ctr::new(cipher, iv).apply_keystream(buffer),
+        (Mode::Cfb, Ok(iv)) if direction == Direction::Encrypt => {
+            Cfb::new(cipher, iv).encrypt(buffer);
+        }
+        (Mode::Cfb, Ok(iv)) => Cfb::new(cipher, iv).decrypt(buffer),
+        (Mode::Cbc | Mode::Ecb, _) => run(cipher, mode == Mode::Ecb, iv, buffer, direction),
+        _ => {}
+    }
 }
 
 /// `cipher`'s `N`-byte blocks over `buffer`, in place: each block alone
@@ -1206,6 +1593,15 @@ impl Padding {
         }
     }
 
+    /// What a key wrap whose integrity check failed says: no plaintext
+    /// ends anywhere, as the unwrap has already shown.
+    fn refused() -> Self {
+        Self {
+            len: 0,
+            valid: Choice::from(0),
+        }
+    }
+
     /// Whether the padding checks and the plaintext without it is exactly
     /// `end` bytes, where the reading of the plaintext stopped: one
     /// [`Choice`], folded in constant time, which the caller releases as the
@@ -1294,12 +1690,12 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     ///
     /// [`Error::UnsupportedEncryption`] for a scheme other than PBES2, a key
     /// derivation function other than PBKDF2, a salt from another source, a
-    /// PRF other than HMAC with SHA-1, SHA-2 or SHA-3, or a cipher other
-    /// than AES, Triple DES, Camellia or ARIA in CBC mode;
-    /// [`Error::InvalidParameters`] for missing parameters, an iteration
-    /// count of 0 or above 2^31 − 1, a keyLength that is not the cipher's,
-    /// PRF parameters other than NULL, or an IV that is not one block of the
-    /// cipher; and [`Error::Der`] for parameters that are not DER.
+    /// PRF other than HMAC with MD5, SHA-1, SHA-2 or SHA-3, or a cipher
+    /// [`Pbes2Cipher`] does not have; [`Error::InvalidParameters`] for
+    /// missing parameters, an iteration count of 0 or above 2^31 − 1, a
+    /// keyLength that is not the cipher's, PRF parameters other than NULL,
+    /// or an IV not of the cipher's IV length; and [`Error::Der`] for
+    /// parameters that are not DER, but a key wrap's, which are not read.
     pub fn parameters(&self) -> Result<Pbes2Parameters, Error> {
         Pbes2Parameters::from_algorithm(&self.algorithm)
     }
@@ -1355,8 +1751,9 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// # Errors
     ///
     /// [`Error::InvalidParameters`] for an iteration count above 2^31 − 1,
-    /// which no reader takes, or an IV that is not one block of the cipher,
-    /// before anything is derived.
+    /// which no reader takes, an IV not of the cipher's IV length, or a key
+    /// a key wrap does not take, before anything is derived: KW takes whole
+    /// 8-byte semiblocks, two at least, as OpenSSL does.
     pub fn encrypt(
         private_key_info: &[u8],
         passphrase: &[u8],
@@ -1399,11 +1796,11 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidParameters`] for parameters no reader takes: an
-    /// iteration count above 2^31 − 1, scrypt parameters RFC 7914 refuses,
-    /// or an IV that is not one block of the cipher;
-    /// [`Error::TooManyIterations`] for scrypt's cost over OpenSSL's
-    /// default limits.
+    /// [`Error::InvalidParameters`] for parameters no reader takes or a key
+    /// they cannot encrypt: an iteration count above 2^31 − 1, scrypt
+    /// parameters RFC 7914 refuses, an IV not of the cipher's IV length, or
+    /// a key a key wrap does not take; [`Error::TooManyIterations`] for
+    /// scrypt's cost over OpenSSL's default limits.
     pub fn encrypt_with_scheme(
         private_key_info: &[u8],
         passphrase: &[u8],
@@ -1421,6 +1818,45 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
             w.write(&OctetString::new(&ciphertext));
         });
         Ok(writer.into_vec())
+    }
+
+    /// [`ber_to_der`](oxi_ssl_asn1::ber_to_der) as the readers of encrypted
+    /// keys, and of the PKCS #12 structures that hold them, run it: `ber`
+    /// rewritten as DER at most `max_len` bytes long, or, when BER refuses
+    /// it, the same of `ber` with the parameters of each key wrap's
+    /// encryptionScheme as OpenSSL writes it read as an OCTET STRING of two
+    /// zero bytes, which takes their place. OpenSSL 4.1.1 and 3.5.10 write a
+    /// key wrap's parameters as the four bytes `3f 80 00 00`, whose
+    /// identifier neither BER nor DER allows, and never read them; the wrap
+    /// runs under its default IV. The schemes are found where the input is DER, walking its
+    /// constructed elements and never into a string, so the contents of an
+    /// OCTET STRING, such as a certificate, are never changed. Every input
+    /// BER takes reads as [`ber_to_der`](oxi_ssl_asn1::ber_to_der) reads
+    /// it.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ber_to_der`](oxi_ssl_asn1::ber_to_der) on `ber`, or,
+    /// when it holds OpenSSL's wrap parameters, on `ber` as read with them.
+    pub fn ber_to_der(
+        ber: &[u8],
+        max_len: usize,
+    ) -> Result<Zeroizing<Vec<u8>>, oxi_ssl_asn1::Error> {
+        oxi_ssl_asn1::ber_to_der(ber, &[], max_len).or_else(|error| {
+            let mut found = Vec::new();
+            if find_wrap_schemes(Reader::new(ber), ber.as_ptr().addr(), &mut found).is_err()
+                || found.is_empty()
+            {
+                return Err(error);
+            }
+            let mut patched = Zeroizing::new(ber.to_vec());
+            for at in found {
+                if let Some(parameters) = patched.get_mut(at..at + WRAP_PARAMETERS.len()) {
+                    parameters.copy_from_slice(&WRAP_PARAMETERS_READ);
+                }
+            }
+            oxi_ssl_asn1::ber_to_der(&patched, &[], max_len)
+        })
     }
 
     /// Writes the EncryptedPrivateKeyInfo.
@@ -1448,7 +1884,8 @@ mod tests {
     use oxi_ssl_asn1::{ObjectIdentifier, Reader, Writer};
 
     use super::{
-        EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf, ScryptParameters,
+        Direction, EncryptedPrivateKeyInfo, Mode, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf,
+        ScryptParameters, WRAP_PARAMETERS, run_keyed,
     };
     use crate::{AlgorithmIdentifier, Error};
 
@@ -1548,7 +1985,8 @@ mod tests {
 
     #[test]
     fn every_cipher_and_prf_decrypts_what_it_encrypts() {
-        let plaintext = [0x30, 0x03, 0x02, 0x01, 0x00];
+        // Two semiblocks, the least KW takes.
+        let plaintext = *b"sixteen bytes!!!";
         for cipher in Pbes2Cipher::ALL {
             for prf in Pbkdf2Prf::all() {
                 let parameters = parameters(cipher, prf);
@@ -1586,6 +2024,26 @@ mod tests {
             Some(Pbes2Cipher::Aria192Cbc)
         );
         assert_eq!(Pbes2Cipher::from_name("des-ede3"), None);
+        assert_eq!(
+            Pbes2Cipher::from_name("aes-256-cfb1"),
+            Some(Pbes2Cipher::Aes256Cfb)
+        );
+        assert_eq!(
+            Pbes2Cipher::from_name("AES192-WRAP-PAD"),
+            Some(Pbes2Cipher::Aes192WrapPad)
+        );
+        for unknown in [
+            "aes-128-ctr",
+            "camellia-128-cfb8",
+            "des-ede3-ofb",
+            "aes-128-wrap-inv",
+        ] {
+            assert_eq!(Pbes2Cipher::from_name(unknown), None, "{unknown}");
+        }
+        for (index, cipher) in Pbes2Cipher::ALL.into_iter().enumerate() {
+            assert_eq!(cipher as usize, index);
+            assert_eq!(cipher.row().cipher, cipher);
+        }
         for prf in Pbkdf2Prf::all() {
             assert_eq!(Pbkdf2Prf::from_name(prf.name()), Some(prf));
             assert_eq!(Pbkdf2Prf::from_name(&prf.oid().to_string()), Some(prf));
@@ -1595,8 +2053,11 @@ mod tests {
         assert_eq!(Pbkdf2Prf::new(Algorithm::Shake256), None);
     }
 
-    /// Every cipher writes a ciphertext of whole blocks one block longer at
-    /// most, and reads back every plaintext length.
+    /// Every cipher reads back every plaintext length it writes: the padded
+    /// modes write whole blocks, one block longer at most; OFB, CFB, and
+    /// CTR the plaintext's length; KW a semiblock more, over whole
+    /// semiblocks from two and nothing else; and KWP a semiblock more than
+    /// the plaintext padded to whole semiblocks, from one byte.
     #[test]
     fn every_length_round_trips() {
         for cipher in Pbes2Cipher::ALL {
@@ -1604,13 +2065,197 @@ mod tests {
             let block = cipher.block_len();
             for len in 0..40 {
                 let plaintext: Vec<u8> = (0..len).map(|i| i as u8).collect();
-                let der = EncryptedPrivateKeyInfo::encrypt(&plaintext, b"p", &parameters)
-                    .expect("encrypts");
+                let written = match cipher.mode() {
+                    Mode::Cbc | Mode::Ecb => Some((len / block + 1) * block),
+                    Mode::Ofb | Mode::Cfb | Mode::Ctr => Some(len),
+                    Mode::Wrap => (len % 8 == 0 && len >= 16).then_some(len + 8),
+                    Mode::WrapPad => (len > 0).then(|| len.next_multiple_of(8) + 8),
+                };
+                let der = EncryptedPrivateKeyInfo::encrypt(&plaintext, b"p", &parameters);
+                let Some(written) = written else {
+                    assert_eq!(der, Err(Error::InvalidParameters), "{cipher} {len}");
+                    continue;
+                };
+                let der = der.expect("encrypts");
                 let info = EncryptedPrivateKeyInfo::from_der(&der).expect("parses");
-                assert_eq!(info.encrypted_data.len(), (len / block + 1) * block);
+                assert_eq!(info.encrypted_data.len(), written, "{cipher} {len}");
                 assert_eq!(info.decrypt(b"p").expect("decrypts").as_slice(), plaintext);
             }
         }
+    }
+
+    /// The modes with no padding run the keystream of their cipher over
+    /// the plaintext: OFB, CFB, and CTR each give a different keystream from
+    /// the same key and IV, which XORs back to the plaintext, and CFB's
+    /// ciphertext feeds back where OFB's keystream does not, so the second
+    /// block tells them apart.
+    #[test]
+    fn the_stream_modes_differ_after_the_first_block() {
+        let plaintext = [1u8; 32];
+        let sealed = |cipher: Pbes2Cipher| {
+            let der = EncryptedPrivateKeyInfo::encrypt(
+                &plaintext,
+                b"p",
+                &parameters(cipher, Pbkdf2Prf::HMAC_SHA1),
+            )
+            .expect("encrypts");
+            EncryptedPrivateKeyInfo::from_der(&der)
+                .expect("parses")
+                .encrypted_data
+                .to_vec()
+        };
+        let (ofb, cfb, ctr) = (
+            sealed(Pbes2Cipher::Aria128Ofb),
+            sealed(Pbes2Cipher::Aria128Cfb),
+            sealed(Pbes2Cipher::Aria128Ctr),
+        );
+        // The first block of each is the plaintext's XOR E(IV), the IV
+        // being CTR's first counter block; then OFB runs on E(E(IV)), CFB on
+        // E of the first ciphertext block, and CTR on E(IV + 1).
+        assert_eq!(ofb[..16], cfb[..16]);
+        assert_eq!(ofb[..16], ctr[..16]);
+        assert_ne!(ofb[16..], cfb[16..]);
+        assert_ne!(ofb[16..], ctr[16..]);
+        assert_ne!(cfb[16..], ctr[16..]);
+    }
+
+    /// A key wrap's encryptionScheme is written with OpenSSL's four bytes
+    /// and read with anything in their place, none included, since the
+    /// wrap runs under its default IV; a key is written under KW only when
+    /// it is whole semiblocks, two at least.
+    #[test]
+    fn a_key_wrap_reads_any_parameters_and_writes_openssls() {
+        for cipher in [Pbes2Cipher::Aes128Wrap, Pbes2Cipher::Aes256WrapPad] {
+            let parameters = parameters(cipher, Pbkdf2Prf::HMAC_SHA256);
+            assert!(parameters.iv.is_empty());
+            let mut der = Writer::new();
+            parameters.encode(&mut der);
+            let der = der.into_vec();
+            let mut scheme = Writer::new();
+            scheme.write(&cipher.oid());
+            let mut scheme = scheme.into_vec();
+            scheme.extend_from_slice(&WRAP_PARAMETERS);
+            assert!(
+                der.ends_with(&scheme) && der[der.len() - scheme.len() - 2..][..2] == [0x30, 0x0f],
+                "{der:02x?}"
+            );
+            let ciphertext =
+                EncryptedPrivateKeyInfo::encrypt(&[7; 24], b"pass", &parameters).expect("encrypts");
+            let encrypted = EncryptedPrivateKeyInfo::from_der(&ciphertext).expect("parses");
+            for replaced in [
+                None,
+                Some(&[0x05, 0x00][..]),
+                Some(&[0x04, 0x08, 1, 2, 3, 4, 5, 6, 7, 8]),
+                Some(&[0x04, 0x00]),
+                Some(&[0x02, 0x01, 0x05]),
+            ] {
+                let mut edited = Writer::new();
+                edited.sequence(|w| {
+                    w.element(
+                        oxi_ssl_asn1::Tag::SEQUENCE,
+                        &scheme_parameters(&der, replaced)[2..],
+                    );
+                    w.write(&oxi_ssl_asn1::OctetString::new(encrypted.encrypted_data));
+                });
+                let edited = edited.into_vec();
+                let info = EncryptedPrivateKeyInfo::from_der(&edited).expect("parses");
+                assert_eq!(
+                    info.parameters().as_ref(),
+                    Ok(&parameters),
+                    "{replaced:02x?}"
+                );
+                assert_eq!(info.decrypt(b"pass").expect("decrypts").as_slice(), [7; 24]);
+            }
+        }
+        let kw = parameters(Pbes2Cipher::Aes192Wrap, Pbkdf2Prf::HMAC_SHA1);
+        for len in [0, 8, 15, 17, 23] {
+            assert_eq!(
+                EncryptedPrivateKeyInfo::encrypt(&vec![1; len], b"p", &kw),
+                Err(Error::InvalidParameters),
+                "{len}"
+            );
+        }
+        let kwp = parameters(Pbes2Cipher::Aes128WrapPad, Pbkdf2Prf::HMAC_SHA1);
+        assert_eq!(
+            EncryptedPrivateKeyInfo::encrypt(&[], b"p", &kwp),
+            Err(Error::InvalidParameters)
+        );
+    }
+
+    /// OpenSSL's wrap parameters, which BER refuses, are read where a wrap's
+    /// encryptionScheme holds them and nowhere else: not inside an OCTET
+    /// STRING, and not after another cipher's identifier.
+    #[test]
+    fn ber_to_der_reads_openssls_wrap_parameters_only_where_they_belong() {
+        let scheme = |oid: &str| {
+            let mut writer = Writer::new();
+            writer.write(&ObjectIdentifier::from_dotted(oid));
+            let mut contents = writer.into_vec();
+            contents.extend_from_slice(&WRAP_PARAMETERS);
+            let mut writer = Writer::new();
+            writer.element(oxi_ssl_asn1::Tag::SEQUENCE, &contents);
+            writer.into_vec()
+        };
+        let wrap = scheme("2.16.840.1.101.3.4.1.5");
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.write(&oxi_ssl_asn1::OctetString::new(&wrap));
+            w.element(oxi_ssl_asn1::Tag::SEQUENCE, &wrap[2..]);
+        });
+        let ber = writer.into_vec();
+        assert!(oxi_ssl_asn1::ber_to_der(&ber, &[], 1024).is_err());
+        let der = EncryptedPrivateKeyInfo::ber_to_der(&ber, 1024).expect("reads");
+        let mut expected = ber.clone();
+        let at = expected.len() - 4;
+        expected[at..].copy_from_slice(&super::WRAP_PARAMETERS_READ);
+        assert_eq!(*der, expected);
+        assert_eq!(
+            EncryptedPrivateKeyInfo::ber_to_der(&ber, ber.len() - 1).err(),
+            Some(oxi_ssl_asn1::Error::TooLarge)
+        );
+        let cbc = scheme("2.16.840.1.101.3.4.1.2");
+        assert!(EncryptedPrivateKeyInfo::ber_to_der(&cbc, 1024).is_err());
+    }
+
+    /// A wrapped key that is changed anywhere, or opened under another
+    /// passphrase, fails its integrity check and gives the error a wrong
+    /// passphrase gives, and so does a ciphertext of a length no wrap
+    /// gives.
+    #[test]
+    fn a_changed_wrapped_key_fails_as_a_wrong_passphrase_does() {
+        for cipher in [Pbes2Cipher::Aes128Wrap, Pbes2Cipher::Aes192WrapPad] {
+            let parameters = parameters(cipher, Pbkdf2Prf::HMAC_SHA256);
+            let der =
+                EncryptedPrivateKeyInfo::encrypt(&[9; 40], b"pass", &parameters).expect("encrypts");
+            let info = EncryptedPrivateKeyInfo::from_der(&der).expect("parses");
+            assert_eq!(info.decrypt(b"pass").expect("decrypts").as_slice(), [9; 40]);
+            assert_eq!(info.decrypt(b"wrong").err(), Some(Error::DecryptionFailed));
+            for at in 0..info.encrypted_data.len() {
+                let mut changed = info.encrypted_data.to_vec();
+                changed[at] ^= 1;
+                let changed = EncryptedPrivateKeyInfo {
+                    algorithm: info.algorithm.clone(),
+                    encrypted_data: &changed,
+                };
+                assert_eq!(
+                    changed.decrypt(b"pass").err(),
+                    Some(Error::DecryptionFailed),
+                    "{at}"
+                );
+            }
+            for len in [0, 8, 47] {
+                assert_eq!(
+                    parameters.check(&info.encrypted_data[..len], 3),
+                    Err(Error::DecryptionFailed),
+                    "{cipher} {len}"
+                );
+            }
+        }
+        let kw = parameters(Pbes2Cipher::Aes256Wrap, Pbkdf2Prf::HMAC_SHA1);
+        assert_eq!(kw.check(&[0; 16], 3), Err(Error::DecryptionFailed));
+        assert_eq!(kw.check(&[0; 24], 3), Ok(()));
+        let kwp = parameters(Pbes2Cipher::Aes256WrapPad, Pbkdf2Prf::HMAC_SHA1);
+        assert_eq!(kwp.check(&[0; 16], 3), Ok(()));
     }
 
     /// The decryption gives the whole plaintext, and its padding ends it at
@@ -1626,7 +2271,14 @@ mod tests {
             let block = cipher.block_len();
             let opened = |plaintext: &[u8]| {
                 let mut ciphertext = plaintext.to_vec();
-                parameters.seal(b"pass", &mut ciphertext);
+                run_keyed(
+                    cipher,
+                    b"pass",
+                    &parameters.iv,
+                    &mut ciphertext,
+                    Direction::Encrypt,
+                    |passphrase, key| parameters.key(passphrase, key),
+                );
                 assert_eq!(parameters.check(&ciphertext, 3), Ok(()));
                 let (plaintext, padding) = parameters.decrypt(&ciphertext, b"pass");
                 let ends: Vec<usize> = (0..=3 * block)
@@ -1678,6 +2330,19 @@ mod tests {
         let aes = parameters(Pbes2Cipher::Aes128Cbc, Pbkdf2Prf::HMAC_SHA1);
         assert_eq!(aes.check(&[0; 16], 3), Ok(()));
         assert_eq!(aes.check(&[0; 8], 3), Err(Error::DecryptionFailed));
+        for cipher in [
+            Pbes2Cipher::Aes192Ofb,
+            Pbes2Cipher::Camellia256Cfb,
+            Pbes2Cipher::Aria128Ctr,
+        ] {
+            let stream = parameters(cipher, Pbkdf2Prf::HMAC_SHA1);
+            for len in [0, 1, 15, 17, 138] {
+                assert_eq!(stream.check(&vec![0; len], 3), Ok(()), "{cipher} {len}");
+            }
+            let mut short_iv = stream.clone();
+            short_iv.iv = vec![2; 8];
+            assert_eq!(short_iv.check(&[0; 16], 3), Err(Error::InvalidParameters));
+        }
     }
 
     /// A file whose IV is not one block of its cipher is refused as it is
@@ -1691,6 +2356,9 @@ mod tests {
             (Pbes2Cipher::Aes128Cbc, 0),
             (Pbes2Cipher::Aes128Ecb, 16),
             (Pbes2Cipher::Aria256Ecb, 1),
+            (Pbes2Cipher::Aes128Ofb, 8),
+            (Pbes2Cipher::Camellia192Cfb, 17),
+            (Pbes2Cipher::Aria256Ctr, 0),
         ] {
             let mut wrong = parameters(cipher, Pbkdf2Prf::HMAC_SHA256);
             wrong.iv = vec![2; iv_len];

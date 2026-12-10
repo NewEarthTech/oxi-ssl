@@ -144,10 +144,9 @@ impl<C: BlockCipher> AesKw<C> {
         let mut out = Vec::with_capacity(len + SEMIBLOCK);
         out.extend_from_slice(&self.iv);
         out.extend_from_slice(key_data);
-        let forward = &self.forward;
-        wiping_stack::<STACK_WORDS, _>(|| {
-            wrap_semiblocks(&forward.cipher, forward.inverse, out.as_chunks_mut().0);
-        });
+        let (cipher, inverse) = (&self.forward.cipher, self.forward.inverse);
+        let s = out.as_chunks_mut().0;
+        wiping_stack::<STACK_WORDS, _>(move || wrap_semiblocks(cipher, inverse, s));
         Ok(out)
     }
 
@@ -164,11 +163,12 @@ impl<C: BlockCipher> AesKw<C> {
         let len = wrapped.len();
         KW_UNWRAP.check(len)?;
         let mut work = wrapped.to_vec();
-        let forward = &self.forward;
-        let iv = &self.iv;
-        wiping_stack::<STACK_WORDS, _>(|| {
-            kw_unwrap(&forward.cipher, forward.inverse, iv, &mut work)
-        })?;
+        // The closure takes its captures by value, so the constant-time
+        // scan of a caller sees the direction, the IV, and the length as
+        // values, not behind pointers into the closure it lets escape.
+        let (cipher, inverse, iv) = (&self.forward.cipher, self.forward.inverse, self.iv);
+        let slice = work.as_mut_slice();
+        wiping_stack::<STACK_WORDS, _>(move || kw_unwrap(cipher, inverse, &iv, slice))?;
         // Drop the integrity check value from the front.
         work.copy_within(SEMIBLOCK.., 0);
         work[len - SEMIBLOCK..].zeroize();
@@ -244,8 +244,9 @@ impl<C: BlockCipher> AesKwp<C> {
         out.extend_from_slice(&(len as u32).to_be_bytes());
         out.extend_from_slice(key_data);
         out.resize(padded + SEMIBLOCK, 0);
-        let forward = &self.forward;
-        wiping_stack::<STACK_WORDS, _>(|| kwp_wrap(&forward.cipher, forward.inverse, &mut out));
+        let (cipher, inverse) = (&self.forward.cipher, self.forward.inverse);
+        let s = out.as_mut_slice();
+        wiping_stack::<STACK_WORDS, _>(move || kwp_wrap(cipher, inverse, s));
         Ok(out)
     }
 
@@ -262,11 +263,11 @@ impl<C: BlockCipher> AesKwp<C> {
     pub fn unwrap(&self, wrapped: &[u8]) -> Result<Vec<u8>, Error> {
         KWP_UNWRAP.check(wrapped.len())?;
         let mut work = wrapped.to_vec();
-        let forward = &self.forward;
-        let iv = &self.iv;
-        let key_len = wiping_stack::<STACK_WORDS, _>(|| {
-            kwp_unwrap(&forward.cipher, forward.inverse, iv, &mut work)
-        })?;
+        // By value, as KW's unwrap takes them.
+        let (cipher, inverse, iv) = (&self.forward.cipher, self.forward.inverse, self.iv);
+        let slice = work.as_mut_slice();
+        let key_len =
+            wiping_stack::<STACK_WORDS, _>(move || kwp_unwrap(cipher, inverse, &iv, slice))?;
         work.copy_within(SEMIBLOCK.., 0);
         work[key_len..].zeroize();
         work.truncate(key_len);

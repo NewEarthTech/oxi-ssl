@@ -6637,6 +6637,42 @@
     ],
     "x509-x509toreq-extfile": [
       "stderr"
+    ],
+    "pkcs12-export-in-folder": [
+      "stderr"
+    ],
+    "genpkey-cipher-wrap-ec": [
+      "stderr"
+    ],
+    "pkey-p8-ofb-wrong-pass": [
+      "stderr"
+    ],
+    "pkey-cipher-wrap-p256": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-folder": [
+      "stderr"
+    ],
+    "pkcs8-v2-des-ede3-ofb": [
+      "stderr"
+    ],
+    "enc-null-prompt": [
+      "stderr"
+    ],
+    "pkcs8-v2-camellia-128-cfb8": [
+      "stderr"
+    ],
+    "enc-null-iv-prompt-d": [
+      "stderr"
+    ],
+    "pkcs8-v2-aes-128-wrap-p256": [
+      "stderr"
+    ],
+    "pkcs12-in-dev-zero": [
+      "stderr"
+    ],
+    "pkey-p8-kw-wrong-pass": [
+      "stderr"
     ]
   },
   "fresh": [
@@ -15376,6 +15412,42 @@
     "s-client-option-psk-session-unreadable",
     "s-server-option-psk-session-unreadable",
     "s-server-option-id-prefix-32",
-    "s-server-option-recv-max-early-data-negative"
+    "s-server-option-recv-max-early-data-negative",
+    "pkcs12-in-dev-zero",
+    "pkcs12-export-in-folder",
+    "pkcs12-export-certfile-folder",
+    "pkey-p8-cfb8",
+    "pkey-p8-ctr-text",
+    "pkcs8-p8-ofb",
+    "pkey-p8-kw-pubout",
+    "ec-p8-kwp",
+    "pkcs8-p8-kwp-der",
+    "pkey-p8-kw-wrong-pass",
+    "pkey-p8-ofb-wrong-pass",
+    "asn1parse-p8-kw",
+    "pkcs8-v2-aes-128-wrap-p256",
+    "pkcs8-v2-camellia-128-cfb8",
+    "pkcs8-v2-des-ede3-ofb",
+    "pkey-cipher-ofb",
+    "pkey-cipher-wrap",
+    "pkey-cipher-wrap-p256",
+    "rsa-cipher-ofb-noout",
+    "genpkey-cipher-wrap-ec",
+    "enc-tier3-null",
+    "enc-null-k-a",
+    "enc-null-k-empty-d",
+    "enc-null-k-not-hex",
+    "enc-null-upper",
+    "enc-null-d-a",
+    "enc-null-p-nosalt",
+    "enc-null-print-only-nosalt",
+    "enc-null-nopad-v",
+    "enc-null-pbkdf2-s-p",
+    "enc-null-pbkdf2-d-p",
+    "enc-null-pbkdf2-nosalt-a",
+    "enc-null-legacy-s",
+    "enc-null-legacy-nosalt-p",
+    "enc-null-prompt",
+    "enc-null-iv-prompt-d"
   ]
 }

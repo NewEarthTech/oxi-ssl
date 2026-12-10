@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["asn1parse", "-in", "keys/ED25519.p8-kw.pem", "-i"]
+status.code = 0
+fs.sandbox = true

@@ -35,9 +35,6 @@ EXCEPTIONS = {
     ("commands/rehash.rs", "credentials"): "reads /proc/self/status, a kernel file of a few KiB, not a file the user names",
     ("config.rs", "read_file"): "takes MAX_INPUT + 1 bytes itself: the parser needs the first 16 MiB and whether more follows",
     ("net/session.rs", "read"): "takes at most MOST (1 MiB) + 1 bytes, which no session reaches",
-    ("commands/pkcs12/store.rs", "load"): "the cipher fix round caps the PKCS #12 store",
-    ("commands/pkcs12/import.rs", "read_input"): "the cipher fix round caps pkcs12's input",
-    ("commands/pkcs12/export.rs", "input_certificates"): "the cipher fix round caps pkcs12's input",
 }
 
 

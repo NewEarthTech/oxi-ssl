@@ -23,9 +23,10 @@ use zeroize::Zeroizing;
 
 use super::{MacIterations, Passwords, Pbe, Request, SPEC, fail, store};
 use crate::Io;
-use crate::keys::file::{Access, KeySource, create_output, read_secret};
+use crate::keys::file::{Access, KeySource, create_output, read_secret_capped};
 use crate::keys::pass::{self, Passphrase};
 use crate::opts::{FileFormat, ParseError};
+use crate::stream::MAX_INPUT;
 use crate::verification::{self, StoreError, Validation, certificates, load_certificates};
 
 /// The most bytes a prompt's answer may hold.
@@ -258,7 +259,13 @@ fn input_certificates(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<Certif
     if let Some(path) = path {
         return load(path, WHAT, io);
     }
-    let bytes = read_secret(&mut io.stdin, 0).map_err(|_| Failed(1))?;
+    // Stdin past 16 MiB holds nothing the oracle looks for, which reads
+    // a flood of zeros without end.
+    let bytes = match read_secret_capped(&mut io.stdin, 0, MAX_INPUT) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Zeroizing::default(),
+        Err(_) => return Err(Failed(1)),
+    };
     let found = certificates(&bytes);
     if found.is_empty() {
         say!(

@@ -210,13 +210,16 @@ impl Pbe {
     /// looks it up: `NONE`, or a short name, long name or dotted object
     /// identifier, with case significant. Of the schemes and ciphers the
     /// oracle takes, oxi-ssl writes the PKCS #12 ones over Triple DES and
-    /// PBES2 over AES, Triple DES, Camellia, and ARIA in CBC mode; every
-    /// other name is unknown here.
+    /// PBES2 over every cipher [`Pbes2Cipher`] has; every other name is
+    /// unknown here.
     fn parse(value: &[u8]) -> Option<Self> {
         if value == b"NONE" {
             return Some(Self::Clear);
         }
         let text = std::str::from_utf8(value).ok()?;
+        if let Some(cipher) = cfb_segments(text) {
+            return Some(Self::Pbes2(cipher));
+        }
         let oid = oxi_ssl::x509::name::object_by_name(text).or_else(|| text.parse().ok())?;
         if let Some(cipher) = Pkcs12PbeCipher::ALL
             .into_iter()
@@ -231,14 +234,26 @@ impl Pbe {
     }
 }
 
+/// AES's CFB8 and CFB1 by the names the oracle's object table gives them,
+/// short (`AES-128-CFB8`) or long (`aes-128-cfb8`), case significant: they
+/// have no object identifier, and the oracle writes PBES2 under them as
+/// AES's CFB, as [`Pbes2Cipher::from_name`] reads them.
+fn cfb_segments(text: &str) -> Option<Pbes2Cipher> {
+    let upper = text.to_ascii_uppercase();
+    let one_case = text == upper || text == text.to_ascii_lowercase();
+    (one_case && (upper.ends_with("-CFB8") || upper.ends_with("-CFB1")))
+        .then(|| Pbes2Cipher::from_name(text))
+        .flatten()
+}
+
 /// The cipher option keys are written with when the file is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OutputCipher {
     /// PBES2 under this cipher.
     Pbes2(Pbes2Cipher),
     /// A cipher the oracle takes here and oxi-ssl writes no key under: an
-    /// authenticated or XTS cipher, a key wrap, ciphertext stealing, and
-    /// the other modes PBES2 does not run here. The oracle fails as it
+    /// authenticated or XTS cipher, ciphertext stealing, and the other
+    /// modes PBES2 does not run, those with no object identifier. The oracle fails as it
     /// writes the first key, after the key's attributes, and so does
     /// oxi-ssl.
     Unwritable,
@@ -609,7 +624,6 @@ mod tests {
     use std::path::Path;
 
     use super::Pbe;
-    #[cfg(unix)]
     use crate::commands::testing::run;
     use oxi_ssl::pkcs::Pbes2Cipher;
     use oxi_ssl::pkcs::pkcs12::Pkcs12PbeCipher;
@@ -670,9 +684,25 @@ mod tests {
             Pbe::parse(b"ARIA-128-CBC"),
             Some(Pbe::Pbes2(Pbes2Cipher::Aria128Cbc))
         );
+        for (name, cipher) in [
+            ("AES-128-OFB", Pbes2Cipher::Aes128Ofb),
+            ("camellia-192-ctr", Pbes2Cipher::Camellia192Ctr),
+            ("id-aes256-wrap-pad", Pbes2Cipher::Aes256WrapPad),
+            ("aes-128-cfb8", Pbes2Cipher::Aes128Cfb),
+            ("AES-192-CFB1", Pbes2Cipher::Aes192Cfb),
+        ] {
+            assert_eq!(
+                Pbe::parse(name.as_bytes()),
+                Some(Pbe::Pbes2(cipher)),
+                "{name}"
+            );
+        }
         for unknown in [
             "aes256",
             "Aes-128-cbc",
+            "Aes-128-Cfb8",
+            "camellia-128-cfb8",
+            "AES-128-WRAP",
             "pbe-sha1-3des",
             "sha256",
             "PBE-SHA1-RC2-40",
@@ -754,5 +784,75 @@ mod tests {
             exported.2,
             read.2
         );
+    }
+    /// pkcs12 reads its input, -export's certificates from stdin, and a
+    /// -certfile store through the capped reader: past 16 MiB each holds
+    /// nothing, as 4.1.1 finds nothing in a 17 MiB file of zeros or a FIFO
+    /// of them, and gives 4.1.1's own line, or for pkcs12 -in only its error
+    /// stack, as for any file that is not PKCS #12; each read stops at the
+    /// bound.
+    #[test]
+    fn long_inputs_hold_nothing() {
+        use crate::keys::file::flood::{self, TAKEN};
+
+        fn strs(args: &[String]) -> Vec<&str> {
+            args.iter().map(String::as_str).collect()
+        }
+
+        let cert = fixture(&["keys", "P-256", "cert.pem"]);
+        let key = fixture(&["keys", "P-256", "key.pem"]);
+        let p12 = std::fs::read(fixture(&["files", "2des-3des.p12"])).expect("fixture");
+        let pem = std::fs::read(&cert).expect("fixture");
+        let big_p12 = flood::oversized("pkcs12-long-in", &p12);
+        let big_pem = flood::oversized("pkcs12-long-certs", &pem);
+        let out = flood::file("pkcs12-long-out", b"");
+        let export = |input: Option<&str>, certfile: Option<&str>| {
+            let mut args = vec!["pkcs12", "-export", "-inkey", &key, "-nomac"];
+            args.extend(input.map_or(vec![], |input| vec!["-in", input]));
+            args.extend(certfile.map_or(vec![], |file| vec!["-certfile", file]));
+            args.extend([
+                "-passout",
+                "pass:x",
+                "-out",
+                out.to_str().unwrap_or_default(),
+            ]);
+            args.into_iter().map(str::to_string).collect::<Vec<_>>()
+        };
+        let import = |name: &str| run(&["pkcs12", "-in", name, "-passin", "pass:x", "-noout"], b"");
+        let undecodable = (1, String::new(), String::new());
+        let none_from = |what: &str, name: &str| {
+            let line = format!("Could not find or decode {what} from {name}\n");
+            (1, String::new(), line)
+        };
+        assert_eq!(import(&big_p12.name()), undecodable);
+        let (code, stdout, stderr, taken) = flood::run(&["pkcs12", "-passin", "pass:x", "-noout"]);
+        assert_eq!((code, stdout, stderr), undecodable);
+        assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        let certs = "certificates from -in file";
+        let extra = "extra certificates from -certfile";
+        assert_eq!(
+            run(&strs(&export(Some(&big_pem.name()), None)), b""),
+            none_from(certs, &big_pem.name())
+        );
+        assert_eq!(
+            run(&strs(&export(Some(&cert), Some(&big_pem.name()))), b""),
+            none_from(extra, &big_pem.name())
+        );
+        let (code, stdout, stderr, taken) = flood::run(&strs(&export(None, None)));
+        assert_eq!((code, stdout, stderr), none_from(certs, "<stdin>"));
+        assert!(taken <= TAKEN, "{taken} bytes of stdin taken");
+        #[cfg(unix)]
+        {
+            assert_eq!(import("/dev/zero"), undecodable);
+            let certfile = export(Some(&cert), Some("/dev/zero"));
+            assert_eq!(run(&strs(&certfile), b""), none_from(extra, "/dev/zero"));
+            let (fifo, writer) = flood::fifo("pkcs12-long-fifo-in");
+            assert_eq!(import(&fifo.name()), undecodable);
+            flood::assert_stopped(writer);
+            let (fifo, writer) = flood::fifo("pkcs12-long-fifo-certfile");
+            let certfile = export(Some(&cert), Some(&fifo.name()));
+            assert_eq!(run(&strs(&certfile), b""), none_from(extra, &fifo.name()));
+            flood::assert_stopped(writer);
+        }
     }
 }

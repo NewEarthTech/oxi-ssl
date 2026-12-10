@@ -3,12 +3,10 @@
 //! passphrase when a cipher was named.
 //!
 //! Encryption is PBES2 with the oracle's defaults, HMAC-SHA-256, 2,048
-//! PBKDF2 iterations, a fresh 16-byte salt and an IV of the cipher's block,
-//! under AES, Triple DES, Camellia, or ARIA in CBC mode, or AES, Camellia,
-//! or ARIA in ECB mode with no IV: the ciphers `oxi-ssl-pkcs` encrypts
-//! with. The plaintext key stays in the wiped buffer it was encoded into.
+//! PBKDF2 iterations, a fresh 16-byte salt and an IV of the cipher's IV
+//! length, under the ciphers `oxi-ssl-pkcs` encrypts with ([`Pbes2Cipher`]).
+//! The plaintext key stays in the wiped buffer it was encoded into.
 
-use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::pkcs::{EncryptOptions, EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters};
 use oxi_ssl::pkcs::{KeyAlgorithm, PemCipher, PrivateKey};
 use oxi_ssl::rand::SystemRng;
@@ -19,25 +17,15 @@ use super::codec::KeyCodecs;
 const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
 
 /// The cipher an unlisted option of `genpkey` or `pkey` names, of those
-/// oxi-ssl encrypts with, as the oracle names them, in any letter case: AES,
-/// Triple DES, Camellia, and ARIA in CBC mode by their names
-/// (`aes-128-cbc`, `des-ede3-cbc`, `camellia-128-cbc`, `aria-128-cbc`) or
-/// their short ones (`aes128`, `des3`, `camellia128`, `aria128`), AES,
-/// Camellia, and ARIA in ECB mode by their names (`aes-256-ecb`), or any
-/// of them by its dotted object identifier. Every other name the oracle
-/// takes there is refused, an authenticated or XTS cipher by its kind
-/// (docs/research/cli-keys.md, "Encrypted keys").
+/// oxi-ssl encrypts with, by any name the oracle takes for it there, in any
+/// letter case: the names `enc` takes (`key_cipher::lookup`), such as
+/// `aes-128-cbc`, `aes128`, `des3`, `camellia-128-ctr`, `aes128-wrap`, or a
+/// dotted object identifier, of a cipher PBES2 runs, as the oracle writes
+/// it: `aes-128-cfb8` and `aes-128-cfb1` are AES-128-CFB there. Every other
+/// name the oracle takes there is refused, an authenticated or XTS cipher by
+/// its kind (docs/research/cli-keys.md, "Encrypted keys").
 pub fn cipher(name: &[u8]) -> Option<Pbes2Cipher> {
-    let text = std::str::from_utf8(name).ok()?;
-    let oid = text.parse::<ObjectIdentifier>().ok();
-    Pbes2Cipher::ALL.into_iter().find(|cipher| {
-        oid.as_ref() == Some(&cipher.oid())
-            || text.eq_ignore_ascii_case(cipher.name())
-            || cipher
-                .aliases()
-                .first()
-                .is_some_and(|short| text.eq_ignore_ascii_case(short))
-    })
+    crate::commands::key_cipher::lookup(name).ok()?.pbes2
 }
 
 /// How a private key is written.
@@ -161,6 +149,20 @@ mod tests {
             Some(Pbes2Cipher::Aes128Ecb)
         );
         assert_eq!(named("Camellia-128-ECB"), Some(Pbes2Cipher::Camellia128Ecb));
+        assert_eq!(named("aes-192-ofb"), Some(Pbes2Cipher::Aes192Ofb));
+        assert_eq!(named("AES-256-CFB8"), Some(Pbes2Cipher::Aes256Cfb));
+        assert_eq!(named("aes-128-cfb1"), Some(Pbes2Cipher::Aes128Cfb));
+        assert_eq!(named("camellia-128-ctr"), Some(Pbes2Cipher::Camellia128Ctr));
+        assert_eq!(
+            named("1.2.410.200046.1.1.14"),
+            Some(Pbes2Cipher::Aria256Ofb)
+        );
+        assert_eq!(named("aes128-wrap"), Some(Pbes2Cipher::Aes128Wrap));
+        assert_eq!(named("aes-192-wrap"), Some(Pbes2Cipher::Aes192Wrap));
+        assert_eq!(
+            named("id-aes256-wrap-pad"),
+            Some(Pbes2Cipher::Aes256WrapPad)
+        );
         for refused in [
             "id-aes256-CBC",
             "id-aes256-ECB",
@@ -168,7 +170,13 @@ mod tests {
             "aes_128_cbc",
             "des-ede3",
             "des",
-            "aes-128-cfb",
+            "aes-128-ctr",
+            "camellia-128-cfb8",
+            "aria-256-cfb1",
+            "des-ede3-ofb",
+            "des-ede3-cfb",
+            "aes-128-wrap-inv",
+            "aes-128-wrap-pad-inv",
         ] {
             assert_eq!(named(refused), None, "{refused}");
         }

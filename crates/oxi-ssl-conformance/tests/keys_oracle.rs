@@ -3186,9 +3186,9 @@ fn encrypted_keys_round_trip_through_every_oracle() {
             let name = format!("ED25519-scheme-{index}");
             checked += check_encrypted(oracle, &name, &ed25519, &options(index));
         }
-        // Every key, the five RSA keys, and ED25519 under each of the
-        // 19 ciphers and 12 PRFs.
-        assert_eq!(checked, (27 + 5 + 19 * 12) * 5, "{}", oracle.version);
+        // Every key, the five RSA keys, and ED25519, whose 48 bytes of
+        // PKCS#8 KW takes, under each of the 49 ciphers and 12 PRFs.
+        assert_eq!(checked, (27 + 5 + 49 * 12) * 5, "{}", oracle.version);
         eprintln!(
             "{}: {checked} comparisons over keys encrypted by each side",
             oracle.version

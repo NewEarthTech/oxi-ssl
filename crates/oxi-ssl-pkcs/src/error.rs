@@ -49,9 +49,9 @@ pub enum Error {
     Rng(oxi_ssl_rand::Error),
     /// The encrypted key uses an encryption scheme, key derivation function,
     /// pseudorandom function, or cipher oxi-ssl does not implement. oxi-ssl
-    /// reads PBES2 with PBKDF2 (HMAC over SHA-1, SHA-2, or SHA-3) or scrypt
-    /// and AES, Triple DES, Camellia, or ARIA in CBC mode, and the PKCS #12
-    /// schemes over Triple DES; PBES1, the schemes over RC2, RC4, and DES,
+    /// reads PBES2 with PBKDF2 (HMAC over MD5, SHA-1, SHA-2, or SHA-3) or
+    /// scrypt and a cipher [`Pbes2Cipher`](crate::Pbes2Cipher) has, and the
+    /// PKCS #12 schemes over Triple DES; PBES1, the schemes over RC2, RC4, and DES,
     /// which OpenSSL 4.1 leaves to its legacy provider, and the rest are
     /// refused with this error. So is a traditional PEM encryption cipher
     /// [`PemCipher`](crate::PemCipher) does not name.

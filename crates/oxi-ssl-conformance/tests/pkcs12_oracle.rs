@@ -31,6 +31,7 @@ use oxi_ssl::pkcs::pkcs12::{
 };
 use oxi_ssl::pkcs::{EncryptOptions, Pbes2Cipher, Pbkdf2Prf, PrivateKey};
 use oxi_ssl::rand::SystemRng;
+use oxi_ssl::x509::name::object_name;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{ChildDeadline, CommandDeadline};
 use oxi_ssl_conformance::{Oracle, hex, oracles, to_hex};
@@ -221,9 +222,11 @@ fn prf_name(prf: Pbkdf2Prf) -> String {
 
 fn scheme_text(scheme: &EncryptionScheme) -> String {
     match scheme {
+        // The cipher by its object's short name, which for a key wrap,
+        // `id-aes128-wrap`, is not the cipher's.
         EncryptionScheme::Pbes2(parameters) => format!(
             "PBES2, PBKDF2, {}, Iteration {}, PRF {}",
-            parameters.cipher.name(),
+            object_name(&parameters.cipher.oid()).map_or("?", |(short, _)| short),
             parameters.iterations,
             prf_name(parameters.prf)
         ),
@@ -498,7 +501,13 @@ fn written() -> Vec<Written> {
     options.key_encryption = None;
     options.cert_encryption = None;
     variants.push(("none".into(), options));
-    for cipher in Pbes2Cipher::ALL {
+    // KW takes only whole 8-byte semiblocks, which a certificate's or a
+    // key bag's DER need not be, and a file under it fails to write, as
+    // the oracle's does; KWP takes any.
+    for cipher in Pbes2Cipher::ALL
+        .into_iter()
+        .filter(|cipher| !cipher.name().ends_with("-WRAP"))
+    {
         for prf in Pbkdf2Prf::all() {
             let mut pbes2 = EncryptOptions::default();
             pbes2.cipher = cipher;

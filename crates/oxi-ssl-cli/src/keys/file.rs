@@ -470,7 +470,7 @@ impl Reader<'_, '_, '_> {
     /// differ and the first read gives no ML-KEM key, it is read again
     /// with ML-DSA's.
     fn encrypted_from_der(&mut self, der: &[u8]) -> Option<PrivateKey> {
-        let canonical = ber_to_der(der, &[], MAX_KEY_DER).ok()?;
+        let canonical = EncryptedPrivateKeyInfo::ber_to_der(der, MAX_KEY_DER).ok()?;
         EncryptedPrivateKeyInfo::from_der(&canonical).ok()?;
         let codecs = self.codecs;
         let passphrase = self.unlock.passphrase(self.io)?;

@@ -315,7 +315,8 @@ impl Pfx {
     /// [`Error::TooManyBags`] past the budget of bags, which each safe
     /// counts against, and [`Error::TooLarge`].
     pub fn safes(&self) -> Result<Vec<Safe<'_>>, Error> {
-        let der = ber_to_der(&self.auth_safe, &[], self.limits.max_size).map_err(too_large)?;
+        let der = crate::EncryptedPrivateKeyInfo::ber_to_der(&self.auth_safe, self.limits.max_size)
+            .map_err(too_large)?;
         let mut reader = Reader::new(&der);
         let mut infos = reader.read_sequence()?;
         reader.finish()?;
@@ -528,7 +529,8 @@ impl Safe<'_> {
         };
         let result = match &self.content {
             SafeContent::Data(data) => {
-                let der = ber_to_der(data, &[], pfx.limits.max_size).map_err(too_large)?;
+                let der = crate::EncryptedPrivateKeyInfo::ber_to_der(data, pfx.limits.max_size)
+                    .map_err(too_large)?;
                 decode_safe_contents(&der, &mut budget).map(|bags| SafeContents {
                     encryption: None,
                     bags,

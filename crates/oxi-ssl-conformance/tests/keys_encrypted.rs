@@ -6,10 +6,13 @@
 //! Triple DES and every Camellia and ARIA cipher in CBC mode, decrypts to the
 //! oracle's own PrivateKeyInfo for the key (`plain.der`) byte for byte,
 //! reads as that key, and writes back byte for byte when encrypted again
-//! with the same salt, IV, and iteration count. The keys under schemes
-//! oxi-ssl does not read are refused with `Error::UnsupportedEncryption`;
-//! of the four files the generator made for that, PBE-SHA1-3DES and scrypt
-//! now read as the Ed25519 key they hold.
+//! with the same salt, IV, and iteration count. So does an Ed25519 key
+//! under every PBES2 cipher outside CBC and ECB the oracle writes, OFB, CFB,
+//! and CTR, AES's CFB8 and CFB1, which it writes as CFB, and AES's key
+//! wraps, whose parameters it writes as no DER element (`scripts/
+//! key-fixtures.sh modes`). The four files the generator made under
+//! schemes oxi-ssl once refused, PBE-SHA1-3DES, scrypt, AES-128-OFB, and
+//! HMAC-MD5, read as the Ed25519 key they hold.
 //!
 //! A key asking for more PBKDF2 iterations than `DecodeOptions::max_iterations`
 //! is refused before anything is derived, and none is written above
@@ -33,6 +36,7 @@ use std::time::{Duration, Instant};
 use std::num::NonZeroU32;
 
 use oxi_ssl::asn1::{OctetString, Writer};
+use oxi_ssl::pkcs::pkcs12::EncryptionScheme;
 use oxi_ssl::pkcs::{
     DecodeOptions, EncryptedPrivateKeyInfo, Error, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf,
     PrivateKey,
@@ -154,9 +158,8 @@ fn encrypted_key_files_decrypt_to_the_oracle_plaintext() {
 }
 
 #[test]
-fn schemes_oxi_ssl_lacks_are_refused() {
-    let names = ["aes-128-ofb"];
-    let read_now = ["pbe-sha1-3des", "scrypt", "hmacWithMD5"];
+fn schemes_once_refused_now_read() {
+    let read_now = ["pbe-sha1-3des", "scrypt", "hmacWithMD5", "aes-128-ofb"];
     for version in VERSIONS {
         let pass = passphrase(version);
         let dir = root(version).join("refused");
@@ -167,24 +170,78 @@ fn schemes_oxi_ssl_lacks_are_refused() {
                 .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
             assert!(*key.to_der() == plain, "{} reads", path.display());
         }
-        for name in names {
-            let path = dir.join(format!("{name}.pem"));
-            let read_key = PrivateKey::from_encrypted_pem(&read(&path), &pass).map(drop);
+        assert_eq!(
+            fs::read_dir(&dir).expect("refused/").count(),
+            read_now.len()
+        );
+    }
+}
+
+/// Every key the oracle encrypted under a PBES2 cipher outside CBC and ECB
+/// decrypts to the oracle's PrivateKeyInfo under the cipher its file is
+/// named for, by its own reader and by the encrypted-key reader, and
+/// writes back byte for byte when encrypted again with the same salt and
+/// IV: OFB, CFB, and CTR over the plaintext with no padding, and the key
+/// wraps with the four bytes OpenSSL writes as their parameters. The
+/// scrypt files are written again through their encryption scheme.
+#[test]
+fn keys_under_the_other_modes_write_back() {
+    for version in VERSIONS {
+        let pass = passphrase(version);
+        let dir = vectors_dir()
+            .join("oracle")
+            .join(version)
+            .join("encrypted-modes");
+        let plain = read(&dir.join("plain.der"));
+        assert_eq!(plain.len(), 48, "{version}: whole semiblocks for KW");
+        let mut files = 0;
+        for path in encrypted_files(&dir) {
+            let stem = path.file_stem().and_then(|s| s.to_str()).expect("a name");
+            let (scrypt, name) = match stem.strip_prefix("scrypt-") {
+                Some(name) => (true, name),
+                None => (false, stem),
+            };
+            let cipher = Pbes2Cipher::from_name(name)
+                .unwrap_or_else(|| panic!("{}: no cipher {name}", path.display()));
+            let der = der_of(&path);
+            let info = EncryptedPrivateKeyInfo::from_der(&der)
+                .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            let again = if scrypt {
+                let scheme = EncryptionScheme::from_algorithm(&info.algorithm)
+                    .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+                let EncryptionScheme::Scrypt(parameters) = &scheme else {
+                    panic!("{}: not scrypt", path.display());
+                };
+                assert_eq!(parameters.cipher, cipher, "{}", path.display());
+                EncryptedPrivateKeyInfo::encrypt_with_scheme(&plain, &pass, &scheme)
+            } else {
+                let parameters = info
+                    .parameters()
+                    .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+                assert_eq!(parameters.cipher, cipher, "{}", path.display());
+                assert_eq!(parameters.iv.len(), cipher.iv_len(), "{}", path.display());
+                let decrypted = info
+                    .decrypt(&pass)
+                    .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+                assert!(*decrypted == plain, "{} decrypts", path.display());
+                EncryptedPrivateKeyInfo::encrypt(&decrypted, &pass, &parameters)
+            };
+            assert!(again == Ok(der.clone()), "{} writes back", path.display());
+            let key = PrivateKey::from_encrypted_pem(&read(&path), &pass)
+                .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            assert!(*key.to_der() == plain, "{} reads", path.display());
             assert_eq!(
-                read_key,
-                Err(Error::UnsupportedEncryption),
+                PrivateKey::from_encrypted_pem(&read(&path), b"wrong").err(),
+                Some(Error::DecryptionFailed),
                 "{}",
                 path.display()
             );
-            let der = der_of(&path);
-            let info = EncryptedPrivateKeyInfo::from_der(&der).expect("the container parses");
-            assert_eq!(info.parameters(), Err(Error::UnsupportedEncryption));
+            files += 1;
         }
-        assert_eq!(
-            fs::read_dir(&dir).expect("refused/").count(),
-            names.len() + read_now.len()
-        );
-        eprintln!("{version}: {} encrypted key files refused", names.len());
+        // AES in OFB and CFB, its CFB8 and CFB1, Camellia and ARIA in OFB,
+        // CFB, and CTR, AES's six key wraps, and two under scrypt.
+        assert_eq!(files, 6 + 2 + 18 + 6 + 2, "{version}");
+        eprintln!("{version}: {files} keys under OFB, CFB, CTR, and the key wraps write back");
     }
 }
 
