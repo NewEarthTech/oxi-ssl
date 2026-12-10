@@ -325,17 +325,90 @@ pub(crate) fn selected_version(data: &[u8]) -> Result<u16, Error> {
     Ok(version)
 }
 
-/// Reads a `signature_algorithms` or `signature_algorithms_cert` list.
-/// Reads a list of distinguished names, each the DER of a Name, as the
-/// `certificate_authorities` extension (RFC 9846 §4.2.4) and TLS 1.2's
-/// CertificateRequest (RFC 5246 §7.4.4) carry them, from a reader of the
-/// list's contents.
+/// Reads a list of distinguished names, as the `certificate_authorities`
+/// extension (RFC 9846 §4.2.4) and TLS 1.2's CertificateRequest (RFC 5246
+/// §7.4.4) carry them, from a reader of the list's contents: each name's
+/// bytes as sent, every one a Name as [`is_name`] reads one.
 pub(crate) fn read_authorities(mut list: Reader<'_>) -> Result<Vec<Vec<u8>>, Error> {
     let mut names = Vec::new();
     while !list.is_empty() {
-        names.push(list.vec16(1, 0xffff)?.to_vec());
+        let name = list.vec16(1, 0xffff)?;
+        if !is_name(name) {
+            return Err(Error::DecodeError);
+        }
+        names.push(name.to_vec());
     }
     Ok(names)
+}
+
+/// Whether `ber` is one Name (RFC 5280 §4.1.2.4) and nothing after it, as
+/// both oracles read a name in this list (docs/research/cli-s-client-server.md):
+/// BER, so lengths in any form, constructed strings, and an RDN's values in
+/// any order; an empty name and an empty RDN taken; each attribute an
+/// object identifier and one value of a type a certificate's name may hold;
+/// a UTF8String UTF-8, a BMPString whole UCS-2 characters, a
+/// UniversalString whole scalar values; the characters of other strings
+/// not looked at.
+fn is_name(ber: &[u8]) -> bool {
+    let Ok(der) = oxi_ssl_asn1::ber_to_der(ber, &[], ber.len()) else {
+        return false;
+    };
+    read_name(&der).is_some()
+}
+
+/// [`is_name`] of a name rewritten as DER.
+fn read_name(der: &[u8]) -> Option<()> {
+    let mut reader = oxi_ssl_asn1::Reader::new(der);
+    let mut rdns = reader.read_sequence().ok()?;
+    reader.finish().ok()?;
+    while !rdns.is_empty() {
+        let mut rdn = rdns.read_set().ok()?;
+        while !rdn.is_empty() {
+            let mut attribute = rdn.read_sequence().ok()?;
+            let _: oxi_ssl_asn1::ObjectIdentifier = attribute.read().ok()?;
+            let value = attribute.read_element().ok()?;
+            attribute.finish().ok()?;
+            if !is_name_value(value.tag(), value.contents()) {
+                return None;
+            }
+        }
+    }
+    Some(())
+}
+
+/// Whether a value of `tag` holding `contents` is one a name may hold: a
+/// universal type both oracles read in a certificate's name, as
+/// `oxi_ssl_x509::AttributeValue` reads them (BIT STRING, the
+/// ObjectDescriptor to REAL, the EMBEDDED PDV to SEQUENCE, NumericString,
+/// PrintableString, TeletexString, IA5String, UniversalString,
+/// CHARACTER STRING and BMPString), with the text of a UTF8String,
+/// BMPString or UniversalString well formed.
+fn is_name_value(tag: oxi_ssl_asn1::Tag, contents: &[u8]) -> bool {
+    if tag.class() != oxi_ssl_asn1::Class::Universal
+        || !matches!(tag.number(), 3 | 7..=9 | 11..=16 | 18..=20 | 22 | 28..=30)
+    {
+        return false;
+    }
+    match tag.number() {
+        12 => core::str::from_utf8(contents).is_ok(),
+        28 => {
+            let (units, []) = contents.as_chunks::<4>() else {
+                return false;
+            };
+            units
+                .iter()
+                .all(|&unit| char::from_u32(u32::from_be_bytes(unit)).is_some())
+        }
+        30 => {
+            let (units, []) = contents.as_chunks::<2>() else {
+                return false;
+            };
+            units
+                .iter()
+                .all(|&unit| char::from_u32(u32::from(u16::from_be_bytes(unit))).is_some())
+        }
+        _ => true,
+    }
 }
 
 /// Writes `names` as a list of distinguished names, its length first.
@@ -347,6 +420,7 @@ pub(crate) fn write_authorities(w: &mut Writer, names: &[Vec<u8>]) {
     });
 }
 
+/// Reads a `signature_algorithms` or `signature_algorithms_cert` list.
 pub(crate) fn read_scheme_list(data: &[u8]) -> Result<U16List<'_>, Error> {
     let mut reader = Reader::new(data);
     let list = reader.u16_list(2, 0xfffe)?;

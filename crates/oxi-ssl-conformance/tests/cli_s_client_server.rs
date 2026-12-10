@@ -2742,7 +2742,10 @@ const OVERSIZED_HEADER: &[u8] = &[
 /// client's ServerHello followed by an alert in the clear, which both
 /// oracles' clients answer with unexpected_message, and a server's
 /// ClientHello followed by a `change_cipher_spec` under record version
-/// 0x0301, which both oracles' servers refuse ([`RECORD_VERSION`]). Last,
+/// 0x0301, which both oracles' servers refuse ([`RECORD_VERSION`]), and
+/// ClientHellos whose `certificate_authorities` names are crafted
+/// ([`CA_NAMES`]), which both oracles' servers answer with a ServerHello
+/// or `decode_error` by how they read a Name. Last,
 /// a peer that finishes a handshake of TLS 1.3 or TLS 1.2 with the TLS
 /// library and then sends an HTTP request or an alert of version 4.3:
 /// past its first record a peer speaks TLS, so both oracles answer with
@@ -2800,6 +2803,28 @@ fn a_peer_that_does_not_speak_tls() {
             );
             cases.push((case, role, peer));
         }
+    }
+    // A ClientHello whose certificate_authorities lists a crafted name:
+    // the names both oracles take and those they answer with decode_error.
+    let ca_peers: [Respond; 9] = [
+        authorities_client_hello::<0>,
+        authorities_client_hello::<1>,
+        authorities_client_hello::<2>,
+        authorities_client_hello::<3>,
+        authorities_client_hello::<4>,
+        authorities_client_hello::<5>,
+        authorities_client_hello::<6>,
+        authorities_client_hello::<7>,
+        authorities_client_hello::<8>,
+    ];
+    for (name, respond) in CA_NAMES.iter().zip(ca_peers) {
+        let case = Case::new(
+            &format!("not-tls/ca-name-{name}-to-server"),
+            server.clone(),
+            client.clone(),
+            PING,
+        );
+        cases.push((case, Role::Server, Peer::Raw(respond)));
     }
     // Malformed ffdhe2048 shares, each way: the side refuses with
     // illegal_parameter, as both oracles do.
@@ -3036,6 +3061,97 @@ fn client_hello() -> Vec<u8> {
         0x00, 0x33, 0x00, 0x26, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20, 9, // key_share
     ];
     extensions.extend([0; 31]);
+    let mut body = vec![3, 3];
+    body.extend([0; 32]);
+    body.push(32);
+    body.extend(0..32);
+    body.extend([0x00, 0x02, 0x13, 0x01, 0x01, 0x00]);
+    body.extend(
+        u16::try_from(extensions.len())
+            .expect("short")
+            .to_be_bytes(),
+    );
+    body.extend(extensions);
+    handshake_record(1, &body)
+}
+
+/// The names of the `not-tls/ca-name-*` cases: one Name; the bytes the
+/// review sent, `ff`; a Name and a byte after it; a PrintableString
+/// holding `@`, which both oracles read; and values they refuse, a
+/// UTF8String that is not UTF-8, a BMPString of odd length, an INTEGER and
+/// a VisibleString, and a good name then a bad one. A server that takes
+/// the ClientHello keeps the connection for [`NOT_TLS_WAIT`], so the other
+/// forms both oracles take are the TLS library's own test's alone
+/// (`tests::extended::authority_names_are_read_as_both_oracles_read_them`).
+const CA_NAMES: [&str; 9] = [
+    "good",
+    "not-der",
+    "trailing-byte",
+    "printable-at",
+    "utf8-not-utf8",
+    "bmp-odd-length",
+    "integer-value",
+    "visible-value",
+    "good-then-bad",
+];
+
+/// A TLV of `tag` holding `body`, of fewer than 128 bytes.
+fn short_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag, u8::try_from(body.len()).expect("short")];
+    out.extend_from_slice(body);
+    out
+}
+
+/// The names the `K`-th of [`CA_NAMES`] lists.
+fn ca_names(which: usize) -> Vec<Vec<u8>> {
+    let cn = short_tlv(0x06, &[0x55, 0x04, 0x03]);
+    let attribute = |oid: &[u8], tag: u8, value: &[u8]| {
+        short_tlv(0x30, &[oid, &short_tlv(tag, value)].concat())
+    };
+    let name = |attributes: &[Vec<u8>]| short_tlv(0x30, &short_tlv(0x31, &attributes.concat()));
+    let good = name(&[attribute(&cn, 0x0c, b"rootA")]);
+    match which {
+        0 => vec![good],
+        1 => vec![vec![0xff]],
+        2 => vec![[good.as_slice(), &[0]].concat()],
+        3 => vec![name(&[attribute(&cn, 0x13, b"a@b")])],
+        4 => vec![name(&[attribute(&cn, 0x0c, &[0xff, 0xfe])])],
+        5 => vec![name(&[attribute(&cn, 0x1e, &[0, b'a', 0])])],
+        6 => vec![name(&[attribute(&cn, 0x02, &[1])])],
+        7 => vec![name(&[attribute(&cn, 0x1a, b"a")])],
+        _ => vec![good, vec![0xff]],
+    }
+}
+
+/// A ClientHello like [`client_hello`] with a `certificate_authorities`
+/// extension that lists the names of the `K`-th of [`CA_NAMES`].
+fn authorities_client_hello<const K: usize>(_: &[u8]) -> Vec<u8> {
+    let names: Vec<u8> = ca_names(K)
+        .iter()
+        .flat_map(|name| {
+            let mut entry = u16::try_from(name.len())
+                .expect("short")
+                .to_be_bytes()
+                .to_vec();
+            entry.extend_from_slice(name);
+            entry
+        })
+        .collect();
+    let mut data = u16::try_from(names.len())
+        .expect("short")
+        .to_be_bytes()
+        .to_vec();
+    data.extend(names);
+    let mut extensions = vec![
+        0x00, 0x2b, 0x00, 0x03, 0x02, 0x03, 0x04, // supported_versions
+        0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x00, 0x1d, // supported_groups
+        0x00, 0x0d, 0x00, 0x06, 0x00, 0x04, 0x04, 0x03, 0x08, 0x07, // signature_algorithms
+        0x00, 0x33, 0x00, 0x26, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20, 9, // key_share
+    ];
+    extensions.extend([0; 31]);
+    extensions.extend([0x00, 0x2f]); // certificate_authorities
+    extensions.extend(u16::try_from(data.len()).expect("short").to_be_bytes());
+    extensions.extend(data);
     let mut body = vec![3, 3];
     body.extend([0; 32]);
     body.push(32);
