@@ -409,7 +409,7 @@ fn holds(haystack: &[u8], needle: &[u8]) -> bool {
 pub enum Receiver {
     Server(TcpStream, Server),
     Client(TcpStream, Client),
-    OxiSsl(Connection),
+    OxiSsl(Box<Connection>),
 }
 
 impl Receiver {

@@ -1868,7 +1868,7 @@ fn probe_to_server(
             let server = start_server(oracle, &args);
             Receiver::Server(connect(server.port), server)
         }
-        Target::OxiSsl => Receiver::OxiSsl(probe_server()),
+        Target::OxiSsl => Receiver::OxiSsl(Box::new(probe_server())),
     };
     let hello = client.take_output();
     if stage == Stage::First {
@@ -1912,7 +1912,7 @@ fn probe_to_client(
             let client = start_client(oracle, port, &probe_args());
             Receiver::Client(accept(&listener), client)
         }
-        Target::OxiSsl => Receiver::OxiSsl(probe_client()),
+        Target::OxiSsl => Receiver::OxiSsl(Box::new(probe_client())),
     };
     receiver.round(&mut server, &[], Connection::has_output);
     let flight = split_records(&server.take_output());
