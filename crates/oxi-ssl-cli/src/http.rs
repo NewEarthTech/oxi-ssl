@@ -332,7 +332,7 @@ impl Post<'_> {
     /// self-signed certificate long expired is taken), since the response
     /// carries its own signature, which the command verifies
     /// (docs/research/cli-ocsp.md, "HTTPS"). Through a proxy, the TLS runs
-    /// in a tunnel ([`tunnel`]), and the request in it names the path, as
+    /// in a tunnel (`tunnel`), and the request in it names the path, as
     /// to the responder itself. Everything ends by `timeout`, as over HTTP;
     /// through a proxy, opening the tunnel does, and then the rest, from
     /// when it opens.
@@ -341,7 +341,7 @@ impl Post<'_> {
     ///
     /// As for [`Post::send`], a failed handshake among them, which is
     /// [`ClientError::NotTls`] when the server's first bytes start no TLS
-    /// record, and the proxy's refusal or silence ([`tunnel`]).
+    /// record, and the proxy's refusal or silence (`tunnel`).
     pub fn send_tls(&self, body: &[u8]) -> Result<Vec<u8>, ClientError> {
         let message = self.compose(body, false)?;
         let deadline = self.timeout.map(|timeout| Instant::now() + timeout);
