@@ -16,7 +16,9 @@ use oxi_ssl_x509::{
     date_time_from_unix,
 };
 
-use crate::resumption::{MAX_TICKET_LIFETIME, SessionCache, TicketKeys};
+use crate::chain_check::{self, ChainChecks, Extended, ExtendedCertificate};
+use crate::codec::CodeSet;
+use crate::resumption::{MAX_TICKET_LIFETIME, SessionCache, TicketIssuer, TicketKeys};
 use crate::{
     AntiReplay, CipherSuite, Error, MessageCallback, NamedGroup, ProtocolVersion, SessionStore,
     SignatureScheme, TicketKey, Tls12CipherSuite,
@@ -403,16 +405,21 @@ fn verify_error(kind: VerifyErrorKind) -> Error {
 /// and RSA_PSK suites (RFC 4279, RFC 5489) and for TLS 1.3 (RFC 9846
 /// §4.3.11): an identity, which the client sends in the clear, and a key,
 /// as `s_client -psk_identity ID -psk KEY` and `s_server -psk KEY` give
-/// them (openssl-s_client(1)). In TLS 1.3 its hash is SHA-256, the default
-/// RFC 9846 §4.3.11 names for an external PSK and the one OpenSSL gives a
-/// key from `-psk` (SSL_CTX_set_psk_client_callback(3)), so it runs only
-/// with the SHA-256 suites, and it carries no 0-RTT data.
+/// them (openssl-s_client(1)). In TLS 1.3 its binder and early secret are
+/// computed under the hash of its suite (§4.3.11, §7.1), so it runs only
+/// with the suites of that hash: SHA-256 for a key from
+/// [`new`](ExternalPsk::new), the default RFC 9846 §4.3.11 names and the
+/// one OpenSSL gives a key from `-psk` (SSL_CTX_set_psk_client_callback(3)),
+/// or the hash of the suite given to [`with_suite`](ExternalPsk::with_suite),
+/// as a session file's suite gives `-psk_session` its hash
+/// (SSL_CTX_set_psk_use_session_callback(3)). It carries no 0-RTT data.
 ///
 /// The key lives in a heap allocation of exactly its length, wiped when
 /// the value is dropped.
 pub struct ExternalPsk {
     identity: Vec<u8>,
     key: Box<[u8]>,
+    suite: CipherSuite,
 }
 
 impl ExternalPsk {
@@ -425,12 +432,24 @@ impl ExternalPsk {
     /// that is empty or over 65,535 bytes: the pre-master secret and the
     /// ClientKeyExchange give each a two-byte length.
     pub fn new(identity: &[u8], key: &[u8]) -> Result<Self, Error> {
+        Self::with_suite(identity, key, EXTERNAL_PSK_SUITE)
+    }
+
+    /// The pre-shared key `key`, under `identity`, whose TLS 1.3 hash is
+    /// that of `suite`: a server takes it only with a suite of that hash,
+    /// any of them, as OpenSSL takes a session's key for `-psk_session`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`new`](ExternalPsk::new).
+    pub fn with_suite(identity: &[u8], key: &[u8], suite: CipherSuite) -> Result<Self, Error> {
         if identity.len() > 0xffff || key.is_empty() || key.len() > 0xffff {
             return Err(Error::InvalidConfig);
         }
         Ok(Self {
             identity: identity.to_vec(),
             key: key.to_vec().into_boxed_slice(),
+            suite,
         })
     }
 
@@ -439,13 +458,19 @@ impl ExternalPsk {
         &self.identity
     }
 
+    /// The suite whose hash the key has in TLS 1.3.
+    pub fn suite(&self) -> CipherSuite {
+        self.suite
+    }
+
     pub(crate) fn key(&self) -> &[u8] {
         &self.key
     }
 }
 
-/// A suite of the hash a TLS 1.3 external pre-shared key has, SHA-256: its
-/// binder and early secret are computed under it (RFC 9846 §4.3.11).
+/// The suite of a TLS 1.3 external pre-shared key from
+/// [`ExternalPsk::new`], whose hash, SHA-256, its binder and early secret
+/// are computed under (RFC 9846 §4.3.11).
 pub(crate) const EXTERNAL_PSK_SUITE: CipherSuite = CipherSuite::Aes128GcmSha256;
 
 impl Drop for ExternalPsk {
@@ -458,6 +483,7 @@ impl fmt::Debug for ExternalPsk {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ExternalPsk")
             .field("identity", &self.identity)
+            .field("suite", &self.suite)
             .finish_non_exhaustive()
     }
 }
@@ -740,19 +766,27 @@ impl Common {
 /// list in a field of 16-bit length (RFC 9846 §4.2.4), and in TLS 1.3
 /// (`tls13`) the list's extension beside that of the `schemes` signature
 /// schemes, in an extension block of 16-bit length (§4.3.2).
-fn authorities_fit(authorities: &[Vec<u8>], tls13: bool, schemes: usize) -> bool {
-    let total: usize = authorities.iter().map(|name| name.len() + 2).sum();
+fn request_authorities_fit(authorities: &[Vec<u8>], tls13: bool, schemes: usize) -> bool {
     // Each extension's type and length, and each list's length.
-    let beside = 4 + 2 + 4 + 2 + 2 * schemes;
+    let beside = 4 + 2 + 2 * schemes;
     let room = if tls13 {
-        0xffff_usize.saturating_sub(beside)
+        0xffff_usize.saturating_sub(beside + 4)
     } else {
-        0xffff
+        0xffff + 2
     };
+    authorities_fit(authorities, room)
+}
+
+/// Whether a list of `authorities` fits in `room` bytes with its own
+/// length (RFC 9846 §4.2.4): each name 1 to 2^16 - 1 bytes with its own
+/// length, the list's contents at most 2^16 - 1.
+fn authorities_fit(authorities: &[Vec<u8>], room: usize) -> bool {
+    let total: usize = authorities.iter().map(|name| name.len() + 2).sum();
     authorities
         .iter()
         .all(|name| (1..=0xffff).contains(&name.len()))
-        && total <= room
+        && total <= 0xffff
+        && total + 2 <= room
 }
 
 /// The candidates both sides take, `ours` in the order the server follows:
@@ -831,12 +865,21 @@ pub struct ClientConfig {
     early_data: bool,
     post_handshake_auth: bool,
     psk: Option<Arc<ExternalPsk>>,
+    /// The pre-shared key TLS 1.3 offers in place of `psk`'s.
+    tls13_psk: Option<Arc<ExternalPsk>>,
     tls12_session_tickets: bool,
     status_request: bool,
     /// The `max_fragment_length` code to offer (RFC 6066 §4), 1 to 4.
     max_fragment_length: Option<u8>,
     grease: bool,
     fallback_scsv: bool,
+    /// The DER names a TLS 1.3 ClientHello's `certificate_authorities`
+    /// lists.
+    certificate_authorities: Vec<Vec<u8>>,
+    /// Extended certificates, which replace `certificate` when set.
+    extended: Option<Extended>,
+    /// Whether every flag of an extended certificate's check counts.
+    strict: bool,
 }
 
 impl ClientConfig {
@@ -862,11 +905,15 @@ impl ClientConfig {
                 early_data: false,
                 post_handshake_auth: false,
                 psk: None,
+                tls13_psk: None,
                 tls12_session_tickets: true,
                 status_request: false,
                 max_fragment_length: None,
                 grease: false,
                 fallback_scsv: false,
+                certificate_authorities: Vec::new(),
+                extended: None,
+                strict: false,
             },
         }
     }
@@ -908,17 +955,16 @@ impl ClientConfig {
         self.psk.as_deref()
     }
 
-    /// The external pre-shared key a TLS 1.3 ClientHello offers: the
-    /// configured one, when the client offers TLS 1.3 and a suite of its
-    /// hash.
+    /// The external pre-shared key a TLS 1.3 ClientHello offers, when the
+    /// client offers TLS 1.3: the TLS 1.3 one, or else the one TLS 1.2
+    /// shares. It is offered whatever suites the client offers, as
+    /// OpenSSL's client offers it; a server that picks a suite of another
+    /// hash passes it over.
     pub(crate) fn tls13_psk(&self) -> Option<&Arc<ExternalPsk>> {
-        self.psk.as_ref().filter(|_| {
-            self.offers(ProtocolVersion::Tls13)
-                && self
-                    .cipher_suites()
-                    .iter()
-                    .any(|suite| suite.hash() == EXTERNAL_PSK_SUITE.hash())
-        })
+        self.tls13_psk
+            .as_ref()
+            .or(self.psk.as_ref())
+            .filter(|_| self.offers(ProtocolVersion::Tls13))
     }
 
     /// Whether the client asks for and resumes with TLS 1.2 session
@@ -1027,6 +1073,74 @@ impl ClientConfig {
     pub(crate) fn fallback_scsv(&self) -> bool {
         self.fallback_scsv
     }
+
+    pub(crate) fn certificate_authorities(&self) -> &[Vec<u8>] {
+        &self.certificate_authorities
+    }
+
+    /// The certificate to answer a CertificateRequest with, and the scheme
+    /// it signs its CertificateVerify with, or `None` for an empty
+    /// Certificate. `requested` holds the request's schemes in its order,
+    /// `authorities` the names it lists and, in TLS 1.2, `types` its
+    /// certificate types. The certificate is the configured one, or among
+    /// the extended certificates, each checked and reported, the first
+    /// found valid that signs with a scheme the request takes: in TLS 1.3
+    /// the client's first such scheme, in TLS 1.2 the server's, of a
+    /// certificate type the request names.
+    ///
+    /// # Errors
+    ///
+    /// The error a check's report returned.
+    pub(crate) fn answer(
+        &self,
+        tls13: bool,
+        requested: &[u16],
+        authorities: Option<&[Vec<u8>]>,
+        types: Option<&[u8]>,
+    ) -> Result<Option<(&CertifiedKey, SignatureScheme)>, Error> {
+        let offered: CodeSet = requested.iter().copied().collect();
+        let pick = |certified: &CertifiedKey| -> Option<SignatureScheme> {
+            if tls13 {
+                certified.choose_scheme(self.client_signature_schemes(), |scheme| {
+                    offered.contains(scheme.code())
+                })
+            } else {
+                let kind = crate::Tls12Authentication::of_private(certified.key())?;
+                if !types
+                    .unwrap_or_default()
+                    .contains(&kind.certificate_type()?)
+                {
+                    return None;
+                }
+                certified
+                    .choose_scheme_tls12(self.client_signature_schemes(), requested.iter().copied())
+            }
+        };
+        let Some(extended) = &self.extended else {
+            return Ok(self
+                .certificate()
+                .and_then(|certified| pick(certified).map(|scheme| (certified, scheme))));
+        };
+        let shared = chain_check::shared_schemes(
+            requested.iter().copied(),
+            self.client_signature_schemes(),
+            tls13,
+        );
+        let offer = chain_check::Offer {
+            tls13,
+            schemes: &shared,
+            cert_schemes: &offered,
+            groups: None,
+            authorities,
+            certificate_types: if tls13 { Some(&[]) } else { types },
+            strict: self.strict,
+        };
+        let valid = extended.select(&offer)?;
+        Ok(valid.into_iter().find_map(|index| {
+            let certified = extended.certificates[index].certified();
+            pick(certified).map(|scheme| (certified, scheme))
+        }))
+    }
 }
 
 impl fmt::Debug for ClientConfig {
@@ -1041,6 +1155,7 @@ impl fmt::Debug for ClientConfig {
             .field("early_data", &self.early_data)
             .field("post_handshake_auth", &self.post_handshake_auth)
             .field("psk", &self.psk)
+            .field("tls13_psk", &self.tls13_psk)
             .field("tls12_session_tickets", &self.tls12_session_tickets)
             .field("status_request", &self.status_request)
             .field("max_fragment_length", &self.max_fragment_length)
@@ -1147,6 +1262,44 @@ impl ClientConfigBuilder {
     /// set.
     pub fn server_name(mut self, name: &str) -> Self {
         self.config.server_name = Some(String::from(name));
+        self
+    }
+
+    /// The certificate authorities a TLS 1.3 ClientHello names in
+    /// `certificate_authorities` (RFC 9846 §4.2.4), by the subjects of
+    /// `authorities`, as `s_client -requestCAfile` names those of its file;
+    /// none by default, and never in TLS 1.2, which has no such extension.
+    pub fn certificate_authorities(mut self, authorities: &[Certificate]) -> Self {
+        self.config.certificate_authorities = authorities
+            .iter()
+            .map(|authority| authority.subject().to_der())
+            .collect();
+        self
+    }
+
+    /// Extended certificates, as `s_client -xcert` gives them: when a
+    /// CertificateRequest comes, each is checked against it ([`ChainCheck`](crate::ChainCheck))
+    /// and the check reported to `checks`, in order, and the client answers
+    /// with one found valid in place of
+    /// [`client_certificate`](ClientConfigBuilder::client_certificate)'s,
+    /// or with no certificate when none is.
+    pub fn extended_client_certificates(
+        mut self,
+        certificates: Vec<ExtendedCertificate>,
+        checks: Arc<dyn ChainChecks>,
+    ) -> Self {
+        self.config.extended = Some(Extended {
+            certificates: certificates.into(),
+            checks,
+        });
+        self
+    }
+
+    /// Whether an extended client certificate is valid only when every
+    /// flag of its check holds, as under `s_client -strict`; off by
+    /// default.
+    pub fn strict(mut self, on: bool) -> Self {
+        self.config.strict = on;
         self
     }
 
@@ -1297,14 +1450,26 @@ impl ClientConfigBuilder {
     /// `s_client -psk` does.
     ///
     /// A client of TLS 1.3 also offers it in `pre_shared_key` (§4.3.11),
-    /// with an `obfuscated_ticket_age` of 0, when it offers a SHA-256 suite;
-    /// after a ticket from the session store, if it has one, as `s_client
-    /// -psk -sess_in` does. A server that takes it sends no certificate.
-    /// `psk_dhe_ke` is offered, and `psk_ke` too with
-    /// [`psk_ke`](ClientConfigBuilder::psk_ke), as `s_client
-    /// -allow_no_dhe_kex` does.
+    /// with an `obfuscated_ticket_age` of 0, unless
+    /// [`tls13_psk`](ClientConfigBuilder::tls13_psk) gives TLS 1.3 a key of
+    /// its own; after a ticket from the session store, if it has one, as
+    /// `s_client -psk -sess_in` does. It is offered whatever suites the
+    /// client offers, as OpenSSL's client offers it, and a server that
+    /// picks a suite of another hash than the key's passes it over. A
+    /// server that takes it sends no certificate. `psk_dhe_ke` is offered,
+    /// and `psk_ke` too with [`psk_ke`](ClientConfigBuilder::psk_ke), as
+    /// `s_client -allow_no_dhe_kex` does.
     pub fn psk(mut self, psk: ExternalPsk) -> Self {
         self.config.psk = Some(Arc::new(psk));
+        self
+    }
+
+    /// The pre-shared key TLS 1.3 offers, in place of
+    /// [`psk`](ClientConfigBuilder::psk)'s, which then serves TLS 1.2
+    /// alone: as `s_client -psk_session` offers a session file's key under
+    /// its suite's hash ([`ExternalPsk::with_suite`]).
+    pub fn tls13_psk(mut self, psk: ExternalPsk) -> Self {
+        self.config.tls13_psk = Some(Arc::new(psk));
         self
     }
 
@@ -1340,8 +1505,12 @@ impl ClientConfigBuilder {
     /// a key share for a group not offered; an ALPN name of 0 or over 255
     /// bytes; a server name that is empty or not ASCII; a
     /// `record_size_limit` outside 64 to 2^14 + 1; a `max_send_fragment`
-    /// outside 512 to 2^14; a padding block over 2^14; or a
-    /// `max_fragment_length` other than 512, 1024, 2048, and 4096.
+    /// outside 512 to 2^14; a padding block over 2^14; a
+    /// `max_fragment_length` other than 512, 1024, 2048, and 4096; or
+    /// certificate authorities whose names an extension block cannot hold.
+    /// A ClientHello whose extensions together outgrow their block, as
+    /// such names beside a large offer can make it, is refused with the
+    /// same error before anything is sent.
     pub fn build(self) -> Result<ClientConfig, Error> {
         let config = self.config;
         config.common.check()?;
@@ -1357,7 +1526,9 @@ impl ClientConfigBuilder {
             .as_deref()
             .is_none_or(|name| !name.is_empty() && name.len() <= 0xfff0 && name.is_ascii());
         let fragment_ok = config.max_fragment_length != Some(0);
-        if !shares_ok || !name_ok || !fragment_ok {
+        // The list beside its own extension header in an extension block.
+        let authorities_ok = authorities_fit(&config.certificate_authorities, 0xffff - 4);
+        if !shares_ok || !name_ok || !fragment_ok || !authorities_ok {
             return Err(Error::InvalidConfig);
         }
         Ok(config)
@@ -1394,16 +1565,19 @@ impl fmt::Debug for ClientAuth {
 /// candidate is returned as it is. Each code of the client's list costs a
 /// scan of the candidates' few usable codes, however long the list.
 pub(crate) fn by_client_order<'c>(
-    candidates: &'c [CertifiedKey],
+    candidates: &[&'c CertifiedKey],
     usable: impl Fn(&CertifiedKey) -> Vec<u16>,
     order: crate::codec::U16List<'_>,
 ) -> Vec<&'c CertifiedKey> {
     let mut ranked: Vec<(usize, &CertifiedKey)> = candidates
         .iter()
-        .map(|certified| (usize::MAX, certified))
+        .map(|&certified| (usize::MAX, certified))
         .collect();
     if candidates.len() > 1 {
-        let codes: Vec<Vec<u16>> = candidates.iter().map(&usable).collect();
+        let codes: Vec<Vec<u16>> = candidates
+            .iter()
+            .map(|&certified| usable(certified))
+            .collect();
         for (position, code) in order.iter().enumerate() {
             for (rank, codes) in ranked.iter_mut().zip(&codes) {
                 if rank.0 == usize::MAX && codes.contains(&code) {
@@ -1442,9 +1616,13 @@ pub(crate) struct CertificateChoice<'c> {
 const DEFAULT_TICKETS: usize = 2;
 /// A ticket's lifetime by default, in seconds: OpenSSL's two hours.
 const DEFAULT_TICKET_LIFETIME: u32 = 7200;
-/// How many TLS 1.2 sessions a server keeps to resume by session ID by
-/// default.
+/// How many sessions a server keeps to resume by session ID or stateful
+/// ticket by default.
 const DEFAULT_SESSION_CACHE: usize = 1024;
+/// The most 0-RTT bytes a server takes, or skips when it refuses them, by
+/// default when its tickets allow fewer: OpenSSL's `recv_max_early_data`
+/// (SSL_CTX_set_max_early_data(3)).
+const DEFAULT_RECV_MAX_EARLY_DATA: u32 = 1 << 14;
 /// How many ClientHellos the default [`StrikeRegister`](crate::StrikeRegister)
 /// records.
 #[cfg(feature = "std")]
@@ -1466,11 +1644,26 @@ pub struct ServerConfig {
     num_tickets: usize,
     ticket_lifetime: u32,
     ticket_keys: Option<TicketKeys>,
+    /// Whether TLS 1.3 tickets name a session in the cache, and TLS 1.2
+    /// sends none.
+    stateful_tickets: bool,
     max_early_data: u32,
+    /// The most 0-RTT bytes taken or skipped: `None` for the larger of
+    /// `max_early_data` and [`DEFAULT_RECV_MAX_EARLY_DATA`].
+    recv_max_early_data: Option<u32>,
+    /// Whether 0-RTT data a ticket allows is taken, or refused.
+    accept_early_data: bool,
     anti_replay: Option<Arc<dyn AntiReplay>>,
+    /// The keys of both versions: the TLS 1.2 PSK suites, and TLS 1.3
+    /// under SHA-256.
     psks: Arc<[ExternalPsk]>,
+    /// The keys of TLS 1.3 alone, each under its suite's hash, looked up
+    /// before `psks`.
+    tls13_psks: Arc<[ExternalPsk]>,
     psk_identity_hint: Option<Vec<u8>>,
     session_cache: Option<Arc<dyn SessionCache>>,
+    /// The first bytes of every session ID and stateful ticket.
+    session_id_prefix: Vec<u8>,
     prefer_psk_ke: bool,
     ocsp_stapler: Option<Arc<dyn OcspStapler>>,
     unknown_name: UnknownName,
@@ -1482,6 +1675,8 @@ pub struct ServerConfig {
     certificate_authorities: Vec<Vec<u8>>,
     resume_ephemeral: bool,
     strict: bool,
+    /// Extended certificates, which replace the default set when set.
+    extended: Option<Extended>,
 }
 
 /// What a server does with a client's `server_name` that names none of
@@ -1531,11 +1726,16 @@ impl ServerConfig {
                 num_tickets: DEFAULT_TICKETS,
                 ticket_lifetime: DEFAULT_TICKET_LIFETIME,
                 ticket_keys: None,
+                stateful_tickets: false,
                 max_early_data: 0,
+                recv_max_early_data: None,
+                accept_early_data: true,
                 anti_replay: None,
                 psks: Arc::new([]),
+                tls13_psks: Arc::new([]),
                 psk_identity_hint: None,
                 session_cache: None,
+                session_id_prefix: Vec::new(),
                 prefer_psk_ke: false,
                 ocsp_stapler: None,
                 preference: None,
@@ -1543,6 +1743,7 @@ impl ServerConfig {
                 certificate_authorities: Vec::new(),
                 resume_ephemeral: true,
                 strict: false,
+                extended: None,
             },
             certificates: Certificates {
                 default: certificates,
@@ -1550,6 +1751,7 @@ impl ServerConfig {
             },
             ticket_key: None,
             psks: Vec::new(),
+            tls13_psks: Vec::new(),
             session_cache_size: DEFAULT_SESSION_CACHE,
         }
     }
@@ -1639,6 +1841,11 @@ impl ServerConfig {
     /// client's signature schemes and groups cover.
     pub(crate) fn strict(&self) -> bool {
         self.strict
+    }
+
+    /// The extended certificates, which replace the default set.
+    pub(crate) fn extended(&self) -> Option<&Extended> {
+        self.extended.as_ref()
     }
 
     pub(crate) fn alpn_protocols(&self) -> &[Vec<u8>] {
@@ -1756,9 +1963,45 @@ impl ServerConfig {
         self.common.writer_settings()
     }
 
-    /// The ticket keys, when the server sends tickets.
+    /// The ticket keys TLS 1.2 seals its tickets under, which it issues
+    /// only for a ticket extension
+    /// [`tls12_tickets`](ServerConfig::tls12_tickets) reads, whatever
+    /// `num_tickets` says: as OpenSSL's, that count is TLS 1.3's.
     pub(crate) fn ticket_keys(&self) -> Option<&TicketKeys> {
-        self.ticket_keys.as_ref().filter(|_| self.num_tickets > 0)
+        self.ticket_keys.as_ref()
+    }
+
+    /// Where the server's TLS 1.3 tickets come from, when it sends any:
+    /// its ticket keys, or with stateful tickets its session cache, without
+    /// which it sends none, as OpenSSL's server sends none under
+    /// `SSL_OP_NO_TICKET` with its cache off.
+    pub(crate) fn ticket_issuer(&self) -> Option<TicketIssuer<'_>> {
+        if self.num_tickets == 0 {
+            return None;
+        }
+        if self.stateful_tickets {
+            return self.session_cache().map(TicketIssuer::Stateful);
+        }
+        self.ticket_keys.as_ref().map(TicketIssuer::Sealed)
+    }
+
+    /// Whether the server takes TLS 1.2 tickets: it has ticket keys and
+    /// its tickets are not stateful.
+    pub(crate) fn tls12_tickets(&self) -> bool {
+        self.ticket_keys.is_some() && !self.stateful_tickets
+    }
+
+    /// How many sessions the server keeps in its session cache, to resume
+    /// by session ID or stateful ticket, as OpenSSL's
+    /// `SSL_CTX_sess_number` counts them for `s_server`'s `items in the
+    /// session cache`; 0 without a cache.
+    pub fn session_cache_len(&self) -> usize {
+        self.session_cache().map_or(0, SessionCache::len)
+    }
+
+    /// The first bytes of every session ID and stateful ticket.
+    pub(crate) fn session_id_prefix(&self) -> &[u8] {
+        &self.session_id_prefix
     }
 
     /// The ticket keys, to open a ticket a client offers, whether or not
@@ -1779,13 +2022,43 @@ impl ServerConfig {
         self.max_early_data
     }
 
+    /// The most 0-RTT bytes the server takes, whatever a ticket allows, and
+    /// the most it skips when it refuses them.
+    pub(crate) fn recv_max_early_data(&self) -> u32 {
+        self.recv_max_early_data
+            .unwrap_or_else(|| self.max_early_data.max(DEFAULT_RECV_MAX_EARLY_DATA))
+    }
+
+    /// Whether the server takes the 0-RTT data its tickets allow.
+    pub(crate) fn takes_early_data(&self) -> bool {
+        self.accept_early_data && self.max_early_data > 0
+    }
+
     pub(crate) fn anti_replay(&self) -> Option<&dyn AntiReplay> {
         self.anti_replay.as_deref()
     }
 
-    /// Whether the server takes the pre-shared-key suites: it has a key.
+    /// Whether the server takes the TLS 1.2 pre-shared-key suites: it has
+    /// a key of both versions.
     pub(crate) fn has_psk(&self) -> bool {
         !self.psks.is_empty()
+    }
+
+    /// The key a TLS 1.3 server holds under `identity`: TLS 1.3's own
+    /// first, as OpenSSL's server takes a `-psk_session` key over a `-psk`
+    /// one.
+    pub(crate) fn tls13_psk_for(&self, identity: &[u8]) -> Option<&ExternalPsk> {
+        self.tls13_psks
+            .iter()
+            .chain(self.psks.iter())
+            .find(|psk| psk.identity() == identity)
+    }
+
+    /// Whether a server without a certificate puts the SHA-256 suites first
+    /// in TLS 1.3, for the keys of both versions, whose hash it is there:
+    /// OpenSSL's does with `-psk`, and not with `-psk_session` alone.
+    pub(crate) fn prefers_sha256(&self) -> bool {
+        !self.certified() && self.has_psk()
     }
 
     /// The length of the random key that stands in for an identity the
@@ -1845,11 +2118,16 @@ impl fmt::Debug for ServerConfig {
             .field("num_tickets", &self.num_tickets)
             .field("ticket_lifetime", &self.ticket_lifetime)
             .field("ticket_keys", &self.ticket_keys)
+            .field("stateful_tickets", &self.stateful_tickets)
             .field("max_early_data", &self.max_early_data)
+            .field("recv_max_early_data", &self.recv_max_early_data)
+            .field("accept_early_data", &self.accept_early_data)
             .field("anti_replay", &self.anti_replay.is_some())
             .field("psks", &self.psks)
+            .field("tls13_psks", &self.tls13_psks)
             .field("psk_identity_hint", &self.psk_identity_hint)
             .field("session_cache", &self.session_cache.is_some())
+            .field("session_id_prefix", &self.session_id_prefix)
             .field("ocsp_stapler", &self.ocsp_stapler.is_some())
             .field("preference", &self.preference)
             .field("prioritize_chacha", &self.prioritize_chacha)
@@ -1870,6 +2148,7 @@ pub struct ServerConfigBuilder {
     certificates: Certificates,
     ticket_key: Option<TicketKey>,
     psks: Vec<ExternalPsk>,
+    tls13_psks: Vec<ExternalPsk>,
     session_cache_size: usize,
 }
 
@@ -2025,6 +2304,25 @@ impl ServerConfigBuilder {
         self
     }
 
+    /// Extended certificates, as `s_server -xcert` gives them: when a full
+    /// handshake needs a certificate, each is checked against the client's
+    /// offer ([`ChainCheck`](crate::ChainCheck)), with every flag counting
+    /// under [`strict`](ServerConfigBuilder::strict), and the check
+    /// reported to `checks`, in order; those found valid replace the
+    /// default certificates for the choice, and with none valid the
+    /// handshake fails with `handshake_failure`.
+    pub fn extended_certificates(
+        mut self,
+        certificates: Vec<ExtendedCertificate>,
+        checks: Arc<dyn ChainChecks>,
+    ) -> Self {
+        self.config.extended = Some(Extended {
+            certificates: certificates.into(),
+            checks,
+        });
+        self
+    }
+
     /// The ALPN protocols to accept, in preference order.
     pub fn alpn_protocols(mut self, protocols: &[&[u8]]) -> Self {
         self.config.common.alpn_protocols = protocols.iter().map(|name| name.to_vec()).collect();
@@ -2103,10 +2401,11 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// How many NewSessionTickets to send after a full handshake and
-    /// after each post-handshake authentication; 0 sends none. After a
+    /// How many TLS 1.3 NewSessionTickets to send after a full handshake
+    /// and after each post-handshake authentication; 0 sends none. After a
     /// resumption the server sends at most one, as OpenSSL does. 2 unless
-    /// set. A client that sends no `psk_key_exchange_modes`, or none the
+    /// set. TLS 1.2 issues its ticket whatever this says, as OpenSSL's
+    /// does (SSL_CTX_set_num_tickets(3)). A client that sends no `psk_key_exchange_modes`, or none the
     /// server would accept, gets no ticket (§4.3.9).
     pub fn num_tickets(mut self, count: usize) -> Self {
         self.config.num_tickets = count;
@@ -2132,12 +2431,55 @@ impl ServerConfigBuilder {
     }
 
     /// The most 0-RTT bytes a ticket allows a client to send, and that the
-    /// server takes; 0, the default, takes none and sends tickets that do
-    /// not allow it, as OpenSSL's default does. A server that takes 0-RTT
-    /// data refuses any ClientHello its anti-replay record has seen
+    /// server takes, whatever an older ticket allows, and at most
+    /// [`recv_max_early_data`](ServerConfigBuilder::recv_max_early_data);
+    /// 0, the default, takes none and sends tickets that do not allow it,
+    /// as OpenSSL's default does. A server that takes 0-RTT data refuses
+    /// any ClientHello its anti-replay record has seen
     /// ([`anti_replay`](ServerConfigBuilder::anti_replay)).
     pub fn max_early_data(mut self, bytes: u32) -> Self {
         self.config.max_early_data = bytes;
+        self
+    }
+
+    /// The most 0-RTT bytes the server takes, whatever a ticket allows,
+    /// and the most it skips when it refuses them, as OpenSSL's
+    /// `recv_max_early_data` (SSL_CTX_set_max_early_data(3)) and `s_server
+    /// -recv_max_early_data` limit them; past it the handshake fails with
+    /// `unexpected_message`. Data taken is counted as RFC 9846 §4.6.1
+    /// counts it; a record skipped counts its length less a 16-byte tag,
+    /// and 104 bytes more are skipped, as OpenSSL's server does, for the
+    /// padding and content types it cannot see; 0 skips none. Unless set,
+    /// the larger of [`max_early_data`](ServerConfigBuilder::max_early_data)
+    /// and 16,384, OpenSSL's default.
+    pub fn recv_max_early_data(mut self, bytes: u32) -> Self {
+        self.config.recv_max_early_data = Some(bytes);
+        self
+    }
+
+    /// Whether the server takes the 0-RTT data its tickets allow; on unless
+    /// set. Off, its tickets still allow
+    /// [`max_early_data`](ServerConfigBuilder::max_early_data) bytes, and
+    /// it refuses and skips the data a client sends, as `s_server
+    /// -max_early_data N` does without `-early_data`.
+    pub fn accept_early_data(mut self, on: bool) -> Self {
+        self.config.accept_early_data = on;
+        self
+    }
+
+    /// Whether the server's tickets are stateful, as OpenSSL's are under
+    /// `SSL_OP_NO_TICKET` (SSL_CTX_set_options(3)) and `s_server
+    /// -no_ticket`: each TLS 1.3 ticket is a random 32-byte ID, after the
+    /// [`session_id_prefix`](ServerConfigBuilder::session_id_prefix), of a
+    /// session the server keeps in its session cache, and reveals nothing
+    /// else; a TLS 1.2 server sends no ticket, takes none, and resumes by
+    /// session ID alone. A server whose cache keeps no session
+    /// ([`session_cache_size`](ServerConfigBuilder::session_cache_size) 0)
+    /// then sends no TLS 1.3 ticket at all. A ticket another server issued,
+    /// or one whose session has left the cache, gives a full handshake.
+    /// Off unless set.
+    pub fn stateful_tickets(mut self, on: bool) -> Self {
+        self.config.stateful_tickets = on;
         self
     }
 
@@ -2223,6 +2565,17 @@ impl ServerConfigBuilder {
         self
     }
 
+    /// A pre-shared key the server takes in TLS 1.3 alone, under its
+    /// suite's hash ([`ExternalPsk::with_suite`]), as `s_server
+    /// -psk_session` takes a session file's key: looked up before the keys
+    /// of [`psk`](ServerConfigBuilder::psk), and taken as they are, with
+    /// any suite of its hash the server picks. Each call adds one, under
+    /// its own identity.
+    pub fn tls13_psk(mut self, psk: ExternalPsk) -> Self {
+        self.tls13_psks.push(psk);
+        self
+    }
+
     /// The PSK identity hint the server sends in a pre-shared-key suite's
     /// ServerKeyExchange (RFC 4279 §2), as `s_server -psk_hint` does; none
     /// unless set, and then PSK and RSA_PSK send no ServerKeyExchange.
@@ -2231,15 +2584,28 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// How many TLS 1.2 sessions the server keeps to resume by session ID
-    /// (RFC 5246 §7.4.1.2), for clients that do not take tickets: at most
-    /// this many, each about 200 bytes and the client's certificate chain,
-    /// the oldest pushed out when a new one comes, each dropped once its
-    /// ticket lifetime has passed. 1,024 unless set; 0 keeps none. Only a
-    /// session with the extended master secret is kept (RFC 7627 §5.3).
-    /// Without the `std` feature the server keeps none.
+    /// How many sessions the server keeps to resume by ID: TLS 1.2 ones by
+    /// session ID (RFC 5246 §7.4.1.2), for clients that do not take
+    /// tickets, and with [`stateful_tickets`](ServerConfigBuilder::stateful_tickets)
+    /// the TLS 1.3 ones its tickets name. At most this many, each about 200
+    /// bytes and the client's certificate chain, the oldest pushed out when
+    /// a new one comes, each dropped once its ticket lifetime has passed.
+    /// 1,024 unless set; 0 keeps none, as `s_server -no_cache` does. Only a
+    /// TLS 1.2 session with the extended master secret is kept (RFC 7627
+    /// §5.3). Without the `std` feature the server keeps none.
     pub fn session_cache_size(mut self, sessions: usize) -> Self {
         self.session_cache_size = sessions;
+        self
+    }
+
+    /// The first bytes of every session ID the server makes and of every
+    /// stateful ticket, at most 32 of them, the rest random, as `s_server
+    /// -id_prefix` makes them. A new ID the cache already holds is drawn
+    /// again, a few times; then the handshake fails with `internal_error`
+    /// ([`Error::SessionIdUnavailable`]), as a prefix of 32 bytes makes it
+    /// fail once one session is kept. None unless set.
+    pub fn session_id_prefix(mut self, prefix: &[u8]) -> Self {
+        self.config.session_id_prefix = prefix.to_vec();
         self
     }
 
@@ -2261,15 +2627,19 @@ impl ServerConfigBuilder {
             certificates,
             ticket_key,
             psks,
+            tls13_psks,
             session_cache_size,
         } = self;
         config.common.check()?;
-        let psks_ok = psks.iter().enumerate().all(|(index, psk)| {
-            !psks[..index]
-                .iter()
-                .any(|other| other.identity() == psk.identity())
-        });
-        let has_psk = !psks.is_empty();
+        let distinct = |keys: &[ExternalPsk]| {
+            keys.iter().enumerate().all(|(index, psk)| {
+                !keys[..index]
+                    .iter()
+                    .any(|other| other.identity() == psk.identity())
+            })
+        };
+        let psks_ok = distinct(&psks) && distinct(&tls13_psks);
+        let has_psk = !psks.is_empty() || !tls13_psks.is_empty();
         if !psks_ok
             || config
                 .psk_identity_hint
@@ -2279,6 +2649,7 @@ impl ServerConfigBuilder {
             return Err(Error::InvalidConfig);
         }
         config.psks = psks.into();
+        config.tls13_psks = tls13_psks.into();
         config.session_cache = default_session_cache(session_cache_size);
         let names_ok = certificates
             .by_name
@@ -2292,12 +2663,14 @@ impl ServerConfigBuilder {
                         .iter()
                         .any(|(other, _)| other.eq_ignore_ascii_case(name))
             });
-        let certified = !certificates.default.is_empty() || !certificates.by_name.is_empty();
+        let certified = !certificates.default.is_empty()
+            || !certificates.by_name.is_empty()
+            || config.extended.is_some();
         if !names_ok
             || !(certified || has_psk)
             || config.common.versions.is_empty()
             || config.ticket_lifetime > MAX_TICKET_LIFETIME
-            || !authorities_fit(
+            || !request_authorities_fit(
                 &config.certificate_authorities,
                 config.common.versions.contains(&ProtocolVersion::Tls13),
                 config.requested_schemes().len(),
@@ -2308,10 +2681,10 @@ impl ServerConfigBuilder {
         config.certificates = Arc::new(certificates);
         let ticket_key = match ticket_key {
             Some(key) => Some(key),
-            None => default_ticket_key(config.num_tickets)?,
+            None => default_ticket_key()?,
         };
         config.ticket_keys = ticket_key.map(TicketKeys::new);
-        if config.max_early_data > 0 && config.anti_replay.is_none() {
+        if config.takes_early_data() && config.anti_replay.is_none() {
             config.anti_replay = Some(default_anti_replay()?);
         }
         Ok(config)
@@ -2319,17 +2692,14 @@ impl ServerConfigBuilder {
 }
 
 /// A ticket key from the operating system's generator, for a server that
-/// sends tickets and was given no key.
+/// was given no key.
 #[cfg(feature = "std")]
-fn default_ticket_key(num_tickets: usize) -> Result<Option<TicketKey>, Error> {
-    if num_tickets == 0 {
-        return Ok(None);
-    }
+fn default_ticket_key() -> Result<Option<TicketKey>, Error> {
     TicketKey::generate(&mut oxi_ssl_rand::SystemRng).map(Some)
 }
 
 #[cfg(not(feature = "std"))]
-fn default_ticket_key(_num_tickets: usize) -> Result<Option<TicketKey>, Error> {
+fn default_ticket_key() -> Result<Option<TicketKey>, Error> {
     Ok(None)
 }
 

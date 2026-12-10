@@ -1,0 +1,4 @@
+warning: id_prefix is too long, only one new session will be possible
+id_prefix '0123456789abcdef0123456789abcdef' set.
+Can't open PSK session file nonexistent.pem
+[..]

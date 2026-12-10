@@ -61,7 +61,7 @@ use crate::tls12::message::{
 };
 use crate::tls12::prf::{FinishedLabel, MasterSecret};
 use crate::tls12::record::{Opener12, Sealer12};
-use crate::tls12::suite::{Tls12Authentication, Tls12KeyExchange};
+use crate::tls12::suite::Tls12KeyExchange;
 use crate::{
     ClientConfig, EarlyData, Error, GroupKind, NamedGroup, ProtocolVersion, SignatureScheme,
     Tls12CipherSuite, TranscriptHash,
@@ -694,21 +694,15 @@ fn client_flight(
     let config = Arc::clone(&shared.config);
     // A certificate of a type the request names, with a scheme it names,
     // chosen in the server's order; or none, as an empty Certificate.
-    let certified = request.as_ref().and_then(|request| {
-        let certified = config.certificate()?;
-        let kind = Tls12Authentication::of_private(certified.key())?;
-        if !request
-            .certificate_types
-            .contains(&kind.certificate_type()?)
-        {
-            return None;
-        }
-        let scheme = certified.choose_scheme_tls12(
-            config.client_signature_schemes(),
-            request.schemes.iter().copied(),
-        )?;
-        Some((certified, scheme))
-    });
+    let certified = match &request {
+        Some(request) => config.answer(
+            false,
+            &request.schemes,
+            cx.session.requested_authorities.as_deref(),
+            Some(&request.certificate_types),
+        )?,
+        None => None,
+    };
     if request.is_some() {
         let chain = certified.map_or(&[][..], |(certified, _)| certified.chain());
         let message = encode_certificate(chain.iter().map(Certificate::to_der))?;

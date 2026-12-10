@@ -4,20 +4,22 @@
 //! unless `-verify_return_error` says not to. Under `-ocsp_check_leaf`
 //! or `-ocsp_check_all` it first requires a good stapled OCSP status for
 //! each certificate those name, as 4.1.1 does, reporting each one missing
-//! as error 74 before the path's own steps.
+//! as error 74 before the path's own steps. Under `-crl_download` it fetches
+//! the CRLs a check needs as `verify -crl_download` does, and names each
+//! distribution point that gave none just before the failure it causes.
 
 use std::sync::Mutex;
 
 use oxi_ssl::tls::{CertificateVerifier, Error, UnixTime};
 use oxi_ssl::x509::name::NameFlags;
 use oxi_ssl::x509::{
-    Certificate, Continuation, NameContext, Purpose, TrustStore, VerifyErrorKind, VerifyEvent,
-    verify_report,
+    Certificate, Continuation, NameContext, NoRevocation, Purpose, Revocation, TrustStore,
+    VerifyErrorKind, VerifyEvent, verify_report_with,
 };
 
 use super::status::{self, Required};
 use super::summary;
-use crate::verification::Validation;
+use crate::verification::{Download, Validation};
 
 /// OpenSSL's error for a certificate without a good OCSP status.
 const OCSP_FAILED: Failure = Failure {
@@ -68,6 +70,8 @@ pub struct Checker {
     detail: Detail,
     names: NameFlags,
     ocsp: Option<Required>,
+    /// `-crl_download`.
+    crl_download: bool,
     verdict: Mutex<Verdict>,
 }
 
@@ -90,8 +94,17 @@ impl Checker {
             detail,
             names,
             ocsp: None,
+            crl_download: false,
             verdict: Mutex::new(Verdict::default()),
         }
+    }
+
+    /// This check, fetching the CRLs it needs from the certificates' CRL
+    /// distribution points in place of the store's, as `-crl_download`
+    /// asks.
+    pub fn crl_download(mut self, on: bool) -> Self {
+        self.crl_download = on;
+        self
     }
 
     /// This check, requiring a good stapled OCSP status for the
@@ -139,13 +152,25 @@ impl CertificateVerifier for Checker {
         } else {
             Continuation::Always
         };
-        let report = verify_report(
+        let download = self.crl_download.then(Download::new);
+        let revocation: &dyn Revocation = match &download {
+            Some(download) => download,
+            None => &NoRevocation,
+        };
+        let report = verify_report_with(
             end_entity,
             intermediates,
             &self.store,
             &options,
+            revocation,
             continuation,
         );
+        // Each distribution point that gave no CRL, named as the oracle
+        // names it when its download fails: just before the failure that
+        // follows for its certificate.
+        let mut unloaded = download
+            .map(|download| download.take_failed())
+            .unwrap_or_default();
         let mut verdict = Verdict {
             checked: true,
             ..Verdict::default()
@@ -195,11 +220,22 @@ impl CertificateVerifier for Checker {
         // The error of the last failure stays the check's error, so the
         // steps after it name its date too, as the oracle's callback does.
         let mut last: Option<VerifyErrorKind> = None;
+        let first_event = verdict.lines.len();
         for event in report.events() {
             let certificate = report.certificate(event);
             let subject = certificate.map(|c| self.subject(c));
             match event {
                 VerifyEvent::Failed(error) => {
+                    if let Some(certificate) = certificate {
+                        let der = certificate.to_der();
+                        unloaded.retain(|(named_by, url)| {
+                            let here = named_by == der;
+                            if here {
+                                verdict.lines.push(unable_to_load(url));
+                            }
+                            !here
+                        });
+                    }
                     if let Some(subject) = subject {
                         verdict.lines.push(
                             [format!("depth={} ", error.depth()).as_bytes(), &subject].concat(),
@@ -233,6 +269,11 @@ impl CertificateVerifier for Checker {
                 }
             }
         }
+        // A download whose failure the report names no certificate for.
+        verdict.lines.splice(
+            first_event..first_event,
+            unloaded.iter().map(|(_, url)| unable_to_load(url)),
+        );
         let refused = match report.result() {
             Err(error) if self.return_error => Some(alert_for(error.kind())),
             _ => None,
@@ -245,6 +286,11 @@ impl CertificateVerifier for Checker {
         }
         refused.map_or(Ok(()), Err)
     }
+}
+
+/// The oracle's line for a CRL distribution point that gave no CRL.
+fn unable_to_load(url: &str) -> Vec<u8> {
+    format!("Unable to load CRL via CDP from {url}").into_bytes()
 }
 
 /// The chain as the peer sent it, end-entity first.

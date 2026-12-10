@@ -66,6 +66,7 @@ tls	TLS 1.2 messages	crates/oxi-ssl-tls/src/tls12/message.rs	decode	peers
 tls	TLS 1.2 DHE ServerKeyExchange	crates/oxi-ssl-tls/src/tls12/message.rs	DheServerKeyExchange>::decode	servers
 tls	TLS 1.2 DHE public value	crates/oxi-ssl-tls/src/tls12/dhe.rs	dhe::peer_key	peers
 tls	tickets a server reads back	crates/oxi-ssl-tls/src/resumption.rs	>::open	clients
+tls	stateful tickets a server looks up	crates/oxi-ssl-tls/src/server.rs	server::ticket_session	clients
 tls	session files (SavedSession, Ticket, Tls12Session)	crates/oxi-ssl-tls/src/session_file.rs	SavedSession>::from_der	files
 cli	option parser	crates/oxi-ssl-cli/src/opts.rs	Parser	command lines
 cli	configuration files	crates/oxi-ssl-cli/src/config.rs	Loader>::read	files
@@ -129,3 +130,4 @@ pkey	ML-DSA signature hints	crates/oxi-ssl-pkey/src/ml_dsa/encoding.rs	hint_bit_
 pkey	RSA-PSS encoded message	crates/oxi-ssl-pkey/src/rsa/pss.rs	verify	signatures
 symm	CBC padding (PKCS #7)	crates/oxi-ssl-symm/src/cbc.rs	padding_length	decrypted messages
 tls	TLS 1.2 CBC record padding and MAC	crates/oxi-ssl-tls/src/tls12/cbc.rs	check_padding	peers
+tls	certificate_authorities (ClientHello, CertificateRequest)	crates/oxi-ssl-tls/src/message.rs	read_authorities_extension	peers

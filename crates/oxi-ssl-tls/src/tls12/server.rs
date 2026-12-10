@@ -34,8 +34,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use oxi_ssl_asn1::{ObjectIdentifier, Reader};
-use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey, PublicKey, SubjectPublicKeyInfo};
+use oxi_ssl_pkcs::{PrivateKey, PublicKey};
 use oxi_ssl_pkey::dh;
 use oxi_ssl_pkey::rsa::RsaPrivateKey;
 use oxi_ssl_rand::Rng;
@@ -43,8 +42,9 @@ use oxi_ssl_x509::Certificate;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::alert::{Alert, AlertDescription};
+use crate::chain_check::{ExtendedCertificate, KeyCurve, certificate_schemes, key_curve};
 use crate::codec::{CodeSet, U16List, Writer};
-use crate::config::{CertifiedKey, ClientAuth};
+use crate::config::{CertifiedKey, ClientAuth, ExternalPsk};
 use crate::connection::{Context, Phase};
 use crate::extension::{
     self, ALPN, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET, Extensions,
@@ -54,7 +54,7 @@ use crate::extension::{
 };
 use crate::group::KeyShare;
 use crate::message::{CertificateVerify, ClientHello, encode, encode_finished, kind};
-use crate::resumption::{SESSION_ID_LEN, Session12};
+use crate::resumption::{Cached, SESSION_ID_LEN, Session12, new_session_id};
 use crate::tls12::client::{is_tls12_group, keys_for, master_secret_of};
 use crate::tls12::dhe;
 use crate::tls12::key_exchange::{Premaster, decrypt_premaster, psk_premaster};
@@ -168,7 +168,7 @@ impl<'h> ClientOffer<'h> {
         };
         let ticket = extensions
             .get(SESSION_TICKET)
-            .filter(|_| config.ticket_openers().is_some());
+            .filter(|_| config.tls12_tickets());
         let status_request = extensions
             .get(STATUS_REQUEST)
             .map(read_status_request)
@@ -254,7 +254,11 @@ fn find_session(
         Some(session) => Some(session),
         None if !hello.session_id.is_empty() => config
             .session_cache()
-            .and_then(|cache| cache.get(hello.session_id, cx.now)),
+            .and_then(|cache| cache.get(hello.session_id, cx.now))
+            .and_then(|cached| match cached {
+                Cached::Tls12(session) => Some(session),
+                Cached::Tls13(_) => None,
+            }),
         None => None,
     };
     let Some(session) = found else {
@@ -423,14 +427,38 @@ fn full_handshake(
     };
     let client_groups: Option<CodeSet> = offer.groups.map(|list| list.iter().collect());
     let chosen = config.certificates_for(offer.server_name.as_deref())?;
+    // The certificates to choose among, each with its place in its set:
+    // the extended ones the client's offer finds valid, or the default
+    // set. With no extended one valid, no suite that needs a certificate
+    // runs.
+    let pool: Vec<(usize, &CertifiedKey)> = match config.extended() {
+        Some(extended) => {
+            let shared = crate::chain_check::shared_schemes(
+                offer.schemes.iter(),
+                config.signature_schemes(),
+                false,
+            );
+            let offered: CodeSet = offer.schemes.iter().collect();
+            let check_offer = crate::chain_check::Offer {
+                tls13: false,
+                schemes: &shared,
+                cert_schemes: &offered,
+                groups: client_groups.as_ref(),
+                authorities: None,
+                certificate_types: None,
+                strict: config.strict(),
+            };
+            extended
+                .select(&check_offer)?
+                .into_iter()
+                .map(|index| (index, extended.certificates[index].certified()))
+                .collect()
+        }
+        None => chosen.candidates.iter().enumerate().collect(),
+    };
+    let keys: Vec<&CertifiedKey> = pool.iter().map(|&(_, certified)| certified).collect();
     let signing = |kind: Tls12Authentication| {
-        signing_for(
-            &config,
-            chosen.candidates,
-            kind,
-            client_groups.as_ref(),
-            offer.schemes,
-        )
+        signing_for(&config, &keys, kind, client_groups.as_ref(), offer.schemes)
     };
     let usable = [
         signing(Tls12Authentication::Ecdsa),
@@ -438,10 +466,10 @@ fn full_handshake(
     ];
     // RSA key exchange decrypts with a key under rsaEncryption (RFC 5246
     // §7.4.2); an RSASSA-PSS key only signs.
-    let decrypting = chosen
-        .candidates
+    let decrypting = pool
         .iter()
-        .position(|certified| matches!(certified.key(), PrivateKey::Rsa(_)));
+        .find(|(_, certified)| matches!(certified.key(), PrivateKey::Rsa(_)))
+        .map(|&(index, _)| index);
     let has_psk = config.has_psk();
     // Whether a suite the server could otherwise run wanted a group, so a
     // ClientHello with no group in common is told so.
@@ -510,17 +538,18 @@ fn full_handshake(
         Issue::None
     } else if offer.ticket.is_some() && config.ticket_keys().is_some() {
         Issue::Ticket
-    } else if config.session_cache().is_some() {
-        let mut id = [0u8; SESSION_ID_LEN];
-        cx.rng.fill_bytes(&mut id).map_err(|_| Error::Random)?;
-        Issue::Cache(id)
+    } else if let Some(cache) = config.session_cache() {
+        Issue::Cache(new_session_id(config.session_id_prefix(), cache, cx.rng)?)
     } else {
         Issue::None
     };
 
     let certified = match plan {
         Plan::Ecdhe((certified, _), _) | Plan::Dhe((certified, _), _) => Some(certified),
-        Plan::Rsa(index) | Plan::RsaPsk(index) => chosen.candidates.get(index),
+        Plan::Rsa(index) | Plan::RsaPsk(index) => pool
+            .iter()
+            .find(|&&(at, _)| at == index)
+            .map(|&(_, certified)| certified),
         Plan::Psk | Plan::EcdhePsk(_) | Plan::DhePsk(_) => None,
     };
     // The end-entity certificate's OCSP response, which the ServerHello
@@ -752,7 +781,7 @@ fn alpn_extension(protocol: &[u8]) -> Result<Vec<u8>, Error> {
 /// the server allows, chosen in the client's order.
 fn signing_for<'c>(
     config: &ServerConfig,
-    candidates: &'c [CertifiedKey],
+    candidates: &[&'c CertifiedKey],
     kind: Tls12Authentication,
     client_groups: Option<&CodeSet>,
     offered: U16List<'_>,
@@ -848,81 +877,6 @@ fn strictly_covered(
                 };
             signed && curve_listed
         })
-}
-
-/// The TLS signature schemes that name `certificate`'s signature
-/// algorithm: in TLS 1.2 an ECDSA scheme of the digest on any curve.
-fn certificate_schemes(certificate: &Certificate) -> Vec<SignatureScheme> {
-    use crate::signature::SchemeKey;
-    use oxi_ssl_x509::SignatureAlgorithm;
-    let (key, digest, pss) = match certificate.signature_algorithm() {
-        SignatureAlgorithm::Known(algorithm) | SignatureAlgorithm::KnownWithoutNull(algorithm) => {
-            (algorithm.key(), algorithm.digest(), false)
-        }
-        SignatureAlgorithm::RsaPss(parameters) => {
-            (Some(KeyAlgorithm::Rsa), Some(parameters.digest), true)
-        }
-        _ => return Vec::new(),
-    };
-    SignatureScheme::ALL
-        .iter()
-        .copied()
-        .filter(|scheme| match (scheme.key(), key) {
-            (SchemeKey::Ecdsa(_), Some(KeyAlgorithm::Ec)) => scheme.digest() == digest,
-            (SchemeKey::RsaPkcs1, Some(KeyAlgorithm::Rsa)) => !pss && scheme.digest() == digest,
-            (SchemeKey::RsaPssRsae | SchemeKey::RsaPssPss, Some(KeyAlgorithm::Rsa)) => {
-                pss && scheme.digest() == digest
-            }
-            (SchemeKey::Ed25519, Some(KeyAlgorithm::Ed25519))
-            | (SchemeKey::Ed448, Some(KeyAlgorithm::Ed448)) => true,
-            (SchemeKey::MlDsa(set), Some(KeyAlgorithm::MlDsa(key))) => set == key,
-            (SchemeKey::SlhDsa(set), Some(KeyAlgorithm::SlhDsa(key))) => set == key,
-            _ => false,
-        })
-        .collect()
-}
-
-/// The curve of an authority's key, which `-strict` holds to the groups
-/// the client listed.
-enum KeyCurve {
-    /// Not an EC key.
-    NotEc,
-    /// An EC key on the curve of this TLS group code.
-    Group(u16),
-    /// An EC key on a curve no TLS group names, or with explicit
-    /// parameters.
-    Unnamed,
-}
-
-/// The TLS 1.2 groups of the named curves (RFC 8422 §5.1.1, RFC 7027 §2),
-/// by the object identifier of the curve.
-const CURVE_GROUPS: [(ObjectIdentifier, u16); 7] = [
-    (ObjectIdentifier::from_dotted("1.3.132.0.10"), 22),
-    (ObjectIdentifier::from_dotted("1.2.840.10045.3.1.7"), 23),
-    (ObjectIdentifier::from_dotted("1.3.132.0.34"), 24),
-    (ObjectIdentifier::from_dotted("1.3.132.0.35"), 25),
-    (ObjectIdentifier::from_dotted("1.3.36.3.3.2.8.1.1.7"), 26),
-    (ObjectIdentifier::from_dotted("1.3.36.3.3.2.8.1.1.11"), 27),
-    (ObjectIdentifier::from_dotted("1.3.36.3.3.2.8.1.1.13"), 28),
-];
-
-/// The curve of `certificate`'s key, read from its SubjectPublicKeyInfo,
-/// so a curve oxi-ssl has no arithmetic for is told apart from a key that
-/// is not EC.
-fn key_curve(certificate: &Certificate) -> KeyCurve {
-    let Ok(info) = SubjectPublicKeyInfo::from_der(certificate.subject_public_key_info()) else {
-        return KeyCurve::NotEc;
-    };
-    if *info.algorithm.oid() != KeyAlgorithm::Ec.oid() {
-        return KeyCurve::NotEc;
-    }
-    let named: Option<ObjectIdentifier> = info
-        .algorithm
-        .parameters()
-        .and_then(|der| Reader::new(der).read().ok());
-    named
-        .and_then(|oid| CURVE_GROUPS.iter().find(|(curve, _)| *curve == oid))
-        .map_or(KeyCurve::Unnamed, |&(_, code)| KeyCurve::Group(code))
 }
 
 /// A TLS 1.2 ServerHello: version 0x0303, `session_id`, the suite, no
@@ -1069,10 +1023,21 @@ impl Core {
     }
 
     /// The RSA key of the candidate certificate at `index`, which the
-    /// ServerHello's certificate came from.
+    /// ServerHello's certificate came from: among the extended
+    /// certificates, or the set the client's name chose.
     fn rsa_key(&self, index: usize) -> Result<&RsaPrivateKey, Error> {
-        let chosen = self.config.certificates_for(self.server_name.as_deref())?;
-        match chosen.candidates.get(index).map(CertifiedKey::key) {
+        let certified = match self.config.extended() {
+            Some(extended) => extended
+                .certificates
+                .get(index)
+                .map(ExtendedCertificate::certified),
+            None => self
+                .config
+                .certificates_for(self.server_name.as_deref())?
+                .candidates
+                .get(index),
+        };
+        match certified.map(CertifiedKey::key) {
             Some(PrivateKey::Rsa(key)) => Ok(key),
             _ => Err(Error::InvalidConfig),
         }
@@ -1238,14 +1203,14 @@ fn pre_shared_key(
     cx: &mut Context<'_>,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let identity = identity.ok_or(Error::DecodeError)?;
-    let key = psk_or_stand_in(&core.config, identity, cx.rng)?;
+    let key = psk_or_stand_in(&core.config, core.config.psk_for(identity), cx.rng)?;
     cx.session.psk_identity = Some(identity.to_vec());
     Ok(key)
 }
 
-/// The configured key under `identity`, or a random stand-in for an
-/// identity the server does not have, drawn either way and as long as the
-/// first configured key. The pre-master secret is then as long whether the
+/// The key `found` under the client's identity, or a random stand-in for
+/// an identity the server does not have, drawn either way and as long as
+/// the first configured key. The pre-master secret is then as long whether the
 /// identity exists or not, and so is the PRF's work over it: a stand-in of
 /// another length changes the blocks HMAC hashes, and with them the time
 /// the server takes to answer. Several configured keys of different
@@ -1256,12 +1221,12 @@ fn pre_shared_key(
 /// [`Error::Random`] when `rng` fails.
 pub(crate) fn psk_or_stand_in(
     config: &ServerConfig,
-    identity: &[u8],
+    found: Option<&ExternalPsk>,
     rng: &mut dyn Rng,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let mut key = Zeroizing::new(alloc::vec![0u8; config.stand_in_psk_len()]);
     rng.fill_bytes(&mut key).map_err(|_| Error::Random)?;
-    if let Some(psk) = config.psk_for(identity) {
+    if let Some(psk) = found {
         key.zeroize();
         key.clear();
         key.extend_from_slice(psk.key());
@@ -1369,7 +1334,8 @@ fn keep_session(core: &mut Core, master: &MasterSecret, cx: &mut Context<'_>) ->
         }
         Issue::Cache(id) => {
             if let Some(cache) = core.config.session_cache() {
-                cache.put(id, session);
+                cache.put(id, Cached::Tls12(session));
+                cx.session.cached_id = Some(id);
             }
             Ok(())
         }

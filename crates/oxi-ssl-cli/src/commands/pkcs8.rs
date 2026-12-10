@@ -463,7 +463,7 @@ fn encrypted_der(request: &Pkcs8Request<'_>, bytes: &[u8]) -> Option<Vec<u8>> {
             .contents()
             .to_vec()
     };
-    let canonical = ber_to_der(&der, &[], 1 << 20).ok()?;
+    let canonical = EncryptedPrivateKeyInfo::ber_to_der(&der, 1 << 20).ok()?;
     EncryptedPrivateKeyInfo::from_der(&canonical).ok()?;
     Some(der)
 }

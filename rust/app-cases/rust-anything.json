@@ -289,19 +289,10 @@
     "cms-data-out-not-data": [
       "stderr"
     ],
-    "cms-decrypt-aria-cfb-pwri": [
-      "stderr"
-    ],
-    "cms-decrypt-aria-gcm-kek-wrong": [
-      "stderr"
-    ],
     "cms-decrypt-aria-pwri-wrong": [
       "stderr"
     ],
     "cms-decrypt-aria-secretkey-wrong": [
-      "stderr"
-    ],
-    "cms-decrypt-aria128-gcm-wrong-key": [
       "stderr"
     ],
     "cms-decrypt-cofactor-wrong-key": [
@@ -377,9 +368,6 @@
       "stderr"
     ],
     "cms-encrypt-wrap-unknown": [
-      "stderr"
-    ],
-    "cms-encrypteddata-aria-gcm-refused": [
       "stderr"
     ],
     "cms-encrypteddata-decrypt-no-key": [
@@ -979,25 +967,7 @@
     "dgst-providers-bogus": [
       "stderr"
     ],
-    "dgst-providers-propquery-absent-number": [
-      "stderr"
-    ],
-    "dgst-providers-propquery-double-empty": [
-      "stderr"
-    ],
     "dgst-providers-propquery-fips-yes": [
-      "stderr"
-    ],
-    "dgst-providers-propquery-number": [
-      "stderr"
-    ],
-    "dgst-providers-propquery-quoted-case": [
-      "stderr"
-    ],
-    "dgst-providers-propquery-single-empty": [
-      "stderr"
-    ],
-    "dgst-providers-propquery-spaced-prefix": [
       "stderr"
     ],
     "dgst-providers-propquery-x": [
@@ -1178,18 +1148,6 @@
       "stderr"
     ],
     "dgst-unknown-with-missing-file": [
-      "stderr"
-    ],
-    "dgst-verify-ecdsa-dev-zero": [
-      "stderr"
-    ],
-    "dgst-verify-ecdsa-garbage": [
-      "stderr"
-    ],
-    "dgst-verify-ecdsa-trailing": [
-      "stderr"
-    ],
-    "dgst-verify-ecdsa-wrong-signature": [
       "stderr"
     ],
     "dgst-verify-empty-signature": [
@@ -1819,7 +1777,10 @@
     "enc-nopad-base64-bad-encrypt": [
       "stderr"
     ],
-    "enc-option-propquery": [
+    "enc-null-iv-prompt-d": [
+      "stderr"
+    ],
+    "enc-null-prompt": [
       "stderr"
     ],
     "enc-out-folder": [
@@ -1844,45 +1805,6 @@
       "stdout"
     ],
     "enc-prompt-nul-lines-read-on": [
-      "stderr"
-    ],
-    "enc-providers-base": [
-      "stderr"
-    ],
-    "enc-providers-base-list": [
-      "stderr"
-    ],
-    "enc-providers-base-md": [
-      "stderr"
-    ],
-    "enc-providers-base-rand": [
-      "stderr"
-    ],
-    "enc-providers-base-rand-first": [
-      "stderr"
-    ],
-    "enc-providers-base-writerand": [
-      "stderr"
-    ],
-    "enc-providers-bogus": [
-      "stderr"
-    ],
-    "enc-providers-propquery-aead": [
-      "stderr"
-    ],
-    "enc-providers-propquery-ciphers": [
-      "stderr"
-    ],
-    "enc-providers-propquery-command": [
-      "stderr"
-    ],
-    "enc-providers-propquery-fips-yes": [
-      "stderr"
-    ],
-    "enc-providers-propquery-md": [
-      "stderr"
-    ],
-    "enc-providers-propquery-xts": [
       "stderr"
     ],
     "enc-rand-missing": [
@@ -1964,6 +1886,9 @@
       "stderr"
     ],
     "genpkey-cipher-unknown": [
+      "stderr"
+    ],
+    "genpkey-cipher-wrap-ec": [
       "stderr"
     ],
     "genpkey-dh-cipher-unknown": [
@@ -3223,9 +3148,6 @@
     "mac-hmac-properties": [
       "stderr"
     ],
-    "mac-hmac-properties-quoted-case": [
-      "stderr"
-    ],
     "mac-hmac-repeated-digest": [
       "stderr"
     ],
@@ -3505,6 +3427,9 @@
     "pkcs12-export-caname-outside-bmp": [
       "stderr"
     ],
+    "pkcs12-export-certfile-folder": [
+      "stderr"
+    ],
     "pkcs12-export-certfile-not-certificates": [
       "stderr"
     ],
@@ -3547,6 +3472,9 @@
     "pkcs12-export-chain-cafile-missing": [
       "stderr"
     ],
+    "pkcs12-export-in-folder": [
+      "stderr"
+    ],
     "pkcs12-export-in-not-certificates": [
       "stderr"
     ],
@@ -3572,6 +3500,9 @@
       "stderr"
     ],
     "pkcs12-export-untrusted-not-certificates": [
+      "stderr"
+    ],
+    "pkcs12-in-dev-zero": [
       "stderr"
     ],
     "pkcs12-key-pem-prompt-after-import": [
@@ -3808,10 +3739,19 @@
     "pkcs8-v2-aes-128-ctr": [
       "stderr"
     ],
+    "pkcs8-v2-aes-128-wrap-p256": [
+      "stderr"
+    ],
+    "pkcs8-v2-camellia-128-cfb8": [
+      "stderr"
+    ],
     "pkcs8-v2-chacha20": [
       "stderr"
     ],
     "pkcs8-v2-des-ede-cbc": [
+      "stderr"
+    ],
+    "pkcs8-v2-des-ede3-ofb": [
       "stderr"
     ],
     "pkey-3p-768-check": [
@@ -3874,6 +3814,9 @@
     "pkey-cipher-unknown": [
       "stderr"
     ],
+    "pkey-cipher-wrap-p256": [
+      "stderr"
+    ],
     "pkey-der-as-pem": [
       "stderr"
     ],
@@ -3899,6 +3842,12 @@
       "stderr"
     ],
     "pkey-ml-dsa-prefer-priv": [
+      "stderr"
+    ],
+    "pkey-p8-kw-wrong-pass": [
+      "stderr"
+    ],
+    "pkey-p8-ofb-wrong-pass": [
       "stderr"
     ],
     "pkey-passin-after-unknown-option": [
@@ -5540,6 +5489,9 @@
     "rsa-trad-wrong-pass": [
       "stderr"
     ],
+    "s-client-build-chain-refused": [
+      "stderr"
+    ],
     "s-client-cafile-before-keylog": [
       "stderr"
     ],
@@ -5556,6 +5508,9 @@
       "stderr"
     ],
     "s-client-ccm8-ciphersuites": [
+      "stderr"
+    ],
+    "s-client-chaincastore-after-verifycastore": [
       "stderr"
     ],
     "s-client-cipher-bad": [
@@ -5621,6 +5576,21 @@
     "s-client-option-bugs": [
       "stderr"
     ],
+    "s-client-option-build-chain": [
+      "stderr"
+    ],
+    "s-client-option-chaincafile": [
+      "stderr"
+    ],
+    "s-client-option-chaincapath": [
+      "stderr"
+    ],
+    "s-client-option-chaincastore": [
+      "stderr"
+    ],
+    "s-client-option-crl-download": [
+      "stderr"
+    ],
     "s-client-option-fallback-scsv": [
       "stderr"
     ],
@@ -5678,10 +5648,19 @@
     "s-client-option-proxy-user": [
       "stderr"
     ],
+    "s-client-option-psk-session": [
+      "stderr"
+    ],
+    "s-client-option-psk-session-unreadable": [
+      "stderr"
+    ],
     "s-client-option-rand": [
       "stderr"
     ],
     "s-client-option-read-buf": [
+      "stderr"
+    ],
+    "s-client-option-requestcafile": [
       "stderr"
     ],
     "s-client-option-split-send-frag": [
@@ -5690,16 +5669,49 @@
     "s-client-option-strict": [
       "stderr"
     ],
+    "s-client-option-verifycafile": [
+      "stderr"
+    ],
+    "s-client-option-verifycapath": [
+      "stderr"
+    ],
+    "s-client-option-verifycastore": [
+      "stderr"
+    ],
     "s-client-option-writerand": [
       "stderr"
     ],
     "s-client-option-x509-strict": [
       "stderr"
     ],
+    "s-client-option-xcertform": [
+      "stderr"
+    ],
+    "s-client-option-xchain": [
+      "stderr"
+    ],
+    "s-client-option-xchain-build": [
+      "stderr"
+    ],
+    "s-client-option-xkey": [
+      "stderr"
+    ],
+    "s-client-option-xkeyform": [
+      "stderr"
+    ],
     "s-client-option-xmpphost": [
       "stderr"
     ],
     "s-client-policy-bad": [
+      "stderr"
+    ],
+    "s-client-requestcafile-before-alpn": [
+      "stderr"
+    ],
+    "s-client-requestcafile-dev-zero": [
+      "stderr"
+    ],
+    "s-client-requestcafile-folder": [
       "stderr"
     ],
     "s-client-servername-empty": [
@@ -5738,6 +5750,24 @@
     "s-client-tls13-psk": [
       "stderr"
     ],
+    "s-client-verifycafile-before-alpn": [
+      "stderr"
+    ],
+    "s-client-verifycafile-holds-nothing": [
+      "stderr"
+    ],
+    "s-client-xcertform-der": [
+      "stderr"
+    ],
+    "s-server-build-chain-after-stores": [
+      "stderr"
+    ],
+    "s-server-cafile-dev-zero-names": [
+      "stderr"
+    ],
+    "s-server-cafile-folder-names": [
+      "stderr"
+    ],
     "s-server-cafile-missing": [
       "stderr"
     ],
@@ -5747,16 +5777,49 @@
     "s-server-ciphersuites-bad": [
       "stderr"
     ],
+    "s-server-option-build-chain": [
+      "stderr"
+    ],
+    "s-server-option-chaincafile": [
+      "stderr"
+    ],
+    "s-server-option-chaincastore": [
+      "stderr"
+    ],
+    "s-server-option-id-prefix": [
+      "stderr"
+    ],
+    "s-server-option-id-prefix-32": [
+      "stderr"
+    ],
     "s-server-option-propquery": [
       "stderr"
     ],
     "s-server-option-provider": [
       "stderr"
     ],
+    "s-server-option-psk-session": [
+      "stderr"
+    ],
+    "s-server-option-psk-session-unreadable": [
+      "stderr"
+    ],
     "s-server-option-rand": [
       "stderr"
     ],
+    "s-server-option-verifycafile": [
+      "stderr"
+    ],
+    "s-server-option-verifycastore": [
+      "stderr"
+    ],
     "s-server-option-writerand": [
+      "stderr"
+    ],
+    "s-server-option-xcertform": [
+      "stderr"
+    ],
+    "s-server-option-xkeyform": [
       "stderr"
     ],
     "sess-id-context-too-long-after-missing-in": [
@@ -5783,13 +5846,7 @@
     "sess-id-out-unwritable": [
       "stderr"
     ],
-    "smime-decrypt-aria128-gcm": [
-      "stderr"
-    ],
     "smime-decrypt-wrong-key-debug": [
-      "stderr"
-    ],
-    "smime-encrypt-aria-gcm-refused": [
       "stderr"
     ],
     "smime-encrypt-ec-refused": [
@@ -13361,7 +13418,6 @@
     "ecparam-propquery-fips",
     "ecparam-provparam",
     "ecparam-provparam-bad",
-    "ecparam-propquery-quoted",
     "pkcs8-help",
     "pkcs8-plain-no-nocrypt",
     "pkcs8-nocrypt",
@@ -14988,35 +15044,6 @@
     "enc-kw-base64-8176-bufsize-8000",
     "enc-kw-base64-dash-bufsize-7536",
     "enc-kw-base64-dash-bufsize-7537",
-    "enc-option-provider",
-    "enc-option-provider-path",
-    "enc-option-provparam",
-    "enc-option-propquery",
-    "enc-providers-base",
-    "enc-providers-base-default",
-    "enc-providers-bogus",
-    "enc-providers-provparam-malformed",
-    "enc-providers-provparam-unloaded",
-    "enc-providers-provparam-base-unloaded",
-    "enc-providers-provparam-default",
-    "enc-providers-propquery-provider",
-    "enc-providers-propquery-fips-no",
-    "enc-providers-propquery-fips-yes",
-    "enc-providers-propquery-empty",
-    "enc-providers-propquery-aead",
-    "enc-providers-propquery-xts",
-    "enc-providers-propquery-md",
-    "enc-providers-propquery-base64",
-    "enc-providers-base-base64",
-    "enc-providers-base-md",
-    "enc-providers-base-list",
-    "enc-providers-propquery-ciphers",
-    "enc-providers-base-rand",
-    "enc-providers-base-rand-first",
-    "enc-providers-base-writerand",
-    "enc-providers-propquery-command",
-    "enc-providers-propquery-quoted",
-    "enc-providers-propquery-unparsed",
     "pkcs12-export-certfile-store-sm4-key",
     "pkcs12-export-certfile-store-twopass-key",
     "pkcs12-export-certfile-store-twopass-key-passcerts",
@@ -15126,32 +15153,6 @@
     "dgst-providers-provparam",
     "dgst-providers-provparam-malformed",
     "dgst-providers-provparam-unloaded",
-    "dgst-providers-propquery-single-quoted",
-    "dgst-providers-propquery-double-quoted",
-    "dgst-providers-propquery-fips-quoted",
-    "dgst-providers-propquery-quoted-case",
-    "dgst-providers-propquery-unquoted-case",
-    "dgst-providers-propquery-single-empty",
-    "dgst-providers-propquery-double-empty",
-    "dgst-providers-propquery-unquoted-empty",
-    "dgst-providers-propquery-unterminated",
-    "dgst-providers-propquery-trailing-comma",
-    "dgst-providers-propquery-repeated-name",
-    "dgst-providers-propquery-bad-octal",
-    "dgst-providers-propquery-number-overflow",
-    "dgst-providers-propquery-number",
-    "dgst-providers-propquery-absent-no",
-    "dgst-providers-propquery-absent-number",
-    "dgst-providers-propquery-present-number",
-    "dgst-providers-propquery-spaced-prefix",
-    "dgst-verify-rsa-trailing",
-    "dgst-verify-ed25519-trailing",
-    "dgst-prverify-ed25519-trailing",
-    "dgst-verify-ml-dsa-trailing",
-    "dgst-verify-ecdsa-trailing",
-    "dgst-verify-ecdsa-garbage",
-    "dgst-verify-ecdsa-wrong-signature",
-    "dgst-verify-ecdsa-dev-zero",
     "rand-providers-default",
     "rand-providers-base",
     "rand-providers-default-base",
@@ -15215,11 +15216,6 @@
     "ocsp-providers-provparam",
     "ocsp-providers-provparam-malformed",
     "ocsp-providers-provparam-unloaded",
-    "ocsp-reqin-trailing",
-    "ocsp-reqin-trailing-reqout",
-    "ocsp-respin-trailing",
-    "ocsp-respin-trailing-respout",
-    "ocsp-verify-ca-trailing",
     "list-providers-default",
     "list-providers-default-base",
     "list-providers-path",
@@ -15332,20 +15328,15 @@
     "ciphers-providers-provparam",
     "ciphers-providers-provparam-malformed",
     "ciphers-providers-provparam-unloaded",
-    "ciphers-propquery-quoted",
     "kdf-properties-default-digest",
     "kdf-properties-fips-no-digest",
     "kdf-properties-empty-digest",
     "kdf-properties-other-digest",
     "kdf-properties-default-kbkdf-cmac",
-    "kdf-propquery-quoted",
-    "kdf-hkdf-properties-quoted",
     "mac-properties-default-digest",
     "mac-properties-other-digest",
     "mac-properties-fips-no-cmac",
     "mac-properties-other-cmac",
-    "mac-propquery-quoted-binary",
-    "mac-hmac-properties-quoted-case",
     "help-rand",
     "rand-help",
     "pkey-help",
@@ -15364,25 +15355,99 @@
     "cms-decrypt-aria-ecb-pwri",
     "smime-decrypt-aria128",
     "smime-decrypt-aria192-ecb",
-    "smime-decrypt-aria128-cfb",
-    "smime-decrypt-aria256-ctr",
-    "smime-decrypt-aria128-gcm",
-    "smime-encrypt-aria-gcm-refused",
     "cms-cmsout-print-aria128",
     "cms-cmsout-print-aria192-ecb",
     "cms-decrypt-aria-secretkey-wrong",
-    "cms-decrypt-aria128-cfb",
-    "cms-decrypt-aria192-ofb",
-    "cms-decrypt-aria256-ctr",
-    "cms-decrypt-aria128-gcm",
-    "cms-decrypt-aria-gcm-kari",
-    "cms-decrypt-aria-gcm-kek",
-    "cms-decrypt-aria-gcm-kek-wrong",
-    "cms-decrypt-aria128-gcm-wrong-key",
-    "cms-decrypt-aria128-cfb-out",
-    "cms-decrypt-aria-cfb-pwri",
-    "cms-cmsout-print-aria128-cfb",
-    "cms-cmsout-print-aria128-gcm",
-    "cms-encrypteddata-aria-gcm-refused"
+    "s-client-option-build-chain",
+    "s-client-option-requestcafile",
+    "s-client-option-crl-download",
+    "s-client-option-chaincafile",
+    "s-client-option-chaincapath",
+    "s-client-option-chaincastore",
+    "s-client-option-verifycafile",
+    "s-client-option-verifycapath",
+    "s-client-option-verifycastore",
+    "s-client-option-xkey",
+    "s-client-option-xcert",
+    "s-client-option-xchain",
+    "s-client-option-xchain-build",
+    "s-client-option-xcertform",
+    "s-client-option-xkeyform",
+    "s-server-option-build-chain",
+    "s-server-option-crl-download",
+    "s-server-option-chaincafile",
+    "s-server-option-chaincapath",
+    "s-server-option-chaincastore",
+    "s-server-option-verifycafile",
+    "s-server-option-verifycapath",
+    "s-server-option-verifycastore",
+    "s-server-option-xkey",
+    "s-server-option-xcert",
+    "s-server-option-xchain",
+    "s-server-option-xchain-build",
+    "s-server-option-xcertform",
+    "s-server-option-xkeyform",
+    "s-client-xkey-twice",
+    "s-server-xchain-twice",
+    "s-client-xcert-last-loads-first",
+    "s-client-xcertform-der",
+    "s-client-xcert-key-from-cert-file",
+    "s-client-verifycafile-before-alpn",
+    "s-client-verifycafile-holds-nothing",
+    "s-client-chaincastore-after-verifycastore",
+    "s-client-requestcafile-before-alpn",
+    "s-client-build-chain-refused",
+    "s-server-build-chain-after-stores",
+    "s-client-requestcafile-dev-zero",
+    "s-client-requestcafile-folder",
+    "s-server-cafile-dev-zero-names",
+    "s-server-cafile-folder-names",
+    "s-server-no-ticket",
+    "s-server-option-recv-max-early-data",
+    "s-client-option-psk-session",
+    "s-server-option-psk-session",
+    "s-server-option-context",
+    "s-server-option-id-prefix",
+    "s-server-option-no-cache",
+    "s-client-option-psk-session-unreadable",
+    "s-server-option-psk-session-unreadable",
+    "s-server-option-id-prefix-32",
+    "s-server-option-recv-max-early-data-negative",
+    "pkcs12-in-dev-zero",
+    "pkcs12-export-in-folder",
+    "pkcs12-export-certfile-folder",
+    "pkey-p8-cfb8",
+    "pkey-p8-ctr-text",
+    "pkcs8-p8-ofb",
+    "pkey-p8-kw-pubout",
+    "ec-p8-kwp",
+    "pkcs8-p8-kwp-der",
+    "pkey-p8-kw-wrong-pass",
+    "pkey-p8-ofb-wrong-pass",
+    "asn1parse-p8-kw",
+    "pkcs8-v2-aes-128-wrap-p256",
+    "pkcs8-v2-camellia-128-cfb8",
+    "pkcs8-v2-des-ede3-ofb",
+    "pkey-cipher-ofb",
+    "pkey-cipher-wrap",
+    "pkey-cipher-wrap-p256",
+    "rsa-cipher-ofb-noout",
+    "genpkey-cipher-wrap-ec",
+    "enc-tier3-null",
+    "enc-null-k-a",
+    "enc-null-k-empty-d",
+    "enc-null-k-not-hex",
+    "enc-null-upper",
+    "enc-null-d-a",
+    "enc-null-p-nosalt",
+    "enc-null-print-only-nosalt",
+    "enc-null-nopad-v",
+    "enc-null-pbkdf2-s-p",
+    "enc-null-pbkdf2-d-p",
+    "enc-null-pbkdf2-nosalt-a",
+    "enc-null-legacy-s",
+    "enc-null-legacy-nosalt-p",
+    "enc-null-prompt",
+    "enc-null-iv-prompt-d"
   ]
 }

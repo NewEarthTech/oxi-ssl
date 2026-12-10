@@ -133,6 +133,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: ./scripts/policy-gates.sh
+      - run: ./scripts/capped-reads.py
+      - run: ./scripts/test-waits.py
       - uses: EmbarkStudios/cargo-deny-action@v2
 
   constant-time:

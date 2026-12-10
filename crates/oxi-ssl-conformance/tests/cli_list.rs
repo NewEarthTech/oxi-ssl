@@ -80,8 +80,8 @@ fn ids(line: &str) -> Vec<&str> {
 }
 
 /// Ciphers no oxi-ssl library implements: SM4, the legacy provider's,
-/// single DES and DESX, and NULL. The stitched AES-CBC-HMAC names are
-/// listed, as names CMAC and KRB5KDF take (ADR 0013).
+/// single DES and DESX. The stitched AES-CBC-HMAC names are listed, as
+/// names CMAC and KRB5KDF take (ADR 0013).
 fn cipher_missing(id: &str) -> bool {
     let id = id.to_ascii_uppercase();
     [
@@ -90,7 +90,7 @@ fn cipher_missing(id: &str) -> bool {
     .iter()
     .any(|family| id.starts_with(family))
         || [
-            "DES", "DES-CBC", "DES-CFB", "DES-CFB1", "DES-CFB8", "DES-ECB", "DES-OFB", "NULL",
+            "DES", "DES-CBC", "DES-CFB", "DES-CFB1", "DES-CFB8", "DES-ECB", "DES-OFB",
         ]
         .contains(&id.as_str())
 }

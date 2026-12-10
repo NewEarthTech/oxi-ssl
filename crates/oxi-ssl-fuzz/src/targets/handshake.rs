@@ -19,7 +19,16 @@
 //!    sealed as the server's resumed flight for a client, and as the
 //!    client's 0-RTT data and EndOfEarlyData for a server;
 //! 5. on the same resumption, the rest as records where those belong,
-//!    unsealed.
+//!    unsealed;
+//! 6. for a server alone, on a resumption with a stateful ticket of a
+//!    server that keeps its sessions in its cache, allows 0-RTT data in
+//!    its tickets and refuses it, the rest as records where the client's
+//!    0-RTT data belongs, which that server skips up to a small
+//!    `recv_max_early_data`;
+//! 7. for a server alone, the rest as records from the first flight on,
+//!    read by that stateful server, which also holds a SHA-384 TLS 1.3
+//!    key beside a SHA-256 shared one, and by a server without a
+//!    certificate that holds the SHA-384 key alone.
 //!
 //! The client asks for OCSP stapling and the server staples a response to
 //! its certificate, so every seed carries `status_request` and a stapled
@@ -38,10 +47,10 @@ use oxi_ssl_asn1::DateTime;
 use oxi_ssl_pkcs::PrivateKey;
 use oxi_ssl_pkey::ed25519;
 use oxi_ssl_tls::{
-    AntiReplay, CertificateVerifier, CertifiedKey, CipherSuite, ClientAuth, ClientConfig,
-    Connection, ContentType, Deframer, Error, KeyLog, NamedGroup, OcspStapler, Opener,
-    ProtocolVersion, Sealer, ServerConfig, SessionStore, Ticket, TicketKey, TrafficSecret,
-    UnixTime,
+    AntiReplay, CertificateVerifier, CertifiedKey, ChainCheck, ChainChecks, CipherSuite,
+    ClientAuth, ClientConfig, Connection, ContentType, Deframer, Error, ExtendedCertificate,
+    ExternalPsk, KeyLog, NamedGroup, OcspStapler, Opener, ProtocolVersion, Sealer, ServerConfig,
+    SessionStore, Ticket, TicketKey, TrafficSecret, UnixTime,
 };
 use oxi_ssl_x509::{Algorithm, AttributeValue, Certificate, CertificateBuilder, Name, Validity};
 
@@ -63,6 +72,16 @@ thread_local! {
 }
 
 struct Secrets;
+
+/// Takes every extended certificate's check, which the fuzzed offers
+/// reach.
+pub(crate) struct AnyCheck;
+
+impl ChainChecks for AnyCheck {
+    fn checked(&self, _index: usize, _check: &ChainCheck) -> Result<(), Error> {
+        Ok(())
+    }
+}
 
 impl KeyLog for Secrets {
     fn log(&self, label: &str, _client_random: &[u8; 32], secret: &[u8]) {
@@ -125,6 +144,8 @@ impl CertificateVerifier for AcceptAll {
 struct Peers {
     client: Arc<ClientConfig>,
     server: Arc<ServerConfig>,
+    /// The server of mode 7 without a certificate.
+    nocert: Arc<ServerConfig>,
 }
 
 fn peers() -> Option<&'static Peers> {
@@ -166,10 +187,13 @@ fn every_group() -> Vec<NamedGroup> {
 
 /// A client that offers every group but sends an X25519 share, keeps
 /// tickets, offers 0-RTT data, sends GREASE values, offers a
-/// `max_fragment_length` and pads its records; and a server that takes
-/// every group in one tuple, so the X25519 share serves, asks for a client
-/// certificate, issues tickets under a fixed key, takes 0-RTT data, and
-/// pads its records, so the fuzzed records carry padding to strip.
+/// `max_fragment_length`, names a certificate authority, pads its records
+/// and answers a CertificateRequest with an extended certificate; and a
+/// server that takes every group in one tuple, so the X25519 share
+/// serves, asks for a client certificate, issues tickets under a fixed
+/// key, takes 0-RTT data, pads its records, and serves an extended
+/// certificate, so the fuzzed records carry padding to strip and the
+/// fuzzed offers reach the authorities' reading and the checks.
 fn build() -> Option<Peers> {
     let verifier: Arc<dyn CertificateVerifier> = Arc::new(AcceptAll);
     let client = ClientConfig::builder(Arc::clone(&verifier))
@@ -177,7 +201,11 @@ fn build() -> Option<Peers> {
         .key_shares(&[NamedGroup::X25519])
         .server_name("localhost")
         .alpn_protocols(&[b"h2", b"http/1.1"])
-        .client_certificate(identity(2)?)
+        .extended_client_certificates(
+            vec![ExtendedCertificate::new(identity(2)?, Vec::new())],
+            Arc::new(AnyCheck),
+        )
+        .certificate_authorities(&[identity(5)?.chain().first()?.clone()])
         .session_store(Arc::new(Tickets))
         .early_data(true)
         .status_request(true)
@@ -189,6 +217,10 @@ fn build() -> Option<Peers> {
         .ok()?;
     let authority = identity(5)?.chain().first()?.clone();
     let server = ServerConfig::builder(vec![identity(1)?])
+        .extended_certificates(
+            vec![ExtendedCertificate::new(identity(1)?, Vec::new())],
+            Arc::new(AnyCheck),
+        )
         .groups(&every_group())
         .server_preference(true)
         .prioritize_chacha(true)
@@ -203,10 +235,48 @@ fn build() -> Option<Peers> {
         .key_log(Arc::new(Secrets))
         .build()
         .ok()?;
+    let nocert = ServerConfig::builder(Vec::new())
+        .groups(&every_group())
+        .tls13_psk(sha384()?)
+        .key_log(Arc::new(Secrets))
+        .build()
+        .ok()?;
     Some(Peers {
         client: Arc::new(client),
         server: Arc::new(server),
+        nocert: Arc::new(nocert),
     })
+}
+
+/// The SHA-384 TLS 1.3 key of the servers of modes 6 and 7.
+fn sha384() -> Option<ExternalPsk> {
+    ExternalPsk::with_suite(
+        b"Client_identity",
+        &[0x38; 48],
+        CipherSuite::Aes256GcmSha384,
+    )
+    .ok()
+}
+
+/// The stateful server of modes 6 and 7, made anew for each run, so its
+/// session cache starts empty and every run repeats.
+fn stateful() -> Option<Arc<ServerConfig>> {
+    let config = ServerConfig::builder(vec![identity(1)?])
+        .groups(&every_group())
+        .alpn_protocols(&[b"http/1.1"])
+        .ticket_key(TicketKey::new([7; 16], &[9; 32]))
+        .stateful_tickets(true)
+        .session_id_prefix(b"oxi")
+        .session_cache_size(4)
+        .max_early_data(1 << 14)
+        .accept_early_data(false)
+        .recv_max_early_data(64)
+        .tls13_psk(sha384()?)
+        .psk(ExternalPsk::new(b"Client_identity", &[0x5c; 32]).ok()?)
+        .key_log(Arc::new(Secrets))
+        .build()
+        .ok()?;
+    Some(Arc::new(config))
 }
 
 fn rng(seed: u64) -> Box<FixedRng> {
@@ -349,13 +419,17 @@ struct Resumption {
 }
 
 fn resumption(peers: &Peers) -> Option<Resumption> {
-    let Exchange {
-        mut client,
-        mut server,
-        reply,
-        ..
-    } = exchange(peers)?;
-    client.receive(&reply, NOW).ok()?;
+    resumption_with(peers, &peers.server)
+}
+
+/// [`resumption`] with `config`'s server on both handshakes.
+fn resumption_with(peers: &Peers, config: &Arc<ServerConfig>) -> Option<Resumption> {
+    SECRETS.with_borrow_mut(Vec::clear);
+    TICKETS.with_borrow_mut(Vec::clear);
+    let mut client = self::client(peers, 2)?;
+    let mut server = Connection::server(Arc::clone(config), rng(1));
+    server.receive(&client.take_output(), NOW).ok()?;
+    client.receive(&server.take_output(), NOW).ok()?;
     server.receive(&client.take_output(), NOW).ok()?;
     client.receive(&server.take_output(), NOW).ok()?;
     let mut again = self::client(peers, 3)?;
@@ -364,7 +438,7 @@ fn resumption(peers: &Peers) -> Option<Resumption> {
     let (hello, early) = split_protected(&first);
     Some(Resumption {
         client: again,
-        server: self::server(peers, 4),
+        server: Connection::server(Arc::clone(config), rng(4)),
         hello: hello.to_vec(),
         early: early.to_vec(),
     })
@@ -476,6 +550,24 @@ pub(crate) fn server_role(input: &[u8]) -> Outcome {
             };
             if let Some(bytes) = bytes {
                 feed(&mut server, &bytes, chunk);
+            }
+        }
+        6 => {
+            let Some(Resumption {
+                mut server, hello, ..
+            }) = stateful().and_then(|config| resumption_with(peers, &config))
+            else {
+                return Outcome::Rejected;
+            };
+            if server.receive(&hello, NOW).is_err() {
+                return Outcome::Rejected;
+            }
+            feed(&mut server, rest, chunk);
+        }
+        7 => {
+            for config in stateful().iter().chain([&peers.nocert]) {
+                let mut server = Connection::server(Arc::clone(config), rng(1));
+                feed(&mut server, rest, chunk);
             }
         }
         _ => {
@@ -668,6 +760,11 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
             seeds.push(seed(0, 31, &[hello.as_slice(), early.as_slice()].concat()));
             seeds.push(seed(4, 31, EARLY_ITEMS));
             seeds.push(seed(5, 31, &early));
+            if let Some(stateful) = stateful().and_then(|config| resumption_with(peers, &config)) {
+                seeds.push(seed(6, 31, &stateful.early));
+                seeds.push(seed(7, 31, &stateful.hello));
+            }
+            seeds.extend(sha384_hello().map(|hello| seed(7, 31, &hello)));
         } else if server.receive(&hello, NOW).is_ok() {
             let _ = server.receive(&early, NOW);
             let reply = server.take_output();
@@ -682,6 +779,17 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
         }
     }
     seeds
+}
+
+/// The first ClientHello of a client that offers the SHA-384 TLS 1.3 key
+/// of the servers of mode 7.
+fn sha384_hello() -> Option<Vec<u8>> {
+    let config = ClientConfig::builder(Arc::new(AcceptAll))
+        .tls13_psk(sha384()?)
+        .build()
+        .ok()?;
+    let mut client = Connection::client(Arc::new(config), rng(6), NOW).ok()?;
+    Some(client.take_output())
 }
 
 /// The first ClientHello of a client that shares ffdhe2048 alone, which

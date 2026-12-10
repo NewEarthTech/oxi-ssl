@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_server", "-xkeyform", "DER", "-xcert", "x509/ca.pem", "-xkey", "keys/ED25519.pem", "-nocert"]
+status.code = 1
+fs.sandbox = true

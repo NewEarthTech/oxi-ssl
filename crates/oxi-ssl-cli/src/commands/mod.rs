@@ -14,7 +14,7 @@ mod genpkey;
 mod genrsa;
 mod help;
 mod kdf;
-mod key_cipher;
+pub(crate) mod key_cipher;
 mod list;
 mod mac;
 pub mod ocsp;

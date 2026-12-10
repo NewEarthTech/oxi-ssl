@@ -24,7 +24,6 @@ use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
 use zeroize::Zeroize;
 
-use crate::codec::CodeSet;
 use crate::config::{BoxedRng, ClientAuth, Padding};
 use crate::deframer::append_wiping;
 use crate::deframer::{MessageReader, Received};
@@ -38,7 +37,7 @@ use crate::message_log::{
     Direction, Message, MessageCallback, MessageKind, MessageLog, message_ends,
 };
 use crate::record::{HEADER_LEN, LEGACY_VERSION};
-use crate::resumption::{MAX_TICKET_LIFETIME, Ticket};
+use crate::resumption::{MAX_TICKET_LIFETIME, SESSION_ID_LEN, Ticket};
 use crate::signature::{Signer, certificate_verify_content};
 use crate::tls12::record::{Opener12, Sealer12};
 use crate::tls12::{self, Traffic12};
@@ -53,12 +52,6 @@ use crate::{ProtocolVersion, Tls12CipherSuite};
 /// The longest handshake message accepted: room for a Certificate holding
 /// a chain of SLH-DSA-SHA2-256f certificates, at about 50 KB each.
 const MAX_HANDSHAKE_MESSAGE_LEN: usize = 1 << 18;
-
-/// The most 0-RTT bytes a server drops when it refuses 0-RTT data: OpenSSL's
-/// default `recv_max_early_data`, 16,384 bytes, plus one record's overhead
-/// (SSL_read_early_data(3)), or the server's own `max_early_data` and that
-/// overhead when that is larger.
-pub(crate) const EARLY_DATA_SKIP: usize = (1 << 14) + 256 + 5;
 
 /// The most warning alerts passed over in a row: TLS 1.2's warnings and
 /// user_canceled in either version. Both oracles pass over four and end
@@ -148,9 +141,15 @@ pub(crate) struct Session {
     /// On a client of TLS 1.2, the certificate types of the server's
     /// CertificateRequest.
     pub(crate) requested_certificate_types: Option<Vec<u8>>,
-    /// On a client, the certificate authorities the server's
-    /// CertificateRequest named, as DER.
+    /// The certificate authorities the peer named, as DER: on a client,
+    /// the server's CertificateRequest's; on a server, the TLS 1.3
+    /// ClientHello's.
     pub(crate) requested_authorities: Option<Vec<Vec<u8>>>,
+    /// On a server, the ID of the session it last kept in its session
+    /// cache, under a TLS 1.2 session ID or a stateful ticket, which it
+    /// drops if the connection fails, as OpenSSL's server drops the
+    /// session of a connection that ends on a fatal alert.
+    pub(crate) cached_id: Option<[u8; SESSION_ID_LEN]>,
 }
 
 /// The record version of a client's first ClientHello (§5.1). Every other
@@ -476,16 +475,17 @@ pub(crate) struct Context<'a> {
     pub(crate) read_key12: Option<Opener12>,
 }
 
-/// How a server drops the 0-RTT records it refused (§4.3.10).
+/// How a server drops the 0-RTT records it refused (§4.3.10), each
+/// counted as its length less a 16-byte tag, up to a budget.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum EarlySkip {
     #[default]
     None,
     /// After a HelloRetryRequest: every protected record before the second
-    /// ClientHello, up to [`EARLY_DATA_SKIP`] bytes.
-    AfterRetry,
+    /// ClientHello.
+    AfterRetry(usize),
     /// After a ServerHello: every record the handshake key fails to open,
-    /// up to this many bytes, until one opens.
+    /// until one opens.
     Trial(usize),
 }
 
@@ -1103,13 +1103,16 @@ impl Connection {
         self.session.requested_certificate_types.as_deref()
     }
 
-    /// On a client, the certificate authorities the server's
-    /// CertificateRequest named (TLS 1.3's `certificate_authorities`, RFC
-    /// 9846 §4.2.4; TLS 1.2's `certificate_authorities`, RFC 5246 §7.4.4),
-    /// each the DER of a Name, in the server's order, as `s_client` prints
-    /// them under "Acceptable client certificate CA names". `None` on a
-    /// server, on a client the server asked for no certificate, and for a
-    /// TLS 1.3 request without the extension.
+    /// The certificate authorities the peer named, each the DER of a Name,
+    /// in its order: on a client, those of the server's CertificateRequest
+    /// (TLS 1.3's `certificate_authorities`, RFC 9846 §4.2.4; TLS 1.2's
+    /// `certificate_authorities`, RFC 5246 §7.4.4), as `s_client` prints
+    /// them under "Acceptable client certificate CA names"; on a server,
+    /// those of a TLS 1.3 ClientHello's `certificate_authorities`, as
+    /// `s_server` prints them under "Acceptable server certificate CA
+    /// names". `None` when the peer named none: a client the server asked
+    /// for no certificate, a TLS 1.3 request or ClientHello without the
+    /// extension, and a TLS 1.2 server.
     pub fn requested_certificate_authorities(&self) -> Option<&[Vec<u8>]> {
         self.session.requested_authorities.as_deref()
     }
@@ -1241,6 +1244,11 @@ impl Connection {
     fn settle(&mut self, result: Result<(), Error>) -> Result<(), Error> {
         if let Err(error) = result {
             self.writer.pending.zeroize();
+            if let (Role::Server(config), Some(id)) = (&self.role, self.session.cached_id.take())
+                && let Some(cache) = config.session_cache()
+            {
+                cache.remove(&id);
+            }
             if !matches!(error, Error::PeerAlert(_) | Error::NotTls) {
                 // A writer that cannot seal the alert leaves the transport to
                 // end the connection.
@@ -1437,10 +1445,9 @@ impl Connection {
         match self.phase {
             Phase::Connected(_) => self.reader.allow_change_cipher_spec(false),
             Phase::Server(_) => {
-                let budget = if early_skip == EarlySkip::AfterRetry {
-                    EARLY_DATA_SKIP
-                } else {
-                    0
+                let budget = match early_skip {
+                    EarlySkip::AfterRetry(budget) => Some(budget),
+                    _ => None,
                 };
                 self.reader.skip_early_data(budget);
                 if let EarlySkip::Trial(budget) = early_skip {
@@ -1584,7 +1591,6 @@ impl Connection {
                 .get(SIGNATURE_ALGORITHMS)
                 .ok_or(Error::MissingExtension)?,
         )?;
-        let schemes: CodeSet = list.iter().collect();
         self.session.requested_schemes = Some(list.iter().collect());
         self.session.requested_authorities = crate::message::requested_authorities(&request)?;
         let Phase::Connected(traffic) = &mut self.phase else {
@@ -1595,13 +1601,15 @@ impl Connection {
         }
         let mut transcript = traffic.transcript.clone().ok_or(Error::UnexpectedMessage)?;
         transcript.add(encoded);
-        let certified = config.certificate().and_then(|certified| {
-            certified
-                .choose_scheme(config.client_signature_schemes(), |scheme| {
-                    schemes.contains(scheme.code())
-                })
-                .map(|scheme| (certified, scheme))
-        });
+        let certified = config.answer(
+            true,
+            self.session
+                .requested_schemes
+                .as_deref()
+                .unwrap_or_default(),
+            self.session.requested_authorities.as_deref(),
+            None,
+        )?;
         let chain = certified.map_or(&[][..], |(certified, _)| certified.chain());
         let message =
             encode_certificate(request.context, chain.iter().map(Certificate::to_der), &[])?;
@@ -1705,7 +1713,7 @@ impl Connection {
                 let count = config.num_tickets();
                 return server::send_tickets(
                     config,
-                    &self.session,
+                    &mut self.session,
                     traffic,
                     count,
                     &mut *self.rng,

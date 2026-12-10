@@ -240,7 +240,9 @@ fn a_server_without_a_certificate_chooses_among_the_sha_256_suites() {
 }
 
 #[test]
-fn a_client_without_a_sha_256_suite_offers_no_external_key() {
+fn a_client_without_a_suite_of_its_key_s_hash_still_offers_it() {
+    // As OpenSSL's client does; a server with a certificate passes the
+    // key over for a full handshake under the suite it picks.
     let pair = psk_pair(
         true,
         |c| c.cipher_suites(&[CipherSuite::Aes256GcmSha384]),
@@ -249,13 +251,14 @@ fn a_client_without_a_sha_256_suite_offers_no_external_key() {
     let client = Connection::client(Arc::clone(&pair.client), Box::new(TestRng::new(460)), NOW);
     let hello = client.expect("starts").take_output();
     assert!(
-        !hello
+        hello
             .windows(IDENTITY.len())
             .any(|window| window == IDENTITY),
-        "no identity offered"
+        "the identity offered"
     );
     let (client, _) = run(&pair, 470);
     assert!(!client.is_resumed());
+    assert_eq!(client.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
 }
 
 /// 0-RTT data goes only under the first identity (§4.3.10): a server that
@@ -355,4 +358,125 @@ fn a_retry_drops_the_psk_of_another_hash() {
     pump(&mut client, &mut server).expect("handshake");
     assert!(client.hello_retried());
     assert_eq!(server.psk_identity(), Some(IDENTITY));
+}
+
+/// The SHA-384 key `-psk_session` makes of a session of
+/// TLS_AES_256_GCM_SHA384.
+const KEY384: [u8; 48] = [0x38; 48];
+
+fn psk384() -> ExternalPsk {
+    ExternalPsk::with_suite(IDENTITY, &KEY384, CipherSuite::Aes256GcmSha384).expect("a key")
+}
+
+/// A client and a server of TLS 1.3 alone that share `IDENTITY`'s SHA-384
+/// key as their TLS 1.3 key, beside the SHA-256 one of `psk_pair` on the
+/// server's side when `both` (as `-psk` beside `-psk_session`).
+fn psk384_pair(
+    certified: bool,
+    both: bool,
+    client: impl FnOnce(ClientConfigBuilder) -> ClientConfigBuilder,
+) -> Pair {
+    let tls13 = [ProtocolVersion::Tls13];
+    let client = |c: ClientConfigBuilder| client(c.protocol_versions(&tls13).tls13_psk(psk384()));
+    let server = |s: ServerConfigBuilder| {
+        let s = s.protocol_versions(&tls13).tls13_psk(psk384());
+        if both { s.psk(psk(IDENTITY, &KEY)) } else { s }
+    };
+    if certified {
+        return pair_with(ml_dsa_key(50), client, server);
+    }
+    let mut pair = pair_with(ml_dsa_key(50), client, |s| s);
+    let config = server(ServerConfig::builder(Vec::new()).key_log(pair.server_log.clone()));
+    pair.server = Arc::new(config.build().expect("a server of its PSK alone"));
+    pair
+}
+
+#[test]
+fn a_sha_384_external_key_runs_under_the_sha_384_suite() {
+    // Its binder, early secret, and the key schedule after it run under
+    // SHA-384 (§4.3.11, §7.1); the server takes it with or without a
+    // certificate.
+    for certified in [true, false] {
+        let pair = psk384_pair(certified, false, |c| {
+            c.cipher_suites(&[CipherSuite::Aes256GcmSha384, CipherSuite::Aes128GcmSha256])
+        });
+        let (client, server) = run(&pair, 600);
+        for side in [&client, &server] {
+            assert_eq!(side.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
+            assert!(side.is_resumed(), "{certified}");
+            assert_eq!(side.psk_identity(), Some(IDENTITY));
+        }
+        assert!(client.peer_certificates().is_empty(), "no certificate");
+        assert_eq!(pair.client_log.sorted(), pair.server_log.sorted());
+    }
+}
+
+#[test]
+fn a_key_of_another_hash_than_the_suite_is_passed_over_or_refused() {
+    // The server picks the suite first: under a SHA-256 suite a SHA-384
+    // key is passed over for a full handshake, and a server without a
+    // certificate refuses it as a wrong key, with decrypt_error, as
+    // OpenSSL 4.1.1's does.
+    let sha256 = |c: ClientConfigBuilder| c.cipher_suites(&[CipherSuite::Aes128GcmSha256]);
+    let pair = psk384_pair(true, false, sha256);
+    let (client, _) = run(&pair, 610);
+    assert!(!client.is_resumed());
+    assert_eq!(client.cipher_suite(), Some(CipherSuite::Aes128GcmSha256));
+    let pair = psk384_pair(false, false, sha256);
+    assert_eq!(outcome(&pair, 620), Some(51), "decrypt_error");
+}
+
+#[test]
+fn keys_of_both_versions_put_sha_256_first_on_a_server_without_a_certificate() {
+    // Not otherwise: a server of TLS 1.3 keys alone takes the client's
+    // first suite, as OpenSSL's does with `-psk_session` alone.
+    let sha384_first = [CipherSuite::Aes256GcmSha384, CipherSuite::Aes128GcmSha256];
+    let pair = psk_pair(false, |c| c.cipher_suites(&sha384_first), |s| s);
+    let (client, _) = run(&pair, 630);
+    assert_eq!(client.cipher_suite(), Some(CipherSuite::Aes128GcmSha256));
+    let pair = psk384_pair(false, false, |c| c.cipher_suites(&sha384_first));
+    let (client, _) = run(&pair, 640);
+    assert_eq!(client.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
+    // With both, the SHA-256 suite comes first and the server's TLS 1.3
+    // key, the SHA-384 one, which it looks up first, fails as a wrong key.
+    let pair = psk384_pair(false, true, |c| c.cipher_suites(&sha384_first));
+    assert_eq!(outcome(&pair, 650), Some(51), "decrypt_error");
+    // With a certificate the client's SHA-384 suite serves, and the TLS
+    // 1.3 key, looked up first, resumes.
+    let pair = psk384_pair(true, true, |c| c.cipher_suites(&sha384_first));
+    let (client, _) = run(&pair, 655);
+    assert!(client.is_resumed());
+    // A preference, not a filter: a client of SHA-384 alone gets it, and
+    // the SHA-256 key fails as a wrong one.
+    let pair = psk_pair(
+        false,
+        |c| c.cipher_suites(&[CipherSuite::Aes256GcmSha384]),
+        |s| s,
+    );
+    assert_eq!(outcome(&pair, 660), Some(51), "decrypt_error");
+}
+
+#[test]
+fn a_tls_1_3_key_takes_the_place_of_the_shared_one_in_tls_1_3_alone() {
+    // The client offers its TLS 1.3 key and not the shared one, which
+    // still runs TLS 1.2's PSK suites; a server of TLS 1.3 keys alone runs
+    // none of those.
+    let pair = psk384_pair(true, false, |c| c.psk(psk(b"other", &KEY)));
+    let client = Connection::client(Arc::clone(&pair.client), Box::new(TestRng::new(670)), NOW);
+    let hello = client.expect("starts").take_output();
+    assert!(hello.windows(IDENTITY.len()).any(|w| w == IDENTITY));
+    assert!(!hello.windows(5).any(|w| w == b"other"));
+    let tls12 = [ProtocolVersion::Tls12];
+    let mut pair = pair_with(
+        ml_dsa_key(50),
+        |c| c.protocol_versions(&tls12).psk(psk(IDENTITY, &KEY384)),
+        |s| s,
+    );
+    let config = ServerConfig::builder(Vec::new()).tls13_psk(psk384());
+    pair.server = Arc::new(config.build().expect("a server of its TLS 1.3 key alone"));
+    assert_eq!(
+        outcome(&pair, 680),
+        Some(40),
+        "handshake_failure: no PSK suite"
+    );
 }

@@ -8753,3 +8753,94 @@
 {"name": "cms-cmsout-print-aria128-cfb", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128-cfb.der", "-print"]}
 {"name": "cms-cmsout-print-aria128-gcm", "args": ["cms", "-cmsout", "-inform", "DER", "-in", "cms/options/aria128-gcm.der", "-print"]}
 {"name": "cms-encrypteddata-aria-gcm-refused", "args": ["cms", "-EncryptedData_encrypt", "-aria-128-gcm", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-in", "cms/msg.txt", "-outform", "DER"]}
+{"name": "s_client-option-build_chain", "args": ["s_client", "-build_chain", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-requestCAfile", "args": ["s_client", "-requestCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-crl_download", "args": ["s_client", "-crl_download", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-chainCAfile", "args": ["s_client", "-chainCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-chainCApath", "args": ["s_client", "-chainCApath", ".", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-chainCAstore", "args": ["s_client", "-chainCAstore", "file:nonexistent", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-verifyCAfile", "args": ["s_client", "-verifyCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-verifyCApath", "args": ["s_client", "-verifyCApath", ".", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-verifyCAstore", "args": ["s_client", "-verifyCAstore", "file:nonexistent", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xkey", "args": ["s_client", "-xkey", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xcert", "args": ["s_client", "-xcert", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xchain", "args": ["s_client", "-xchain", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xchain_build", "args": ["s_client", "-xchain_build", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xcertform", "args": ["s_client", "-xcertform", "PEM", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-option-xkeyform", "args": ["s_client", "-xkeyform", "PEM", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-option-build_chain", "args": ["s_server", "-build_chain", "-cert", "x509/ca.pem", "-key", "keys/ED25519.pem", "-no-CAfile", "-no-CApath"]}
+{"name": "s_server-option-crl_download", "args": ["s_server", "-crl_download", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-chainCAfile", "args": ["s_server", "-chainCAfile", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-chainCApath", "args": ["s_server", "-chainCApath", "nonexistent", "-nocert"]}
+{"name": "s_server-option-chainCAstore", "args": ["s_server", "-chainCAstore", "file:nonexistent", "-nocert"]}
+{"name": "s_server-option-verifyCAfile", "args": ["s_server", "-verifyCAfile", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-verifyCApath", "args": ["s_server", "-verifyCApath", "nonexistent", "-nocert"]}
+{"name": "s_server-option-verifyCAstore", "args": ["s_server", "-verifyCAstore", "file:nonexistent", "-nocert"]}
+{"name": "s_server-option-xkey", "args": ["s_server", "-xcert", "x509/ca.pem", "-xkey", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-xcert", "args": ["s_server", "-xcert", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-xchain", "args": ["s_server", "-xcert", "x509/ca.pem", "-xkey", "keys/ED25519.pem", "-xchain", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-xchain_build", "args": ["s_server", "-xchain_build", "-xcert", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-xcertform", "args": ["s_server", "-xcertform", "DER", "-xcert", "x509/ca.pem", "-nocert"]}
+{"name": "s_server-option-xkeyform", "args": ["s_server", "-xkeyform", "DER", "-xcert", "x509/ca.pem", "-xkey", "keys/ED25519.pem", "-nocert"]}
+{"name": "s_client-xkey-twice", "args": ["s_client", "-xkey", "a.pem", "-xkey", "b.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-xchain-twice", "args": ["s_server", "-xcert", "x509/ca.pem", "-xchain", "a.pem", "-xchain", "b.pem", "-nocert"]}
+{"name": "s_client-xcert-last-loads-first", "args": ["s_client", "-xcert", "first.pem", "-xcert", "second.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-xcertform-der", "args": ["s_client", "-xcert", "x509/ca.pem", "-xcertform", "DER", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-xcert-key-from-cert-file", "args": ["s_client", "-xcert", "x509/ca.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-verifyCAfile-before-alpn", "args": ["s_client", "-alpn", "", "-verifyCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-verifyCAfile-holds-nothing", "args": ["s_client", "-verifyCAfile", "keys/ED25519.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-chainCAstore-after-verifyCAstore", "args": ["s_client", "-chainCAstore", "file:a", "-verifyCAstore", "file:b", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-requestCAfile-before-alpn", "args": ["s_client", "-alpn", "", "-requestCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-build_chain-refused", "args": ["s_client", "-build_chain", "-cert", "x509/ca.pem", "-key", "keys/ED25519.pem", "-no-CAfile", "-no-CApath", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-build_chain-after-stores", "args": ["s_server", "-build_chain", "-cert", "x509/ca.pem", "-key", "keys/ED25519.pem", "-verifyCAfile", "nonexistent.pem"]}
+{"name": "s_client-requestCAfile-dev-zero", "args": ["s_client", "-requestCAfile", "/dev/zero", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-requestCAfile-folder", "args": ["s_client", "-requestCAfile", "x509", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-CAfile-dev-zero-names", "args": ["s_server", "-verify", "1", "-CAfile", "/dev/zero", "-nocert"]}
+{"name": "s_server-CAfile-folder-names", "args": ["s_server", "-verify", "1", "-CAfile", "x509", "-nocert"]}
+{"name": "s_server-no-ticket", "args": ["s_server", "-no_ticket", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-recv_max_early_data", "args": ["s_server", "-recv_max_early_data", "1", "-cert", "nonexistent.pem"]}
+{"name": "s_client-option-psk_session", "args": ["s_client", "-psk_session", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-option-psk_session", "args": ["s_server", "-psk_session", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-context", "args": ["s_server", "-context", "x", "-cert", "nonexistent.pem"]}
+{"name": "s_server-option-id_prefix", "args": ["s_server", "-id_prefix", "x", "-psk_session", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-no_cache", "args": ["s_server", "-no_cache", "-cert", "nonexistent.pem"]}
+{"name": "s_client-option-psk_session-unreadable", "args": ["s_client", "-psk_session", "junk.pem", "-connect", "127.0.0.1:1"], "files": {"junk.pem": "junk\n"}}
+{"name": "s_server-option-psk_session-unreadable", "args": ["s_server", "-psk_session", "junk.pem", "-nocert"], "files": {"junk.pem": "junk\n"}}
+{"name": "s_server-option-id_prefix-32", "args": ["s_server", "-id_prefix", "0123456789abcdef0123456789abcdef", "-psk_session", "nonexistent.pem", "-nocert"]}
+{"name": "s_server-option-recv_max_early_data-negative", "args": ["s_server", "-recv_max_early_data", "-1"]}
+{"name": "pkcs12-in-dev-zero", "args": ["pkcs12", "-in", "/dev/zero", "-passin", "pass:x", "-noout"]}
+{"name": "pkcs12-export-in-folder", "args": ["pkcs12", "-export", "-in", "pkcs12/ca", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkcs12-export-certfile-folder", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/ca", "-nomac", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "pkey-p8-cfb8", "args": ["pkey", "-in", "keys/ED25519.p8-cfb8.pem", "-passin", "pass:secret"]}
+{"name": "pkey-p8-ctr-text", "args": ["pkey", "-in", "keys/ED25519.p8-ctr.pem", "-passin", "pass:secret", "-text", "-noout"]}
+{"name": "pkcs8-p8-ofb", "args": ["pkcs8", "-in", "keys/ED25519.p8-ofb.pem", "-passin", "pass:secret"]}
+{"name": "pkey-p8-kw-pubout", "args": ["pkey", "-in", "keys/ED25519.p8-kw.pem", "-passin", "pass:secret", "-pubout"]}
+{"name": "ec-p8-kwp", "args": ["ec", "-in", "keys/P-256.p8-kwp.pem", "-passin", "pass:secret"]}
+{"name": "pkcs8-p8-kwp-der", "args": ["pkcs8", "-in", "keys/P-256.p8-kwp.pem", "-passin", "pass:secret", "-outform", "DER", "-out", "out.der"]}
+{"name": "pkey-p8-kw-wrong-pass", "args": ["pkey", "-in", "keys/ED25519.p8-kw.pem", "-passin", "pass:wrong"]}
+{"name": "pkey-p8-ofb-wrong-pass", "args": ["pkey", "-in", "keys/ED25519.p8-ofb.pem", "-passin", "pass:wrong"]}
+{"name": "asn1parse-p8-kw", "args": ["asn1parse", "-in", "keys/ED25519.p8-kw.pem", "-i"]}
+{"name": "pkcs8-v2-aes-128-wrap-p256", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "aes-128-wrap", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-camellia-128-cfb8", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "camellia-128-cfb8", "-passout", "pass:x"]}
+{"name": "pkcs8-v2-des-ede3-ofb", "args": ["pkcs8", "-topk8", "-in", "keys/P-256.pem", "-v2", "des-ede3-ofb", "-passout", "pass:x"]}
+{"name": "pkey-cipher-ofb", "args": ["pkey", "-in", "keys/ED25519.pem", "-aes-128-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "pkey-cipher-wrap", "args": ["pkey", "-in", "keys/ED25519.pem", "-aes128-wrap", "-passout", "pass:x", "-noout"]}
+{"name": "pkey-cipher-wrap-p256", "args": ["pkey", "-in", "keys/P-256.pem", "-aes-128-wrap", "-passout", "pass:x"]}
+{"name": "rsa-cipher-ofb-noout", "args": ["rsa", "-in", "keys/RSA.pem", "-camellia-256-ofb", "-passout", "pass:x", "-noout"]}
+{"name": "genpkey-cipher-wrap-ec", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-aes-128-wrap", "-pass", "pass:x"]}
+{"name": "enc-tier3-null", "args": ["enc", "-null", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-null-K-a", "args": ["enc", "-null", "-K", "00", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-null-K-empty-d", "args": ["enc", "-null", "-d", "-K", "", "-in", "enc/text.txt"]}
+{"name": "enc-null-K-not-hex", "args": ["enc", "-null", "-K", "zz", "-in", "enc/text.txt"]}
+{"name": "enc-null-upper", "args": ["enc", "-NULL", "-K", "00", "-in", "enc/16.bin"]}
+{"name": "enc-null-d-a", "args": ["enc", "-null", "-d", "-a", "-K", "00"], "stdin": "Zmlyc3QgbGluZQo=\n"}
+{"name": "enc-null-p-nosalt", "args": ["enc", "-null", "-K", "00", "-iv", "00", "-p", "-nosalt", "-in", "enc/text.txt"]}
+{"name": "enc-null-print-only-nosalt", "args": ["enc", "-null", "-K", "00", "-P", "-nosalt"]}
+{"name": "enc-null-nopad-v", "args": ["enc", "-null", "-K", "00", "-nopad", "-v", "-in", "enc/text.txt"]}
+{"name": "enc-null-pbkdf2-S-p", "args": ["enc", "-null", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-p", "-in", "enc/text.txt"]}
+{"name": "enc-null-pbkdf2-d-p", "args": ["enc", "-null", "-d", "-pbkdf2", "-k", "secret", "-p"], "stdin": "Salted__ABCDEFGHnull data\n"}
+{"name": "enc-null-pbkdf2-nosalt-a", "args": ["enc", "-null", "-pbkdf2", "-k", "secret", "-nosalt", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-null-legacy-S", "args": ["enc", "-null", "-k", "secret", "-S", "0102030405060708", "-in", "enc/text.txt"]}
+{"name": "enc-null-legacy-nosalt-P", "args": ["enc", "-null", "-k", "secret", "-nosalt", "-P"]}
+{"name": "enc-null-prompt", "args": ["enc", "-null", "-in", "enc/text.txt"]}
+{"name": "enc-null-iv-prompt-d", "args": ["enc", "-null", "-d", "-iv", "00", "-in", "enc/text.txt"]}

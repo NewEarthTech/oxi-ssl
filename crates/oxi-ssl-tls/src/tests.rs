@@ -4,6 +4,7 @@
 mod cbc_timing;
 mod cost;
 mod early_data;
+mod extended;
 mod ffdhe13;
 mod grease;
 mod hello_retry;
@@ -20,6 +21,7 @@ mod rsa_timing;
 mod server_name;
 mod signatures;
 mod stapling;
+mod stateful;
 mod tls12;
 mod tls12_dhe;
 mod tls12_exchange;

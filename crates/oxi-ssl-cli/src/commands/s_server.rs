@@ -21,28 +21,29 @@
 //!
 //! What the TLS library does not expose is left out and listed in
 //! docs/research/cli-s-client-server.md: the session block's random
-//! fields, renegotiation, the session cache counters, and stateful
-//! tickets.
+//! fields, renegotiation, and the cache counters other than its sessions,
+//! hits and misses.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    AntiReplay, CertifiedKey, ClientAuth, Connection, GroupKind, NamedGroup, ProtocolVersion,
-    ServerConfig, SignatureScheme, UnknownName,
+    AntiReplay, CertifiedKey, ClientAuth, Connection, EarlyData, GroupKind, NamedGroup,
+    ProtocolVersion, ServerConfig, SignatureScheme, UnknownName,
 };
-use oxi_ssl::x509::Purpose;
 use oxi_ssl::x509::name::NameOptions;
+use oxi_ssl::x509::{Certificate, Purpose, TrustStore};
 
 use super::params::Providers;
 use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::KeySource;
+use crate::keys::file::{KeySource, read_file_or_empty};
 use crate::keys::pass;
 use crate::net::address::{self, Family, HostPort};
+use crate::net::chains::{self, Chains, Given};
 use crate::net::files::{self, Answer, Root};
 use crate::net::hello::{self, Listed, Offer};
 use crate::net::input::{self, Event};
@@ -51,6 +52,7 @@ use crate::net::link::{self, Link};
 use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
+use crate::net::session::{self, MAX_ID};
 use crate::net::socket::Listener;
 use crate::net::status::{Source, Stapler};
 use crate::net::summary;
@@ -67,7 +69,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 127] = [
+const HEAD: [Entry; 132] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -300,11 +302,28 @@ const HEAD: [Entry; 127] = [
     Entry::opt("psk_identity", Value::Str, "PSK identity to expect"),
     Entry::opt("psk_hint", Value::Str, "PSK identity hint to use"),
     Entry::opt("psk", Value::Str, "PSK in hex (without 0x)"),
+    Entry::opt(
+        "psk_session",
+        Value::InFile,
+        "File to read PSK SSL session from",
+    ),
+    Entry::opt("context", Value::Str, "Set session ID context"),
+    Entry::opt(
+        "id_prefix",
+        Value::Str,
+        "Generate SSL/TLS session IDs prefixed by arg",
+    ),
+    Entry::flag("no_cache", "Disable session cache"),
     Entry::Section("Protocol and version options"),
     Entry::opt(
         "max_early_data",
         Value::NonNegative,
         "The maximum number of bytes of early data as advertised in tickets",
+    ),
+    Entry::opt(
+        "recv_max_early_data",
+        Value::NonNegative,
+        "The maximum number of bytes of early data (hard limit)",
     ),
     Entry::flag("early_data", "Attempt to read early data"),
     Entry::opt(
@@ -464,7 +483,7 @@ const TAIL: [Entry; 4] = [
     ),
 ];
 
-const ENTRIES: [Entry; 157] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 178] = join(&[&HEAD, &chains::SERVER_ENTRIES, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -517,6 +536,9 @@ struct Request<'a> {
     verify: Option<(i64, bool)>,
     names: NameOptions,
     trust: Trust<'a>,
+    /// The separate stores, `-build_chain`, `-crl_download` and the
+    /// extended certificates.
+    chains: Chains<'a>,
     validation: Validation,
     crls: Vec<&'a [u8]>,
     return_error: bool,
@@ -538,7 +560,35 @@ struct Request<'a> {
     stateless: bool,
     /// `-status` and the options that turn it on.
     status: StatusOptions<'a>,
+    /// The session cache's options, `-recv_max_early_data` and
+    /// `-psk_session`.
+    sessions: SessionOptions<'a>,
     args: &'a [Vec<u8>],
+}
+
+/// The options of the server's sessions: its cache, its 0-RTT limit, and
+/// the session file of its TLS 1.3 key.
+#[derive(Default)]
+struct SessionOptions<'a> {
+    /// `-context`: the session ID context, which the `-www` page shows.
+    /// The oracle takes 32 bytes at most, and fails every connection of a
+    /// longer one.
+    context: Option<&'a [u8]>,
+    /// `-id_prefix`: the start of each session ID and stateful ticket.
+    id_prefix: Option<&'a [u8]>,
+    /// `-no_cache`.
+    no_cache: bool,
+    /// `-recv_max_early_data`.
+    recv_max_early_data: Option<i64>,
+    /// `-psk_session`.
+    psk_session: Option<&'a [u8]>,
+}
+
+impl SessionOptions<'_> {
+    /// Whether `-context` is longer than the 32 bytes the oracle takes.
+    fn context_too_long(&self) -> bool {
+        self.context.is_some_and(|context| context.len() > MAX_ID)
+    }
 }
 
 /// The OCSP stapling options: any of them turns stapling on.
@@ -625,7 +675,7 @@ fn server(
                 format!("unable to bind socket: {}", super::strerror(&error))
             );
             if request.output() == Output::Full {
-                for line in Counters::default().lines() {
+                for line in Counters::new(&request).lines() {
                     say!(io.stdout, line);
                 }
             }
@@ -671,6 +721,7 @@ fn parse<'a>(
         verify: None,
         names: NameOptions::new(),
         trust: Trust::default(),
+        chains: Chains::default(),
         validation: Validation::new()?,
         crls: Vec::new(),
         return_error: false,
@@ -690,6 +741,7 @@ fn parse<'a>(
         no_anti_replay: false,
         stateless: false,
         status: StatusOptions::default(),
+        sessions: SessionOptions::default(),
         args,
     };
     let usage =
@@ -728,7 +780,9 @@ fn option<'a>(
             return Err(Stop(1));
         }
     }
-    if request.validation.option("s_server", name, value, io)? || request.trust.option(name, value)
+    if request.validation.option("s_server", name, value, io)?
+        || request.trust.option(name, value)
+        || request.chains.option("s_server", name, value, io)?
     {
         return Ok(());
     }
@@ -825,6 +879,11 @@ fn option<'a>(
         "no_anti_replay" => request.no_anti_replay = true,
         "anti_replay" => request.no_anti_replay = false,
         "stateless" => request.stateless = true,
+        "context" => request.sessions.context = Some(value),
+        "id_prefix" => request.sessions.id_prefix = Some(value),
+        "no_cache" => request.sessions.no_cache = true,
+        "recv_max_early_data" => request.sessions.recv_max_early_data = Some(number()),
+        "psk_session" => request.sessions.psk_session = Some(value),
         "status" => request.status.on = true,
         "status_all" => {
             request.status.on = true;
@@ -861,6 +920,9 @@ fn option<'a>(
 struct Setup {
     config: Option<Arc<ServerConfig>>,
     checker: Option<Arc<Checker>>,
+    /// The extended certificates' checks, printed as each handshake makes
+    /// them.
+    checks: Option<Arc<chains::Checks>>,
     settings: Settings,
     /// The schemes the default certificate's key signs with.
     own_schemes: Vec<SignatureScheme>,
@@ -870,6 +932,25 @@ struct Setup {
     stapler: Option<Arc<Stapler>>,
     /// The folder `-WWW` and `-HTTP` serve.
     root: Option<Root>,
+    /// The certificate of `-psk_session`'s session, which the oracle
+    /// prints as the client's when the client takes the session's key.
+    psk_peer: Option<Certificate>,
+}
+
+impl Setup {
+    /// The client's certificate as the oracle prints it: the session
+    /// file's, when `connection` resumed TLS 1.3 on `-psk_session`'s key,
+    /// which only that session gives one; else the one the client sent or
+    /// its session kept.
+    fn client_certificate<'a>(&'a self, connection: &'a Connection) -> Option<&'a Certificate> {
+        let external = connection.is_resumed()
+            && connection.psk_identity().is_some()
+            && connection.protocol_version() == Some(ProtocolVersion::Tls13);
+        match &self.psk_peer {
+            Some(peer) if external => Some(peer),
+            _ => connection.peer_certificates().first(),
+        }
+    }
 }
 
 /// An anti-replay record that takes every ClientHello, for
@@ -887,12 +968,12 @@ impl AntiReplay for NoAntiReplay {
     }
 }
 
-/// A certified key from a key file and a certificate file, named in the
-/// messages with `prefix`: "server certificate" or "second server
-/// certificate", and the key `prefix` and "private key", but for
-/// `-dcert`'s, which the oracle calls "second certificate private key".
-/// The key goes straight into the certified key, which wipes it, and never
-/// through a collection whose buffer would be freed with a copy in it.
+/// A key file and a certificate file, named in the messages with
+/// `prefix`: "server certificate" or "second server certificate", and the
+/// key `prefix` and "private key", but for `-dcert`'s, which the oracle
+/// calls "second certificate private key". The key goes from the file
+/// into the private key, which wipes it, and from there into the certified
+/// key once the chain is set ([`Given::finish`]).
 fn identity(
     (key, key_name): (&[u8], &str),
     cert: &[u8],
@@ -901,7 +982,7 @@ fn identity(
     keyform: Option<FileFormat>,
     passphrase: Option<&[u8]>,
     io: &mut Io<'_>,
-) -> Result<CertifiedKey, Stop> {
+) -> Result<Given, Stop> {
     let source = KeySource {
         path: Some(key),
         format: keyform,
@@ -922,18 +1003,49 @@ fn identity(
         );
         return Err(Stop(1));
     };
-    let mut chain = vec![leaf];
-    if let Some(name) = chain_file {
-        chain.extend(load_certificates(
+    let chain = match chain_file {
+        Some(name) => Some(load_certificates(
             name,
             &format!("certificates of {prefix} chain"),
             io,
-        )?);
-    }
-    CertifiedKey::new(chain, private).map_err(|_| {
+        )?),
+        None => None,
+    };
+    Ok(Given {
+        leaf,
+        chain,
+        key: private,
+        build: false,
+        build_from_store: false,
+    })
+}
+
+/// `given` with its chain set from `store` ([`Given::finish`]), as a
+/// certified key: `error building certificate chain` when `-build_chain`
+/// finds no chain, `error setting private key` for a key that is not the
+/// certificate's.
+fn certified_key(given: Given, store: &TrustStore, io: &mut Io<'_>) -> Result<CertifiedKey, Stop> {
+    let loaded = given.finish(store);
+    let Some(chain) = loaded.chain else {
+        say!(io.stderr, "error building certificate chain");
+        return Err(Stop(1));
+    };
+    CertifiedKey::new(chain, loaded.key).map_err(|_| {
         say!(io.stderr, "error setting private key");
         Stop(1)
     })
+}
+
+/// The certificates whose subjects a certificate request names: those of
+/// `-CAfile`, as the oracle's request names them. A folder and a file past
+/// 16 MiB name none. The trust store reads the file first, and both oracles
+/// stop there, as this does, for a folder, `/dev/zero`, a FIFO of zeros and
+/// a long file of zeros; they read a long file to its end, finding the
+/// certificates it starts with, where this stops at the store too.
+fn requested_authorities(name: &[u8]) -> Vec<Certificate> {
+    read_file_or_empty(&store_path(name))
+        .map(|bytes| certificates(&bytes))
+        .unwrap_or_default()
 }
 
 fn prepare(
@@ -970,11 +1082,13 @@ fn prepare(
         None => None,
     };
     let passphrase_bytes = passphrase.as_deref().map(Vec::as_slice);
-    let mut certified = Vec::with_capacity(2);
+    let extended = request.chains.load_extended(io)?;
+    let build = request.chains.build;
+    let mut main = None;
     if !request.nocert {
         let cert = request.cert.unwrap_or(b"server.pem");
         let key = request.key.unwrap_or(cert);
-        certified.push(identity(
+        main = Some(identity(
             (key, "server certificate private key"),
             cert,
             request.cert_chain,
@@ -984,9 +1098,10 @@ fn prepare(
             io,
         )?);
     }
+    let mut dcert = None;
     if let Some(cert) = request.dcert {
         let key = request.dkey.unwrap_or(cert);
-        certified.push(identity(
+        dcert = Some(identity(
             (key, "second certificate private key"),
             cert,
             request.dcert_chain,
@@ -1034,6 +1149,17 @@ fn prepare(
         Some(value) => Some(names::alpn(value).ok_or(Stop(1))?),
         None => None,
     };
+    if let Some(prefix) = request.sessions.id_prefix {
+        if prefix.len() >= MAX_ID {
+            say!(
+                io.stderr,
+                "warning: id_prefix is too long, only one new session will be possible"
+            );
+        }
+        say!(io.stderr, "id_prefix '", prefix, "' set.");
+    }
+    // The trust store, which fails with no line of the oracle's own, then
+    // the separate stores.
     let trust = Trust {
         ca_file: request.trust.ca_file,
         ca_path: request.trust.ca_path,
@@ -1041,14 +1167,60 @@ fn prepare(
         no_ca_file: request.trust.no_ca_file,
         no_ca_path: request.trust.no_ca_path,
         trusted: None,
-        crls,
+        crls: crls.clone(),
     };
     let store = trust.load().map_err(|_| Stop(1))?;
+    // 4.1.1 downloads CRLs for a check against a store of `-verifyCA*`
+    // alone, and passes over `-CRL`'s then, as `s_client` does.
+    let crl_download = request.chains.crl_download && request.chains.verify_given();
+    if crl_download {
+        crls.clear();
+    }
+    let (verify_store, chain_store) =
+        request
+            .chains
+            .load_stores(&crls, "Error loading store locations", io)?;
     // `-no_dhe` loads no DH parameters; DHE still runs in the RFC 7919
     // groups, as the oracle's does, so the line alone goes.
     if request.output() == Output::Full && !request.no_dhe {
         say!(io.stdout, "Using default temp DH parameters");
     }
+    // Then each certificate's chain is completed from the chain store, or
+    // the trust store without one.
+    let own_store = chain_store.as_ref().unwrap_or(&store);
+    let with_build = |given: Given| Given { build, ..given };
+    let mut certified = Vec::with_capacity(2);
+    for given in main.into_iter().chain(dcert) {
+        certified.push(certified_key(with_build(given), own_store, io)?);
+    }
+    let second = match second {
+        Some(given) => Some(certified_key(with_build(given), own_store, io)?),
+        None => None,
+    };
+    let extended: Vec<chains::Loaded> = extended
+        .into_iter()
+        .map(|given| given.finish(own_store))
+        .collect();
+    let checks = (!extended.is_empty())
+        .then(|| Arc::new(chains::Checks::new(&extended, request.names.flags())));
+    let extended = extended
+        .into_iter()
+        .map(chains::Loaded::extended)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| {
+            say!(io.stderr, "error setting private key");
+            Stop(1)
+        })?;
+    let psk_session = match request.sessions.psk_session {
+        Some(name) => {
+            let now = u64::try_from(crate::verification::now()).unwrap_or(0);
+            Some(session::psk_session(name, now).map_err(|line| {
+                say!(io.stderr, line);
+                Stop(1)
+            })?)
+        }
+        None => None,
+    };
     let stapler = request.status.on.then(|| {
         let source = if request.status.files.is_empty() {
             Source::Responder {
@@ -1095,14 +1267,17 @@ fn prepare(
         validation.options.max_depth = usize::try_from(depth).unwrap_or(0);
     }
     let checker = request.verify.map(|_| {
-        Arc::new(Checker::new(
-            store,
-            validation,
-            Purpose::SslClient,
-            request.return_error,
-            detail,
-            request.names.flags(),
-        ))
+        Arc::new(
+            Checker::new(
+                verify_store.unwrap_or(store),
+                validation,
+                Purpose::SslClient,
+                request.return_error,
+                detail,
+                request.names.flags(),
+            )
+            .crl_download(crl_download),
+        )
     });
     let own_schemes = certified
         .first()
@@ -1132,6 +1307,18 @@ fn prepare(
     if let Some(psk) = psk {
         builder = builder.psk(psk);
     }
+    // A TLS 1.2 session gives no TLS 1.3 key, and the oracle passes it
+    // over.
+    // The oracle's server passes over a session past its timeout too.
+    let identity = request.tls.psk_identity.unwrap_or(b"Client_identity");
+    let now = u64::try_from(crate::verification::now()).unwrap_or(0);
+    if let Some(psk) = psk_session
+        .as_ref()
+        .filter(|session| !session.expired_at(now))
+        .and_then(|session| session.external_psk(identity))
+    {
+        builder = builder.tls13_psk(psk);
+    }
     if let Some(hint) = request.psk_hint {
         builder = builder.psk_identity_hint(hint);
     }
@@ -1155,26 +1342,49 @@ fn prepare(
         let authorities = request
             .trust
             .ca_file
-            .and_then(|name| std::fs::read(store_path(name)).ok())
-            .map(|bytes| certificates(&bytes))
+            .map(requested_authorities)
             .unwrap_or_default();
         if !authorities.is_empty() {
             builder = builder.certificate_authorities(&authorities);
         }
     }
     builder = builder.resume_ephemeral(!request.no_resume_ephemeral);
-    if request.early_data {
-        let most = request.max_early_data.unwrap_or(16384);
-        builder = builder.max_early_data(u32::try_from(most).unwrap_or(u32::MAX));
-        if request.no_anti_replay {
-            builder = builder.anti_replay(Arc::new(NoAntiReplay));
-        }
+    // `-max_early_data` sets what tickets allow, with or without
+    // `-early_data`, which takes the data; `-recv_max_early_data` limits
+    // what is taken or skipped apart from it, to OpenSSL's 16,384 bytes
+    // unless given.
+    let most = request
+        .max_early_data
+        .unwrap_or(if request.early_data { 16384 } else { 0 });
+    let recv = request.sessions.recv_max_early_data.unwrap_or(16384);
+    builder = builder
+        .max_early_data(u32::try_from(most).unwrap_or(u32::MAX))
+        .recv_max_early_data(u32::try_from(recv).unwrap_or(u32::MAX))
+        .accept_early_data(request.early_data);
+    if request.early_data && request.no_anti_replay {
+        builder = builder.anti_replay(Arc::new(NoAntiReplay));
+    }
+    // `-no_ticket` makes TLS 1.3's tickets stateful and TLS 1.2's none;
+    // `-no_cache` keeps no session, which leaves those stateful tickets
+    // none either.
+    builder = builder
+        .stateful_tickets(request.tls.no_ticket)
+        .session_cache_size(if request.sessions.no_cache {
+            0
+        } else {
+            SESSION_CACHE
+        });
+    if let Some(prefix) = request.sessions.id_prefix {
+        builder = builder.session_id_prefix(prefix);
     }
     if request.stateless {
         builder = builder.hello_retry_cookie(true);
     }
     if let Some(stapler) = &stapler {
         builder = builder.ocsp_stapler(stapler.clone());
+    }
+    if let Some(checks) = &checks {
+        builder = builder.extended_certificates(extended, checks.clone());
     }
     // With no certificate, the library serves the TLS 1.2 PSK suites
     // alone; a server that has no pre-shared key either, or only TLS 1.3,
@@ -1200,27 +1410,49 @@ fn prepare(
     Ok(Setup {
         config,
         checker,
+        checks,
         settings,
         own_schemes,
         msg,
         stapler,
         root,
+        psk_peer: psk_session.and_then(|session| session.peer().cloned()),
     })
 }
 
 /// The counters the oracle prints when it ends and on its `-www` page.
-#[derive(Default)]
 struct Counters {
     accepts: usize,
     finished: usize,
     hits: usize,
     misses: usize,
+    /// The sessions the server's cache holds, by session ID or stateful
+    /// ticket.
+    items: usize,
+    /// The most sessions the cache holds: `s_server`'s 128, or OpenSSL's
+    /// default of 20,480 under `-no_cache`, which sets no size.
+    allowed: usize,
 }
 
 impl Counters {
+    fn new(request: &Request<'_>) -> Self {
+        Self {
+            accepts: 0,
+            finished: 0,
+            hits: 0,
+            misses: 0,
+            items: 0,
+            allowed: if request.sessions.no_cache {
+                20_480
+            } else {
+                SESSION_CACHE
+            },
+        }
+    }
+
     fn lines(&self) -> Vec<String> {
         vec![
-            "   0 items in the session cache".to_string(),
+            format!("{:4} items in the session cache", self.items),
             "   0 client connects (SSL_connect())".to_string(),
             "   0 client renegotiates (SSL_connect())".to_string(),
             "   0 client connects that finished".to_string(),
@@ -1231,10 +1463,13 @@ impl Counters {
             format!("{:4} session cache misses", self.misses),
             "   0 session cache timeouts".to_string(),
             "   0 callback cache hits".to_string(),
-            "   0 cache full overflows (128 allowed)".to_string(),
+            format!("   0 cache full overflows ({} allowed)", self.allowed),
         ]
     }
 }
+
+/// How many sessions `s_server` keeps, as its cache size.
+const SESSION_CACHE: usize = 128;
 
 fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<'_>) -> u8 {
     let output = request.output();
@@ -1251,7 +1486,7 @@ fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<
     let _ = io.stdout.flush();
     let (events, received) = input::channel();
     let mut pending = input::pump_stdin(io, &events);
-    let mut counters = Counters::default();
+    let mut counters = Counters::new(request);
     let mut served = 0i64;
     let mut id = 0u64;
     let code = loop {
@@ -1280,6 +1515,9 @@ fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<
         }
     };
     if output == Output::Full {
+        if let Some(config) = &setup.config {
+            counters.items = config.session_cache_len();
+        }
         for line in counters.lines() {
             say!(io.stdout, line);
         }
@@ -1321,6 +1559,19 @@ fn connection(
     io: &mut Io<'_>,
 ) -> Ended {
     let output = request.output();
+    // The oracle sets the session ID context on each connection, and with
+    // one over 32 bytes closes it before a byte of TLS, and before it
+    // counts the connection; `-www` says nothing of it.
+    if request.sessions.context_too_long() {
+        if !request.www {
+            say!(io.stderr, "Error setting session id context");
+            if output == Output::Full {
+                say!(io.stdout, "shutting down SSL");
+                say!(io.stdout, "CONNECTION CLOSED");
+            }
+        }
+        return Ended::Next;
+    }
     counters.accepts += 1;
     let Some(config) = &setup.config else {
         closed_with_error(output, io);
@@ -1330,6 +1581,9 @@ fn connection(
     let result = link.handshake(&mut connection);
     let log = setup.msg.as_deref();
     msg::drain(log, io.stdout);
+    for line in setup.checks.iter().flat_map(|checks| checks.take()) {
+        say!(io.stderr, line);
+    }
     for line in setup
         .stapler
         .iter()
@@ -1344,14 +1598,36 @@ fn connection(
     // The cache is looked up as the ClientHello is read, whether the
     // handshake goes on or not, and only for a session it offers.
     let offer = link.offer().unwrap_or_default();
-    if connection.protocol_version() == Some(ProtocolVersion::Tls12) {
-        if connection.is_resumed() {
-            counters.hits += 1;
-        } else if offer.offers_session {
-            counters.misses += 1;
-        }
+    match connection.protocol_version() {
+        Some(ProtocolVersion::Tls12) if connection.is_resumed() => counters.hits += 1,
+        Some(ProtocolVersion::Tls12) if offer.offers_session => counters.misses += 1,
+        // A TLS 1.3 resumption, by ticket or by a session's key, counts a
+        // hit.
+        Some(ProtocolVersion::Tls13) if connection.is_resumed() => counters.hits += 1,
+        _ => {}
     }
+    counters.items = config.session_cache_len();
     if result.is_err() {
+        // A handshake that finished and then found no free ID for a
+        // stateful ticket counts as finished, as the oracle's does.
+        if connection.error() == Some(oxi_ssl::tls::Error::SessionIdUnavailable)
+            && connection.protocol_version() == Some(ProtocolVersion::Tls13)
+        {
+            counters.finished += 1;
+        }
+        // More 0-RTT data than the server takes ends it as it reads that
+        // data, which the oracle reports so; past what a refusing server
+        // skips, the handshake fails as any other.
+        if connection.error() == Some(oxi_ssl::tls::Error::TooMuchEarlyData)
+            && connection.early_data() == EarlyData::Accepted
+        {
+            say!(io.stderr, "Error reading early data");
+            if output == Output::Full {
+                say!(io.stdout, "shutting down SSL");
+                say!(io.stdout, "CONNECTION CLOSED");
+            }
+            return Ended::Next;
+        }
         closed_with_error(output, io);
         return Ended::Next;
     }
@@ -1360,7 +1636,8 @@ fn connection(
         let early = early_data(&mut connection);
         let counted: &Counters = counters;
         let stats = |connection: &Connection| {
-            status_page(request, connection, &offer, verdict.as_ref(), counted)
+            let peer = setup.client_certificate(connection);
+            status_page(request, connection, &offer, verdict.as_ref(), counted, peer)
         };
         let served = Served {
             mode,
@@ -1383,13 +1660,21 @@ fn connection(
                 say!(io.stdout, line);
             }
         }
-        Output::Full => full_lines(&connection, &offer, &setup.settings, &request.tls, io),
+        Output::Full => full_lines(request, &connection, setup, &offer, io),
         Output::Quiet => {}
     }
     let early = early_data(&mut connection);
     if request.www {
         // The 0-RTT data starts the request, which the page answers.
-        let page = status_page(request, &connection, &offer, verdict.as_ref(), counters);
+        let peer = setup.client_certificate(&connection);
+        let page = status_page(
+            request,
+            &connection,
+            &offer,
+            verdict.as_ref(),
+            counters,
+            peer,
+        );
         return www(request, &mut connection, link, &page, &early, log, io);
     }
     let _ = io.stdout.write_all(&early);
@@ -1552,21 +1837,37 @@ fn temp_key(group: NamedGroup) -> String {
 
 /// The full output's lines about the connection, on stdout.
 fn full_lines(
+    request: &Request<'_>,
     connection: &Connection,
+    setup: &Setup,
     offer: &Offer,
-    settings: &Settings,
-    tls: &Tls<'_>,
     io: &mut Io<'_>,
 ) {
+    let settings = &setup.settings;
+    if let Some(peer) = setup.client_certificate(connection) {
+        say!(io.stdout, "Client certificate");
+        for line in summary::pem_lines(peer) {
+            say!(io.stdout, line);
+        }
+        let flags = request.names.flags();
+        say!(io.stdout, "subject=", summary::name(peer.subject(), flags));
+        say!(io.stdout, "issuer=", summary::name(peer.issuer(), flags));
+    }
+    // A resumption reads no signature algorithms, and in TLS 1.2 no
+    // suites or groups either: the oracle prints `Shared ciphers:` alone.
+    let resumed = connection.is_resumed();
+    let tls12 = connection.protocol_version() == Some(ProtocolVersion::Tls12);
     let shared: Vec<u16> = offer.suites.clone();
-    if !shared.is_empty() {
+    if resumed && tls12 {
+        say!(io.stdout, "Shared ciphers:");
+    } else if !shared.is_empty() {
         say!(
             io.stdout,
             "Shared ciphers:",
             hello::names(&shared, hello::suite_name)
         );
     }
-    if let Some(sigalgs) = &offer.sigalgs {
+    if let Some(sigalgs) = offer.sigalgs.as_ref().filter(|_| !resumed) {
         say!(
             io.stdout,
             "Signature Algorithms: ",
@@ -1602,7 +1903,7 @@ fn full_lines(
             list.join(":")
         );
     }
-    if let Some(groups) = &offer.groups {
+    if let Some(groups) = offer.groups.as_ref().filter(|_| !(resumed && tls12)) {
         say!(
             io.stdout,
             "Supported groups: ",
@@ -1631,6 +1932,9 @@ fn full_lines(
             hello::names(&ours, hello::group_name)
         );
     }
+    for line in client_authorities(connection, request.names.flags()) {
+        say!(io.stdout, line);
+    }
     let suite = connection
         .cipher_suite()
         .map(|suite| suite.name())
@@ -1641,14 +1945,44 @@ fn full_lines(
         })
         .unwrap_or("(NONE)");
     say!(io.stdout, "CIPHER is ", suite);
+    if connection.is_resumed() {
+        say!(io.stdout, "Reused session-id");
+    }
     if connection.protocol_version() == Some(ProtocolVersion::Tls12) {
         say!(io.stdout, "Secure Renegotiation IS supported");
     } else {
         say!(io.stdout, "This TLS version forbids renegotiation.");
     }
-    for line in tls.keying_material(connection) {
+    for line in request.tls.keying_material(connection) {
         say!(io.stdout, line);
     }
+}
+
+/// The certificate authorities a TLS 1.3 client named in its ClientHello
+/// (`s_client -requestCAfile`), as the full output and the `-www` page
+/// print them after the client's groups: `---`, a heading and one name to a
+/// line; nothing when it named none.
+fn client_authorities(
+    connection: &Connection,
+    flags: oxi_ssl::x509::name::NameFlags,
+) -> Vec<Vec<u8>> {
+    let names: Vec<oxi_ssl::x509::Name> = connection
+        .requested_certificate_authorities()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|der| oxi_ssl::x509::Name::from_der(der).ok())
+        .collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let heading = [
+        b"---".to_vec(),
+        b"Acceptable server certificate CA names".to_vec(),
+    ];
+    heading
+        .into_iter()
+        .chain(names.iter().map(|name| summary::name(name, flags)))
+        .collect()
 }
 
 /// Data both ways: the client's to stdout, or reversed lines back with
@@ -2054,7 +2388,13 @@ fn session_block(
         format!("    Protocol  : {}", names::version_name(version)),
         format!("    Cipher    : {suite}"),
         "    Session-ID: ".to_string(),
-        "    Session-ID-ctx: 01000000".to_string(),
+        format!(
+            "    Session-ID-ctx: {}",
+            request.sessions.context.map_or_else(
+                || "01000000".to_string(),
+                |context| context.iter().map(|byte| format!("{byte:02X}")).collect()
+            )
+        ),
     ];
     // TLS 1.3's secret line, empty as the oracle's is before a ticket.
     if version == ProtocolVersion::Tls13 {
@@ -2169,6 +2509,7 @@ fn status_page(
     offer: &Offer,
     verdict: Option<&Verdict>,
     counters: &Counters,
+    peer: Option<&Certificate>,
 ) -> Vec<u8> {
     let mut page = String::from(
         "HTTP/1.0 200 ok\r\nContent-type: text/html\r\n\r\n<HTML><BODY BGCOLOR=\"#ffffff\">\n<pre>\n\n",
@@ -2196,6 +2537,10 @@ fn status_page(
             "Supported groups: {}\n",
             hello::names(groups, hello::group_name)
         ));
+    }
+    for line in client_authorities(connection, request.names.flags()) {
+        page.push_str(&String::from_utf8_lossy(&line));
+        page.push('\n');
     }
     let suite = connection
         .cipher_suite()
@@ -2227,7 +2572,7 @@ fn status_page(
         page.push('\n');
     }
     page.push_str("---\n");
-    match connection.peer_certificates().first() {
+    match peer {
         Some(leaf) => {
             page.push_str("Client certificate\n");
             page.push_str(&leaf.to_pem());
@@ -2281,6 +2626,56 @@ mod tests {
                 "Could not open file or uri for loading server certificate private key from /nonexistent/x.pem: No such file or directory\n"
             )
         );
+    }
+
+    /// `-CAfile` past 16 MiB, a folder, `/dev/zero` and a FIFO of zeros
+    /// name no authority, each read stopping at the bound. The command
+    /// stops before that at the trust store, as both oracles stop there for
+    /// each (`verify depth is 1`, then their error stack, and no `ACCEPT`),
+    /// though they find the root a long file starts with.
+    #[test]
+    fn long_ca_files_name_no_authorities() {
+        use crate::keys::file::flood;
+
+        let root = std::fs::read(fixture("chain/root.pem")).expect("fixture");
+        let long = flood::oversized("server-names-long", &root);
+        let short = flood::file("server-names-short", &root);
+        let folder = short.parent().expect("a folder").to_path_buf();
+        let named = |path: &std::path::Path| {
+            super::requested_authorities(path.to_str().expect("utf-8").as_bytes()).len()
+        };
+        assert_eq!(named(&short), 1);
+        assert_eq!(named(&long), 0);
+        assert_eq!(named(&folder), 0);
+        #[cfg(unix)]
+        {
+            assert_eq!(named(std::path::Path::new("/dev/zero")), 0);
+            let (fifo, writer) = flood::fifo("server-names-fifo");
+            assert_eq!(named(&fifo), 0);
+            flood::assert_stopped(writer);
+        }
+        let device = cfg!(unix).then(|| "/dev/zero".to_string());
+        let refused = [long.name(), folder.to_string_lossy().into_owned()]
+            .into_iter()
+            .chain(device);
+        for ca in refused {
+            let (sent, received) = mpsc::channel();
+            let given = ca.clone();
+            std::thread::spawn(move || {
+                let _ = sent.send(run(
+                    &["s_server", "-verify", "1", "-CAfile", &given, "-nocert"],
+                    b"",
+                ));
+            });
+            let (code, out, err) = received
+                .recv_timeout(Duration::from_secs(60))
+                .expect("refused before it listens");
+            assert_eq!(
+                (code, out.as_str(), err.as_str()),
+                (1, "", "verify depth is 1\n"),
+                "{ca}"
+            );
+        }
     }
 
     /// The TLS fixtures of `scripts/tls-fixtures.sh`.
@@ -3885,16 +4280,28 @@ mod tests {
 
     /// An HTTP responder on a loopback port that answers each POST with
     /// `response`, or, with none, keeps each connection and answers
-    /// nothing, for `connections` connections.
+    /// nothing, for `connections` connections, each awaited for at most
+    /// [`DEADLINE`].
     fn responder(response: Option<Vec<u8>>, connections: usize) -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
         let port = listener.local_addr().expect("address").port();
+        listener.set_nonblocking(true).expect("non-blocking");
         std::thread::spawn(move || {
             let mut held = Vec::new();
             for _ in 0..connections {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
+                let start = Instant::now();
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(_) if start.elapsed() < DEADLINE => {
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(_) => return,
+                    }
                 };
+                if stream.set_nonblocking(false).is_err() {
+                    return;
+                }
                 let Some(response) = &response else {
                     held.push(stream);
                     continue;
@@ -4084,5 +4491,161 @@ mod tests {
             ran.server_out.contains("fatal certificate_unknown"),
             "{ran}"
         );
+    }
+
+    /// The trust of the self-signed EC certificate, full output.
+    fn trusting_ec(extra: &[&str]) -> Vec<String> {
+        let mut args = strings(&["-CAfile", &fixture(&format!("self/{EC}.pem"))]);
+        args.extend(strings(extra));
+        args
+    }
+
+    #[test]
+    fn no_ticket_sends_tls13_tickets_that_are_prefixed_ids() {
+        let dir = scratch("stateful");
+        let file = dir.join("stateful.pem");
+        let _ = std::fs::remove_file(&file);
+        let path = file.to_str().unwrap_or_default();
+        // The page ends the connection once the client has its tickets.
+        let ran = sessions_at(
+            &server(EC, &["-www", "-tls1_3", "-no_ticket", "-id_prefix", "abc"]),
+            "127.0.0.1",
+            &[(trusting_ec(&["-ign_eof", "-sess_out", path]), GET.to_vec())],
+        );
+        assert!(ran.server_err.contains("id_prefix 'abc' set.\n"), "{ran}");
+        let [(_, out, _)] = ran.clients.as_slice() else {
+            panic!("one client:\n{ran}");
+        };
+        let ticket = out
+            .split("    TLS session ticket:\n")
+            .nth(1)
+            .unwrap_or_else(|| panic!("a ticket:\n{ran}"));
+        assert!(ticket.starts_with("    0000 - 61 62 63 "), "{ran}");
+        assert!(
+            ticket
+                .lines()
+                .nth(1)
+                .is_some_and(|line| line.starts_with("    0010 - "))
+        );
+        assert_eq!(ticket.lines().nth(2), Some(""), "32 bytes:\n{ran}");
+    }
+
+    #[test]
+    fn no_cache_sends_tls12_no_session_id() {
+        let ran = session(
+            &server(EC, &["-tls1_2", "-no_cache"]),
+            &trusting_ec(&["-no_ticket"]),
+            b"",
+        );
+        assert!(ran.client_out.contains("\n    Session-ID: \n"), "{ran}");
+        let ran = session(
+            &server(EC, &["-tls1_2"]),
+            &trusting_ec(&["-no_ticket"]),
+            b"",
+        );
+        assert!(!ran.client_out.contains("\n    Session-ID: \n"), "{ran}");
+    }
+
+    const GET: &[u8] = b"GET / HTTP/1.0\r\n\r\n";
+
+    #[test]
+    fn the_page_shows_the_session_id_context() {
+        let get = GET;
+        for (context, shown) in [(None, "01000000"), (Some("abc"), "616263")] {
+            let mut args = vec!["-www", "-tls1_3", "-num_tickets", "0"];
+            args.extend(context.iter().flat_map(|context| ["-context", *context]));
+            let ran = session(&server(EC, &args), &trusting_ec(&["-ign_eof"]), get);
+            assert!(
+                ran.client_out
+                    .contains(&format!("    Session-ID-ctx: {shown}\n")),
+                "{ran}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_context_over_32_bytes_fails_each_connection() {
+        let ran = session(
+            &server(EC, &["-context", "0123456789abcdef0123456789abcdefX"]),
+            &trusting_ec(&[]),
+            b"",
+        );
+        assert_ne!(ran.client_code, 0, "{ran}");
+        assert!(
+            ran.server_err
+                .contains("Error setting session id context\n"),
+            "{ran}"
+        );
+    }
+
+    #[test]
+    fn recv_max_early_data_ends_early_data_over_it() {
+        let dir = scratch("recv-early");
+        let file = dir.join("session.pem");
+        let _ = std::fs::remove_file(&file);
+        let path = file.to_str().unwrap_or_default();
+        // The 0-RTT data is the page's request, 18 bytes.
+        let early = dir.join("early.txt");
+        let _ = std::fs::write(&early, GET);
+        let early = early.to_str().unwrap_or_default();
+        for (limit, ends) in [("5", true), ("18", false)] {
+            let _ = std::fs::remove_file(&file);
+            let ran = sessions_at(
+                &server(
+                    EC,
+                    &[
+                        "-www",
+                        "-tls1_3",
+                        "-early_data",
+                        "-recv_max_early_data",
+                        limit,
+                    ],
+                ),
+                "127.0.0.1",
+                &[
+                    (trusting_ec(&["-ign_eof", "-sess_out", path]), GET.to_vec()),
+                    (
+                        trusting_ec(&["-sess_in", path, "-early_data", early]),
+                        b"\r\n\r\n".to_vec(),
+                    ),
+                ],
+            );
+            let [_, (code, out, _)] = ran.clients.as_slice() else {
+                panic!("two clients:\n{ran}");
+            };
+            assert!(out.contains("Early data was accepted"), "{limit}:\n{ran}");
+            assert_eq!(*code != 0, ends, "{limit}:\n{ran}");
+        }
+    }
+
+    #[test]
+    fn psk_session_runs_tls13_on_a_sha384_session() {
+        let dir = scratch("psk-session");
+        let file = dir.join("session.pem");
+        let _ = std::fs::remove_file(&file);
+        let path = file.to_str().unwrap_or_default();
+        let pin = ["-ciphersuites", "TLS_AES_256_GCM_SHA384"];
+        let mut first = trusting_ec(&["-ign_eof", "-sess_out", path]);
+        first.extend(strings(&pin));
+        sessions_at(
+            &server(EC, &["-www", "-tls1_3"]),
+            "127.0.0.1",
+            &[(first, GET.to_vec())],
+        );
+        // The server takes the client's first suite, which must have the
+        // session's hash.
+        let ran = session(
+            &strings(&["-nocert", "-psk_session", path]),
+            &strings(&["-psk_session", path, pin[0], pin[1]]),
+            b"",
+        );
+        assert!(
+            ran.client_out
+                .contains("Reused, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n"),
+            "{ran}"
+        );
+        assert!(ran.client_out.contains("\nServer certificate\n"), "{ran}");
+        assert!(ran.server_out.contains("\nClient certificate\n"), "{ran}");
+        assert!(ran.server_out.contains("\nReused session-id\n"), "{ran}");
     }
 }

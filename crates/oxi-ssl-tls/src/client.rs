@@ -30,18 +30,18 @@ use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_x509::Certificate;
 
 use crate::codec::{CodeSet, Writer};
-use crate::config::{EXTERNAL_PSK_SUITE, MAX_RECORD_SIZE_LIMIT};
+use crate::config::MAX_RECORD_SIZE_LIMIT;
 use crate::connection::{Context, EarlyData, Phase, Traffic};
 use crate::extension::{
-    self, ALPN, COOKIE, EARLY_DATA, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET,
-    KEY_SHARE, MAX_FRAGMENT_LENGTH, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_DHE_KE, PSK_KE,
-    PSK_KEY_EXCHANGE_MODES, RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET,
-    SIGNATURE_ALGORITHMS, STATUS_REQUEST, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13,
-    offered_psk_binders_len, read_certificate_status, read_cookie, read_empty, read_group_list,
-    read_max_fragment_length, read_protocols, read_record_size_limit, read_scheme_list,
-    read_selected_group, read_selected_identity, read_server_share, selected_version,
-    write_offered_psks, write_protocols, write_server_name, write_supported_versions_client,
-    write_u16_list,
+    self, ALPN, CERTIFICATE_AUTHORITIES, COOKIE, EARLY_DATA, EC_POINT_FORMATS, ENCRYPT_THEN_MAC,
+    EXTENDED_MASTER_SECRET, KEY_SHARE, MAX_FRAGMENT_LENGTH, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY,
+    PSK_DHE_KE, PSK_KE, PSK_KEY_EXCHANGE_MODES, RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME,
+    SESSION_TICKET, SIGNATURE_ALGORITHMS, STATUS_REQUEST, SUPPORTED_GROUPS, SUPPORTED_VERSIONS,
+    TLS13, offered_psk_binders_len, read_certificate_status, read_cookie, read_empty,
+    read_group_list, read_max_fragment_length, read_protocols, read_record_size_limit,
+    read_scheme_list, read_selected_group, read_selected_identity, read_server_share,
+    selected_version, write_offered_psks, write_protocols, write_server_name,
+    write_supported_versions_client, write_u16_list,
 };
 use crate::group::KeyShare;
 use crate::message::{
@@ -151,7 +151,7 @@ impl OfferedPsk {
     fn suite(&self) -> CipherSuite {
         match self {
             Self::Ticket(ticket) => ticket.suite,
-            Self::External(_) => EXTERNAL_PSK_SUITE,
+            Self::External(psk) => psk.suite(),
         }
     }
 
@@ -578,7 +578,7 @@ fn encode_client_hello(
             if config.post_handshake_auth() {
                 extension::write(w, POST_HANDSHAKE_AUTH, |_| {});
             }
-            if config.session_store().is_some() || config.psk().is_some() {
+            if config.session_store().is_some() || config.tls13_psk().is_some() {
                 extension::write(w, PSK_KEY_EXCHANGE_MODES, |w| {
                     w.vec8(|w| {
                         w.u8(PSK_DHE_KE);
@@ -586,6 +586,11 @@ fn encode_client_hello(
                             w.u8(PSK_KE);
                         }
                     });
+                });
+            }
+            if !config.certificate_authorities().is_empty() {
+                extension::write(w, CERTIFICATE_AUTHORITIES, |w| {
+                    extension::write_authorities(w, config.certificate_authorities());
                 });
             }
             if let Some(grease) = &grease {
@@ -1279,14 +1284,13 @@ impl WaitFinished {
         drop(client_traffic);
         cx.session.early_open = false;
 
-        if let Some(schemes) = request {
-            let certified = config.certificate().and_then(|certified| {
-                certified
-                    .choose_scheme(config.client_signature_schemes(), |scheme| {
-                        schemes.contains(scheme.code())
-                    })
-                    .map(|scheme| (certified, scheme))
-            });
+        if request.is_some() {
+            let certified = config.answer(
+                true,
+                cx.session.requested_schemes.as_deref().unwrap_or_default(),
+                cx.session.requested_authorities.as_deref(),
+                None,
+            )?;
             let chain = certified.map_or(&[][..], |(certified, _)| certified.chain());
             let message = encode_certificate(&[], chain.iter().map(Certificate::to_der), &[])?;
             cx.out.handshake(&message);
