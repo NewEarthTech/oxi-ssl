@@ -1,0 +1,49 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 0
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        keyEncryptionAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        encryptedKey: 
+          0000 - ab a1 ed d3 25 c9 c8 83-c1 61 21 8c 56 24 c8   ....%....a!.V$.
+          000f - 88 58 4a 91 25 89 ec da-26 85 55 cf 78 d7 1c   .XJ.%...&.U.x..
+          001e - 4a 12 e5 75 1e d9 a5 5f-dd 9a 28 73 ef aa 61   J..u..._..(s..a
+          002d - 33 e4 21 f7 81 ce 3c 4a-f8 8b 10 b7 74 0b 66   3.!...<J....t.f
+          003c - fe a4 73 69 37 4d 20 fd-ab 7d a4 7c ba ac ef   ..si7M ..}.|...
+          004b - d5 ff 8d c9 cf e9 6a 6f-99 26 ce 22 e8 67 94   ......jo.&.".g.
+          005a - 1d 41 0a 6b cc e2 03 b5-65 1b e4 85 01 9a 5e   .A.k....e.....^
+          0069 - 1d 6b 35 d0 f5 b8 26 50-e9 0c c5 19 4f f1 ad   .k5...&P....O..
+          0078 - a0 cb 6e 9d 34 f5 6f 07-9d 4c 28 46 6c e3 22   ..n.4.o..L(Fl."
+          0087 - 03 0e dc 1d 66 98 53 84-4b b9 03 ee f0 44 a6   ....f.S.K....D.
+          0096 - b2 c4 f7 7e 90 bc 00 c0-4e 82 d1 31 b6 46 6f   ...~....N..1.Fo
+          00a5 - 34 26 1e a7 94 a3 30 d6-8b 8b 6f ee f3 25 29   4&....0...o..%)
+          00b4 - a0 5f f0 85 b3 a9 f2 21-b6 a0 bc 7c 5b 32 a5   ._.....!...|[2.
+          00c3 - 2f 73 36 bc 39 52 84 48-bd a6 23 2f 82 7d c4   /s6.9R.H..#/.}.
+          00d2 - ce db 71 21 7c 39 1a 72-ba 72 d5 ae 02 4f 50   ..q!|9.r.r...OP
+          00e1 - fc 2b c3 58 2e dc fa 9d-43 53 5d 74 a6 d2 2c   .+.X....CS]t..,
+          00f0 - 79 ba 27 bd 1e 91 f0 c9-64 55 b0 7b f7 a4 0a   y.'.....dU.{...
+          00ff - 0d                                             .
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: camellia-256-ctr (0.3.4401.5.3.1.9.49)
+        parameter: OCTET STRING:
+          0000 - f2 21 28 3a 0a 4a b5 70-0a 5d 39 9d 4d 5e eb   .!(:.J.p.]9.M^.
+          000f - e8                                             .
+      encryptedContent: 
+        0000 - 98 fc 60 c9 06 24 0e ee-2b f3 a5 0f d0 5b b3   ..`..$..+....[.
+        000f - 39 fa 22 1c 7d cd 3b 22-7b b4 85 3f 76 11 a7   9.".}.;"{..?v..
+        001e - bd 3b 0b 23 19 cc 39 00-79 29 cb c9 78 5d 6d   .;.#..9.y)..x]m
+        002d - 96 32 91 f2 39 8a 54 a7-42 48 45 ca f3 97 a5   .2..9.T.BHE....
+        003c - 3b 00 3a 9c 10 ec 12 74-                       ;.:....t
+    unprotectedAttrs:
+      <ABSENT>
+[..]

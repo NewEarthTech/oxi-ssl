@@ -1537,6 +1537,10 @@
       "digest": "0b52106242539b426cad40450147841c7661b97f249abb3fad1037fc5e4a32ff",
       "wild": []
     },
+    "cms-cmsout-print-aes128-cfb": {
+      "digest": "9ce8d4baa71a40896e3e64c0e90889670dd64047d8de71085828aca46000d43f",
+      "wild": []
+    },
     "cms-cmsout-print-aria128": {
       "digest": "e4bb0008c194822d34695dbfe452f44d9621c9b032bbf5fa6e949844c2723194",
       "wild": []
@@ -1551,6 +1555,10 @@
     },
     "cms-cmsout-print-aria192-ecb": {
       "digest": "882f83910cd4450f734adcc144837f0f3e1d2021ea99e839a4781e3ebe4c1c1d",
+      "wild": []
+    },
+    "cms-cmsout-print-camellia256-ctr": {
+      "digest": "9b0194745af21108f55fc66b181322934af820a48c857b9500e3d7cdb712940b",
       "wild": []
     },
     "cms-cmsout-print-certs": {
@@ -1705,8 +1713,28 @@
       "digest": "5ec5d7e4fb003c18c02b8e8f56aa144a6750c11b5617578402c0087072a000f6",
       "wild": []
     },
+    "cms-decrypt-aes-cfb-pwri": {
+      "digest": "045bfeef3310ec8f85bc13f5fdff99f65278b3f91c00a882efe05ed55cdd67f1",
+      "wild": []
+    },
+    "cms-decrypt-aes-ofb-kek": {
+      "digest": "580baf2a2db3cb2215d4088ddcd0dd6c0d7a4bf7bafaba0725e76759c10dd3c3",
+      "wild": []
+    },
+    "cms-decrypt-aes-ofb-kek-wrong": {
+      "digest": "91060450ec81e9e587a77fbc14a30209daf18703fa4148b0f554416bc9054a4e",
+      "wild": []
+    },
+    "cms-decrypt-aes128-cfb": {
+      "digest": "123fcb7a8bc4276998baa108583f45b0ba2f69b50ab43aef084c498784c8baa2",
+      "wild": []
+    },
     "cms-decrypt-aes128-ecb": {
       "digest": "2ad9db2f62d2fe0baeaecf32e853a2cc26ab64fc640a69478b2021b49d3d4b72",
+      "wild": []
+    },
+    "cms-decrypt-aes256-ofb": {
+      "digest": "9e1ac43c00762e4e1038e7af7b9f9f6644fff4dd47e8c1d3363bb3eebd2c709f",
       "wild": []
     },
     "cms-decrypt-aria-cfb-pwri": {
@@ -1785,12 +1813,24 @@
       "digest": "f0cfe1dbf99b591102592fdce5798eca48a5d3d60e6ba2568bca562f0f93c976",
       "wild": []
     },
+    "cms-decrypt-camellia-ctr-kari": {
+      "digest": "6deee526fd09c570f880d4eb28c70037aecbd98bc82231fa288473ffa6aac555",
+      "wild": []
+    },
     "cms-decrypt-camellia-kari": {
       "digest": "cad29712ebec8fcc9cf01c5ab431a3c823c093cccf65b6415d5db94d9e5ca6d6",
       "wild": []
     },
     "cms-decrypt-camellia-kek": {
       "digest": "198a882664346a24bb0c008231622504121aea18c7a45483e3dceaf8e9f1aec2",
+      "wild": []
+    },
+    "cms-decrypt-camellia-ofb-pwri": {
+      "digest": "cfbe7e6be07c2784a34da3d55fc1aa1b0b5219c8bcabf0baf8c2edae12d05f6b",
+      "wild": []
+    },
+    "cms-decrypt-camellia-ofb-pwri-wrong": {
+      "digest": "4b6c3f1bc22a4a11b393a51db1eb4fb98c01f8009bcc5146e72df2fbbfe40309",
       "wild": []
     },
     "cms-decrypt-camellia-pwri": {
@@ -1805,8 +1845,20 @@
       "digest": "98856b4e755e75adfd72e6c5ec952b5e75320199587cd26df38b5ae411d338b0",
       "wild": []
     },
+    "cms-decrypt-camellia128-ofb": {
+      "digest": "c529e4e0a7905de808b5003aae3a9529017f31dd4955869dc7815840b8df2b05",
+      "wild": []
+    },
+    "cms-decrypt-camellia192-cfb": {
+      "digest": "2353bc2a6ab2d8e03e324acaa5b387aa56e0325d1bafd970d11f0812f98cfa17",
+      "wild": []
+    },
     "cms-decrypt-camellia256": {
       "digest": "777198194d874ce61d8de93c87075cc5e75130058fb841d6379b5d124341420a",
+      "wild": []
+    },
+    "cms-decrypt-camellia256-ctr": {
+      "digest": "2b50cca9b3f0beab965510194f4b431126c674de3cfc8d1df5e622d741cbd16a",
       "wild": []
     },
     "cms-decrypt-cofactor": {
@@ -2123,6 +2175,42 @@
     },
     "cms-econtent-type-bad": {
       "digest": "b48e12dcceb1f7edf7bdba112d5b68de157049c4f9ec35be50c92ae21f56d622",
+      "wild": []
+    },
+    "cms-encrypt-aes-ctr-refused": {
+      "digest": "0f5db25fe4c252d13b5f3df93cd6c33ace778f640a619c86db502d20926f70a0",
+      "wild": []
+    },
+    "cms-encrypt-aes-gcm-pwri-refused": {
+      "digest": "8ef410445d22437846d21357d0f7a1522ee7dc0b4d237ca7c67e353865366cbd",
+      "wild": []
+    },
+    "cms-encrypt-aes-xts-refused": {
+      "digest": "386136568a9c29ed5186f94d29d475d569ffb62b70c00876388bf83edc35de33",
+      "wild": []
+    },
+    "cms-encrypt-aria-256-ccm-refused": {
+      "digest": "0ecdf63a03ca38ee332c616e52652925647a3c0bcab77924cdac8588cf8ba9ac",
+      "wild": []
+    },
+    "cms-encrypt-aria-ccm-refused": {
+      "digest": "8052863785364a1c183def30befd0184fabc77b9fdda3ced102c3359ed9353ab",
+      "wild": []
+    },
+    "cms-encrypt-aria-cfb1-refused": {
+      "digest": "e3e35be497a088f1db1b5152a05705da96ab1109dc5538e102400af6ecaab5f2",
+      "wild": []
+    },
+    "cms-encrypt-aria-gcm-pwri-refused": {
+      "digest": "b186934decdd5beefe66c942cf1416cdcc64c85dea940fd03ebf963059ecdbe9",
+      "wild": []
+    },
+    "cms-encrypt-camellia-cfb8-refused": {
+      "digest": "ee5cb01d35fa3763cad70a63716acfac6321d98b3bc80c20abb2c3713d5d4426",
+      "wild": []
+    },
+    "cms-encrypt-chacha-pwri-refused": {
+      "digest": "289cff8136384f28d9b583603ec629085082b7b56fea8eaa24467d60443b0162",
       "wild": []
     },
     "cms-encrypt-cofactor-mode-1-kem": {
@@ -30285,6 +30373,10 @@
       "digest": "d9b317a1044fa7218b48cc81fcd5b4f2280d162860f795d02abba44d70de1d61",
       "wild": []
     },
+    "smime-decrypt-aes256-ofb": {
+      "digest": "b3b736eadf1641271038139a0ff70796c58d76ca49047a8d8cc0b3cc959de524",
+      "wild": []
+    },
     "smime-decrypt-aria128": {
       "digest": "57d5eaead21f610871fba171fcdd4f25df7d56f8e75bfe0cf0ad68a94644f4c5",
       "wild": []
@@ -30305,6 +30397,10 @@
       "digest": "dccad5dc30c15a91729f4a0c2cb1f18cc47280201448196b88609154b646e43d",
       "wild": []
     },
+    "smime-decrypt-camellia256-ctr": {
+      "digest": "8c092eeabed34520ef6da6edb80606bcc55462de25f33e218dcad8eb34cf73b4",
+      "wild": []
+    },
     "smime-decrypt-cms": {
       "digest": "54b002a96d36f5125209098fdc83d8920bd420782b3f1769cb05b1e044dc75c5",
       "wild": []
@@ -30323,6 +30419,14 @@
     },
     "smime-decrypt-wrong-key-debug": {
       "digest": "11aa12dd58d6eb9aac42a817af30285348a4f60aafe3764dfaca3d93b1103195",
+      "wild": []
+    },
+    "smime-encrypt-aria-ccm-refused": {
+      "digest": "cefcd94c80fe0225e23c061401edd7e8e7ed69d5ba32e2e6880cd1c4311bf577",
+      "wild": []
+    },
+    "smime-encrypt-aria-cfb1-refused": {
+      "digest": "cc643a73dd7e3d2638b619965af6386deb1390b8abaedbe417845bbf565b866f",
       "wild": []
     },
     "smime-encrypt-aria-gcm-refused": {

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-encrypt", "-chacha20-poly1305", "-pwri_password", "x", "-in", "cms/msg.txt", "-outform", "DER"]
+status.code = 3
+fs.sandbox = true

@@ -289,6 +289,12 @@
     "cms-data-out-not-data": [
       "stderr"
     ],
+    "cms-decrypt-aes-cfb-pwri": [
+      "stderr"
+    ],
+    "cms-decrypt-aes-ofb-kek-wrong": [
+      "stderr"
+    ],
     "cms-decrypt-aria-cfb-pwri": [
       "stderr"
     ],
@@ -302,6 +308,9 @@
       "stderr"
     ],
     "cms-decrypt-aria128-gcm-wrong-key": [
+      "stderr"
+    ],
+    "cms-decrypt-camellia-ofb-pwri-wrong": [
       "stderr"
     ],
     "cms-decrypt-cofactor-wrong-key": [
@@ -359,6 +368,21 @@
       "stderr"
     ],
     "cms-econtent-type-bad": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-gcm-pwri-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-ccm-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-cfb1-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-gcm-pwri-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-chacha-pwri-refused": [
       "stderr"
     ],
     "cms-encrypt-cofactor-mode-1-kem": [
@@ -5940,6 +5964,12 @@
       "stderr"
     ],
     "smime-decrypt-wrong-key-debug": [
+      "stderr"
+    ],
+    "smime-encrypt-aria-ccm-refused": [
+      "stderr"
+    ],
+    "smime-encrypt-aria-cfb1-refused": [
       "stderr"
     ],
     "smime-encrypt-aria-gcm-refused": [
@@ -15539,6 +15569,32 @@
     "cms-cmsout-print-aria128-cfb",
     "cms-cmsout-print-aria128-gcm",
     "cms-encrypteddata-aria-gcm-refused",
+    "cms-encrypt-aria-cfb1-refused",
+    "cms-encrypt-aria-ccm-refused",
+    "cms-encrypt-aria-gcm-pwri-refused",
+    "cms-decrypt-aes128-cfb",
+    "cms-decrypt-aes256-ofb",
+    "cms-decrypt-camellia192-cfb",
+    "cms-decrypt-camellia128-ofb",
+    "cms-decrypt-camellia256-ctr",
+    "cms-decrypt-aes-ofb-kek",
+    "cms-decrypt-aes-ofb-kek-wrong",
+    "cms-decrypt-camellia-ctr-kari",
+    "cms-decrypt-camellia-ofb-pwri",
+    "cms-decrypt-camellia-ofb-pwri-wrong",
+    "cms-decrypt-aes-cfb-pwri",
+    "smime-decrypt-aes256-ofb",
+    "smime-decrypt-camellia256-ctr",
+    "cms-cmsout-print-aes128-cfb",
+    "cms-cmsout-print-camellia256-ctr",
+    "cms-encrypt-aes-ctr-refused",
+    "cms-encrypt-camellia-cfb8-refused",
+    "smime-encrypt-aria-cfb1-refused",
+    "cms-encrypt-aria-256-ccm-refused",
+    "smime-encrypt-aria-ccm-refused",
+    "cms-encrypt-aes-xts-refused",
+    "cms-encrypt-aes-gcm-pwri-refused",
+    "cms-encrypt-chacha-pwri-refused",
     "cms-sign-empty-file",
     "s-client-option-build-chain",
     "s-client-option-requestcafile",
