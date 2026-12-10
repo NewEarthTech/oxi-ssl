@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-encrypt", "-aes-128-ctr", "-stream", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-secretkeyid", "01", "-in", "cms/msg.txt"]
+status.code = 6
+fs.sandbox = true
