@@ -499,9 +499,18 @@ fn shape(message: &ContentInfo) -> Vec<String> {
             let trimmed = line.trim_start();
             !(trimmed.len() > 7 && trimmed.as_bytes()[4..7] == *b" - ")
         })
-        .map(|line| match line.find("[HEX DUMP]:") {
-            Some(at) => line[..at].to_owned(),
-            None => line.to_owned(),
+        // An OCTET STRING prints as text when every byte is printable and
+        // as a hex dump otherwise, so a random IV or nonce must not decide
+        // the shape: keep each line up to its type.
+        .map(|line| {
+            let end = line.find("[HEX DUMP]:").or_else(|| {
+                line.find("OCTET STRING")
+                    .map(|at| at + "OCTET STRING".len())
+            });
+            match end {
+                Some(at) => line[..at].trim_end().to_owned(),
+                None => line.to_owned(),
+            }
         })
         .collect()
 }
