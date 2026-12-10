@@ -8356,6 +8356,34 @@
 {"name": "enc-kw-base64-8176-bufsize-8000", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "8000", "-in", "enc/kw8176.b64", "-out", "out.bin"]}
 {"name": "enc-kw-base64-dash-bufsize-7536", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "7536", "-in", "enc/kw8176-dash.b64", "-out", "out.bin"]}
 {"name": "enc-kw-base64-dash-bufsize-7537", "args": ["enc", "-d", "-a", "-id-aes128-wrap", "-K", "000102030405060708090a0b0c0d0e0f", "-bufsize", "7537", "-in", "enc/kw8176-dash.b64", "-out", "out.bin"]}
+{"name": "enc-option-provider", "args": ["enc", "-aes-128-cbc", "-provider", "default", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-option-provider-path", "args": ["enc", "-aes-128-cbc", "-provider-path", ".", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-option-provparam", "args": ["enc", "-aes-128-cbc", "-provparam", "a=b", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-option-propquery", "args": ["enc", "-aes-128-cbc", "-propquery", "x", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-base", "args": ["enc", "-aes-128-cbc", "-provider", "base", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-base-default", "args": ["enc", "-aes-128-cbc", "-provider", "base", "-provider", "default", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-bogus", "args": ["enc", "-aes-128-cbc", "-provider", "bogus", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-provparam-malformed", "args": ["enc", "-aes-128-cbc", "-provparam", "x", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-provparam-unloaded", "args": ["enc", "-aes-128-cbc", "-provparam", "bogus:a=b", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-provparam-base-unloaded", "args": ["enc", "-aes-128-cbc", "-provparam", "base:a=b", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-provparam-default", "args": ["enc", "-aes-128-cbc", "-provparam", "default:a=b", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-propquery-provider", "args": ["enc", "-aes-128-cbc", "-propquery", "provider=default", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-propquery-fips-no", "args": ["enc", "-aes-128-cbc", "-propquery", "fips=no", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-propquery-fips-yes", "args": ["enc", "-aes-128-cbc", "-propquery", "fips=yes", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-propquery-empty", "args": ["enc", "-aes-128-cbc", "-propquery", "", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
+{"name": "enc-providers-propquery-aead", "args": ["enc", "-aes-128-gcm", "-propquery", "x", "-k", "secret"]}
+{"name": "enc-providers-propquery-xts", "args": ["enc", "-aes-128-xts", "-propquery", "x", "-k", "secret"]}
+{"name": "enc-providers-propquery-md", "args": ["enc", "-propquery", "x", "-md", "sha256", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-providers-propquery-base64", "args": ["enc", "-propquery", "x", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-providers-base-base64", "args": ["base64", "-provider", "base", "-in", "enc/text.txt"]}
+{"name": "enc-providers-base-md", "args": ["enc", "-provider", "base", "-md", "sha256", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-providers-base-list", "args": ["enc", "-provider", "base", "-list"]}
+{"name": "enc-providers-propquery-ciphers", "args": ["enc", "-propquery", "x", "-ciphers"]}
+{"name": "enc-providers-base-rand", "args": ["enc", "-provider", "base", "-a", "-in", "enc/text.txt", "-rand", "enc/text.txt"]}
+{"name": "enc-providers-base-rand-first", "args": ["enc", "-provider", "base", "-aes-128-cbc", "-rand", "enc/text.txt", "-k", "secret"]}
+{"name": "enc-providers-base-writerand", "args": ["enc", "-provider", "base", "-a", "-in", "enc/text.txt", "-writerand", "seed.bin"]}
+{"name": "enc-providers-bogus-writerand", "args": ["enc", "-writerand", "seed.bin", "-provider", "bogus", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-providers-propquery-command", "args": ["aes-128-cbc", "-propquery", "x", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"]}
 {"name": "pkcs12-export-certfile-store-sm4-key", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/sm4-key.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-export-certfile-store-twopass-key", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/twopass-key.p12", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}
 {"name": "pkcs12-export-certfile-store-twopass-key-passcerts", "args": ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/store/twopass-key.p12", "-passcerts", "pass:x", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]}

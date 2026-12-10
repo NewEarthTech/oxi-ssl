@@ -26,9 +26,17 @@
 //! stealing read as the oracle reads, filling the buffer unless the input
 //! ends, since each read is a message to them (`cipher`).
 //!
+//! The provider options are read as ADR 0012 places them
+//! ([`Providers::take`]): where the oracle would fetch the cipher or the
+//! `-md` digest and finds no provider to fetch it from, under
+//! `-provider base` alone or a `-propquery` that names no property of the
+//! default provider, the name is refused as an unknown one and `-list`
+//! lists nothing; without the default provider, `-rand` and `-writerand`
+//! have no generator to load or draw from.
+//!
 //! Not here: the ciphers oxi-ssl does not implement (SM4, the `NULL`
-//! cipher), `-debug`, the opaque-key options (`-skeyopt`, `-skeymgmt`,
-//! `-skeyuri`, `-storepass`), and the provider options.
+//! cipher), `-debug`, and the opaque-key options (`-skeyopt`, `-skeymgmt`,
+//! `-skeyuri`, `-storepass`).
 
 pub(crate) mod base64;
 pub(super) mod cipher;
@@ -42,6 +50,7 @@ use zeroize::Zeroizing;
 
 use self::base64::{BLOCK, Decoder, Encoder};
 use self::cipher::{Cipher, Engine, LISTED, Lookup};
+use super::params::{self, Providers};
 use super::random::{self, RandomState};
 use super::{hex_pair, usage_error};
 use crate::Io;
@@ -112,6 +121,11 @@ const SPEC: Spec = Spec {
         Entry::Section("Random state options"),
         random::RAND,
         random::WRITERAND,
+        Entry::Section("Provider options"),
+        params::PROVIDER_PATH,
+        params::PROVIDER,
+        params::PROVPARAM,
+        params::PROPQUERY,
     ],
 };
 
@@ -282,10 +296,11 @@ pub const COMMANDS: &[&str] = &[
 /// with `preset` in force until an option says otherwise.
 pub fn run_as(command: &str, preset: Preset<'_>, args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let mut random = RandomState::default();
-    let code = match encipher(command, preset, args, &mut random, io) {
+    let mut providers = Providers::default();
+    let code = match encipher(command, preset, args, &mut random, &mut providers, io) {
         Ok(code) | Err(code) => code,
     };
-    random.finish(code, io)
+    random.finish_from(providers.has_default(), code, io)
 }
 
 /// Everything but `-writerand`. `Err` carries the exit code of a command
@@ -295,23 +310,25 @@ fn encipher(
     preset: Preset<'_>,
     args: &[Vec<u8>],
     random: &mut RandomState,
+    providers: &mut Providers,
     io: &mut Io<'_>,
 ) -> Result<u8, u8> {
-    let mut request = parse(command, args, random, io)?;
+    let mut request = parse(command, args, random, providers, io)?;
     request.base64 |= preset.base64;
     if request.base64 {
         request.bufsize = request.bufsize.max(BASE64_MIN_BUFSIZE);
     }
-    random.load(io)?;
+    random.load_into(providers.has_default(), io)?;
     let cipher = match request.cipher.or(preset.cipher) {
         None => None,
-        Some(name) => Some(lookup(command, name, io)?),
+        Some(name) => Some(lookup(command, name, providers.fetch(), io)?),
     };
     let md = match request.md {
         None => Algorithm::Sha256,
         Some(name) => match std::str::from_utf8(name)
             .ok()
             .and_then(Algorithm::from_name)
+            .filter(|_| providers.fetch())
         {
             Some(md) => md,
             None => {
@@ -354,11 +371,13 @@ fn encipher(
 }
 
 /// Reads the command line, acting on the options the oracle acts on as it
-/// reads them: `-list`, `-help`, `-kfile`, and `-bufsize`.
+/// reads them: `-list`, `-help`, `-kfile`, `-bufsize`, and the provider
+/// options.
 fn parse<'a>(
     command: &str,
     args: &'a [Vec<u8>],
     random: &mut RandomState,
+    providers: &mut Providers,
     io: &mut Io<'_>,
 ) -> Result<Request<'a>, u8> {
     let mut request = Request::default();
@@ -376,11 +395,13 @@ fn parse<'a>(
             }
             Err(error) => return Err(usage_error(command, &SPEC, &error, io)),
         };
-        if random.take(name, value) {
+        if random.take(name, value)
+            || providers.take(command, name, value.unwrap_or_default(), io)?
+        {
             continue;
         }
         match (name, value) {
-            ("list" | "ciphers", _) => return Err(list(io)),
+            ("list" | "ciphers", _) => return Err(list(providers.fetch(), io)),
             ("e", _) => request.encrypt = true,
             ("d", _) => request.encrypt = false,
             ("p", _) => request.print = Print::Keys,
@@ -507,9 +528,15 @@ fn kfile(command: &str, path: &[u8], io: &mut Io<'_>) -> Result<Passphrase, u8> 
     Ok(passphrase)
 }
 
-/// The cipher `name` names, or the oracle's refusal.
-fn lookup(command: &str, name: &[u8], io: &mut Io<'_>) -> Result<&'static Cipher, u8> {
-    match Lookup::find(name) {
+/// The cipher `name` names, or the oracle's refusal: every name is an
+/// unknown one when the providers loaded leave nothing to `fetch`.
+fn lookup(command: &str, name: &[u8], fetch: bool, io: &mut Io<'_>) -> Result<&'static Cipher, u8> {
+    let found = if fetch {
+        Lookup::find(name)
+    } else {
+        Lookup::Unknown
+    };
+    match found {
         Lookup::Cipher(cipher) => Ok(cipher),
         Lookup::Aead => Err(usage_line(command, b"AEAD ciphers not supported", io)),
         Lookup::Xts => {
@@ -523,14 +550,17 @@ fn lookup(command: &str, name: &[u8], io: &mut Io<'_>) -> Result<&'static Cipher
     }
 }
 
-/// `-list`: the cipher options, three to a row.
-fn list(io: &mut Io<'_>) -> u8 {
+/// `-list`: the cipher options, three to a row, or, when the providers
+/// loaded so far leave nothing to `fetch`, none, and the oracle's empty
+/// row.
+fn list(fetch: bool, io: &mut Io<'_>) -> u8 {
+    let listed = if fetch { LISTED } else { &[] };
     let mut out = String::from("Supported ciphers:\n");
-    for (i, name) in LISTED.iter().enumerate() {
+    for (i, name) in listed.iter().enumerate() {
         out.push_str(&format!("-{name:<25}"));
         out.push(if i % 3 == 2 { '\n' } else { ' ' });
     }
-    if !LISTED.len().is_multiple_of(3) {
+    if listed.is_empty() || !listed.len().is_multiple_of(3) {
         out.push('\n');
     }
     match Output::Stdout.write_all(out.as_bytes(), io.stdout) {

@@ -58,9 +58,20 @@ impl RandomState {
     /// The exit code 1 for the first file that does not open, after saying
     /// so on stderr.
     pub fn load(&self, io: &mut Io<'_>) -> Result<(), u8> {
+        self.load_into(true, io)
+    }
+
+    /// As [`RandomState::load`], with or without a `generator` to load
+    /// into: the oracle has none without its default provider, and then
+    /// fails at the first file, whether or not it opens.
+    ///
+    /// # Errors
+    ///
+    /// As [`RandomState::load`].
+    pub fn load_into(&self, generator: bool, io: &mut Io<'_>) -> Result<(), u8> {
         for files in &self.load {
             for file in std::env::split_paths(&opts::os_str(files)) {
-                if std::fs::File::open(&file).is_err() {
+                if !generator || std::fs::File::open(&file).is_err() {
                     say!(
                         io.stderr,
                         "Can't load ",
@@ -77,11 +88,19 @@ impl RandomState {
     /// Writes the `-writerand` file, if one was asked for, and returns the
     /// command's exit code: `code`, or 1 when the file cannot be written.
     pub fn finish(&self, code: u8, io: &mut Io<'_>) -> u8 {
+        self.finish_from(true, code, io)
+    }
+
+    /// As [`RandomState::finish`], with or without a `generator` to draw
+    /// the bytes from: without one, as in the oracle without its default
+    /// provider, no file is written and the command fails.
+    pub fn finish_from(&self, generator: bool, code: u8, io: &mut Io<'_>) -> u8 {
         let Some(path) = &self.write else {
             return code;
         };
         let mut seed = [0u8; SEED_FILE_LEN];
-        let written = SystemRng.fill_bytes(&mut seed).is_ok()
+        let written = generator
+            && SystemRng.fill_bytes(&mut seed).is_ok()
             && owner_only(path)
                 .and_then(|mut file| file.write_all(&seed))
                 .is_ok();

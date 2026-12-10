@@ -370,14 +370,16 @@ pub struct Providers {
 }
 
 impl Providers {
-    /// `-provider NAME`: `default` or `base`; any other cannot load.
+    /// `-provider NAME`: `default` or `base`; any other cannot load, and
+    /// still keeps the default provider from loading, so a command that
+    /// writes `-writerand` as it stops has no generator to write from.
     ///
     /// # Errors
     ///
     /// The exit code, once the oracle's lines are said.
     pub fn load(&mut self, command: &str, name: &[u8], io: &mut crate::Io<'_>) -> Result<(), u8> {
+        self.named.push(name == b"default");
         if name == b"default" || name == b"base" {
-            self.named.push(name == b"default");
             return Ok(());
         }
         say!(io.stderr, command, ": unable to load provider ", name);
