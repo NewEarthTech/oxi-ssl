@@ -12,8 +12,8 @@
 use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::pkcs12::{
-    CaCertificate, Encryption, Export, ExportOptions, KeyBag, MacOptions, Pkcs12PbeCipher,
-    write_twopass,
+    CaCertificate, Encryption, Export, ExportOptions, KeyBag, MacOptions, MacParameters,
+    Pkcs12PbeCipher, write_twopass,
 };
 use oxi_ssl::pkcs::{EncryptOptions, Pbkdf2Prf, PrivateKey};
 use oxi_ssl::rand::SystemRng;
@@ -28,9 +28,6 @@ use crate::keys::pass::{self, Passphrase};
 use crate::opts::{FileFormat, ParseError};
 use crate::stream::MAX_INPUT;
 use crate::verification::{self, StoreError, Validation, certificates, load_certificates};
-
-/// The most bytes a prompt's answer may hold.
-const PROMPT_MAX: usize = 1024;
 
 /// A failure already said on stderr, with its exit code.
 struct Failed(u8);
@@ -168,7 +165,9 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
         .map(|name| std::str::from_utf8(name).map(str::to_string))
         .collect::<Result<_, _>>()
         .map_err(|_| structure_failed(io))?;
-    let mut options = encryption(request);
+    let has_certificates = contents.certificate.is_some() || !contents.ca_certificates.is_empty();
+    let mut options = encryption(request, contents.key.is_some(), has_certificates)
+        .ok_or_else(|| structure_failed(io))?;
     options.mac = None;
     let (safes, _) = contents
         .to_safes(Some(&password), &options, &mut SystemRng)
@@ -182,10 +181,16 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
         }
     };
     // The file holds the key in the clear under -keypbe NONE, so it is
-    // wiped once written.
-    let der = write_twopass(&safes, mac.as_ref(), Some(&mac_password), Some(&password))
-        .map(Zeroizing::new)
-        .map_err(|_| mac_failed(io))?;
+    // wiped once written. The certificates are encrypted as it is written,
+    // and the oracle fails on a scheme they do not fit, a key wrap over a
+    // length it does not take, as it makes the structure, before the MAC.
+    let write = |mac: Option<&MacParameters>| {
+        write_twopass(&safes, mac, Some(&mac_password), Some(&password)).map(Zeroizing::new)
+    };
+    let der = write(mac.as_ref()).map_err(|_| match write(None) {
+        Ok(_) => mac_failed(io),
+        Err(_) => structure_failed(io),
+    })?;
     let mut output = create_output(request.out, Access::Private, Some(SPEC.command), io)
         .map_err(|_| Failed(1))?;
     output
@@ -315,7 +320,7 @@ fn file_passwords(
     io: &mut Io<'_>,
 ) -> Result<(Passphrase, Passphrase), Failed> {
     let ask = |prompt: &[u8], io: &mut Io<'_>| {
-        let answer = pass::prompt_verified(prompt, true, PROMPT_MAX, "-passout", io);
+        let answer = pass::prompt_password(prompt, true, "-passout", io);
         if answer.is_none() {
             say!(io.stderr, "Can't read Password");
         }
@@ -341,17 +346,21 @@ fn object(name: &str) -> Option<ObjectIdentifier> {
 
 /// How the key and certificates are encrypted: `-keypbe` and `-certpbe`
 /// (or `-descert`), else Triple DES for the key under `-legacy`, else
-/// PBES2 with AES-256-CBC, with `-iter`'s count.
-fn encryption(request: &Request<'_>) -> ExportOptions {
+/// PBES2 with AES-256-CBC, with `-iter`'s count. `None` when the file has
+/// a key, or certificates, as `key` and `certificates` say, to encrypt
+/// under a [`Pbe::Refused`] object.
+fn encryption(request: &Request<'_>, key: bool, certificates: bool) -> Option<ExportOptions> {
     let iterations = NonZeroU32::new(request.iterations()).unwrap_or(NonZeroU32::MIN);
-    let scheme = |pbe: Pbe| match pbe {
-        Pbe::Clear => None,
-        Pbe::Pkcs12(cipher) => Some(Encryption::Pkcs12Pbe { cipher, iterations }),
+    let scheme = |pbe: Pbe, present: bool| match pbe {
+        Pbe::Refused if present => None,
+        // A part the file does not have is encrypted under nothing.
+        Pbe::Clear | Pbe::Refused => Some(None),
+        Pbe::Pkcs12(cipher) => Some(Some(Encryption::Pkcs12Pbe { cipher, iterations })),
         Pbe::Pbes2(cipher) => {
             let mut options = EncryptOptions::default();
             options.cipher = cipher;
             options.iterations = iterations;
-            Some(Encryption::Pbes2(options))
+            Some(Some(Encryption::Pbes2(options)))
         }
     };
     let default_key = if request.legacy {
@@ -360,13 +369,14 @@ fn encryption(request: &Request<'_>) -> ExportOptions {
         Pbe::Pbes2(oxi_ssl::pkcs::Pbes2Cipher::Aes256Cbc)
     };
     let mut options = ExportOptions::openssl();
-    options.key_encryption = scheme(request.keypbe.unwrap_or(default_key));
+    options.key_encryption = scheme(request.keypbe.unwrap_or(default_key), key)?;
     options.cert_encryption = scheme(
         request
             .certpbe
             .unwrap_or(Pbe::Pbes2(oxi_ssl::pkcs::Pbes2Cipher::Aes256Cbc)),
-    );
-    options
+        certificates,
+    )?;
+    Some(options)
 }
 
 /// The MAC: none with `-nomac`, PBMAC1 with `-pbmac1_pbkdf2`, else HMAC

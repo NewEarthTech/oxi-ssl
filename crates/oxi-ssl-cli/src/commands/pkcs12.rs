@@ -16,6 +16,7 @@
 
 mod export;
 mod import;
+mod objects;
 pub(super) mod store;
 mod text;
 
@@ -203,16 +204,22 @@ enum Pbe {
     Pkcs12(Pkcs12PbeCipher),
     /// PBES2 with PBKDF2 and this cipher.
     Pbes2(Pbes2Cipher),
+    /// Any other object: the oracle takes its name, and fails to make the
+    /// file when a part is to be encrypted under it, with `Error creating
+    /// PKCS12 structure`.
+    Refused,
 }
 
 impl Pbe {
     /// The scheme a `-keypbe` or `-certpbe` value names, as the oracle
-    /// looks it up: `NONE`, or a short name, long name or dotted object
-    /// identifier, with case significant. Of the schemes and ciphers the
-    /// oracle takes, oxi-ssl writes the PKCS #12 ones over Triple DES and
-    /// PBES2 over every cipher [`Pbes2Cipher`] has; every other name is
-    /// unknown here.
+    /// looks it up: `NONE`, or any object it knows, by short name, long
+    /// name or dotted object identifier, with case significant. Of the
+    /// schemes and ciphers the oracle writes, oxi-ssl writes the PKCS #12
+    /// ones over Triple DES and PBES2 over every cipher [`Pbes2Cipher`]
+    /// has; every other object is [`Pbe::Refused`]. `None` for a name the
+    /// oracle does not know.
     fn parse(value: &[u8]) -> Option<Self> {
+        use oxi_ssl::x509::name::{object_by_name, object_name};
         if value == b"NONE" {
             return Some(Self::Clear);
         }
@@ -220,17 +227,23 @@ impl Pbe {
         if let Some(cipher) = cfb_segments(text) {
             return Some(Self::Pbes2(cipher));
         }
-        let oid = oxi_ssl::x509::name::object_by_name(text).or_else(|| text.parse().ok())?;
+        let oid = object_by_name(text)
+            .or_else(|| text.parse().ok().filter(|oid| object_name(oid).is_some()));
+        let Some(oid) = oid else {
+            return objects::without_oid(text).then_some(Self::Refused);
+        };
         if let Some(cipher) = Pkcs12PbeCipher::ALL
             .into_iter()
             .find(|cipher| cipher.oid() == oid)
         {
             return Some(Self::Pkcs12(cipher));
         }
-        Pbes2Cipher::ALL
-            .into_iter()
-            .find(|cipher| cipher.oid() == oid)
-            .map(Self::Pbes2)
+        Some(
+            Pbes2Cipher::ALL
+                .into_iter()
+                .find(|cipher| cipher.oid() == oid)
+                .map_or(Self::Refused, Self::Pbes2),
+        )
     }
 }
 
@@ -592,7 +605,7 @@ fn warn_ignored(request: &Request<'_>, io: &mut Io<'_>) {
         (request.key_usage == Some(KeyUsage::Signature), "-keysig"),
         (request.keypbe.is_some(), "-keypbe"),
         (
-            matches!(request.certpbe, Some(Pbe::Pkcs12(_) | Pbe::Pbes2(_))),
+            !matches!(request.certpbe, None | Some(Pbe::Clear)),
             "-certpbe and -descert",
         ),
         (request.macalg.is_some(), "-macalg"),
@@ -701,13 +714,28 @@ mod tests {
             "aes256",
             "Aes-128-cbc",
             "Aes-128-Cfb8",
-            "camellia-128-cfb8",
+            "Aes-128-ctr",
             "AES-128-WRAP",
             "pbe-sha1-3des",
-            "sha256",
-            "PBE-SHA1-RC2-40",
+            "1.2.3.4",
         ] {
             assert_eq!(Pbe::parse(unknown.as_bytes()), None, "{unknown}");
+        }
+        // Any other object the oracle knows, with an identifier or without.
+        for refused in [
+            "camellia-128-cfb8",
+            "aes-128-ctr",
+            "ChaCha20",
+            "sha256",
+            "2.5.4.3",
+            "PBE-SHA1-RC2-40",
+            "PBES2",
+        ] {
+            assert_eq!(
+                Pbe::parse(refused.as_bytes()),
+                Some(Pbe::Refused),
+                "{refused}"
+            );
         }
     }
 

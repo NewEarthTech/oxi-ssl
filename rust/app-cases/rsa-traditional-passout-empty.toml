@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["rsa", "-in", "keys/RSA.pem", "-aes128", "-traditional", "-passout", "pass:"]
+status.code = 1
+fs.sandbox = true

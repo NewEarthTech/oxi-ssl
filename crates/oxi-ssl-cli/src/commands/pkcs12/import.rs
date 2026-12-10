@@ -19,16 +19,9 @@ use zeroize::Zeroizing;
 use super::{OutputCipher, Passwords, Request, SPEC, text};
 use crate::Io;
 use crate::keys::file::{Access, Input, create_output, open_input, read_secret_capped};
-use crate::keys::pass::{self, Passphrase};
+use crate::keys::pass::{self, NewPassphrase, Passphrase};
 use crate::keys::write::{self, Encoding};
 use crate::stream::MAX_INPUT;
-
-/// The most bytes a prompt's answer may hold.
-const PROMPT_MAX: usize = 1024;
-
-/// The fewest bytes the oracle takes for a passphrase to encrypt keys
-/// with, when it asks for one.
-const PEM_PROMPT_MIN: usize = 4;
 
 /// What `pkcs12` says when the walk fails.
 const OUTPUT_FAILURE: &str = "Error outputting keys and certificates";
@@ -112,9 +105,7 @@ fn file_passwords(
     given: Option<Passphrase>,
     io: &mut Io<'_>,
 ) -> Option<(Passphrase, Passphrase)> {
-    let ask = |prompt: &[u8], io: &mut Io<'_>| {
-        pass::prompt_verified(prompt, false, PROMPT_MAX, "-passin", io)
-    };
+    let ask = |prompt: &[u8], io: &mut Io<'_>| pass::prompt_password(prompt, false, "-passin", io);
     if request.twopass {
         let mac = ask(b"Enter MAC Password:", io)?;
         let password = ask(b"Enter Import Password:", io)?;
@@ -359,7 +350,9 @@ impl Walk<'_, '_> {
         } else {
             match &self.passout {
                 Some(passout) => Some(passout.clone()),
-                None => Some(pem_passphrase(io).ok_or(Failed)?),
+                None => {
+                    Some(pass::prompt_output(NewPassphrase::Pem, "-passout", io).ok_or(Failed)?)
+                }
             }
         };
         let cipher = match self.request.cipher {
@@ -379,27 +372,4 @@ impl Walk<'_, '_> {
         self.out.extend_from_slice(&pem);
         Ok(())
     }
-}
-
-/// The passphrase to encrypt a key with, asked for as the oracle asks:
-/// `Enter PEM pass phrase:`, refused under four bytes before it is asked
-/// again, then again after `Verifying - `.
-fn pem_passphrase(io: &mut Io<'_>) -> Option<Passphrase> {
-    let first =
-        pass::prompt_verified(b"Enter PEM pass phrase:", false, PROMPT_MAX, "-passout", io)?;
-    if first.len() < PEM_PROMPT_MIN {
-        return None;
-    }
-    let again = pass::prompt_verified(
-        b"Verifying - Enter PEM pass phrase:",
-        false,
-        PROMPT_MAX,
-        "-passout",
-        io,
-    )?;
-    if first.as_slice() != again.as_slice() {
-        say!(io.stderr, "Verify failure");
-        return None;
-    }
-    Some(first)
 }

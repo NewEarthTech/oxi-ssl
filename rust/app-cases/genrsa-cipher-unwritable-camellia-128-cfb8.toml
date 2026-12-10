@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["genrsa", "-camellia-128-cfb8", "-passout", "pass:abcd", "-out", "k.pem", "512"]
+status.code = 1
+fs.sandbox = true

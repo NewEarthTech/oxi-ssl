@@ -16,14 +16,13 @@ use super::codec::KeyCodecs;
 
 const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
 
-/// The cipher an unlisted option of `genpkey` or `pkey` names, of those
-/// oxi-ssl encrypts with, by any name the oracle takes for it there, in any
+/// The cipher `req -cipher` names, of those oxi-ssl encrypts with, in any
 /// letter case: the names `enc` takes (`key_cipher::lookup`), such as
 /// `aes-128-cbc`, `aes128`, `des3`, `camellia-128-ctr`, `aes128-wrap`, or a
 /// dotted object identifier, of a cipher PBES2 runs, as the oracle writes
 /// it: `aes-128-cfb8` and `aes-128-cfb1` are AES-128-CFB there. Every other
-/// name the oracle takes there is refused, an authenticated or XTS cipher by
-/// its kind (docs/research/cli-keys.md, "Encrypted keys").
+/// name is unknown here, where the oracle takes any cipher it knows,
+/// authenticated ones included, and fails as it writes the key.
 pub fn cipher(name: &[u8]) -> Option<Pbes2Cipher> {
     crate::commands::key_cipher::lookup(name).ok()?.pbes2
 }
@@ -100,12 +99,16 @@ fn encrypt(
 /// The key's traditional form, SEC 1 for EC and PKCS#1 for RSA, in PEM
 /// under the traditional PEM encryption (`Proc-Type` and `DEK-Info`) with
 /// `cipher`, `passphrase`, and a fresh IV, in a buffer wiped on drop.
-/// `None` for a key with no traditional form or a generator that fails.
+/// `None` for a key with no traditional form, an empty passphrase, which
+/// the oracle refuses here and only here, or a generator that fails.
 pub fn encrypt_traditional(
     key: &PrivateKey,
     cipher: PemCipher,
     passphrase: &[u8],
 ) -> Option<Zeroizing<Vec<u8>>> {
+    if passphrase.is_empty() {
+        return None;
+    }
     key.to_encrypted_traditional_pem(cipher, passphrase, &mut SystemRng)
         .ok()
         .map(pem_bytes)
@@ -118,9 +121,21 @@ pub fn pem_bytes(mut pem: Zeroizing<String>) -> Zeroizing<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use oxi_ssl::pkcs::Pbes2Cipher;
+    use oxi_ssl::pkcs::{Pbes2Cipher, PemCipher, PrivateKey};
 
-    use super::cipher;
+    use super::{cipher, encrypt_traditional};
+
+    /// The traditional PEM encryption refuses an empty passphrase, as the
+    /// oracle's `ec`, `rsa`, `pkey`, and `genrsa` do, and takes any other.
+    #[test]
+    fn the_traditional_encryption_refuses_an_empty_passphrase() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../rust/app-cases/files/keys/P-256.pem");
+        let key = PrivateKey::from_pem(&std::fs::read(path).expect("fixture")).expect("key");
+        let aes = PemCipher::from_name("AES-128-CBC").expect("AES-128-CBC");
+        assert!(encrypt_traditional(&key, aes, b"").is_none());
+        assert!(encrypt_traditional(&key, aes, b"x").is_some());
+    }
 
     #[test]
     fn ciphers_are_named_as_the_oracle_names_them() {

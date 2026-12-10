@@ -18,7 +18,7 @@ use crate::Io;
 use crate::commands::genpkey;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, Output, create_output, read_input};
-use crate::keys::pass;
+use crate::keys::pass::{self, NewPassphrase};
 use crate::keys::table::KeyType;
 use crate::keys::write::{self, Encoding};
 use crate::opts;
@@ -222,7 +222,9 @@ pub(super) fn write(
     let passphrase: Option<Zeroizing<Vec<u8>>> = match (cipher, passout) {
         (None, _) => None,
         (Some(_), Some(given)) => Some(Zeroizing::new(given.to_vec())),
-        (Some(_), None) => Some(ask_passphrase(io).ok_or(Stop(1))?),
+        (Some(_), None) => {
+            Some(pass::prompt_output(NewPassphrase::Pem, "-passout", io).ok_or(Stop(1))?)
+        }
     };
     let encoding = Encoding {
         der: false,
@@ -238,26 +240,4 @@ pub(super) fn write(
         Output::File(_, name) => Some(name.to_vec()),
         Output::Stdout => None,
     })
-}
-
-/// The passphrase the oracle asks for when it encrypts a new key: at least
-/// four characters, typed twice.
-fn ask_passphrase(io: &mut Io<'_>) -> Option<Zeroizing<Vec<u8>>> {
-    let prompt = b"Enter PEM pass phrase:";
-    let first = pass::prompt_verified(prompt, false, 1024, "-passout", io)?;
-    if first.len() < 4 {
-        return None;
-    }
-    let again = pass::prompt_verified(
-        b"Verifying - Enter PEM pass phrase:",
-        false,
-        1024,
-        "-passout",
-        io,
-    )?;
-    if first.as_slice() != again.as_slice() {
-        say!(io.stderr, "Verify failure");
-        return None;
-    }
-    Some(first)
 }

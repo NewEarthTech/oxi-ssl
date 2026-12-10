@@ -1,5 +1,5 @@
-//! The cipher option of `rsa`, `ec`, `genrsa`, and `pkcs8 -v2`, and how
-//! each key form is encrypted under it.
+//! The cipher option of `pkey`, `genpkey`, `rsa`, `ec`, `genrsa`, and
+//! `pkcs8 -v2`, and how each key form is encrypted under it.
 //!
 //! The oracle takes any cipher its default provider fetches and refuses
 //! authenticated and XTS ciphers by kind as it reads the command line. It
@@ -94,7 +94,7 @@ const UNWRITABLE: &[&str] = &[
 
 /// Says `refusal` of the cipher option `name` as `command` does, with the
 /// usage line when `usage`, and returns the exit code 1. `genrsa` leaves
-/// the usage line off an unknown cipher and an authenticated one.
+/// the usage line off every refusal.
 pub fn refuse(
     command: &str,
     spec: &Spec,
@@ -104,9 +104,13 @@ pub fn refuse(
     io: &mut Io<'_>,
 ) -> u8 {
     match refusal {
-        Refusal::Xts => {
+        Refusal::Xts if usage => {
             say!(io.stderr, command, " XTS ciphers not supported");
             usage_error(command, spec, &ParseError::Incomplete, io)
+        }
+        Refusal::Xts => {
+            say!(io.stderr, command, " XTS ciphers not supported");
+            1
         }
         Refusal::Aead if usage => {
             say!(io.stderr, command, ": AEAD ciphers not supported");

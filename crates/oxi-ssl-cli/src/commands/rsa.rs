@@ -32,7 +32,7 @@ use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, KeySource, Output, create_output};
-use crate::keys::pass::{self, PASSWORDS_FAILURE};
+use crate::keys::pass::{self, NewPassphrase, PASSWORDS_FAILURE};
 use crate::keys::text;
 use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -384,10 +384,16 @@ fn encode(
     }
     let der = request.outform == OutForm::Der;
     let cipher = request.cipher.filter(|_| !(request.traditional && der));
+    // Only PEM keeps the traditional form under a cipher (`cipher` above).
+    let prompt = if request.traditional {
+        NewPassphrase::ForPem
+    } else {
+        NewPassphrase::Plain
+    };
     let passout = match (cipher, passout) {
         (Some(_), Some(passout)) => Some(passout),
         (Some(_), None) => Some(
-            pass::prompt_output("-passout", io)
+            pass::prompt_output(prompt, "-passout", io)
                 .ok_or_else(|| Unwritten::new("unable to write key"))?,
         ),
         (None, _) => None,
