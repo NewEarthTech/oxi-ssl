@@ -4641,6 +4641,60 @@ mod tests {
         }
     }
 
+    /// The type and length of each record in `bytes`.
+    fn record_heads(bytes: &[u8]) -> Vec<(u8, usize)> {
+        let mut heads = Vec::new();
+        let mut at = 0;
+        while let Some(head) = bytes.get(at..at + 5) {
+            let len = usize::from(u16::from_be_bytes([head[3], head[4]]));
+            heads.push((head[0], len));
+            at += 5 + len;
+        }
+        heads
+    }
+
+    #[test]
+    fn an_early_data_chunk_past_the_session_s_limit_is_not_sent() {
+        // 201 bytes under a session of 200: after the ClientHello and the
+        // compatibility change_cipher_spec, s_client sends no data, only
+        // internal_error under the 0-RTT keys, 2 bytes, its type and a
+        // 16-byte tag, as the oracle does.
+        let dir = scratch("early-over");
+        let file = dir.join("session.pem");
+        let _ = std::fs::remove_file(&file);
+        let path = file.to_str().unwrap_or_default();
+        let early = dir.join("early.txt");
+        let _ = std::fs::write(&early, [b'x'; 201]);
+        let early = early.to_str().unwrap_or_default();
+        let ran = sessions_at(
+            &server(
+                EC,
+                &["-www", "-tls1_3", "-early_data", "-max_early_data", "200"],
+            ),
+            "127.0.0.1",
+            &[(trusting_ec(&["-ign_eof", "-sess_out", path]), GET.to_vec())],
+        );
+        assert!(file.is_file(), "a session:\n{ran}");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let port = listener.local_addr().expect("address").port();
+        let reader = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accepts");
+            let _ = stream.set_read_timeout(Some(DEADLINE));
+            let mut sent = Vec::new();
+            let _ = stream.read_to_end(&mut sent);
+            sent
+        });
+        let args = trusting_ec(&["-sess_in", path, "-early_data", early]);
+        let (code, _, err) = client_at("127.0.0.1", port, &args, b"");
+        let sent = reader.join().expect("reads");
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("Error writing early data"), "{err}");
+        let heads = record_heads(&sent);
+        assert_eq!(heads.len(), 3, "{heads:?}");
+        assert_eq!((heads[0].0, heads[1]), (22, (20, 1)), "{heads:?}");
+        assert_eq!(heads[2], (23, 2 + 1 + 16), "{heads:?}");
+    }
+
     #[test]
     fn psk_session_runs_tls13_on_a_sha384_session() {
         let dir = scratch("psk-session");

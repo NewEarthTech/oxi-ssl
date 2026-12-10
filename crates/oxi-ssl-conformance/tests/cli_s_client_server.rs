@@ -553,29 +553,6 @@ const DIFFERENCES: &[Difference] = &[
         Some(&[Mask::Line("    Master-Key:")]),
         UNSAVED_MASTER_KEY,
     ),
-    // The server ends the handshake once it has read too much 0-RTT data,
-    // after its flight; on a busy machine the client may read stdin's end
-    // first, as with a late refusal of its certificate.
-    Difference {
-        always: false,
-        ..differs(
-            "recv-early/taken-over",
-            Role::Client,
-            Part::Code,
-            None,
-            ALERT_AFTER_EOF,
-        )
-    },
-    Difference {
-        always: false,
-        ..differs(
-            "recv-early/taken-over",
-            Role::Client,
-            Part::Stderr,
-            Some(&[Mask::Line("DONE")]),
-            ALERT_AFTER_EOF,
-        )
-    },
     // The session lines: the library's ClientHello is another size, and
     // the server's full output prints no PEM session and its own shared
     // lists.
@@ -7261,6 +7238,13 @@ fn fresh_session(oracle: &Path, suite: &str) -> String {
     file.to_str().expect("utf-8 path").to_string()
 }
 
+/// `args` and `arg` after them.
+fn with_arg(args: &[String], arg: &str) -> Vec<String> {
+    let mut args = args.to_vec();
+    args.push(arg.into());
+    args
+}
+
 /// A client that writes its last session to `file` and stays until it
 /// has, so that it prints the tickets that arrive.
 fn saving(mut args: Vec<String>, file: &'static str) -> Client {
@@ -7454,8 +7438,12 @@ fn sessions_tickets_and_the_server_cache() {
             &["-sess_in", "early-session.pem", "-early_data", &early],
             &pin13,
         );
+        // A handshake the server ends once it has read too much 0-RTT
+        // data, after its flight: the client stays past its stdin's end
+        // for that alert, which a client that left at stdin's end could
+        // miss on a busy machine.
         let second = match ends {
-            true => Client::new(resumed.clone(), None),
+            true => Client::new(with_arg(&resumed, "-ign_eof"), None),
             false => saving(resumed.clone(), "early-session-2.pem"),
         };
         let mut clients = vec![saving(client(&[], &pin13), "early-session.pem"), second];
