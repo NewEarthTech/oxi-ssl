@@ -66,7 +66,9 @@ use crate::tls12::message::{
 };
 use crate::tls12::prf::{FinishedLabel, MasterSecret};
 use crate::tls12::record::{Opener12, Sealer12};
-use crate::tls12::suite::{RecordCipher, Tls12Authentication, Tls12KeyExchange, curve_group};
+use crate::tls12::suite::{
+    RecordCipher, Tls12Authentication, Tls12KeyExchange, curve_group, usage_signs,
+};
 use crate::tls12::{DOWNGRADE_TLS12, EMPTY_RENEGOTIATION_INFO_SCSV, Traffic12};
 use crate::{
     CertificateVerifier, Error, NamedGroup, ProtocolVersion, ServerConfig, SignatureScheme,
@@ -460,16 +462,31 @@ fn full_handshake(
     let signing = |kind: Tls12Authentication| {
         signing_for(&config, &keys, kind, client_groups.as_ref(), offer.schemes)
     };
+    // An ECDSA, EdDSA, or RSASSA-PSS certificate serves a suite only with a
+    // scheme the client offered for its key, as both oracles pass one over.
+    // An rsaEncryption certificate serves every suite of its kind whatever
+    // schemes the client offered (under `strict`, those that cover its
+    // chain), and the suite chosen then fails without a scheme for its key,
+    // as both oracles fail it ("no suitable signature algorithm"), RSA key
+    // exchange and RSA_PSK included, where the key decrypts (RFC 5246
+    // §7.4.2).
+    let offered: CodeSet = offer.schemes.iter().collect();
+    let rsa_encryption = pool.iter().find(|(_, certified)| {
+        matches!(certified.key(), PrivateKey::Rsa(_))
+            && (!config.strict() || strictly_covered(certified, &offered, client_groups.as_ref()))
+    });
     let usable = [
-        signing(Tls12Authentication::Ecdsa),
-        signing(Tls12Authentication::Rsa),
+        signing(Tls12Authentication::Ecdsa).map(Ok),
+        signing(Tls12Authentication::Rsa)
+            .map(Ok)
+            .or_else(|| rsa_encryption.map(|_| Err(Error::NoCommonSignatureScheme))),
     ];
-    // RSA key exchange decrypts with a key under rsaEncryption (RFC 5246
-    // §7.4.2); an RSASSA-PSS key only signs.
-    let decrypting = pool
-        .iter()
-        .find(|(_, certified)| matches!(certified.key(), PrivateKey::Rsa(_)))
-        .map(|&(index, _)| index);
+    let decrypting = rsa_encryption.map(|&(index, certified)| {
+        certified
+            .choose_scheme_tls12(config.signature_schemes(), offer.schemes.iter())
+            .map(|_| index)
+            .ok_or(Error::NoCommonSignatureScheme)
+    });
     let has_psk = config.has_psk();
     // Whether a suite the server could otherwise run wanted a group, so a
     // ClientHello with no group in common is told so.
@@ -510,21 +527,27 @@ fn full_handshake(
                 wanted_group = true;
             }
             let plan = match kx {
-                Tls12KeyExchange::Ecdhe => Plan::Ecdhe(signing?, group?),
-                Tls12KeyExchange::Rsa => Plan::Rsa(decrypting?),
-                Tls12KeyExchange::Psk => has_psk.then_some(Plan::Psk)?,
-                Tls12KeyExchange::EcdhePsk => Plan::EcdhePsk(group.filter(|_| has_psk)?),
-                Tls12KeyExchange::RsaPsk => Plan::RsaPsk(decrypting.filter(|_| has_psk)?),
-                Tls12KeyExchange::Dhe => Plan::Dhe(signing?, dhe_group?),
-                Tls12KeyExchange::DhePsk => Plan::DhePsk(dhe_group.filter(|_| has_psk)?),
+                Tls12KeyExchange::Ecdhe => {
+                    let group = group?;
+                    signing?.map(|signing| Plan::Ecdhe(signing, group))
+                }
+                Tls12KeyExchange::Rsa => decrypting?.map(Plan::Rsa),
+                Tls12KeyExchange::Psk => Ok(has_psk.then_some(Plan::Psk)?),
+                Tls12KeyExchange::EcdhePsk => Ok(Plan::EcdhePsk(group.filter(|_| has_psk)?)),
+                Tls12KeyExchange::RsaPsk => decrypting.filter(|_| has_psk)?.map(Plan::RsaPsk),
+                Tls12KeyExchange::Dhe => {
+                    let group = dhe_group?;
+                    signing?.map(|signing| Plan::Dhe(signing, group))
+                }
+                Tls12KeyExchange::DhePsk => Ok(Plan::DhePsk(dhe_group.filter(|_| has_psk)?)),
             };
-            Some((suite, plan))
+            Some(plan.map(|plan| (suite, plan)))
         })
         .ok_or(if wanted_group {
             Error::NoCommonGroup
         } else {
             Error::NoCommonCipherSuite
-        })?;
+        })??;
     let kx = suite.key_exchange();
     let encrypt_then_mac = offer.encrypt_then_mac && suite.is_cbc();
     let extended_master_secret = offer.extended_master_secret;
@@ -805,6 +828,14 @@ fn signing_for<'c>(
         if Tls12Authentication::of_private(key) != Some(kind) {
             return None;
         }
+        // An ECDSA key whose certificate does not let it sign is passed
+        // over, as both oracles pass it over; an EdDSA one is not, as both
+        // serve it (and their clients refuse it).
+        if matches!(key, PrivateKey::Ec { .. })
+            && !certified.chain().first().is_some_and(usage_signs)
+        {
+            return None;
+        }
         let curve_ok = match (curve_group(key), client_groups) {
             (Some(group), Some(groups)) => groups.contains(group.code()),
             _ => true,
@@ -853,9 +884,10 @@ fn certificate_types(requested: &[SignatureScheme]) -> Vec<u8> {
 }
 
 /// Whether the client's lists cover `certified`'s chain, as `s_server
-/// -strict` holds a TLS 1.2 chain to them: each certificate signed with a
-/// scheme the client offered, and each authority's EC key on a curve it
-/// listed, which a curve no TLS group names never is.
+/// -strict` holds a TLS 1.2 chain to them: each certificate but a
+/// self-issued one signed with a scheme the client offered, and each
+/// authority's EC key on a curve it listed, which a curve no TLS group
+/// names never is.
 fn strictly_covered(
     certified: &CertifiedKey,
     offered: &CodeSet,
@@ -866,9 +898,10 @@ fn strictly_covered(
         .iter()
         .enumerate()
         .all(|(index, certificate)| {
-            let signed = certificate_schemes(certificate)
-                .iter()
-                .any(|scheme| offered.contains(scheme.code()));
+            let signed = certificate.subject() == certificate.issuer()
+                || certificate_schemes(certificate)
+                    .iter()
+                    .any(|scheme| offered.contains(scheme.code()));
             let curve_listed = index == 0
                 || match (key_curve(certificate), client_groups) {
                     (KeyCurve::NotEc, _) | (_, None) => true,

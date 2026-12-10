@@ -1846,3 +1846,569 @@ fn psk_identity_hints_and_an_unknown_identity_both_roles() {
     }
     completed(&found, per_oracle, test);
 }
+
+/// The first answer to a ClientHello: the suite of the ServerHello, or an
+/// alert.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Answer12 {
+    Suite(u16),
+    Alert(AlertDescription),
+}
+
+/// The answer in the first record of `bytes`, once it has come whole.
+fn answer12(bytes: &[u8]) -> Option<Answer12> {
+    let len = usize::from(u16::from_be_bytes([*bytes.get(3)?, *bytes.get(4)?]));
+    let fragment = bytes.get(5..5 + len)?;
+    match bytes[0] {
+        21 => Some(Answer12::Alert(AlertDescription::from_code(
+            *fragment.get(1)?,
+        ))),
+        22 if fragment.first() == Some(&2) => {
+            let at = 4 + 2 + 32;
+            let id_len = usize::from(*fragment.get(at)?);
+            let suite = fragment.get(at + 1 + id_len..at + 3 + id_len)?;
+            Some(Answer12::Suite(u16::from_be_bytes([suite[0], suite[1]])))
+        }
+        _ => None,
+    }
+}
+
+/// `codes` as a list with a two-byte length.
+fn list16(codes: &[u16]) -> Vec<u8> {
+    let mut out = u16::try_from(2 * codes.len())
+        .expect("short")
+        .to_be_bytes()
+        .to_vec();
+    for code in codes {
+        out.extend(code.to_be_bytes());
+    }
+    out
+}
+
+/// A TLS 1.2 ClientHello record offering `suites`, the groups x25519,
+/// secp256r1, and ffdhe2048, and `schemes` in signature_algorithms, or no
+/// such extension for `None`.
+fn hello12(suites: &[u16], schemes: Option<&[u16]>) -> Vec<u8> {
+    let mut extensions = Vec::new();
+    let mut extension = |code: u16, data: &[u8]| {
+        extensions.extend(code.to_be_bytes());
+        extensions.extend(u16::try_from(data.len()).expect("short").to_be_bytes());
+        extensions.extend(data);
+    };
+    extension(0xff01, &[0]);
+    extension(10, &list16(&[0x001d, 0x0017, 0x0100]));
+    extension(11, &[1, 0]);
+    if let Some(schemes) = schemes {
+        extension(13, &list16(schemes));
+    }
+    extension(23, &[]);
+    let mut body = vec![3, 3];
+    body.extend([7; 32]);
+    body.push(0);
+    body.extend(list16(suites));
+    body.extend([1, 0]);
+    body.extend(
+        u16::try_from(extensions.len())
+            .expect("short")
+            .to_be_bytes(),
+    );
+    body.extend(extensions);
+    let mut record = vec![22, 3, 1];
+    record.extend(
+        u16::try_from(body.len() + 4)
+            .expect("one record")
+            .to_be_bytes(),
+    );
+    record.push(1);
+    record.extend(&u32::try_from(body.len()).expect("short").to_be_bytes()[1..]);
+    record.extend(body);
+    record
+}
+
+/// A certificate a server is given, for localhost.
+#[derive(Clone, Copy, Debug)]
+enum Served {
+    /// A fixture as it is.
+    Fixture(Fixture),
+    /// One for the fixture's key, self-signed, with these keyUsage bits,
+    /// or with no keyUsage for 0.
+    Usage(Fixture, u16),
+    /// One for the fixture's key, issued under ECDSA with SHA-256 by the
+    /// ECDSA fixture's key in another name.
+    Issued(Fixture),
+}
+
+impl Served {
+    fn certificate(self) -> oxi_ssl::x509::Certificate {
+        use oxi_ssl::asn1::DateTime;
+        use oxi_ssl::hash::Algorithm as Digest;
+        use oxi_ssl::x509::name::attribute;
+        use oxi_ssl::x509::{
+            Algorithm, AttributeValue, CertificateBuilder, Extension, GeneralName, KeyUsage, Name,
+            SubjectAltName, Validity,
+        };
+        let (fixture, bits, issued) = match self {
+            Self::Fixture(fixture) => {
+                return certificates(&format!("self/{}.pem", fixture.0)).remove(0);
+            }
+            Self::Usage(fixture, bits) => (fixture, bits, false),
+            Self::Issued(fixture) => (fixture, 0, true),
+        };
+        let key = private_key(&format!("self/{}.key", fixture.0));
+        let name = |text: &str| {
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+        };
+        let signer = private_key(&format!(
+            "self/{}.key",
+            if issued { ECDSA.0 } else { fixture.0 }
+        ));
+        let issuer = name(if issued {
+            "test authority"
+        } else {
+            "localhost"
+        });
+        let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+        let mut builder = CertificateBuilder::new(
+            9.into(),
+            issuer,
+            Validity::new(date(2026), date(2036)),
+            name("localhost"),
+            &key.public_key(),
+        )
+        .extension(Extension::from_value(
+            false,
+            &SubjectAltName(vec![GeneralName::DnsName("localhost".into())]),
+        ));
+        if bits != 0 {
+            builder = builder.extension(Extension::from_value(
+                true,
+                &KeyUsage::new(bits).expect("usage"),
+            ));
+        }
+        let algorithm = Algorithm::for_key(signer.algorithm(), Some(Digest::Sha256))
+            .or_else(|| Algorithm::for_key(signer.algorithm(), None))
+            .expect("an algorithm");
+        builder
+            .sign(&signer, algorithm, &mut oxi_ssl::rand::SystemRng)
+            .expect("certificate")
+    }
+
+    fn fixture(self) -> Fixture {
+        match self {
+            Self::Fixture(fixture) | Self::Usage(fixture, _) | Self::Issued(fixture) => fixture,
+        }
+    }
+
+    /// Writes the certificate into `dir` and returns `-cert` and `-key`,
+    /// or with `second` `-dcert` and `-dkey`, for an oracle.
+    fn args(self, dir: &Path, second: bool) -> Vec<String> {
+        let path = dir.join(format!("{self:?}.pem").replace([' ', '(', ')', ',', '"'], "-"));
+        std::fs::write(&path, self.certificate().to_pem()).expect("certificate");
+        let (cert, key) = if second {
+            ("-dcert", "-dkey")
+        } else {
+            ("-cert", "-key")
+        };
+        vec![
+            cert.into(),
+            path_str(&path).to_string(),
+            key.into(),
+            self.fixture().key(),
+        ]
+    }
+
+    fn certified(self) -> CertifiedKey {
+        CertifiedKey::new(
+            vec![self.certificate()],
+            private_key(&format!("self/{}.key", self.fixture().0)),
+        )
+        .expect("certified key")
+    }
+}
+
+/// A ClientHello the server answers by the certificates it holds, and the
+/// answer both oracles give, which oxi-ssl's server must give too
+/// (docs/research/tls12-oracle.md).
+struct CertificateCase {
+    name: &'static str,
+    served: &'static [Served],
+    strict: bool,
+    suites: &'static [u16],
+    schemes: Option<&'static [u16]>,
+    answer: Answer12,
+}
+
+const RSA_KX: u16 = 0x009c;
+const ECDHE_RSA: u16 = 0xc02f;
+const ECDHE_ECDSA: u16 = 0xc02b;
+const DHE_RSA: u16 = 0x009e;
+const RSA_PSK_KX: u16 = 0x00ac;
+const PSK_KX: u16 = 0x00a8;
+const ECDSA_P256_SHA256: u16 = 0x0403;
+const RSAE_SHA256: u16 = 0x0804;
+const PSS_SHA256: u16 = 0x0809;
+const PKCS1_SHA256: u16 = 0x0401;
+const ED25519_SCHEME: u16 = 0x0807;
+const REFUSED: Answer12 = Answer12::Alert(AlertDescription::HandshakeFailure);
+const KEY_ENCIPHERMENT: u16 = 1 << 2;
+const KEY_AGREEMENT: u16 = 1 << 4;
+
+const CERTIFICATE_CASES: [CertificateCase; 25] = [
+    CertificateCase {
+        name: "RSA key exchange, the client lists only an ECDSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA key exchange, no signature_algorithms",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: None,
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA key exchange, the client lists only rsa_pss_pss_sha256",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[PSS_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA key exchange, rsa_pss_rsae_sha256",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(RSA_KX),
+    },
+    CertificateCase {
+        name: "RSA key exchange, rsa_pkcs1_sha256",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[PKCS1_SHA256]),
+        answer: Answer12::Suite(RSA_KX),
+    },
+    CertificateCase {
+        name: "RSA key exchange first, then an ECDSA suite the scheme fits",
+        served: &[Served::Fixture(RSA), Served::Fixture(ECDSA)],
+        strict: false,
+        suites: &[RSA_KX, ECDHE_ECDSA],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "ECDHE_RSA first, then a PSK suite, with no RSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[ECDHE_RSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "DHE_RSA first, then a PSK suite, with no RSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[DHE_RSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA_PSK with no RSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "RSA_PSK, rsa_pss_rsae_sha256",
+        served: &[Served::Fixture(RSA)],
+        strict: false,
+        suites: &[RSA_PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(RSA_PSK_KX),
+    },
+    CertificateCase {
+        name: "an ECDSA certificate with no ECDSA scheme is passed over",
+        served: &[Served::Fixture(ECDSA)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an ECDSA certificate with no signature_algorithms is passed over",
+        served: &[Served::Fixture(ECDSA)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: None,
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an Ed25519 certificate with no Ed25519 scheme is passed over",
+        served: &[Served::Fixture(ED25519)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an RSASSA-PSS certificate with no PSS scheme is passed over",
+        served: &[Served::Fixture(RSA_PSS)],
+        strict: false,
+        suites: &[ECDHE_RSA, PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "rsaEncryption and RSASSA-PSS, ECDHE_RSA, rsa_pss_pss_sha256",
+        served: &[Served::Fixture(RSA), Served::Fixture(RSA_PSS)],
+        strict: false,
+        suites: &[ECDHE_RSA],
+        schemes: Some(&[PSS_SHA256]),
+        answer: Answer12::Suite(ECDHE_RSA),
+    },
+    CertificateCase {
+        name: "rsaEncryption and RSASSA-PSS, RSA key exchange, rsa_pss_pss_sha256",
+        served: &[Served::Fixture(RSA), Served::Fixture(RSA_PSS)],
+        strict: false,
+        suites: &[RSA_KX],
+        schemes: Some(&[PSS_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "-strict, RSA key exchange, an ECDSA signature the client does not list",
+        served: &[Served::Issued(RSA)],
+        strict: true,
+        suites: &[RSA_KX, PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "-strict, RSA key exchange, an ECDSA signature the client lists",
+        served: &[Served::Issued(RSA)],
+        strict: true,
+        suites: &[RSA_KX, PSK_KX],
+        schemes: Some(&[RSAE_SHA256, ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(RSA_KX),
+    },
+    CertificateCase {
+        name: "-strict, ECDHE_RSA, a self-signed certificate's own signature is not checked",
+        served: &[Served::Fixture(RSA)],
+        strict: true,
+        suites: &[ECDHE_RSA, PSK_KX],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(ECDHE_RSA),
+    },
+    CertificateCase {
+        name: "-strict, RSA key exchange, a self-signed certificate, no RSA scheme",
+        served: &[Served::Fixture(RSA)],
+        strict: true,
+        suites: &[RSA_KX, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: REFUSED,
+    },
+    CertificateCase {
+        name: "an ECDSA certificate whose keyUsage is keyAgreement is passed over",
+        served: &[Served::Usage(ECDSA, KEY_AGREEMENT)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an ECDSA certificate whose keyUsage is keyEncipherment is passed over",
+        served: &[Served::Usage(ECDSA, KEY_ENCIPHERMENT)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(PSK_KX),
+    },
+    CertificateCase {
+        name: "an ECDSA certificate with no keyUsage",
+        served: &[Served::Usage(ECDSA, 0)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ECDSA_P256_SHA256]),
+        answer: Answer12::Suite(ECDHE_ECDSA),
+    },
+    CertificateCase {
+        name: "an Ed25519 certificate whose keyUsage is keyAgreement is served",
+        served: &[Served::Usage(ED25519, KEY_AGREEMENT)],
+        strict: false,
+        suites: &[ECDHE_ECDSA, PSK_KX],
+        schemes: Some(&[ED25519_SCHEME]),
+        answer: Answer12::Suite(ECDHE_ECDSA),
+    },
+    CertificateCase {
+        name: "an RSA certificate whose keyUsage is keyEncipherment signs",
+        served: &[Served::Usage(RSA, KEY_ENCIPHERMENT)],
+        strict: false,
+        suites: &[ECDHE_RSA],
+        schemes: Some(&[RSAE_SHA256]),
+        answer: Answer12::Suite(ECDHE_RSA),
+    },
+];
+
+/// Sends each [`CERTIFICATE_CASES`] ClientHello to `s_server` and to
+/// oxi-ssl's server, both holding the same certificates and a pre-shared
+/// key and following the client's order: which suite each serves, or
+/// refuses, by the client's signature schemes and the certificates' keys
+/// and keyUsage (RFC 5246 §7.4.2, RFC 8422 §5.3).
+#[test]
+fn s_server_and_oxi_ssl_choose_a_certificate_alike() {
+    let test = "s_server_and_oxi_ssl_choose_a_certificate_alike";
+    let (found, _one_at_a_time) = found_oracles(test);
+    let mut differing = Vec::new();
+    for oracle in &found {
+        let dir = scratch(oracle, "tls12_certificate_cases");
+        for case in &CERTIFICATE_CASES {
+            let wire = hello12(case.suites, case.schemes);
+            let mut args = psk_args();
+            for (index, served) in case.served.iter().enumerate() {
+                args.extend(served.args(&dir, index > 0));
+            }
+            if case.strict {
+                args.push("-strict".into());
+            }
+            let server = start_server(oracle, &args);
+            let mut tcp = connect(server.port);
+            tcp.write_all(&wire).expect("ClientHello");
+            let mut reply = Vec::new();
+            let mut buffer = vec![0u8; 1 << 16];
+            while answer12(&reply).is_none() {
+                let read = tcp.read(&mut buffer).expect("an answer");
+                assert!(
+                    read > 0,
+                    "{}: {}: the oracle closed",
+                    oracle.version,
+                    case.name
+                );
+                reply.extend_from_slice(&buffer[..read]);
+            }
+            drop(tcp);
+            drop(server.finish());
+            let oracle_answer = answer12(&reply).expect("an answer");
+
+            let config = ServerConfig::builder(case.served.iter().map(|s| s.certified()).collect())
+                .psk(psk())
+                .server_preference(false)
+                .strict(case.strict)
+                .build()
+                .expect("server config");
+            let mut server =
+                Connection::server(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng));
+            let oxi_answer = match server.receive(&wire, now()) {
+                Ok(()) => answer12(&server.take_output()).expect("an answer"),
+                Err(error) => Answer12::Alert(error.alert()),
+            };
+            eprintln!(
+                "{}: {}: s_server {oracle_answer:?}, oxi-ssl {oxi_answer:?}",
+                oracle.version, case.name
+            );
+            assert_eq!(
+                oracle_answer, case.answer,
+                "{}: {}",
+                oracle.version, case.name
+            );
+            if oxi_answer != case.answer {
+                differing.push(format!("{}: {}: {oxi_answer:?}", oracle.version, case.name));
+            }
+        }
+    }
+    assert!(
+        differing.is_empty(),
+        "oxi-ssl answers otherwise: {differing:#?}"
+    );
+}
+
+/// A TLS 1.2 server certificate whose key signs the key exchange, an
+/// ECDSA, Ed25519, or Ed448 one, must let its key sign (RFC 5246 §7.4.2,
+/// RFC 8422 §5.3). Both oracles' servers serve an Ed25519 certificate whose
+/// keyUsage is keyAgreement alone, and both oracles' clients refuse it with
+/// handshake_failure after the chain ("ecc cert not for signing"), as
+/// oxi-ssl's client must. In TLS 1.3 neither looks at keyUsage beyond the
+/// chain's purpose, and the same certificate serves both ways.
+#[test]
+fn a_tls12_server_certificate_not_for_signing_is_refused_both_roles() {
+    let test = "a_tls12_server_certificate_not_for_signing_is_refused_both_roles";
+    let (found, _one_at_a_time) = found_oracles(test);
+    let served = Served::Usage(ED25519, KEY_AGREEMENT);
+    let mut store = oxi_ssl::x509::TrustStore::new();
+    store.add(served.certificate());
+    let verifier: Arc<dyn CertificateVerifier> = Arc::new(PathVerifier::for_servers(store));
+    for oracle in &found {
+        let dir = scratch(oracle, "tls12_not_for_signing");
+        let identity = served.args(&dir, false);
+        let anchor = identity[1].clone();
+        for (flag, versions, refused) in [("-tls1_2", TLS12, true), ("-tls1_3", BOTH, false)] {
+            let what = format!("{} {flag}", oracle.version);
+            let mut args = strings(&[flag]);
+            args.extend(identity.iter().cloned());
+            let server = start_server(oracle, &args);
+            let config = ClientConfig::builder(Arc::clone(&verifier))
+                .server_name("localhost")
+                .protocol_versions(versions)
+                .build()
+                .expect("client config");
+            let mut client =
+                Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng), now())
+                    .expect("client");
+            let mut tcp = connect(server.port);
+            let error = drive(&mut client, &mut tcp, |c| !c.is_handshaking());
+            drop(tcp);
+            drop(server.finish());
+            eprintln!("{what}: oxi-ssl's client against s_server: {error:?}");
+            let expected = refused.then_some(Error::CertificateNotForSigning);
+            assert_eq!(error, expected, "{what}: oxi-ssl's client");
+            match error {
+                Some(error) => {
+                    assert_eq!(error.alert(), AlertDescription::HandshakeFailure, "{what}");
+                }
+                None => {
+                    assert!(
+                        !client.is_handshaking(),
+                        "{what}: oxi-ssl's client finished"
+                    );
+                    handshake_done();
+                }
+            }
+
+            let config = ServerConfig::builder(vec![served.certified()])
+                .protocol_versions(versions)
+                .build()
+                .expect("server config");
+            let mut server =
+                Connection::server(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng));
+            let (listener, port) = listen();
+            let client = start_client(oracle, port, &strings(&[flag, "-CAfile", &anchor]));
+            let mut tcp = accept(&listener);
+            let error = drive(&mut server, &mut tcp, |c| !c.is_handshaking());
+            drop(tcp);
+            let (_, stderr) = client.finish();
+            eprintln!(
+                "{what}: s_client against oxi-ssl's server: {error:?}; {}",
+                stderr
+                    .lines()
+                    .find(|line| line.contains("for signing"))
+                    .unwrap_or("")
+            );
+            let expected = refused.then_some(Error::PeerAlert(AlertDescription::HandshakeFailure));
+            assert_eq!(error, expected, "{what}: s_client");
+            if !refused {
+                assert!(
+                    !server.is_handshaking(),
+                    "{what}: oxi-ssl's server finished"
+                );
+                handshake_done();
+            }
+        }
+    }
+    completed(&found, 2, test);
+}

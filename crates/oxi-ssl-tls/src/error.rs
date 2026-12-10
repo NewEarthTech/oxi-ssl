@@ -81,6 +81,10 @@ pub enum Error {
     /// this crate cannot check, such as an ML-KEM key in an end-entity
     /// certificate or, until X.509 part 2, an RSA signature on a chain.
     UnsupportedCertificate,
+    /// The server's certificate in a TLS 1.2 suite whose key exchange its
+    /// key signs, an ECDSA, Ed25519, or Ed448 one, has a keyUsage without
+    /// digitalSignature (RFC 5246 §7.4.2, RFC 8422 §5.3).
+    CertificateNotForSigning,
     /// No chain from the peer's certificate reaches a trust anchor.
     UnknownCa,
     /// A certificate of the peer's chain has expired or is not yet valid.
@@ -318,7 +322,8 @@ impl Error {
             Self::InsecureRenegotiation
             | Self::NoCertificate
             | Self::ExtendedMasterSecretRequired
-            | Self::InvalidDhPublicKey => AlertDescription::HandshakeFailure,
+            | Self::InvalidDhPublicKey
+            | Self::CertificateNotForSigning => AlertDescription::HandshakeFailure,
             Self::InsufficientSecurity => AlertDescription::InsufficientSecurity,
             Self::InvalidSession | Self::SessionIdUnavailable => AlertDescription::InternalError,
         }
@@ -350,6 +355,7 @@ impl core::fmt::Display for Error {
             Self::NoApplicationProtocol => "no common ALPN protocol",
             Self::BadCertificate => "certificate does not parse or verify",
             Self::UnsupportedCertificate => "certificate key not supported",
+            Self::CertificateNotForSigning => "certificate key usage does not allow signing",
             Self::UnknownCa => "certificate chain reaches no trust anchor",
             Self::CertificateExpired => "certificate expired or not yet valid",
             Self::CertificateUnknown => "certificate failed a check, such as its status",
@@ -444,6 +450,7 @@ mod tests {
             (Error::NoApplicationProtocol, A::NoApplicationProtocol),
             (Error::BadCertificate, A::BadCertificate),
             (Error::UnsupportedCertificate, A::UnsupportedCertificate),
+            (Error::CertificateNotForSigning, A::HandshakeFailure),
             (Error::UnknownCa, A::UnknownCa),
             (Error::CertificateExpired, A::CertificateExpired),
             (Error::CertificateUnknown, A::CertificateUnknown),
@@ -500,6 +507,6 @@ mod tests {
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 71, "a row per variant");
+        assert_eq!(table.len(), 72, "a row per variant");
     }
 }

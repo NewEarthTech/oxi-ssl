@@ -12,7 +12,7 @@ use super::tls12::{TLS12, key_for, test_psk};
 use super::{NOW, Pair, connect, p256_key, pair_with, pump, rsa_key};
 use crate::extension::SESSION_TICKET;
 use crate::message::kind;
-use crate::{Error, ExternalPsk, Tls12CipherSuite};
+use crate::{Connection, Error, ExternalPsk, Tls12CipherSuite};
 
 /// A client and a server of TLS 1.2 alone, both offering only `suite`, the
 /// server with `key`, and both holding the test PSK unless `psk` is false.
@@ -864,4 +864,169 @@ fn a_server_without_a_certificate_needs_a_pre_shared_key() {
             .build()
             .is_ok()
     );
+}
+
+#[test]
+fn an_rsa_encryption_certificate_is_chosen_and_then_needs_a_scheme_for_its_key() {
+    // Both oracles choose an rsaEncryption certificate's suite whatever
+    // schemes the client lists, and refuse it then without a scheme for its
+    // key ("no suitable signature algorithm"), RSA key exchange and RSA_PSK
+    // included; the PSK suite after it never stands in.
+    use crate::SignatureScheme as S;
+    let psk = Tls12CipherSuite::PskAes128GcmSha256;
+    for suite in [
+        Tls12CipherSuite::RsaAes128GcmSha256,
+        Tls12CipherSuite::RsaPskAes128GcmSha256,
+        Tls12CipherSuite::EcdheRsaAes128GcmSha256,
+        Tls12CipherSuite::DheRsaAes128GcmSha256,
+    ] {
+        for (schemes, answer) in [
+            (
+                &[S::EcdsaSecp256r1Sha256][..],
+                Err(Error::NoCommonSignatureScheme),
+            ),
+            (
+                &[S::RsaPssPssSha256][..],
+                Err(Error::NoCommonSignatureScheme),
+            ),
+            (&[S::RsaPssRsaeSha256][..], Ok(suite)),
+            (&[S::RsaPkcs1Sha256][..], Ok(suite)),
+        ] {
+            let pair = pair_with(
+                rsa_key(2048),
+                |c| {
+                    c.protocol_versions(TLS12)
+                        .tls12_cipher_suites(&[suite, psk])
+                        .psk(test_psk())
+                        .signature_schemes(schemes)
+                },
+                |s| {
+                    s.protocol_versions(TLS12)
+                        .tls12_cipher_suites(&[suite, psk])
+                        .psk(test_psk())
+                },
+            );
+            let (mut client, mut server, _) = connect(pair, 330);
+            let served = pump(&mut client, &mut server)
+                .map(|()| client.tls12_cipher_suite().expect("a TLS 1.2 suite"));
+            assert_eq!(served, answer, "{suite:?} {schemes:?}");
+        }
+    }
+}
+
+/// A certificate for `key`, self-signed for `localhost`, with keyUsage
+/// `bits`, or none for 0.
+fn with_usage(key: &PrivateKey, bits: u16) -> oxi_ssl_x509::Certificate {
+    use oxi_ssl_asn1::DateTime;
+    use oxi_ssl_x509::{
+        Algorithm, AttributeValue, CertificateBuilder, Extension, KeyUsage, Name, Validity,
+    };
+    let name = Name::from_attributes([(
+        oxi_ssl_x509::name::attribute::COMMON_NAME,
+        AttributeValue::Utf8("localhost".into()),
+    )]);
+    let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+    let mut builder = CertificateBuilder::new(
+        3.into(),
+        name.clone(),
+        Validity::new(date(2026), date(2036)),
+        name,
+        &key.public_key(),
+    );
+    if bits != 0 {
+        builder = builder.extension(Extension::from_value(
+            true,
+            &KeyUsage::new(bits).expect("usage"),
+        ));
+    }
+    let algorithm = Algorithm::for_key(key.algorithm(), Some(oxi_ssl_hash::Algorithm::Sha256))
+        .or_else(|| Algorithm::for_key(key.algorithm(), None))
+        .expect("an algorithm");
+    builder
+        .sign_deterministic(key, algorithm)
+        .expect("certificate")
+}
+
+/// A client and a server of TLS 1.2 alone on `suite`, the server with
+/// `key` under a certificate of keyUsage `bits`, which the client trusts.
+fn pair_with_usage(
+    suite: Tls12CipherSuite,
+    key: PrivateKey,
+    bits: u16,
+    versions: &[crate::ProtocolVersion],
+) -> (Connection, Connection) {
+    use alloc::sync::Arc;
+    let certificate = with_usage(&key, bits);
+    let client = crate::ClientConfig::builder(Arc::new(super::TrustExactly(certificate.clone())))
+        .protocol_versions(versions)
+        .tls12_cipher_suites(&[suite])
+        .build()
+        .expect("client config");
+    let server = crate::ServerConfig::builder(alloc::vec![
+        crate::CertifiedKey::new(alloc::vec![certificate], key).expect("pair")
+    ])
+    .protocol_versions(versions)
+    .tls12_cipher_suites(&[suite])
+    .build()
+    .expect("server config");
+    (
+        Connection::client(
+            Arc::new(client),
+            alloc::boxed::Box::new(crate::test_support::TestRng::new(340)),
+            NOW,
+        )
+        .expect("client"),
+        Connection::server(
+            Arc::new(server),
+            alloc::boxed::Box::new(crate::test_support::TestRng::new(341)),
+        ),
+    )
+}
+
+#[test]
+fn an_ecdsa_certificate_whose_key_usage_leaves_out_signing_serves_no_suite() {
+    // Both oracles pass an ECDSA certificate over when its keyUsage has no
+    // digitalSignature (RFC 8422 §5.3); one with no keyUsage serves.
+    use oxi_ssl_x509::KeyUsage;
+    let suite = Tls12CipherSuite::EcdheEcdsaAes128GcmSha256;
+    for (bits, answer) in [
+        (KeyUsage::KEY_AGREEMENT, Err(Error::NoCommonCipherSuite)),
+        (KeyUsage::KEY_ENCIPHERMENT, Err(Error::NoCommonCipherSuite)),
+        (KeyUsage::DIGITAL_SIGNATURE, Ok(())),
+        (0, Ok(())),
+    ] {
+        let (mut client, mut server) = pair_with_usage(suite, p256_key(31), bits, TLS12);
+        assert_eq!(pump(&mut client, &mut server), answer, "{bits:#x}");
+    }
+}
+
+#[test]
+fn a_tls12_client_refuses_an_eddsa_certificate_that_may_not_sign() {
+    // Both oracles' servers serve an Ed25519 certificate whose keyUsage is
+    // keyAgreement alone, and both oracles' clients refuse it after the
+    // chain with handshake_failure; TLS 1.3 does not look.
+    use oxi_ssl_x509::KeyUsage;
+    let suite = Tls12CipherSuite::EcdheEcdsaAes128GcmSha256;
+    let (mut client, mut server) = pair_with_usage(
+        suite,
+        super::ed25519_key(32),
+        KeyUsage::KEY_AGREEMENT,
+        TLS12,
+    );
+    assert_eq!(
+        pump(&mut client, &mut server),
+        Err(Error::CertificateNotForSigning)
+    );
+    assert_eq!(
+        Error::CertificateNotForSigning.alert(),
+        crate::AlertDescription::HandshakeFailure
+    );
+    let (mut client, mut server) = pair_with_usage(
+        suite,
+        super::ed25519_key(32),
+        KeyUsage::KEY_AGREEMENT,
+        &[crate::ProtocolVersion::Tls13],
+    );
+    assert_eq!(pump(&mut client, &mut server), Ok(()));
+    assert!(!client.is_handshaking());
 }

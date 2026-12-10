@@ -6,6 +6,7 @@
 
 use oxi_ssl_pkcs::{PrivateKey, PublicKey};
 use oxi_ssl_pkey::ec::Curve;
+use oxi_ssl_x509::{Certificate, KeyUsage};
 
 use crate::NamedGroup;
 use crate::suite::SuiteHash;
@@ -124,6 +125,17 @@ impl Tls12Authentication {
             Self::Rsa => Some(crate::tls12::message::RSA_SIGN),
             Self::Psk => None,
         }
+    }
+}
+
+/// Whether `certificate` lets its key sign a key exchange: it has no
+/// keyUsage, or one with digitalSignature (RFC 5246 §7.4.2, RFC 8422 §5.3).
+/// A keyUsage that does not decode lets it sign nothing.
+pub(crate) fn usage_signs(certificate: &Certificate) -> bool {
+    match certificate.extensions().find::<KeyUsage>() {
+        Ok(None) => true,
+        Ok(Some(usage)) => usage.contains(KeyUsage::DIGITAL_SIGNATURE),
+        Err(_) => false,
     }
 }
 
