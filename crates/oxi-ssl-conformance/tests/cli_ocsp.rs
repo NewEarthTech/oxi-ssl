@@ -1089,6 +1089,9 @@ fn https_through_a_proxy_matches_the_oracles() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// What a run showed: its exit code, and its stdout and stderr cleaned.
+type Shown = (Option<i32>, String, String);
+
 /// `-timeout` bounds opening the tunnel and then, from when it opens, the
 /// handshake and the exchange in it, as both oracles bound them: a proxy
 /// that opens the tunnel after 1.5 seconds and then passes nothing on
@@ -1099,7 +1102,7 @@ fn https_through_a_proxy_matches_the_oracles() {
 fn a_tunnel_and_what_runs_in_it_each_get_the_timeout() {
     let args =
         words("-issuer certs/ca.pem -serial 16 -no_nonce -timeout 2 -url https://localhost:1/");
-    let mut runs: Vec<(String, (Option<i32>, String, String), Duration)> = Vec::new();
+    let mut runs: Vec<(String, Shown, Duration)> = Vec::new();
     let programs = oracles()
         .into_iter()
         .map(|oracle| (oracle.version, oracle.path))
