@@ -11,14 +11,12 @@
 # kwp_unwrap), which check the integrity value, and KWP's length and
 # padding, in constant time and return a key wrap's outcome, named
 # declassify here as in cms.scan, so the branch on it is public; and the
-# Triple DES key wrap (DesEde3Wrap, RFC 3217), whose cores symm-ciphers.scan
-# roots with its key and buffer, and whose checksum, the first 8 bytes of
-# the key's SHA-1, is sha1_checksum here, rooted with the key and the
-# checksum secret, which the wrap calls through a pointer; des3_unwrap
-# returns the unwrap's outcome, named declassify as kw_unwrap is. seal
-# derives the key the same way and encrypts the plaintext, padded for CBC
-# and ECB, in a buffer it allocates, or wraps it (wrap_semiblocks,
-# kwp_wrap, des3_wrap). Both are not generic and kept out of line. What can fail, the
+# Triple DES key wrap (RFC 3217), run here by des3_unwrap over the CBC core
+# with the checksum of sha1_checksum, the first 8 bytes of the key's SHA-1
+# (rooted with the key and the checksum secret), compared in constant time
+# and returned in the Padding, so nothing branches on it. seal derives the
+# key the same way and encrypts the plaintext, padded for CBC and ECB, in a
+# buffer it allocates, or wraps it (wrap_semiblocks, kwp_wrap, des3_wrap). Both are not generic and kept out of line. What can fail, the
 # parameters' parsing, the iteration limit, an IV not of the cipher's IV
 # length, a ciphertext of a length the mode cannot give, and a plaintext a
 # key wrap does not take, is checked before either runs
@@ -52,7 +50,6 @@ scope oxi-ssl-pkcs/src/traditional.rs
 strict-calls
 declassify kw_unwrap
 declassify kwp_unwrap
-declassify des3_unwrap
 root 15Pbes2Parameters4open:passphrase.0
 root 15Pbes2Parameters4seal:passphrase.0,plaintext.0
 root 11traditional8open_cbc:passphrase.0

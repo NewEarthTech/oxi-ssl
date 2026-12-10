@@ -17,7 +17,7 @@ use oxi_ssl_hash::{Algorithm, Digest, Sha1, pbkdf2, scrypt};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
     Aes128, Aes192, Aes256, AesKw, AesKwp, Aria128, Aria192, Aria256, BlockCipher, Camellia128,
-    Camellia192, Camellia256, Cfb, Ctr, DesEde, DesEde3, DesEde3Wrap, Ofb, cbc_decrypt_in_place,
+    Camellia192, Camellia256, Cfb, Ctr, DES3_WRAP_IV, DesEde, DesEde3, Ofb, cbc_decrypt_in_place,
     cbc_encrypt_in_place, pkcs7_unpadded_len,
 };
 use subtle::{Choice, ConstantTimeEq};
@@ -1102,7 +1102,8 @@ fn check_ciphertext(cipher: Pbes2Cipher, ciphertext: &[u8]) -> Result<(), Error>
 /// plaintext. A key wrap unwraps into a wiped buffer and returns the key
 /// data, or nothing and a padding that never checks when the integrity
 /// check fails, which the unwrap reveals as the decryption's outcome; the
-/// Triple DES wrap reads its IV from the wrapping, not from `iv`.
+/// Triple DES wrap reads its IV from the wrapping, not from `iv`
+/// ([`des3_unwrap`]).
 fn open_keyed(
     cipher: Pbes2Cipher,
     iv: &[u8],
@@ -1111,15 +1112,11 @@ fn open_keyed(
     derive: impl FnOnce(&[u8], &mut [u8]),
 ) -> (Zeroizing<Vec<u8>>, Padding) {
     let mode = cipher.mode();
+    if mode == Mode::Des3Wrap {
+        return des3_unwrap(&DesEde3::new(&keyed(passphrase, derive)), ciphertext);
+    }
     if !mode.in_place() {
-        return match wrap_keyed(
-            cipher,
-            passphrase,
-            iv,
-            ciphertext,
-            Direction::Decrypt,
-            derive,
-        ) {
+        return match wrap_keyed(cipher, passphrase, ciphertext, Direction::Decrypt, derive) {
             Some(plaintext) => {
                 let len = plaintext.len();
                 (plaintext, Padding::whole(len))
@@ -1160,17 +1157,13 @@ fn close_keyed(
     derive: impl FnOnce(&[u8], &mut [u8]),
 ) -> Vec<u8> {
     let mode = cipher.mode();
+    if mode == Mode::Des3Wrap {
+        return des3_wrap(&DesEde3::new(&keyed(passphrase, derive)), iv, plaintext);
+    }
     if !mode.in_place() {
-        return wrap_keyed(
-            cipher,
-            passphrase,
-            iv,
-            plaintext,
-            Direction::Encrypt,
-            derive,
-        )
-        .map(|mut wrapped| core::mem::take(&mut *wrapped))
-        .unwrap_or_default();
+        return wrap_keyed(cipher, passphrase, plaintext, Direction::Encrypt, derive)
+            .map(|mut wrapped| core::mem::take(&mut *wrapped))
+            .unwrap_or_default();
     }
     let block = cipher.block_len();
     let pad = if mode.padded() {
@@ -1253,30 +1246,19 @@ fn run_keyed(
     }
 }
 
-/// The key wrap `cipher` over `data`, its key derived from `passphrase` by
-/// `derive` as [`run_keyed`] derives it, wrapping or unwrapping, in
-/// oxi-ssl-symm's cores: AES's KW or KWP under the default IV, or the
-/// Triple DES wrap, under `iv` as it wraps. Returns the result in a wiped
-/// buffer, or `None` when an unwrap's integrity check fails or the data's
-/// length or the IV's does not fit, which the callers have ruled out.
+/// AES's key wrap `cipher` over `data`, its key derived from `passphrase`
+/// by `derive` as [`run_keyed`] derives it: KW or KWP under the default IV,
+/// wrapping or unwrapping, in oxi-ssl-symm's cores. Returns the result in a
+/// wiped buffer, or `None` when an unwrap's integrity check fails or the
+/// data's length does not fit, which the callers have ruled out.
 fn wrap_keyed(
     cipher: Pbes2Cipher,
     passphrase: &[u8],
-    iv: &[u8],
     data: &[u8],
     direction: Direction,
     derive: impl FnOnce(&[u8], &mut [u8]),
 ) -> Option<Zeroizing<Vec<u8>>> {
     let padded = cipher.mode() == Mode::WrapPad;
-    if cipher.mode() == Mode::Des3Wrap {
-        let wrap = DesEde3Wrap::new(&keyed(passphrase, derive), sha1_checksum);
-        let wrapped = match (direction, <&[u8; SEMIBLOCK]>::try_from(iv)) {
-            (Direction::Encrypt, Ok(iv)) => wrap.wrap(data, iv),
-            (Direction::Encrypt, Err(_)) => return None,
-            (Direction::Decrypt, _) => wrap.unwrap(data),
-        };
-        return wrapped.map(Zeroizing::new).ok();
-    }
     match cipher.key_len() {
         16 => wrap_with(
             Aes128::new(&keyed(passphrase, derive)),
@@ -1315,17 +1297,77 @@ fn wrap_with<C: BlockCipher>(
     result.ok().map(Zeroizing::new)
 }
 
+/// The Triple DES key wrap (RFC 3217, section 3.1) of `key`, whole 8-byte
+/// blocks, under `cipher` with `iv` as its random IV, as OpenSSL's
+/// DES3-WRAP runs it, which leaves the key's parity alone: the key and its
+/// checksum in CBC under `iv`, the IV put in front, the whole reversed and
+/// encrypted again in CBC under the fixed IV of step 8, 16 bytes longer
+/// than the key. The key is copied only into the buffer returned, where it
+/// is encrypted in place. The callers have checked the lengths; anything
+/// else gives an empty wrapping. oxi-ssl-cms runs the same steps over a
+/// content-encryption key.
+fn des3_wrap(cipher: &DesEde3, iv: &[u8], key: &[u8]) -> Vec<u8> {
+    let (Ok(iv), true) = (
+        <&[u8; SEMIBLOCK]>::try_from(iv),
+        Mode::Des3Wrap.takes_plaintext(key.len()),
+    ) else {
+        return Vec::new();
+    };
+    let mut out = vec![0; key.len() + 2 * SEMIBLOCK];
+    if let Some((first, cek_icv)) = out.as_chunks_mut::<SEMIBLOCK>().0.split_first_mut() {
+        *first = *iv;
+        if let Some((icv, cek)) = cek_icv.split_last_mut() {
+            cek.as_flattened_mut().copy_from_slice(key);
+            sha1_checksum(cek.as_flattened(), icv);
+        }
+        let mut chain = *iv;
+        cbc_encrypt_in_place(cipher, &mut chain, cek_icv);
+    }
+    out.reverse();
+    let mut chain = DES3_WRAP_IV;
+    cbc_encrypt_in_place(cipher, &mut chain, out.as_chunks_mut::<SEMIBLOCK>().0);
+    out
+}
+
+/// The Triple DES key unwrap (RFC 3217, section 3.2) of `wrapped`, which
+/// [`check_ciphertext`] passed, under `cipher`: the outer CBC pass under the
+/// fixed IV undone, the whole reversed, then the inner pass under the IV
+/// now in front. Returns the key in a wiped buffer, with a padding that
+/// checks only when the key's checksum does, compared in constant time and
+/// left for [`Padding::ends_at`] to fold with where the key's encoding
+/// ends, so nothing branches on it here.
+fn des3_unwrap(cipher: &DesEde3, wrapped: &[u8]) -> (Zeroizing<Vec<u8>>, Padding) {
+    let mut work = Zeroizing::new(wrapped.to_vec());
+    let mut chain = DES3_WRAP_IV;
+    cbc_decrypt_in_place(cipher, &mut chain, work.as_chunks_mut::<SEMIBLOCK>().0);
+    work.reverse();
+    let mut valid = Choice::from(0);
+    if let Some((first, temp1)) = work.as_chunks_mut::<SEMIBLOCK>().0.split_first_mut() {
+        let mut chain = Zeroizing::new(*first);
+        cbc_decrypt_in_place(cipher, &mut chain, temp1);
+        if let Some((icv, cek)) = temp1.split_last() {
+            let mut computed = Zeroizing::new([0; SEMIBLOCK]);
+            sha1_checksum(cek.as_flattened(), &mut computed);
+            valid = computed.ct_eq(icv);
+        }
+    }
+    let len = work.len().saturating_sub(2 * SEMIBLOCK);
+    if len > 0 {
+        work.copy_within(SEMIBLOCK..SEMIBLOCK + len, 0);
+    }
+    work.truncate(len);
+    (work, Padding { len, valid })
+}
+
 /// RFC 3217's key checksum, section 2: the first 8 bytes of the SHA-1 of
-/// `key`, which the Triple DES wrap computes over the key it wraps and
-/// compares in constant time as it unwraps. Not generic and kept out of
-/// line, so that `scripts/ct-scans/pkcs8.scan` roots it; the wrap calls it
-/// through a pointer.
+/// `key`, into `checksum`. Not generic and kept out of line, so that
+/// `scripts/ct-scans/pkcs8.scan` roots it.
 #[inline(never)]
 fn sha1_checksum(key: &[u8], checksum: &mut [u8; SEMIBLOCK]) {
     let mut digest = Sha1::digest(key);
-    let bytes = digest.as_ref();
-    let len = checksum.len().min(bytes.len());
-    checksum[..len].copy_from_slice(&bytes[..len]);
+    for (out, byte) in checksum.iter_mut().zip(digest.as_ref()) {
+        *out = *byte;
+    }
     digest.zeroize();
 }
 
