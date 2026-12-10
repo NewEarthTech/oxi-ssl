@@ -380,6 +380,20 @@ const DIFFERENCES: &[Difference] = &[
         KEY_HASH_FIRST,
     ),
     differs(
+        "counters/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SESSION_LINES),
+        SERVER_SESSION,
+    ),
+    differs(
+        "counters/*",
+        Role::Server,
+        Part::Stdout,
+        Some(SHARED_LINES),
+        SHARED_LISTS,
+    ),
+    differs(
         "early-sni/other-name",
         Role::Server,
         Part::Stderr,
@@ -2520,7 +2534,6 @@ fn resumption_psk_and_early_data() {
     // 0-RTT data: taken; not sent, as the server's tickets allow none; and
     // refused, as the server takes a ticket once with 0-RTT on, which the
     // third client's replay of the second's session file meets.
-    fs::write(early_file(), b"early data\n").expect("early data file");
     let early = early_file().to_str().expect("utf-8").to_string();
     for (name, extra, replay) in [
         ("early/taken", "-early_data", false),
@@ -2572,8 +2585,22 @@ fn resumption_psk_and_early_data() {
     matrix("resumption_psk_and_early_data", &cases);
 }
 
+/// The 0-RTT data file of the early cases, written once and in whole by
+/// a rename: rewriting it while another test's client reads it could hand
+/// that client a cut file.
 fn early_file() -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_s_client_server-early.txt")
+    static FILE: OnceLock<PathBuf> = OnceLock::new();
+    FILE.get_or_init(|| {
+        let data = b"early data\n";
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_s_client_server-early.txt");
+        if fs::read(&path).ok().as_deref() != Some(&data[..]) {
+            let part = path.with_extension(format!("{}.part", std::process::id()));
+            fs::write(&part, data).expect("early data file");
+            fs::rename(&part, &path).expect("early data file");
+        }
+        path
+    })
+    .clone()
 }
 
 impl Case {
@@ -3601,7 +3628,6 @@ fn record_settings() {
     }
     // 0-RTT data under a fragment length the resumed handshake agrees
     // again, and the records after it.
-    fs::write(early_file(), b"early data\n").expect("early data file");
     let early = early_file().to_str().expect("utf-8").to_string();
     let mut server = identity("ecdsa_secp256r1_sha256");
     server.extend(strings(&["-brief", "-tls1_3", "-early_data"]));
@@ -7395,7 +7421,6 @@ fn sessions_tickets_and_the_server_cache() {
     // limit and its allowance, and over a limit of 0; allowed by tickets
     // that the server refuses without -early_data; and a stateful ticket,
     // which a server that takes 0-RTT data resumes once.
-    fs::write(early_file(), b"early data\n").expect("early data file");
     let early = early_file().to_str().expect("utf-8").to_string();
     // (name, server options, whether the resumed handshake ends early, so
     // that no ticket follows, and whether a third client replays it).
@@ -7615,7 +7640,6 @@ fn sessions_review_fixes() {
     };
     // 0-RTT data under a session another name made: refused before the
     // ClientHello; the same name, and a server that acknowledged none.
-    fs::write(early_file(), b"early data\n").expect("early data file");
     let early = early_file().to_str().expect("utf-8").to_string();
     let second = [
         "-cert2".to_string(),
@@ -7690,21 +7714,16 @@ fn sessions_review_fixes() {
         listening: true,
     });
     // 13 connections of 10 stateful tickets each: the oracle's cache holds
-    // 127 and counts 3 overflows.
+    // 127 and counts 3 overflows. The server's full output prints the
+    // counters; the clients are brief, so that none prints the tickets
+    // that arrive before its stdin ends, which turns on timing.
     let mut server = identity("ecdsa_secp256r1_sha256");
     server.extend(strings(&["-tls1_3", "-no_ticket", "-num_tickets", "10"]));
-    let mut client = trusting("ecdsa_secp256r1_sha256");
-    client.extend(strings(&[
-        "-tls1_3",
-        "-ciphersuites",
-        "TLS_AES_256_GCM_SHA384",
-    ]));
+    let client = trusted(&["-tls1_3", "-ciphersuites", "TLS_AES_256_GCM_SHA384"]);
     cases.push(Case {
-        name: "cache/overflow-tls1_3".to_string(),
+        name: "counters/overflow-tls1_3".to_string(),
         server,
-        clients: (0..13)
-            .map(|_| saving(client.clone(), "overflow-session.pem"))
-            .collect(),
+        clients: (0..13).map(|_| Client::new(client.clone(), None)).collect(),
         both: true,
         listening: true,
     });
