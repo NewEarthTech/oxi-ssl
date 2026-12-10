@@ -309,7 +309,14 @@ impl ReceiptOptions<'_> {
 enum ContentCipherChoice {
     Cms(ContentCipher),
     Other(&'static super::enc::cipher::Cipher),
-    Unwritable,
+    /// An authenticated cipher that neither the CMS library nor `enc` runs
+    /// (OCB, SIV, GCM-SIV, the CBC-HMAC ciphers), which the oracle takes
+    /// and has no identifier for.
+    Aead,
+    /// ARIA-CCM, which the oracle counts authenticated, or XTS.
+    Unwritable {
+        authenticated: bool,
+    },
 }
 
 /// The message the first element of `bytes` holds, as the commands read a
@@ -525,6 +532,7 @@ fn cipher_named(name: &[u8]) -> Option<ContentCipherChoice> {
         "aria128" => Some(ContentCipher::Aria128Cbc),
         "aria192" => Some(ContentCipher::Aria192Cbc),
         "aria256" => Some(ContentCipher::Aria256Cbc),
+        "des-ede-ecb" => Some(ContentCipher::DesEdeEcb),
         other => ContentCipher::from_name(other),
     };
     if let Some(cipher) = cms {
@@ -534,12 +542,17 @@ fn cipher_named(name: &[u8]) -> Option<ContentCipherChoice> {
         text.as_str(),
         "aria-128-ccm" | "aria-192-ccm" | "aria-256-ccm"
     ) {
-        return Some(ContentCipherChoice::Unwritable);
+        return Some(ContentCipherChoice::Unwritable {
+            authenticated: true,
+        });
     }
     match super::enc::cipher::Lookup::find(name) {
         super::enc::cipher::Lookup::Cipher(cipher) => Some(ContentCipherChoice::Other(cipher)),
-        super::enc::cipher::Lookup::Xts => Some(ContentCipherChoice::Unwritable),
-        _ => None,
+        super::enc::cipher::Lookup::Xts => Some(ContentCipherChoice::Unwritable {
+            authenticated: false,
+        }),
+        super::enc::cipher::Lookup::Aead => Some(ContentCipherChoice::Aead),
+        super::enc::cipher::Lookup::Unknown => None,
     }
 }
 
@@ -1373,7 +1386,7 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
                 Ok(message)
             })
         } else if attached {
-            write::write_framed(request, &message, &content, io)
+            write::write_framed(open_output(request, io)?, request, &message, &content, io)
         } else {
             write::write_der(request, message.to_ber(), smime_type(&message), false, io)
         };
@@ -1808,25 +1821,165 @@ fn kem_digest(name: &[u8]) -> Option<Digest> {
     }
 }
 
-/// Refuses a content cipher the CMS library does not encrypt with, as the
-/// oracle does, exit 3 with its reasons: for want of an identifier, or,
-/// when `unwritable`, as one whose parameters it cannot write.
-fn refuse_cipher(flavor: Flavor, unwritable: bool, io: &mut Io<'_>) -> Stop {
-    if flavor == Flavor::Smime {
-        say!(io.stderr, "Error creating PKCS#7 structure");
-    }
-    match (flavor, unwritable) {
-        (Flavor::Cms, false) => {
-            reason(io, "CMS", "unsupported content encryption algorithm", "");
+/// Where the oracle's `smime -encrypt` stops under a cipher it will not
+/// encrypt content with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// Setting the cipher, before the recipients, for want of an
+    /// identifier: `Error creating PKCS#7 structure`.
+    Cipher,
+    /// Starting the cipher, after the recipients: `Error creating PKCS#7
+    /// structure`, or under `-stream`, where that comes as the message is
+    /// written, `Error writing output` after the S/MIME headers.
+    Setup,
+    /// Writing the cipher's identifier, which it has none to write: `Error
+    /// writing output` after the S/MIME headers, with `-stream` or without.
+    Write,
+}
+
+/// How the oracle fails to encrypt content under a cipher it takes as a
+/// name: `cms` when it makes the message, exit 3, or under `-stream` when
+/// it writes it, `Error writing CMS output` after the S/MIME headers, exit
+/// 6; `smime` at its [`Stage`], exit 3. The reasons are its stack lines.
+#[derive(Clone, Copy, Debug)]
+struct Refusal {
+    smime: Stage,
+    /// Whether the oracle counts the cipher authenticated, so that the
+    /// headers `cms -stream` writes name `authEnveloped-data`.
+    authenticated: bool,
+    cms: &'static [(&'static str, &'static str)],
+    smime_reasons: &'static [(&'static str, &'static str)],
+    /// The reason a password recipient with no `-kekcipher` stops `cms`
+    /// at, exit 3, or none when it gets as far as the content.
+    password: Option<(&'static str, &'static str)>,
+}
+
+const NO_IDENTIFIER: &[(&str, &str)] = &[("CMS", "unsupported content encryption algorithm")];
+const NO_PKCS7_IDENTIFIER: &[(&str, &str)] = &[("PKCS7", "cipher has no object identifier")];
+const UNSUPPORTED: &[(&str, &str)] = &[("digital envelope", "unsupported cipher")];
+const UNWRITABLE: &[(&str, &str)] = &[
+    ("digital envelope", "unsupported cipher"),
+    ("CMS", "cipher parameter initialisation error"),
+];
+const ZERO_CONTENT: (&str, &str) = ("asn1 encoding", "illegal zero content");
+const UNSUPPORTED_KEK: (&str, &str) = ("CMS", "unsupported kek algorithm");
+
+impl Refusal {
+    /// A cipher without an identifier.
+    const fn unnamed(authenticated: bool) -> Self {
+        Self {
+            smime: Stage::Cipher,
+            authenticated,
+            cms: NO_IDENTIFIER,
+            smime_reasons: NO_PKCS7_IDENTIFIER,
+            password: Some(if authenticated {
+                UNSUPPORTED_KEK
+            } else {
+                ZERO_CONTENT
+            }),
         }
-        (Flavor::Smime, false) => reason(io, "PKCS7", "cipher has no object identifier", ""),
-        (Flavor::Cms, true) => {
-            reason(io, "digital envelope", "unsupported cipher", "");
-            reason(io, "CMS", "cipher parameter initialisation error", "");
-        }
-        (Flavor::Smime, true) => reason(io, "digital envelope", "unsupported cipher", ""),
     }
-    Stop(3)
+
+    /// A cipher the oracle names and cannot start, for `reasons`.
+    const fn unstarted(reasons: &'static [(&'static str, &'static str)]) -> Self {
+        Self {
+            smime: Stage::Setup,
+            authenticated: false,
+            cms: reasons,
+            smime_reasons: reasons,
+            password: None,
+        }
+    }
+
+    /// The refusal for the cipher `choice` names, or `None` for one the
+    /// command encrypts with.
+    fn of(flavor: Flavor, choice: Option<ContentCipherChoice>) -> Option<Self> {
+        use super::enc::cipher::{Family, Mode};
+        match choice? {
+            ContentCipherChoice::Cms(cipher) if flavor == Flavor::Smime => match cipher {
+                ContentCipher::ChaCha20Poly1305 => Some(Self::unnamed(true)),
+                ContentCipher::Aes128Ccm | ContentCipher::Aes192Ccm | ContentCipher::Aes256Ccm => {
+                    Some(Self::unstarted(UNSUPPORTED))
+                }
+                _ if cipher.is_authenticated() => Some(Self::unstarted(&[(
+                    "digital envelope",
+                    "cipher parameter error",
+                )])),
+                _ => None,
+            },
+            ContentCipherChoice::Cms(_) => None,
+            ContentCipherChoice::Aead => Some(Self::unnamed(true)),
+            ContentCipherChoice::Unwritable { authenticated } => Some(Self {
+                smime: Stage::Setup,
+                authenticated,
+                cms: UNWRITABLE,
+                smime_reasons: UNSUPPORTED,
+                password: Some(if authenticated {
+                    UNSUPPORTED_KEK
+                } else {
+                    UNWRITABLE[0]
+                }),
+            }),
+            ContentCipherChoice::Other(cipher) => Some(match (cipher.family, cipher.mode) {
+                (Family::DesEde3, Mode::Cfb | Mode::Cfb1 | Mode::Cfb8) => Self {
+                    smime: Stage::Write,
+                    smime_reasons: &[ZERO_CONTENT],
+                    ..Self::unnamed(false)
+                },
+                // Key wrap takes content of whole 8-byte blocks only.
+                (Family::Aes, Mode::Wrap) => {
+                    Self::unstarted(&[("Provider", "invalid input length")])
+                }
+                (Family::DesEde3, Mode::Wrap) => Self {
+                    password: Some(("Provider", "cipher operation failed")),
+                    ..Self::unstarted(&[("Provider", "cipher operation failed")])
+                },
+                _ => Self::unnamed(false),
+            }),
+        }
+    }
+
+    /// Fails as the oracle does when it comes to make the message, or
+    /// under `-stream` to write it, into `output`.
+    fn fail(self, request: &Request<'_>, output: Output<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
+        let (written, reasons) = match request.flavor {
+            Flavor::Cms => (request.stream, self.cms),
+            Flavor::Smime => (
+                self.smime == Stage::Write || self.smime == Stage::Setup && request.stream,
+                self.smime_reasons,
+            ),
+        };
+        if !written {
+            if request.flavor == Flavor::Smime {
+                say!(io.stderr, "Error creating PKCS#7 structure");
+            }
+            reasons_of(io, reasons);
+            return Err(Stop(3));
+        }
+        if request.noout {
+            return Ok(());
+        }
+        let kind = match (request.flavor, self.authenticated) {
+            (Flavor::Cms, true) => "authEnveloped-data",
+            _ => "enveloped-data",
+        };
+        let out = write::MessageOut::open_on(output, request, Some(kind), io.stdout, io.stderr)?;
+        out.flush_headers(request, io.stdout, io.stderr)?;
+        let (line, code) = match request.flavor {
+            Flavor::Cms => ("Error writing CMS output", 6),
+            Flavor::Smime => ("Error writing output", 3),
+        };
+        say!(io.stderr, line);
+        reasons_of(io, reasons);
+        Err(Stop(code))
+    }
+}
+
+/// Each of `reasons` as a stack line.
+fn reasons_of(io: &mut Io<'_>, reasons: &[(&str, &str)]) {
+    for (library, text) in reasons {
+        reason(io, library, text, "");
+    }
 }
 
 fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), Stop> {
@@ -1837,19 +1990,23 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
     } else {
         (load::read_input(request.input, io)?, None)
     };
-    let cipher = match request.cipher {
-        None => ContentCipher::Aes256Cbc,
-        Some(ContentCipherChoice::Cms(cipher)) => cipher,
-        Some(ContentCipherChoice::Other(_)) => return Err(refuse_cipher(flavor, false, io)),
-        Some(ContentCipherChoice::Unwritable) => return Err(refuse_cipher(flavor, true, io)),
+    // Then the output, before the message is made: one the oracle cannot
+    // make leaves it empty.
+    let output = open_output(request, io)?;
+    let refusal = Refusal::of(flavor, request.cipher);
+    if let Some(refusal) =
+        refusal.filter(|refusal| flavor == Flavor::Smime && refusal.smime == Stage::Cipher)
+    {
+        say!(io.stderr, "Error creating PKCS#7 structure");
+        reasons_of(io, refusal.smime_reasons);
+        return Err(Stop(3));
+    }
+    // The cipher the message is made under, none when it is refused.
+    let cipher = match (request.cipher, refusal) {
+        (_, Some(_)) => None,
+        (Some(ContentCipherChoice::Cms(cipher)), None) => Some(cipher),
+        _ => Some(ContentCipher::Aes256Cbc),
     };
-    let mut builder = EnvelopedDataBuilder::new(&[]).cipher(cipher);
-    if flavor == Flavor::Smime {
-        builder = builder.pkcs7();
-    }
-    if let Some(content_type) = &request.econtent_type {
-        builder = builder.content_type(content_type.clone());
-    }
     // The parameters first, then each -recip with what followed it.
     let specs: Vec<RecipientFiles<'_, '_>> = inputs
         .recipients
@@ -1871,6 +2028,7 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
         .iter()
         .map(|spec| spec.ukm.and_then(hex_bytes).map(|ukm| ukm.to_vec()))
         .collect();
+    let mut recipients = Vec::with_capacity(specs.len() + 2);
     for (spec, ukm) in specs.iter().zip(&ukms) {
         let RecipientFiles {
             certificate,
@@ -1927,7 +2085,7 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
         if let Some(ukm) = ukm {
             recipient = recipient.ukm(ukm);
         }
-        builder = builder.recipient(recipient);
+        recipients.push(recipient);
     }
     if let Some(key) = &request.secret_key {
         let Some(id) = &request.secret_key_id else {
@@ -1938,28 +2096,41 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
         if let Some(wrap) = request.wrap {
             recipient = recipient.wrap(wrap);
         }
-        builder = builder.recipient(recipient);
+        recipients.push(recipient);
     }
     if let Some(password) = request.pwri_password {
         let mut recipient = Recipient::password(password);
-        match request.kek_cipher {
-            Some(cipher) => recipient = recipient.kek_cipher(cipher),
-            None if cipher.is_authenticated() => {
-                // RFC 3211's key wrap needs a block mode, and the oracle
-                // will not pick one in the content cipher's place.
-                reason(io, "CMS", "unsupported kek algorithm", "");
+        match (
+            request.kek_cipher,
+            refusal.and_then(|refusal| refusal.password),
+        ) {
+            (Some(cipher), _) => recipient = recipient.kek_cipher(cipher),
+            // RFC 3211's key wrap needs a block mode, and the oracle will
+            // not pick one in the content cipher's place.
+            (None, Some((library, text))) => {
+                reason(io, library, text, "");
                 return Err(Stop(3));
             }
-            None => {}
+            (None, None) if cipher.is_some_and(ContentCipher::is_authenticated) => {
+                reason(io, UNSUPPORTED_KEK.0, UNSUPPORTED_KEK.1, "");
+                return Err(Stop(3));
+            }
+            (None, None) => {}
         }
-        builder = builder.recipient(recipient);
+        recipients.push(recipient);
     }
-    if flavor == Flavor::Smime && cipher.is_authenticated() {
-        // PKCS #7 has no authenticated content type, so the oracle fails
-        // to write the cipher's parameters into one.
-        say!(io.stderr, "Error creating PKCS#7 structure");
-        reason(io, "digital envelope", "cipher parameter error", "");
-        return Err(Stop(3));
+    let Some(cipher) = cipher else {
+        return refusal.map_or(Err(Stop(3)), |refusal| refusal.fail(request, output, io));
+    };
+    let mut builder = EnvelopedDataBuilder::new(&[]).cipher(cipher);
+    if flavor == Flavor::Smime {
+        builder = builder.pkcs7();
+    }
+    if let Some(content_type) = &request.econtent_type {
+        builder = builder.content_type(content_type.clone());
+    }
+    for recipient in recipients {
+        builder = builder.recipient(recipient);
     }
     let mut stream = builder
         .stream(&mut SystemRng)
@@ -1973,13 +2144,14 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
         let message = updated
             .and_then(|()| stream.finish(&mut ciphertext))
             .map_err(|error| write::creation_failed(&error, io))?;
-        return write::write_framed(request, &message, &ciphertext, io);
+        return write::write_framed(output, request, &message, &ciphertext, io);
     };
     let before = stream
         .message()
         .map_err(|error| write::creation_failed(&error, io))?;
     let frame = stream::streamed(before.to_ber()).ok_or(Stop(3))?;
-    let mut out = write::MessageOut::open(request, smime_type(&before), io.stdout, io.stderr)?;
+    let mut out =
+        write::MessageOut::open_on(output, request, smime_type(&before), io.stdout, io.stderr)?;
     out.write(request, &frame.head, io.stdout, io.stderr)?;
     let mut ciphertext = Vec::with_capacity(write::SEGMENT + 32);
     let mut refused = None;

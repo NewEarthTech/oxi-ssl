@@ -31,7 +31,7 @@ fn cipher_of(choice: ContentCipherChoice) -> Option<&'static Cipher> {
     let name = match choice {
         ContentCipherChoice::Cms(cipher) => cipher.name(),
         ContentCipherChoice::Other(cipher) => return Some(cipher),
-        ContentCipherChoice::Unwritable => return None,
+        ContentCipherChoice::Aead | ContentCipherChoice::Unwritable { .. } => return None,
     };
     match Lookup::find(name.as_bytes()) {
         Lookup::Cipher(cipher) => Some(cipher),

@@ -30,6 +30,9 @@
 #              mode to P-256, Camellia-256 in OFB mode to a password
 #              recipient under a Camellia-CBC -kekcipher and AES-128 in CFB
 #              mode to one without (which the oracle cannot unwrap itself),
+#              two-key Triple-DES in ECB mode (des-ede) to RSA, P-256 (by
+#              its other name, des-ede-ecb), KEK and password recipients,
+#              smime's des-ede and AES-128 in ECB mode to RSA (smime-*.der),
 #              cofactor ECDH on P-256 and
 #              P-384 under SHA-1, SHA-256 and SHA-384, RSA-PSS signatures
 #              with a 20-byte, the longest, and the digest's salt, and two
@@ -93,6 +96,12 @@ enc() {
   o cms -encrypt -in inputs/msg.txt -outform DER -out "options/$file" "$@"
   log "options/$file" "cms -encrypt $*"
 }
+senc() {
+  local file=$1
+  shift
+  o smime -encrypt -in inputs/msg.txt -outform DER -out "options/$file" "$@"
+  log "options/$file" "smime -encrypt $*"
+}
 enc camellia128.der -camellia128 certs/RSA.pem
 enc camellia256.der -camellia256 certs/RSA.pem
 enc camellia128-ecb.der -camellia-128-ecb certs/RSA.pem
@@ -124,6 +133,12 @@ enc aes-ofb-kek.der -aes-192-ofb -secretkey 000102030405060708090a0b0c0d0e0f -se
 enc camellia-ctr-kari.der -camellia-128-ctr -recip certs/ecdh.pem
 enc camellia-ofb-pwri.der -camellia-256-ofb -pwri_password fixture -kekcipher camellia-256-cbc
 enc aes-cfb-pwri.der -aes-128-cfb -pwri_password fixture
+enc des-ede.der -des-ede certs/RSA.pem
+enc des-ede-kari.der -des-ede-ecb -recip certs/ecdh.pem
+enc des-ede-kek.der -des-ede -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
+enc des-ede-pwri.der -des-ede -pwri_password fixture
+senc smime-des-ede.der -des-ede certs/RSA.pem
+senc smime-aes128-ecb.der -aes-128-ecb certs/RSA.pem
 enc cofactor.der -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
 enc cofactor-sha256.der -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
 enc cofactor-p384.der -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384

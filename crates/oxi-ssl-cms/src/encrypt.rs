@@ -291,7 +291,8 @@ impl<'a> EnvelopedDataBuilder<'a> {
 
     /// Writes PKCS #7 v1.5's EnvelopedData (RFC 2315 section 10.1), as
     /// `openssl smime -encrypt` does: key transport recipients named by
-    /// issuer and serial number only, and no authenticated cipher.
+    /// issuer and serial number only, no authenticated cipher, and an ECB
+    /// cipher named without parameters.
     #[must_use]
     pub fn pkcs7(mut self) -> Self {
         self.pkcs7 = true;
@@ -398,7 +399,12 @@ impl<'a> EnvelopedDataBuilder<'a> {
         fill(rng, &mut cek)?;
         let mut iv = vec![0; self.cipher.iv_len()];
         fill(rng, &mut iv)?;
-        let identifier = self.cipher.identifier(&iv);
+        // OpenSSL's PKCS #7 code leaves an ECB cipher's empty IV out.
+        let identifier = if self.pkcs7 && self.cipher.is_ecb() {
+            AlgorithmIdentifier::new(self.cipher.oid())
+        } else {
+            self.cipher.identifier(&iv)
+        };
         let parameters: Parameters = self.cipher.parameters(&identifier)?;
         let auth_attributes = self.auth_attributes.filter(|_| authenticated);
         let aad = auth_attributes

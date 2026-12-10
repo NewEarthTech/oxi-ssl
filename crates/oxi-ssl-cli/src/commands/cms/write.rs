@@ -11,6 +11,7 @@ use super::sink::Sink;
 use super::{Request, Stop, envelope, open_output, smime_type};
 use crate::Io;
 use crate::commands::strerror;
+use crate::keys::file::Output;
 use crate::mime;
 use crate::opts::MailFormat;
 
@@ -37,6 +38,18 @@ impl<'a> MessageOut<'a> {
         stdout: &mut dyn Write,
         stderr: &mut dyn Write,
     ) -> Result<Self, Stop> {
+        let output = Self::output(request, stderr)?;
+        Self::open_on(output, request, smime_type, stdout, stderr)
+    }
+
+    /// As [`MessageOut::open`], on `output`, opened already.
+    pub fn open_on(
+        output: Output<'a>,
+        request: &Request<'a>,
+        smime_type: Option<&str>,
+        stdout: &mut dyn Write,
+        stderr: &mut dyn Write,
+    ) -> Result<Self, Stop> {
         let label = request.flavor.label();
         let (head, tail, encoded) = match request.outform {
             MailFormat::Der => (Vec::new(), Vec::new(), false),
@@ -51,27 +64,35 @@ impl<'a> MessageOut<'a> {
                 true,
             ),
         };
-        let mut out = Self::text(request, stderr)?;
-        out.encoded = encoded;
-        out.tail = tail;
+        let mut out = Self {
+            sink: Sink::new(output),
+            encoded,
+            tail,
+            quiet: request.noout,
+        };
         out.raw(request, &head, stdout, stderr)?;
         Ok(out)
     }
 
     /// Opens the output for text written as it is.
     pub fn text(request: &Request<'a>, stderr: &mut dyn Write) -> Result<Self, Stop> {
+        Ok(Self {
+            sink: Sink::new(Self::output(request, stderr)?),
+            encoded: false,
+            tail: Vec::new(),
+            quiet: request.noout,
+        })
+    }
+
+    /// Opens `-out`, or standard output.
+    fn output(request: &Request<'a>, stderr: &mut dyn Write) -> Result<Output<'a>, Stop> {
         let mut empty: &[u8] = &[];
         let mut io = Io {
             stdin: crate::Stdin::new(&mut empty),
             stdout: &mut std::io::sink(),
             stderr,
         };
-        Ok(Self {
-            sink: Sink::new(open_output(request, &mut io)?),
-            encoded: false,
-            tail: Vec::new(),
-            quiet: request.noout,
-        })
+        open_output(request, &mut io)
     }
 
     /// Writes bytes of the message, in base64 for PEM and S/MIME.
@@ -195,15 +216,16 @@ pub fn write_der(
 
 /// Writes the message `message`, made without its content or ciphertext,
 /// in DER with `body` put where that goes, as the oracle writes it without
-/// `-stream`.
-pub fn write_framed(
-    request: &Request<'_>,
+/// `-stream`, to `output`.
+pub fn write_framed<'a>(
+    output: Output<'a>,
+    request: &Request<'a>,
     message: &ContentInfo,
     body: &[u8],
     io: &mut Io<'_>,
 ) -> Result<(), Stop> {
     let frame = super::stream::attached(message.to_ber(), body.len()).ok_or(Stop(3))?;
-    let mut out = MessageOut::open(request, smime_type(message), io.stdout, io.stderr)?;
+    let mut out = MessageOut::open_on(output, request, smime_type(message), io.stdout, io.stderr)?;
     out.write(request, &frame.head, io.stdout, io.stderr)?;
     out.write(request, body, io.stdout, io.stderr)?;
     out.write(request, &frame.tail, io.stdout, io.stderr)?;
