@@ -4623,8 +4623,12 @@ mod tests {
                 "127.0.0.1",
                 &[
                     (trusting_ec(&["-ign_eof", "-sess_out", path]), GET.to_vec()),
+                    // The client stays past its stdin's end for the
+                    // server's answer: the page, or the alert that ends
+                    // the handshake after it, which a client that left at
+                    // stdin's end could miss on a busy machine.
                     (
-                        trusting_ec(&["-sess_in", path, "-early_data", early]),
+                        trusting_ec(&["-ign_eof", "-sess_in", path, "-early_data", early]),
                         b"\r\n\r\n".to_vec(),
                     ),
                 ],
