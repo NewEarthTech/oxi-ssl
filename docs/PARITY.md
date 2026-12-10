@@ -21,7 +21,7 @@ Each deliberate difference is recorded with its rule, as a pending command line 
 
 ## Scope
 
-Release 1.0 covers tiers 1 to 3 of `docs/ROADMAP.md` (ADR 0008). ADR 0012 places the commands and options that the tiers do not name: in 1.0, after 1.0, or out.
+Release 1.0 covers tiers 1 to 3 of `docs/ROADMAP.md` (ADR 0008). ADR 0012 places the commands and options that the tiers do not name: in 1.0, after 1.0, or out. ADR 0013 places, by the same tests, the pending lines that no earlier decision placed.
 
 ### Commands
 
@@ -37,15 +37,24 @@ oxi-ssl also takes `help` and the digest and cipher commands, such as `oxi-ssl s
 
 ### Options
 
-Within those commands, an option is in 1.0 unless ADR 0012 places it after 1.0 or out.
+Within those commands, an option is in 1.0 unless it needs a tier 4 feature (ADR 0008) or ADR 0012 or ADR 0013 places it after 1.0 or out.
 
-- **Out:** TLS 1.0 and 1.1; TLS compression; renegotiation; SRP; Suite B; NPN; the NULL, DSS, ARIA, and Camellia TLS suites; explicit EC parameters; custom DH parameters in TLS; proxy certificates; `-async`, `-nbio_test`, and `-debug_broken_protocol`; the `-debug` and `-state` dumps; and the `ssl_conf` module of `openssl.cnf` with `-ssl_config`.
-- **After 1.0:** DANE; raw public keys (RFC 7250); certificate compression and CMS CompressedData; curves beyond P-256, P-384, P-521, X25519, and X448; and `-trace` and `-tlsextdebug`.
-- **In 1.0, beside the commands:** the TLS settings that act on the wire (`-serverpref`, `-prioritize_chacha`, `-client_sigalgs`, `-no_ca_names`, `-no_dhe`, `-no_resume_ephemeral`, and `-strict`); `-bugs` and `-named_curve`, accepted with no effect; `-nbio`; `enc -null`; `-x509_strict` in `cms -verify`; and `-provider default`, `-provider base`, and `-provider-path`, accepted with no effect, with every other provider, `-provparam`, and a non-empty `-propquery` refused.
+- **Out:** TLS 1.0 and 1.1; TLS compression; renegotiation; SRP; Suite B; NPN; the NULL, DSS, ARIA, and Camellia TLS suites; explicit EC parameters; custom DH parameters in TLS; proxy certificates; `-async`, `-nbio_test`, and `-debug_broken_protocol`; the `-debug` and `-state` dumps; the `ssl_conf` module of `openssl.cnf` with `-ssl_config`; and `enc`'s opaque-key options and `-storepass` (ADR 0012). By ADR 0013: `-security_debug` and `-security_debug_verbose`, which report the security levels OpenSSL has and oxi-ssl does not; `s_server -ext_cache`; `asn1parse -item` beyond `X509`, `X509_CRL`, and `CMS_ContentInfo`; and `s_client -bind`, which `std::net` cannot do, while ADR 0003 stands.
+- **After 1.0:** DANE; raw public keys (RFC 7250); certificate compression and CMS CompressedData; curves beyond P-256, P-384, P-521, X25519, and X448; and `-trace` and `-tlsextdebug` (ADR 0012). By ADR 0013: `-serverinfo`, and DHKEM, which comes with HPKE in tier 4.
+- **In 1.0, beside the commands:** the TLS settings that act on the wire (`-serverpref`, `-prioritize_chacha`, `-client_sigalgs`, `-no_ca_names`, `-no_dhe`, `-no_resume_ephemeral`, and `-strict`); `-bugs` and `-named_curve`, accepted with no effect; `-nbio`; `enc -null`; `-x509_strict` in `cms -verify`; and `-provider default`, `-provider base`, and `-provider-path`, accepted with no effect, with every other provider refused (ADR 0012). ADR 0012 refuses `-provparam` and a non-empty `-propquery` too, which the decision log (`docs/audit/decisions.tsv`) reads as refusing what needs a provider oxi-ssl lacks: a valid `-provparam` is accepted, and a `-propquery` is refused only where 4.1.1 itself fails to fetch under it. By ADR 0013: the stitched AES-CBC-HMAC-SHA1 and -SHA256 names, which CMAC and KRB5KDF take as AES-CBC and `list` lists; `-crl_download` in `s_client` and `s_server`; PBES2 under OFB, CFB, CTR, and the AES key wraps; and CMS content under ARIA.
+
+Lists and option tables (`help`, `list`, `ciphers`, `ecparam -list_curves`, and each command's `-help`) show what oxi-ssl has, so they differ from 4.1.1's by design (ADR 0012 and ADR 0013).
 
 ### Progress
 
-Recorded command lines measure each command. The 8,763 lines in `rust/app-cases/cases.jsonl` were recorded from `openssl` 4.1.1, and `cargo test` replays each one against `oxi-ssl` byte for byte (`crates/oxi-ssl-cli/tests/corpus.rs`), 299 of them only on the platforms `platforms.jsonl` names. The 439 lines in `pending.jsonl` still differ, each with its reason: work that 1.0 still needs, a difference kept on purpose with its rule, or a line that ADR 0012 places after 1.0 or out. The `cli_pending` test runs every pending line against both oracles and fails on a line that no longer differs. `docs/ROADMAP.md` lists the work left.
+Recorded command lines measure each command. The 8,763 lines in `rust/app-cases/cases.jsonl` were recorded from `openssl` 4.1.1, and `cargo test` replays each one against `oxi-ssl` byte for byte (`crates/oxi-ssl-cli/tests/corpus.rs`), 299 of them only on the platforms `platforms.jsonl` names. The 439 lines in `pending.jsonl` still differ, and each reason cites the ruling that keeps its line there:
+
+- work that 1.0 still needs, citing its item in the roadmap's punch list or the decision that puts it in 1.0;
+- a difference kept on purpose, marked `deliberate` with its rule;
+- behavior that is done but whose output is random or carries an error stack the corpus cannot compare, marked `tier N, done` with the test that covers it;
+- a line that tier 4 (ADR 0008), ADR 0012, or ADR 0013 places after 1.0 or out, the lists and option tables among them.
+
+The `cli_pending` test runs every pending line against both oracles and fails on a line that no longer differs or a reason that cites no ruling. `docs/ROADMAP.md` lists the work left.
 
 ## How parity is measured
 
