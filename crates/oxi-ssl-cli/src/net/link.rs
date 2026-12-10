@@ -5,13 +5,14 @@
 use std::collections::VecDeque;
 use std::io::Write;
 use std::net::Shutdown;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use oxi_ssl::tls::{Connection, Error, UnixTime};
 
 use super::hello::{Capture, Offer};
-use super::input::Event;
+use super::input::{Event, StopReading};
 use super::socket::Socket;
 
 /// The record header: type, version, and length (RFC 9846 §5.1).
@@ -59,16 +60,20 @@ pub struct Link<'e> {
     net_failed: bool,
     /// The client's first ClientHello, on a server that asked for it.
     capture: Option<Capture>,
+    /// When the socket's reader stops.
+    stop: Arc<StopReading>,
 }
 
 impl<'e> Link<'e> {
     /// A link for connection `id` over `socket`; the socket's bytes come
-    /// to `events` from [`super::input::pump_socket`].
+    /// to `events` from [`super::input::pump_socket`], which stops at
+    /// `stop`.
     pub fn new(
         id: u64,
         socket: Socket,
         events: &'e Receiver<Event>,
         pending: VecDeque<Event>,
+        stop: Arc<StopReading>,
     ) -> Self {
         Self {
             id,
@@ -82,6 +87,7 @@ impl<'e> Link<'e> {
             net_ended: false,
             net_failed: false,
             capture: None,
+            stop,
         }
     }
 
@@ -95,11 +101,19 @@ impl<'e> Link<'e> {
         self.capture.as_ref().and_then(Capture::offer)
     }
 
+    /// Has the socket's reader stop at `at` and say the connection ended,
+    /// whatever the peer does.
+    pub fn stop_reading_at(&self, at: Instant) {
+        self.stop.at(at);
+    }
+
     /// The stdin events this link has not handed out, for the next one.
-    /// The socket is shut, and its events taken until its reader ends: a
-    /// reader waiting on a full channel would keep the scope that joins
-    /// it from ending.
+    /// The reader is stopped, and the socket's events taken until it ends:
+    /// a reader waiting on a full channel would keep the scope that joins
+    /// it from ending. The shutdown wakes a read at once where the system
+    /// lets it, and on Windows the reader stops within its tick.
     pub fn into_pending(mut self) -> VecDeque<Event> {
+        self.stop.at(Instant::now());
         let _ = self.socket.shutdown(Shutdown::Both);
         while self.wait_net().is_some() {}
         self.pending
@@ -300,9 +314,10 @@ mod tests {
     use std::collections::VecDeque;
     use std::io::Write;
     use std::net::{TcpListener, TcpStream};
+    use std::sync::Arc;
     use std::time::Duration;
 
-    use super::super::input;
+    use super::super::input::{self, StopReading};
     use super::super::socket::Socket;
     use super::{Link, take_record};
 
@@ -350,8 +365,15 @@ mod tests {
             let (socket, _) = listener.accept().expect("accepts");
             let reader = socket.try_clone().expect("clones");
             let (events, received) = input::channel();
+            let stop = Arc::new(StopReading::default());
             let sent = std::thread::scope(|scope| {
-                input::pump_socket(scope, 1, Socket::Tcp(reader), events.clone());
+                input::pump_socket(
+                    scope,
+                    1,
+                    Socket::Tcp(reader),
+                    events.clone(),
+                    Arc::clone(&stop),
+                );
                 peer.set_write_timeout(Some(Duration::from_secs(2)))
                     .expect("timeout");
                 let chunk = vec![b'x'; 1 << 16];
@@ -362,7 +384,7 @@ mod tests {
                         Err(_) => break,
                     }
                 }
-                Link::new(1, Socket::Tcp(socket), &received, VecDeque::new()).into_pending();
+                Link::new(1, Socket::Tcp(socket), &received, VecDeque::new(), stop).into_pending();
                 sent
             });
             let _ = done.send(sent);

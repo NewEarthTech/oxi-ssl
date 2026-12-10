@@ -1328,8 +1328,9 @@ fn session(request: &Request<'_>, setup: &Setup, io: &mut Io<'_>) -> u8 {
         };
         let last = id + 1 >= connections;
         let ended = std::thread::scope(|scope| {
-            input::pump_socket(scope, id, reader, events.clone());
-            let mut link = Link::new(id, socket, &received, std::mem::take(&mut pending));
+            let stop = Arc::new(input::StopReading::default());
+            input::pump_socket(scope, id, reader, events.clone(), Arc::clone(&stop));
+            let mut link = Link::new(id, socket, &received, std::mem::take(&mut pending), stop);
             link.count_before_tls(counts.0, counts.1);
             let ended = connection(request, setup, &mut link, id, last, &echo, io);
             pending = link.into_pending();

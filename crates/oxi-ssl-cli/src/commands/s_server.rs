@@ -1574,8 +1574,9 @@ fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<
             break 1;
         };
         let ended = std::thread::scope(|scope| {
-            input::pump_socket(scope, id, reader, events.clone());
-            let mut link = Link::new(id, socket, &received, std::mem::take(&mut pending));
+            let stop = Arc::new(input::StopReading::default());
+            input::pump_socket(scope, id, reader, events.clone(), Arc::clone(&stop));
+            let mut link = Link::new(id, socket, &received, std::mem::take(&mut pending), stop);
             link.capture_hello();
             let ended = connection(request, setup, &mut link, &mut counters, io);
             pending = link.into_pending();
@@ -2536,27 +2537,18 @@ fn serve_file(
 /// drops what the client still sends, until it closes, [`LINGER`] passes,
 /// or [`LINGER_BYTES`] have come: closing with input unread resets the
 /// connection, and on Windows the reset discards the answer before the
-/// client reads it. At [`LINGER`] a timer shuts the socket, which ends its
-/// reader.
+/// client reads it. The socket's reader stops at [`LINGER`] by itself, as
+/// each of its reads waits a tick at most, and then says the connection
+/// ended, so no thread shuts the socket to wake it.
 fn linger(link: &mut Link<'_>) {
-    let Ok(socket) = link.socket().try_clone() else {
-        return;
-    };
-    let _ = socket.shutdown(Shutdown::Write);
-    let (done, finished) = std::sync::mpsc::channel::<()>();
-    let timer = std::thread::spawn(move || {
-        if finished.recv_timeout(LINGER) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-            let _ = socket.shutdown(Shutdown::Both);
-        }
-    });
+    let _ = link.socket().shutdown(Shutdown::Write);
+    link.stop_reading_at(std::time::Instant::now() + LINGER);
     let mut left = LINGER_BYTES;
     while left > 0
         && let Event::Net(_, bytes) = link.next(false)
     {
         left = left.saturating_sub(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
     }
-    drop(done);
-    let _ = timer.join();
 }
 
 /// The end of a `-www` connection, which only `-brief` reports.
