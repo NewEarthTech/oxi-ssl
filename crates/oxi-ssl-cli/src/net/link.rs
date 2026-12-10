@@ -127,6 +127,11 @@ impl<'e> Link<'e> {
         self.written += written;
     }
 
+    /// The bytes written so far, those before TLS included.
+    pub fn written(&self) -> usize {
+        self.written
+    }
+
     /// The socket.
     pub fn socket(&self) -> &Socket {
         &self.socket

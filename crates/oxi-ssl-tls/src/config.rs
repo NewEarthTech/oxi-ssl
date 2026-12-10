@@ -996,7 +996,8 @@ impl ClientConfig {
                 .any(|suite| suite.key_exchange().uses_dhe())
     }
 
-    pub(crate) fn key_shares(&self) -> &[NamedGroup] {
+    /// The groups the client sends key shares for, first first.
+    pub fn key_shares(&self) -> &[NamedGroup] {
         &self.key_shares
     }
 
@@ -1817,6 +1818,13 @@ impl ServerConfig {
     /// does (ADR 0011).
     pub(crate) fn suite_by_server(&self) -> bool {
         self.preference.unwrap_or(true)
+    }
+
+    /// Whether the library's default order of its default suites picks
+    /// (ADR 0011), the caller having chosen neither whose order nor the
+    /// suites.
+    pub(crate) fn default_order(&self) -> bool {
+        self.preference.is_none() && self.common.cipher_suites == DEFAULT_SUITES
     }
 
     /// Whether the server's order picks the group and the signature

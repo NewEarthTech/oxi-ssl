@@ -433,7 +433,9 @@ impl<'a> Fields<'a> {
                 AGE_ADD => fields.age_add = Some(field.read().ok()?),
                 MAX_EARLY_DATA => fields.max_early_data = field.read().ok()?,
                 ALPN => fields.alpn = Some(octets(&mut field)?),
-                GROUP => fields.group = Some(u16::try_from(field.read::<u64>().ok()?).ok()?),
+                // A group past 16 bits names none, and the client then
+                // predicts no share from it, as OpenSSL's does.
+                GROUP => fields.group = u16::try_from(field.read::<u64>().ok()?).ok(),
                 _ => {
                     while !field.is_empty() {
                         field.read_element().ok()?;
@@ -446,9 +448,13 @@ impl<'a> Fields<'a> {
     }
 
     /// The lifetime: the ticket's hint, else the timeout, at most seven
-    /// days.
+    /// days. A TLS 1.2 hint of 0 gives none (RFC 5077 §3.3), where TLS
+    /// 1.3's says to use the ticket no more (RFC 9846 §4.6.1).
     fn lifetime(&self) -> Option<u32> {
-        let lifetime = self.lifetime_hint.unwrap_or(self.timeout);
+        let hint = self
+            .lifetime_hint
+            .filter(|&hint| hint != 0 || self.version == TLS13);
+        let lifetime = hint.unwrap_or(self.timeout);
         u32::try_from(lifetime.min(u64::from(MAX_TICKET_LIFETIME))).ok()
     }
 
@@ -480,10 +486,9 @@ impl<'a> Fields<'a> {
             .ticket
             .filter(|ticket| !ticket.is_empty())
             .ok_or(Error::InvalidSession)?;
-        let group = match self.group {
-            None | Some(0) => None,
-            Some(code) => Some(NamedGroup::from_code(code).ok_or(Error::InvalidSession)?),
-        };
+        // A group the library has no name for is passed over, as OpenSSL's
+        // client resumes under it.
+        let group = self.group.and_then(NamedGroup::from_code);
         Ok(Ticket {
             server_name: self.server_name()?,
             suite,
@@ -671,7 +676,6 @@ UGylVAAtz9K/zfWda2jBXYf0M80HHQ9c/xZssxQXwT9HTDitAwIBAbMDAgEA\n\
         });
         push("no ticket", |f| f.ticket = None);
         push("an empty ticket", |f| f.ticket = Some(&[]));
-        push("an unknown group", |f| f.group = Some(0x7777));
         push("an age_add past 32 bits", |f| f.age_add = Some(1 << 32));
         for (name, fields) in &bad {
             assert_eq!(reads(fields).err(), Some(Error::InvalidSession), "{name}");
@@ -714,6 +718,60 @@ UGylVAAtz9K/zfWda2jBXYf0M80HHQ9c/xZssxQXwT9HTDitAwIBAbMDAgEA\n\
             reads(&fields).err(),
             Some(Error::InvalidSession),
             "a name not UTF-8"
+        );
+    }
+
+    #[test]
+    fn groups_and_lifetime_hints_read_as_openssl_s_client_resumes_them() {
+        // A group the library has no name for, or one past 16 bits, is
+        // none: OpenSSL's client resumes under either.
+        let master = [1u8; 32];
+        for group in [0x7777, 0xffff] {
+            let mut fields = fields13(&master);
+            fields.group = Some(group);
+            match reads(&fields) {
+                Ok(SavedSession::Tls13(ticket)) => assert_eq!(ticket.group, None, "{group}"),
+                other => panic!("{group}: {:?}", other.err()),
+            }
+        }
+        let mut w = Writer::new();
+        w.sequence(|w| {
+            w.write(&1u64);
+            w.write(&TLS13);
+            w.write(&OctetString::new(&[0x13, 0x01]));
+            w.write(&OctetString::new(&[7; 32]));
+            w.write(&OctetString::new(&master));
+            w.explicit(10, |w| w.write(&OctetString::new(&[9; 40])));
+            w.explicit(19, |w| w.write(&65_536u64));
+        });
+        assert!(matches!(
+            SavedSession::from_der(&w.into_vec()),
+            Ok(SavedSession::Tls13(_))
+        ));
+        // A TLS 1.2 lifetime hint of 0 is none and the timeout holds (RFC
+        // 5077 §3.3); a TLS 1.3 one ends the ticket.
+        let mut fields = fields13(&master);
+        fields.lifetime_hint = Some(0);
+        match reads(&fields) {
+            Ok(SavedSession::Tls13(ticket)) => {
+                assert_eq!(ticket.lifetime(), 0);
+                // Never offered, even in the second it was received.
+                assert!(!ticket.is_valid_at(ticket.received()));
+            }
+            other => panic!("{:?}", other.err()),
+        }
+        let master12 = [2u8; 48];
+        let mut fields = fields13(&master12);
+        fields.version = TLS12;
+        fields.suite = 0xc02f;
+        fields.flags = 1;
+        fields.lifetime_hint = Some(0);
+        assert!(
+            matches!(reads(&fields), Ok(SavedSession::Tls12(session)) if session.lifetime() == 7200)
+        );
+        fields.lifetime_hint = Some(60);
+        assert!(
+            matches!(reads(&fields), Ok(SavedSession::Tls12(session)) if session.lifetime() == 60)
         );
     }
 

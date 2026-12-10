@@ -194,6 +194,20 @@ const DIFFERENCES: &[Difference] = &[
     ),
     differs("early/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
     differs(
+        "sess-in/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
+    differs(
+        "early-full/*",
+        Role::Client,
+        Part::Bytes,
+        None,
+        HANDSHAKE_BYTES,
+    ),
+    differs(
         "not-tls/*",
         Role::Client,
         Part::Bytes,
@@ -387,20 +401,6 @@ const DIFFERENCES: &[Difference] = &[
         Part::Stdout,
         Some(SHARED_LINES),
         SHARED_LISTS,
-    ),
-    differs(
-        "early-sni/other-name",
-        Role::Server,
-        Part::Stderr,
-        Some(EARLY_READ_LINES),
-        EARLY_READ_ERROR,
-    ),
-    differs(
-        "early-over/*",
-        Role::Server,
-        Part::Stderr,
-        Some(EARLY_READ_LINES),
-        EARLY_READ_ERROR,
     ),
     differs(
         "msg/13*",
@@ -621,13 +621,6 @@ const DIFFERENCES: &[Difference] = &[
         SHARED_LISTS,
     ),
     differs(
-        "unbuilt-hello/*",
-        Role::Client,
-        Part::Bytes,
-        None,
-        UNSENT_ALERT,
-    ),
-    differs(
         "servername/full-*",
         Role::Server,
         Part::Stdout,
@@ -641,34 +634,23 @@ const DIFFERENCES: &[Difference] = &[
         Some(SHARED_LINES),
         SHARED_LISTS,
     ),
+    // A TLS 1.2 handshake the server refuses after the client's Finished
+    // leaves a session the client cannot resume.
     differs(
         "stores/client-sends-chaincafile-decides-nothing-refused-tls1_2",
         Role::Client,
         Part::Stdout,
-        Some(REFUSED_SUMMARY_LINES),
-        REFUSED_AFTER_FINISHED,
+        Some(&[Mask::Line("    Master-Key:")]),
+        UNSAVED_MASTER_KEY,
     ),
     differs(
         "stores/client-sends-verify-depth-1-tls1_2",
         Role::Client,
         Part::Stdout,
-        Some(REFUSED_SUMMARY_LINES),
-        REFUSED_AFTER_FINISHED,
+        Some(&[Mask::Line("    Master-Key:")]),
+        UNSAVED_MASTER_KEY,
     ),
 ];
-/// The summary lines of [`REFUSED_AFTER_FINISHED`]: the oracle's peer
-/// chain, key size and session, and oxi-ssl's line for no peer.
-const REFUSED_SUMMARY_LINES: &[Mask] = &[
-    Mask::Block("Certificate chain", &["subject="]),
-    Mask::Line("subject="),
-    Mask::Line("issuer="),
-    Mask::Line("no peer certificate available"),
-    Mask::Line("Server public key is "),
-    Mask::Block("SSL-Session:", &["---"]),
-];
-/// The line each server says of a connection that fails while it reads
-/// 0-RTT data.
-const EARLY_READ_LINES: &[Mask] = &[Mask::Line("Error reading early data"), Mask::Line("ERROR")];
 /// The server's PEM session after `ACCEPT`, which oxi-ssl does not print.
 const SESSION_LINES: &[Mask] = &[
     Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
@@ -689,18 +671,6 @@ const ALERT_AFTER_EOF: &str = "stdin's end is read before the server's late aler
 /// refuses the handshake where 3.5.10's client goes on. 4.1.1 sends 2048
 /// bits and agrees.
 const SMALL_DH: &str = "the library refuses DH groups under 2048 bits";
-/// A TLS 1.2 handshake the server refuses after the client's Finished,
-/// as it refuses the client's chain: the oracle's client prints the
-/// server's chain, its key size and the session it made; oxi-ssl's prints
-/// a summary with no peer and no session, as for a handshake that never
-/// reached the server's Certificate.
-const REFUSED_AFTER_FINISHED: &str =
-    "the library's client prints no peer or session of a TLS 1.2 handshake the server refused";
-/// A ClientHello no one can build, its names past its list or its
-/// extensions past their block: 4.1.1 sends an `internal_error` alert in
-/// the clear (7 bytes written); the TLS library makes no connection of a
-/// ClientHello it cannot build, so oxi-ssl writes none.
-const UNSENT_ALERT: &str = "the library sends no alert for a ClientHello it cannot build";
 /// The cases whose options pin no suite, which `DIFFERENCES` names by this
 /// word.
 const UNPINNED: &str = "<no -cipher or -ciphersuites>";
@@ -731,9 +701,10 @@ const SHARED_REQUESTED: &str = "the library signs with fewer schemes";
 /// a ticket, and TLS 1.2's master key not at all, and the full output
 /// without `-www` prints no PEM session where the oracle's does.
 const SERVER_SESSION: &str = "the library keeps the server's session inside";
-/// A TLS 1.2 session the server gave no ID and no ticket: the oracle's
-/// client prints its master key in the summary, and the TLS library hands
-/// its client no master secret of a session it cannot resume.
+/// A TLS 1.2 session the server gave no ID and no ticket, or a handshake
+/// the server refused after the client's Finished: the oracle's client
+/// prints its master key in the summary, and the TLS library hands its
+/// client no master secret of a session it cannot resume.
 const UNSAVED_MASTER_KEY: &str = "the library keeps an unsaved session's master key inside";
 /// The server's full output, `Shared Signature Algorithms:` and `Shared
 /// groups:`: the client's offer against what the library signs with and
@@ -747,12 +718,6 @@ const SHARED_LISTS: &str = "the library signs with and takes fewer schemes and g
 /// server without a certificate refuses the key, one with a certificate
 /// passes it over.
 const KEY_HASH_FIRST: &str = "the library's client puts the external key's hash first";
-/// `s_server -early_data` facing a client that gives up on its 0-RTT data,
-/// with `internal_error` in place of its ClientHello or after a chunk that
-/// did not fit: the oracle's server reads 0-RTT data before the rest of the
-/// handshake and says `Error reading early data` of a connection that
-/// fails there, where oxi-ssl's says `ERROR`.
-const EARLY_READ_ERROR: &str = "the oracle's server names a failure while it reads 0-RTT data";
 /// `-keymatexport ''` in TLS 1.3: RFC 9846 §7.1 holds an HkdfLabel's label
 /// to 7 to 255 bytes, `tls13 ` and at least one more, so the library's
 /// exporter refuses an empty label and the commands print `Error` where
@@ -1057,6 +1022,9 @@ struct Client {
     stdin: Vec<u8>,
     hold_until: Option<&'static str>,
     swapped: bool,
+    /// A session file made, as the client starts, from one an earlier
+    /// client wrote.
+    edit: Option<Edit>,
 }
 
 impl Client {
@@ -1066,7 +1034,56 @@ impl Client {
             stdin: PING.to_vec(),
             hold_until,
             swapped: false,
+            edit: None,
         }
+    }
+}
+
+/// A session file `to`, made from `from` with the number field under the
+/// context tag `tag` set to `value`.
+#[derive(Clone, Copy, Debug)]
+struct Edit {
+    from: &'static str,
+    to: &'static str,
+    tag: u32,
+    value: u64,
+}
+
+impl Edit {
+    /// Writes `to` in `dir`, the fields in their tags' order.
+    fn apply(self, dir: &Path) {
+        use oxi_ssl::asn1::{Class, Reader, Writer};
+        let pem =
+            fs::read(dir.join(self.from)).unwrap_or_else(|err| panic!("{}: {err}", self.from));
+        let block = oxi_ssl::pem::decode(&pem).expect("PEM");
+        let mut outer = Reader::new(block.contents());
+        let mut fields = outer.read_sequence().expect("a session");
+        let mut elements = Vec::new();
+        while !fields.is_empty() {
+            elements.push(fields.read_element().expect("a field"));
+        }
+        let mut w = Writer::new();
+        w.sequence(|w| {
+            let mut placed = false;
+            for element in &elements {
+                let tag = element.tag();
+                let number = (tag.class() == Class::ContextSpecific).then(|| tag.number());
+                if !placed && number.is_some_and(|number| number >= self.tag) {
+                    w.explicit(self.tag, |w| w.write(&self.value));
+                    placed = true;
+                    if number == Some(self.tag) {
+                        continue;
+                    }
+                }
+                w.element(tag, element.contents());
+            }
+            if !placed {
+                w.explicit(self.tag, |w| w.write(&self.value));
+            }
+        });
+        let pem = oxi_ssl::pem::encode("SSL SESSION PARAMETERS", &w.into_vec());
+        fs::write(dir.join(self.to), pem.as_bytes())
+            .unwrap_or_else(|err| panic!("{}: {err}", self.to));
     }
 }
 
@@ -1094,6 +1111,7 @@ impl Case {
                 stdin: stdin.to_vec(),
                 hold_until: None,
                 swapped: false,
+                edit: None,
             }],
             both: true,
             listening: true,
@@ -1276,6 +1294,9 @@ fn run_on_a_port(
             .chain(sess_out.map(String::as_str))
         {
             let _ = fs::remove_file(dir.join(file));
+        }
+        if let Some(edit) = client_run.edit {
+            edit.apply(dir);
         }
         let client = if client_run.swapped { oracle } else { client };
         let start = Instant::now();
@@ -1604,10 +1625,16 @@ impl Block {
         self.fields().is_some_and(|(_, k, _, _)| k == kind)
     }
 
-    /// The first record header a client writes, 0x0301: where a connection
-    /// starts.
-    fn starts_connection(&self) -> bool {
-        self.head.ends_with("TLS 1.0, RecordHeader [length 0005]")
+    /// Whether a connection starts at `blocks[index]`: the record header of
+    /// a client's first ClientHello, 0x0301. A server's alert under 0x0301,
+    /// as 3.5.10's answer to a ClientHello it never got, starts none.
+    fn starts_connection(blocks: &[Block], index: usize) -> bool {
+        blocks.get(index).is_some_and(|block| {
+            block.head.ends_with("TLS 1.0, RecordHeader [length 0005]")
+                && blocks
+                    .get(index + 1)
+                    .is_some_and(|next| next.head.ends_with("ClientHello"))
+        })
     }
 
     fn is_close_notify(&self) -> bool {
@@ -1656,8 +1683,8 @@ fn split_msg(bytes: &[u8]) -> (String, Vec<Block>) {
 fn msg_text(blocks: &[Block]) -> String {
     let (mut sent, mut received) = (String::new(), String::new());
     let mut reading = true;
-    for block in blocks {
-        if block.starts_connection() {
+    for (index, block) in blocks.iter().enumerate() {
+        if Block::starts_connection(blocks, index) {
             reading = true;
         }
         let line = match block.fields() {
@@ -1750,8 +1777,8 @@ fn received(blocks: &[Block]) -> Vec<Block> {
 /// One side's blocks, connection by connection.
 fn connections(blocks: &[Block]) -> Vec<Vec<Block>> {
     let mut out: Vec<Vec<Block>> = Vec::new();
-    for block in blocks {
-        if block.starts_connection() || out.is_empty() {
+    for (index, block) in blocks.iter().enumerate() {
+        if Block::starts_connection(blocks, index) || out.is_empty() {
             out.push(Vec::new());
         }
         if let Some(last) = out.last_mut() {
@@ -4771,7 +4798,7 @@ fn library_server(
     version: oxi_ssl::tls::ProtocolVersion,
     staple: Vec<u8>,
 ) -> thread::JoinHandle<()> {
-    use oxi_ssl::tls::{CertifiedKey, Connection, ServerConfig, UnixTime};
+    use oxi_ssl::tls::{CertifiedKey, ServerConfig};
     let certified = CertifiedKey::new(
         vec![certificate("certs/leaf16.pem")],
         private_key("keys/leaf16.pem"),
@@ -4783,7 +4810,16 @@ fn library_server(
         .ocsp_stapler(std::sync::Arc::new(RawStaple(staple)))
         .build()
         .expect("a server");
-    let config = std::sync::Arc::new(config);
+    serve_once(listener, std::sync::Arc::new(config))
+}
+
+/// A TLS server of the library on `listener` with `config`, serving one
+/// connection, as far as its peer takes it, under a deadline.
+fn serve_once(
+    listener: TcpListener,
+    config: std::sync::Arc<oxi_ssl::tls::ServerConfig>,
+) -> thread::JoinHandle<()> {
+    use oxi_ssl::tls::{Connection, UnixTime};
     thread::spawn(move || {
         let Some(mut socket) = accept_in_time(&listener) else {
             return;
@@ -5518,18 +5554,7 @@ fn strict_holds_each_authority_to_the_client_s_curves() {
                 .expect("utf-8 path")
                 .to_string()
         };
-        let make = |args: &[&str]| {
-            let made = command(&oracle.path)
-                .args(args)
-                .stdin(Stdio::null())
-                .output_in_time()
-                .unwrap_or_else(|err| panic!("{args:?}: {err}"));
-            assert!(
-                made.status.success(),
-                "{args:?}: {}",
-                readable(&made.stderr)
-            );
-        };
+        let make = |args: &[&str]| made_by(&oracle, args);
         let paramgen = format!("ec_paramgen_curve:{curve}");
         make(&[
             "genpkey",
@@ -5624,6 +5649,225 @@ fn strict_holds_each_authority_to_the_client_s_curves() {
         }
     }
     matrix("strict_holds_each_authority_to_the_client_s_curves", &cases);
+}
+
+/// Runs `oracle` with `args`, which must succeed: the files a test makes.
+fn made_by(oracle: &Oracle, args: &[&str]) {
+    let made = command(&oracle.path)
+        .args(args)
+        .stdin(Stdio::null())
+        .output_in_time()
+        .unwrap_or_else(|err| panic!("{args:?}: {err}"));
+    assert!(
+        made.status.success(),
+        "{args:?}: {}",
+        readable(&made.stderr)
+    );
+}
+
+/// The signatures of a chain `-strict` holds to a TLS 1.2 client's
+/// schemes, as both oracles hold them: a PKCS #1 RSA signature is covered
+/// by any RSA scheme of its digest the client offered, RSASSA-PSS and
+/// EdDSA signatures never, and a self-issued certificate's own signature
+/// is not checked. The same rule decides `-xcert`'s `EE signature` in TLS
+/// 1.2 and, under `-strict`, its `CA signature` in either version. The
+/// first oracle makes the RSA and Ed448 chains; the Ed25519 one is the
+/// OCSP fixtures'.
+#[test]
+fn strict_holds_each_signature_to_the_client_s_schemes() {
+    let Some(oracle) = oracles().into_iter().next() else {
+        eprintln!(
+            "SKIP strict_holds_each_signature_to_the_client_s_schemes: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    };
+    let dir = scratch("strict_signatures", &oracle);
+    let file = |name: &str| dir.join(name).to_str().expect("utf-8 path").to_string();
+    let make = |args: &[&str]| made_by(&oracle, args);
+    let key = |name: &str, algorithm: &[&str]| {
+        let out = file(name);
+        make(&[&["genpkey"][..], algorithm, &["-out", &out]].concat());
+    };
+    let root = |name: &str, subject: &str| {
+        make(&[
+            "req",
+            "-x509",
+            "-new",
+            "-key",
+            &file(&format!("{name}.key")),
+            "-subj",
+            subject,
+            "-days",
+            "3650",
+            "-out",
+            &file(&format!("{name}.pem")),
+        ]);
+    };
+    let signed = |name: &str, subject: &str, issuer: &str, more: &[&str]| {
+        let csr = file(&format!("{name}.csr"));
+        make(&[
+            "req",
+            "-new",
+            "-key",
+            &file(&format!("{name}.key")),
+            "-subj",
+            subject,
+            "-out",
+            &csr,
+        ]);
+        let issuer_pem = file(&format!("{issuer}.pem"));
+        let issuer_key = file(&format!("{issuer}.key"));
+        let out = file(&format!("{name}.pem"));
+        make(
+            &[
+                &[
+                    "x509",
+                    "-req",
+                    "-in",
+                    &csr,
+                    "-CA",
+                    &issuer_pem,
+                    "-CAkey",
+                    &issuer_key,
+                ][..],
+                &["-set_serial", "2", "-days", "3650", "-out", &out],
+                more,
+            ]
+            .concat(),
+        );
+    };
+    let rsa = ["-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"];
+    let p256 = ["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256"];
+    key("rsa-root.key", &rsa);
+    root("rsa-root", "/CN=RSA root");
+    key("rsa-int.key", &rsa);
+    signed("rsa-int", "/CN=RSA intermediate", "rsa-root", &["-sha256"]);
+    key("ed448-root.key", &["-algorithm", "ED448"]);
+    root("ed448-root", "/CN=Ed448 root");
+    for name in ["leaf-pkcs1", "leaf-pss", "leaf-ed448"] {
+        key(&format!("{name}.key"), &p256);
+    }
+    signed("leaf-pkcs1", "/CN=localhost", "rsa-int", &["-sha256"]);
+    signed(
+        "leaf-pss",
+        "/CN=localhost",
+        "rsa-root",
+        &["-sha256", "-sigopt", "rsa_padding_mode:pss"],
+    );
+    signed("leaf-ed448", "/CN=localhost", "ed448-root", &[]);
+    let pkcs1_chain = file("pkcs1-chain.pem");
+    fs::write(
+        &pkcs1_chain,
+        [
+            fs::read(file("rsa-int.pem")).expect("intermediate"),
+            fs::read(file("rsa-root.pem")).expect("root"),
+        ]
+        .concat(),
+    )
+    .expect("chain");
+    let plain = |leaf: &str, chain: &str| {
+        vec![
+            "-cert".to_string(),
+            file(&format!("{leaf}.pem")),
+            "-key".into(),
+            file(&format!("{leaf}.key")),
+            "-cert_chain".into(),
+            chain.to_string(),
+        ]
+    };
+    let ed25519_chain = vec![
+        "-cert".to_string(),
+        ocsp_path("certs/leaf-int.pem"),
+        "-key".into(),
+        ocsp_path("keys/leaf-int.pem"),
+        "-cert_chain".into(),
+        ocsp_path("certs/int.pem"),
+    ];
+    let extended = [
+        identity("ed25519"),
+        vec![
+            "-xcert".to_string(),
+            file("leaf-pkcs1.pem"),
+            "-xkey".into(),
+            file("leaf-pkcs1.key"),
+            "-xchain".into(),
+            pkcs1_chain.clone(),
+        ],
+    ]
+    .concat();
+    let rsa_schemes =
+        "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pss_pss_sha256:rsa_pkcs1_sha256";
+    let mut cases = Vec::new();
+    for (name, server, strict, sigalgs) in [
+        (
+            "pkcs1-under-rsae-tls1_2",
+            plain("leaf-pkcs1", &pkcs1_chain),
+            true,
+            Some("ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256"),
+        ),
+        (
+            "pkcs1-under-pss-tls1_2",
+            plain("leaf-pkcs1", &pkcs1_chain),
+            true,
+            Some("ecdsa_secp256r1_sha256:rsa_pss_pss_sha256"),
+        ),
+        (
+            "pkcs1-other-digest-tls1_2",
+            plain("leaf-pkcs1", &pkcs1_chain),
+            true,
+            Some("ecdsa_secp256r1_sha256:rsa_pkcs1_sha384"),
+        ),
+        (
+            "pss-signed-tls1_2",
+            plain("leaf-pss", &file("rsa-root.pem")),
+            true,
+            Some(rsa_schemes),
+        ),
+        (
+            "ed448-signed-tls1_2",
+            plain("leaf-ed448", &file("ed448-root.pem")),
+            true,
+            Some("ecdsa_secp256r1_sha256:ed448"),
+        ),
+        ("ed25519-chain-tls1_2", ed25519_chain, true, None),
+        (
+            "xcert-pkcs1-under-rsae-tls1_2",
+            extended.clone(),
+            false,
+            Some("ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256"),
+        ),
+        (
+            "xcert-pkcs1-under-rsae-strict-tls1_3",
+            extended,
+            true,
+            Some("ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256"),
+        ),
+    ] {
+        let version = if name.ends_with("tls1_2") {
+            "-tls1_2"
+        } else {
+            "-tls1_3"
+        };
+        let mut server_args = strings(&["-brief", version]);
+        if strict {
+            server_args.push("-strict".into());
+        }
+        server_args.extend(server);
+        let mut client = strings(&["-brief", version]);
+        if let Some(sigalgs) = sigalgs {
+            client.extend(strings(&["-sigalgs", sigalgs]));
+        }
+        cases.push(Case::new(
+            &format!("strict/{name}"),
+            server_args,
+            client,
+            PING,
+        ));
+    }
+    matrix(
+        "strict_holds_each_signature_to_the_client_s_schemes",
+        &cases,
+    );
 }
 
 /// A server for the STARTTLS cases: what it sends, and what it reads, of
@@ -6484,6 +6728,77 @@ fn an_end_without_close_notify() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Hosts and ports both oracles find malformed or ambiguous, refused as
+/// the options are read with no lookup and no wait, in `s_client -connect`
+/// and its target, `-proxy`, and `s_server -accept`; and `:`, which names
+/// neither and is looked up for nothing (`connect:errno=0`). An IPv6
+/// address without brackets is one of them: `::1:1` once made oxi-ssl's
+/// client connect to that address and wait.
+#[test]
+fn malformed_addresses_are_refused_as_the_oracles_refuse() {
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP malformed_addresses_are_refused_as_the_oracles_refuse: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    let forms = [
+        "::1",
+        "::1:1",
+        "a:b:c",
+        "h:1:2",
+        "bob:pw@h:p",
+        "http://h:1",
+        "[::1",
+        "[::1]x",
+        "[::1]]:1",
+        "[::1]:1:2",
+    ];
+    let mut command_lines: Vec<Vec<String>> = Vec::new();
+    for form in forms {
+        command_lines.push(strings(&["s_client", "-connect", form]));
+        command_lines.push(strings(&["s_client", form]));
+        command_lines.push(strings(&["s_client", "-proxy", form, "-connect", "h:1"]));
+        // The server's address comes first.
+        command_lines.push(strings(&["s_client", "-proxy", form, "-connect", form]));
+        let mut server = strings(&["s_server", "-accept", form]);
+        server.extend(identity("ed25519"));
+        command_lines.push(server);
+    }
+    for form in [":", "[]:"] {
+        command_lines.push(strings(&["s_client", "-connect", form]));
+        command_lines.push(strings(&["s_client", "-proxy", form, "-connect", "h:1"]));
+    }
+    let run = |binary: &Path, args: &[String]| {
+        let output = command(binary)
+            .args(args)
+            .stdin(Stdio::null())
+            .output_within(Duration::from_secs(20))
+            .unwrap_or_else(|err| panic!("{args:?}: {err}"));
+        // 3.5.10's client names the host it connects to first.
+        let err: String = readable(&output.stderr)
+            .lines()
+            .filter(|line| !line.starts_with("Connecting to "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        (output.status.code(), err)
+    };
+    let mut failures = Vec::new();
+    for oracle in &found {
+        for args in &command_lines {
+            let (theirs, ours) = (run(&oracle.path, args), run(oxi_ssl(), args));
+            if theirs != ours {
+                failures.push(format!(
+                    "{} {args:?}: oracle {theirs:?}, oxi-ssl {ours:?}",
+                    oracle.version
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// `s_server -unix`, which both oracles' servers cannot accept on (they
 /// print `ACCEPTunknown:error` and end), serving each oracle's `s_client
 /// -unix` and oxi-ssl's, and `-unlink`, which takes the place of what is
@@ -6764,6 +7079,30 @@ fn separate_stores_and_chains() {
             vec!["-cert_chain", "@bundle.pem"],
             vec!["-verify", "2", "-CAfile", "%bad/stranger-root.pem"],
         ),
+        // `-verify_depth N` alone: a path past N + 1 certificates fails
+        // with error 22 at its top, and then with the error the top has,
+        // 20 for the intermediate under 0 and 19 for the root under 1.
+        (
+            "verify-depth-option-0",
+            vec!["-cert_chain", "@bundle.pem"],
+            vec!["-verify_depth", "0", "-CAfile", "%bad/stranger-root.pem"],
+        ),
+        (
+            "verify-depth-option-1",
+            vec!["-cert_chain", "@bundle.pem"],
+            vec!["-verify_depth", "1", "-CAfile", "%bad/stranger-root.pem"],
+        ),
+        (
+            "verify-depth-option-1-return-error",
+            vec!["-cert_chain", "@bundle.pem"],
+            vec![
+                "-verify_depth",
+                "1",
+                "-verify_return_error",
+                "-CAfile",
+                "%bad/stranger-root.pem",
+            ],
+        ),
         (
             "verifycastore",
             vec!["-cert_chain", "%chain/intermediate.pem"],
@@ -6934,6 +7273,32 @@ fn separate_stores_and_chains() {
             PING,
         ));
     }
+    // A valid chain of four under `-verify 1` and `-verify_depth 1`, in
+    // either role: `-verify N` holds failures to N and leaves the chain's
+    // length alone, where `-verify_depth 1` fails it with 22, then 20.
+    let four = four_certificates(&dir);
+    for (name, check) in [
+        ("verify-1-four", ["-verify", "1"]),
+        ("verify-depth-option-1-four", ["-verify_depth", "1"]),
+    ] {
+        let mut client = vec!["-CAfile".to_string(), four.root.clone()];
+        client.extend(strings(&check));
+        cases.push(Case::new(
+            &format!("stores/server-sends-{name}"),
+            four.identity(),
+            client,
+            PING,
+        ));
+    }
+    let mut server = vec!["-Verify".to_string(), "1".into(), "-CAfile".into()];
+    server.push(four.root.clone());
+    server.extend(identity("ed25519"));
+    cases.push(Case::new(
+        "stores/client-sends-verify-1-four",
+        server,
+        four.identity(),
+        PING,
+    ));
     // TLS 1.2, with the Ed25519 chain.
     let ed_leaf = vec![
         "-cert".to_string(),
@@ -6962,6 +7327,92 @@ fn separate_stores_and_chains() {
         ));
     }
     matrix("separate_stores_and_chains", &pinned(cases));
+}
+
+/// A valid Ed25519 chain of four, made with the library: a root, two
+/// intermediates and a leaf for `localhost`.
+struct FourCertificates {
+    root: String,
+    chain: String,
+    leaf: String,
+    key: String,
+}
+
+impl FourCertificates {
+    /// `-cert`, `-key` and `-cert_chain` of the leaf and its intermediates.
+    fn identity(&self) -> Vec<String> {
+        vec![
+            "-cert".to_string(),
+            self.leaf.clone(),
+            "-key".into(),
+            self.key.clone(),
+            "-cert_chain".into(),
+            self.chain.clone(),
+        ]
+    }
+}
+
+fn four_certificates(dir: &Path) -> FourCertificates {
+    use oxi_ssl::asn1::DateTime;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
+    use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{
+        Algorithm, AttributeValue, BasicConstraints, CertificateBuilder, Extension, KeyUsage, Name,
+        Validity,
+    };
+    let name = |text: &str| {
+        Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    };
+    let date = |year: u16| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+    let validity = Validity::new(date(2026), date(2036));
+    let keys: Vec<PrivateKey> = (61..65)
+        .map(|seed| PrivateKey::from(SigningKey::from_seed(&[seed; 32])))
+        .collect();
+    let names = ["four-root", "four-int1", "four-int2", "localhost"];
+    let mut pems = Vec::new();
+    for (index, subject) in names.iter().enumerate() {
+        let signer = &keys[index.saturating_sub(1)];
+        let mut builder = CertificateBuilder::new(
+            u64::try_from(index + 1).expect("serial").into(),
+            name(names[index.saturating_sub(1)]),
+            validity,
+            name(subject),
+            &keys[index].public_key(),
+        );
+        if index < 3 {
+            builder = builder
+                .extension(Extension::from_value(
+                    true,
+                    &BasicConstraints {
+                        ca: true,
+                        path_len_constraint: None,
+                    },
+                ))
+                .extension(Extension::from_value(
+                    true,
+                    &KeyUsage::new(KeyUsage::KEY_CERT_SIGN | KeyUsage::CRL_SIGN).expect("usage"),
+                ));
+        }
+        let algorithm = Algorithm::for_key(signer.algorithm(), None).expect("Ed25519");
+        pems.push(
+            builder
+                .sign_deterministic(signer, algorithm)
+                .expect("certificate")
+                .to_pem(),
+        );
+    }
+    let file = |name: &str, text: &str| {
+        let path = dir.join(name);
+        fs::write(&path, text).unwrap_or_else(|err| panic!("{name}: {err}"));
+        path.to_str().expect("utf-8 path").to_string()
+    };
+    FourCertificates {
+        root: file("four-root.pem", &pems[0]),
+        chain: file("four-chain.pem", &[pems[2].as_str(), &pems[1]].concat()),
+        leaf: file("four-leaf.pem", &pems[3]),
+        key: file("four-leaf.key", &keys[3].to_pem()),
+    }
 }
 
 /// A certificate read from `path`.
@@ -7369,8 +7820,9 @@ fn client_certificate_authorities() {
     }
     // Names that fill the list but leave the extensions past their block,
     // and names past the list: no ClientHello can be built, and the
-    // client ends after connecting with the summary of a handshake that
-    // never began.
+    // client sends `internal_error` in the clear after connecting and ends
+    // with the summary of a handshake that never began; `-msg` prints the
+    // alert's record.
     for (name, count) in [("extensions-overflow", 3_120), ("list-too-long", 4_000)] {
         fs::write(path(&format!("{name}.pem")), numbered_names(count)).expect("file");
         cases.push(Case::new(
@@ -7380,6 +7832,18 @@ fn client_certificate_authorities() {
             PING,
         ));
     }
+    let mut server = identity("ed25519");
+    server.push("-msg".into());
+    cases.push(Case::new(
+        "unbuilt-hello/list-too-long-msg",
+        server,
+        vec![
+            "-requestCAfile".to_string(),
+            path("list-too-long.pem"),
+            "-msg".into(),
+        ],
+        PING,
+    ));
     matrix("client_certificate_authorities", &pinned(cases));
 }
 
@@ -8125,6 +8589,18 @@ fn sessions_tickets_and_the_server_cache() {
     for (name, server, client) in [
         ("sha384-nocert", nocert(&session(&tls13)), offering(&tls13)),
         ("sha384", certified(&session(&tls13)), offering(&tls13)),
+        // `-brief` names the session's certificate as the client's, and
+        // the session's verify result.
+        (
+            "sha384-nocert-brief",
+            nocert(&with(session(&tls13), &["-brief"])),
+            with(offering(&tls13), &["-brief"]),
+        ),
+        (
+            "sha384-brief",
+            certified(&with(session(&tls13), &["-brief"])),
+            with(offering(&tls13), &["-brief"]),
+        ),
         // The client's default suites, ChaCha20-Poly1305 first in
         // oxi-ssl's, which puts the key's hash first; the server's are
         // named, the same three.
@@ -8161,6 +8637,70 @@ fn sessions_tickets_and_the_server_cache() {
         });
     }
     matrix("sessions_tickets_and_the_server_cache", &cases);
+}
+
+/// The TLS library's server with its defaults, ChaCha20-Poly1305 first
+/// (ADR 0011), and a session file's SHA-384 key as its only key, against
+/// both oracles' `s_client -psk_session`: it chooses a suite of the key's
+/// hash and resumes, where it once chose ChaCha20-Poly1305 and, with no
+/// certificate to fall back on, refused the key.
+#[test]
+fn the_library_s_default_server_runs_a_sha_384_external_key() {
+    use oxi_ssl::tls::{CipherSuite, ExternalPsk, ProtocolVersion, ServerConfig};
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP the_library_s_default_server_runs_a_sha_384_external_key: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    for oracle in &found {
+        let file = fresh_session(&oracle.path, "TLS_AES_256_GCM_SHA384");
+        let pem = fs::read(&file).expect("session file");
+        let block = oxi_ssl::pem::decode(&pem).expect("PEM");
+        let mut outer = oxi_ssl::asn1::Reader::new(block.contents());
+        let mut session = outer.read_sequence().expect("a session");
+        session.read::<u64>().expect("format");
+        session.read::<u64>().expect("version");
+        session.read::<oxi_ssl::asn1::OctetString>().expect("suite");
+        session.read::<oxi_ssl::asn1::OctetString>().expect("ID");
+        let master = session
+            .read::<oxi_ssl::asn1::OctetString>()
+            .expect("master secret");
+        let key = ExternalPsk::with_suite(
+            b"Client_identity",
+            master.as_bytes(),
+            CipherSuite::Aes256GcmSha384,
+        )
+        .expect("a key");
+        let config = ServerConfig::builder(Vec::new())
+            .protocol_versions(&[ProtocolVersion::Tls13])
+            .tls13_psk(key)
+            .build()
+            .expect("a server of its key alone");
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("listens");
+        let port = listener.local_addr().expect("address").port();
+        let server = serve_once(listener, std::sync::Arc::new(config));
+        let output = command(&oracle.path)
+            .args(["s_client", "-connect", &format!("127.0.0.1:{port}")])
+            .args(["-brief", "-psk_session", &file])
+            .stdin(Stdio::null())
+            .output_in_time()
+            .expect("s_client runs");
+        let _ = server.join();
+        let err = readable(&output.stderr);
+        // The server holds no certificate, so a handshake that completes
+        // ran on the key.
+        assert!(
+            output.status.success() && err.contains("Ciphersuite: TLS_AES_256_GCM_SHA384"),
+            "{}: {:?} {err}",
+            oracle.version,
+            output.status.code()
+        );
+    }
 }
 
 /// A TLS 1.3 session file of TLS_AES_256_GCM_SHA384 begun now, for
@@ -8263,6 +8803,58 @@ fn sessions_review_fixes() {
         both: true,
         listening: true,
     });
+    // The same two failures in full output: the summary names the
+    // session the data went under, its suite and certificate, the group of
+    // the client's first share, and, for a chunk too many, a refusal; the
+    // first client pins the suite, which oxi-ssl's would otherwise choose
+    // otherwise.
+    let full = |extra: &[&str]| {
+        let mut args = trusting("ecdsa_secp256r1_sha256");
+        args.extend(strings(&["-ciphersuites", "TLS_AES_256_GCM_SHA384"]));
+        args.extend(strings(extra));
+        args
+    };
+    let mut server = brief(
+        "ecdsa_secp256r1_sha256",
+        &["-early_data", "-servername", "foo.example"],
+    );
+    server.extend(second.iter().cloned());
+    cases.push(Case {
+        name: "early-full/other-name".to_string(),
+        server,
+        clients: vec![
+            saving(full(&["-servername", "foo.example"]), "sni-full.pem"),
+            Client::new(
+                full(&[
+                    "-servername",
+                    "bar.example",
+                    "-sess_in",
+                    "sni-full.pem",
+                    "-early_data",
+                    &early,
+                ]),
+                None,
+            ),
+        ],
+        both: true,
+        listening: true,
+    });
+    cases.push(Case {
+        name: "early-full/201-of-200".to_string(),
+        server: brief(
+            "ecdsa_secp256r1_sha256",
+            &["-early_data", "-max_early_data", "200"],
+        ),
+        clients: vec![
+            saving(full(&[]), "over-full.pem"),
+            Client::new(
+                full(&["-sess_in", "over-full.pem", "-early_data", &over]),
+                None,
+            ),
+        ],
+        both: true,
+        listening: true,
+    });
     // A HelloRetryRequest for another group: the first ClientHello used
     // the ticket up, so the second gets a full handshake.
     cases.push(Case {
@@ -8295,6 +8887,96 @@ fn sessions_review_fixes() {
         both: true,
         listening: true,
     });
+    // `-early_data` on a server: a handshake that fails before the 0-RTT
+    // data ends, or before a TLS 1.3 server's first flight, says `Error
+    // reading early data`, and so does any TLS 1.2 one; a TLS 1.3 one that
+    // fails after, at the client's certificate, says `ERROR`.
+    let refused_client = {
+        let mut args = strings(&["-Verify", "1", "-verify_return_error", "-CAfile"]);
+        args.push(fixture("bad/stranger-root.pem"));
+        args
+    };
+    for (name, server_extra, client) in [
+        (
+            "no-suite-tls1_3",
+            strings(&["-ciphersuites", "TLS_AES_256_GCM_SHA384"]),
+            strings(&["-brief", "-ciphersuites", "TLS_AES_128_GCM_SHA256"]),
+        ),
+        (
+            "no-suite-tls1_2",
+            strings(&["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]),
+            strings(&["-brief", "-cipher", "ECDHE-ECDSA-AES128-GCM-SHA256"]),
+        ),
+        (
+            "refused-certificate-tls1_3",
+            refused_client.clone(),
+            [strings(&["-brief"]), identity("ed25519")].concat(),
+        ),
+        (
+            "refused-certificate-tls1_2",
+            refused_client.clone(),
+            [strings(&["-brief"]), identity("ed25519")].concat(),
+        ),
+    ] {
+        let version = if name.ends_with("tls1_2") {
+            "-tls1_2"
+        } else {
+            "-tls1_3"
+        };
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&["-brief", "-early_data", version]));
+        server.extend(server_extra);
+        let mut client = client;
+        client.push(version.into());
+        cases.push(Case::new(
+            &format!("early-read/{name}"),
+            server,
+            client,
+            PING,
+        ));
+    }
+    // `-sess_in` with a field at an edge both oracles' clients read: a
+    // start time of 0, which is now, and a group past 16 bits or of no
+    // name, which neither oracle's client uses, so each resumes; and a
+    // lifetime hint of 0, which ends a TLS 1.3 ticket and is none in TLS
+    // 1.2.
+    for (name, tag, value) in [
+        ("time-0", 1, 0),
+        ("hint-0", 9, 0),
+        ("group-65536", 19, 65_536),
+        ("group-unnamed", 19, 0x1234),
+    ] {
+        for (version, pin) in [
+            ("-tls1_3", ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]),
+            ("-tls1_2", ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]),
+        ] {
+            let mut server = identity("ecdsa_secp256r1_sha256");
+            server.extend(strings(&["-brief", version]));
+            let client = |extra: &[&str]| {
+                let mut args = trusting("ecdsa_secp256r1_sha256");
+                args.extend(strings(&[version, pin[0], pin[1]]));
+                args.extend(strings(extra));
+                args
+            };
+            // Brief, so that it prints no ticket, which 3.5.10's server
+            // does not send after resuming and 4.1.1's sends as the client
+            // ends; a resumption prints no `Hash used` or `Signature type`.
+            let mut edited = Client::new(client(&["-brief", "-sess_in", "edited.pem"]), None);
+            edited.edit = Some(Edit {
+                from: "edge-session.pem",
+                to: "edited.pem",
+                tag,
+                value,
+            });
+            cases.push(Case {
+                name: format!("sess-in/{name}{version}"),
+                server,
+                clients: vec![saving(client(&[]), "edge-session.pem"), edited],
+                both: true,
+                listening: true,
+            });
+        }
+    }
     // Master secrets of 0, 512 and 513 bytes, and a timeout of 2^63.
     let files = [
         ("master-0", session_file("psk-master-0.pem", &[], 86_400)),

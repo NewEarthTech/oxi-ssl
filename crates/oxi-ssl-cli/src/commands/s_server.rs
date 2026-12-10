@@ -30,8 +30,8 @@ use std::time::Duration;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    AntiReplay, CertifiedKey, ClientAuth, Connection, EarlyData, GroupKind, NamedGroup,
-    ProtocolVersion, ServerConfig, SignatureScheme, UnknownName,
+    AntiReplay, CertifiedKey, ClientAuth, Connection, GroupKind, NamedGroup, ProtocolVersion,
+    ServerConfig, SignatureScheme, UnknownName,
 };
 use oxi_ssl::x509::name::NameOptions;
 use oxi_ssl::x509::{Certificate, Purpose, TrustStore};
@@ -44,7 +44,7 @@ use crate::http::{LINGER, LINGER_BYTES};
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{KeySource, read_file_or_empty};
 use crate::keys::pass;
-use crate::net::address::{self, Family, HostPort};
+use crate::net::address::{self, Family, HostPort, Unparsed};
 use crate::net::chains::{self, Chains, Given};
 use crate::net::files::{self, Answer, Root};
 use crate::net::hello::{self, Listed, Offer};
@@ -822,12 +822,20 @@ fn option<'a>(
         "accept" => {
             request.target = match HostPort::parse(value) {
                 // A bare number is a port.
-                Some(target) if !value.contains(&b':') => HostPort {
+                Ok(target) if !value.contains(&b':') => HostPort {
                     host: String::new(),
                     port: target.host,
                 },
-                Some(target) => target,
-                None => request.target.clone(),
+                Ok(target) => target,
+                // Refused as the option is read, as both oracles refuse it.
+                Err(Unparsed::Malformed) => {
+                    say!(
+                        io.stderr,
+                        "s_server: -accept argument malformed or ambiguous"
+                    );
+                    return Err(Stop(1));
+                }
+                Err(Unparsed::NotText) => request.target.clone(),
             };
         }
         "cert" => request.cert = Some(value),
@@ -934,9 +942,10 @@ struct Setup {
     stapler: Option<Arc<Stapler>>,
     /// The folder `-WWW` and `-HTTP` serve.
     root: Option<Root>,
-    /// The certificate of `-psk_session`'s session, which the oracle
-    /// prints as the client's when the client takes the session's key.
-    psk_peer: Option<Certificate>,
+    /// The certificate of `-psk_session`'s session and the result of its
+    /// check, which the oracle prints as the client's when the client takes
+    /// the session's key.
+    psk_peer: Option<(Certificate, u64)>,
     /// The name `-servername` serves the second certificate for, when
     /// there is one, which the oracle's servername callback prints of each
     /// ClientHello.
@@ -949,13 +958,36 @@ impl Setup {
     /// which only that session gives one; else the one the client sent or
     /// its session kept.
     fn client_certificate<'a>(&'a self, connection: &'a Connection) -> Option<&'a Certificate> {
+        match self.psk_peer(connection) {
+            Some((peer, _)) => Some(peer),
+            None => connection.peer_certificates().first(),
+        }
+    }
+
+    /// The text of the check of the client's certificate as `-brief` names
+    /// it: the session file's result when `connection` resumed on
+    /// `-psk_session`'s key, else the failure `verdict` found; `None` for
+    /// one that passed.
+    fn client_failure(
+        &self,
+        connection: &Connection,
+        verdict: Option<&Verdict>,
+    ) -> Option<&'static str> {
+        match self.psk_peer(connection) {
+            Some(&(_, code)) => (code != 0).then(|| session::verify_text(code)),
+            None => verdict
+                .and_then(|verdict| verdict.failure)
+                .map(|failure| failure.text),
+        }
+    }
+
+    /// `-psk_session`'s certificate and check, when `connection` resumed
+    /// TLS 1.3 on its key.
+    fn psk_peer(&self, connection: &Connection) -> Option<&(Certificate, u64)> {
         let external = connection.is_resumed()
             && connection.psk_identity().is_some()
             && connection.protocol_version() == Some(ProtocolVersion::Tls13);
-        match &self.psk_peer {
-            Some(peer) if external => Some(peer),
-            _ => connection.peer_certificates().first(),
-        }
+        self.psk_peer.as_ref().filter(|_| external)
     }
 }
 
@@ -1272,10 +1304,7 @@ fn prepare(
         Output::Full if !request.verify_quiet => Detail::Full,
         _ => Detail::Errors,
     };
-    let mut validation = request.validation.clone();
-    if let Some((depth, _)) = request.verify {
-        validation.options.max_depth = usize::try_from(depth).unwrap_or(0);
-    }
+    let validation = request.validation.clone();
     let checker = request.verify.map(|_| {
         Arc::new(
             Checker::new(
@@ -1434,7 +1463,11 @@ fn prepare(
         msg,
         stapler,
         root,
-        psk_peer: psk_session.and_then(|session| session.peer().cloned()),
+        psk_peer: psk_session.and_then(|session| {
+            session
+                .peer()
+                .map(|peer| (peer.clone(), session.verify_result()))
+        }),
         second_name,
     })
 }
@@ -1668,12 +1701,19 @@ fn connection(
         {
             counters.finished += 1;
         }
-        // More 0-RTT data than the server takes ends it as it reads that
-        // data, which the oracle reports so; past what a refusing server
-        // skips, the handshake fails as any other.
-        if connection.error() == Some(oxi_ssl::tls::Error::TooMuchEarlyData)
-            && connection.early_data() == EarlyData::Accepted
-        {
+        // Under -early_data the oracle reads 0-RTT data before the rest of
+        // the handshake, and so names a failure there: before a TLS 1.3
+        // server's first flight or while it still takes 0-RTT data, which
+        // more of it than the server takes ends, and anywhere in TLS 1.2,
+        // whose handshake that read runs whole.
+        let reading_early = request.early_data
+            && match connection.protocol_version() {
+                Some(ProtocolVersion::Tls13) => {
+                    connection.cipher_suite().is_none() || connection.early_data_open()
+                }
+                _ => true,
+            };
+        if reading_early {
             say!(io.stderr, "Error reading early data");
             if output == Output::Full {
                 say!(io.stdout, "shutting down SSL");
@@ -1878,7 +1918,7 @@ fn brief_lines(
     {
         say!(io.stderr, "Own signature type: ", scheme.name());
     }
-    match connection.peer_certificates().first() {
+    match setup.client_certificate(connection) {
         Some(leaf) => {
             say!(
                 io.stderr,
@@ -1889,8 +1929,8 @@ fn brief_lines(
                 say!(io.stderr, "Hash used: ", names::digest_name(scheme));
                 say!(io.stderr, "Signature type: ", scheme.name());
             }
-            match verdict.and_then(|verdict| verdict.failure) {
-                Some(failure) => say!(io.stderr, "Verification error: ", failure.text),
+            match setup.client_failure(connection, verdict) {
+                Some(text) => say!(io.stderr, "Verification error: ", text),
                 None => say!(io.stderr, "Verification: OK"),
             }
         }
@@ -2014,6 +2054,18 @@ fn full_lines(
             "Shared Signature Algorithms: ",
             hello::names(&ours, hello::sigalg_name)
         );
+    }
+    // The scheme of the client's CertificateVerify, as the client prints
+    // the server's.
+    if let Some(scheme) = connection.peer_signature_scheme() {
+        if scheme.digest().is_some() {
+            say!(
+                io.stdout,
+                "Peer signing digest: ",
+                names::digest_name(scheme)
+            );
+        }
+        say!(io.stdout, "Peer signature type: ", scheme.name());
     }
     if connection.protocol_version() == Some(ProtocolVersion::Tls12)
         && !connection.is_resumed()

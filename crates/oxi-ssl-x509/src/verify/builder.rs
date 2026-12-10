@@ -592,8 +592,10 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Why the branch `path` stopped short of an anchor.
-    fn dead_end(&self, path: &[usize], too_long: bool) -> VerifyError {
+    /// Why the branch `path` stopped short of an anchor: past the depth
+    /// limit when `too_long`, whatever its top is, as both oracles report
+    /// error 22 first there; otherwise what its top is.
+    pub(crate) fn dead_end(&self, path: &[usize], too_long: bool) -> VerifyError {
         let depth = path.len().saturating_sub(1);
         let top = path.last().and_then(|&node| self.nodes.get(node));
         let kind = match top {
@@ -735,7 +737,7 @@ impl<'a> Builder<'a> {
                     }
                 } else if candidates.is_empty() && first_dead_end.is_none() {
                     first_dead_end = Some(DeadEnd {
-                        error: self.dead_end(&path, too_long && !ends_here),
+                        error: self.dead_end(&path, too_long),
                         path: path.clone(),
                     });
                 }

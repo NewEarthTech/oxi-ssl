@@ -910,6 +910,14 @@ impl Connection {
         self.session.early_data
     }
 
+    /// Whether 0-RTT data is still open: on a client, whether it may still
+    /// send it; on a server, whether it still takes it, from a ClientHello
+    /// whose 0-RTT data it took until the client's EndOfEarlyData, a
+    /// connection that failed in between included.
+    pub fn early_data_open(&self) -> bool {
+        self.session.early_open
+    }
+
     /// How many bytes of 0-RTT data a client sent. When the server refused
     /// them ([`EarlyData::Rejected`]), none of them was delivered.
     pub fn early_data_sent(&self) -> usize {
@@ -1340,6 +1348,13 @@ impl Connection {
                     self.step(now, |phase, cx| phase.change_cipher_spec(cx))?;
                 }
                 Received::Alert(alert) => {
+                    // A server takes a ClientHello first and nothing else:
+                    // both oracles answer any alert there, of either level,
+                    // with unexpected_message, and report its record header
+                    // alone to the message callback.
+                    if matches!(&self.phase, Phase::Server(state) if state.awaits_first_hello()) {
+                        return Err(Error::UnexpectedMessage);
+                    }
                     self.report_received(MessageKind::Alert, &alert.encode());
                     self.on_alert(alert)?;
                     continue;
@@ -1382,11 +1397,6 @@ impl Connection {
     }
 
     fn on_alert(&mut self, alert: Alert) -> Result<(), Error> {
-        // A server takes a ClientHello first and nothing else: both oracles
-        // answer any alert there, of either level, with unexpected_message.
-        if matches!(&self.phase, Phase::Server(state) if state.awaits_first_hello()) {
-            return Err(Error::UnexpectedMessage);
-        }
         // Before its ServerHello, a client that offered TLS 1.2 does not
         // know the version yet, and reads an alert as TLS 1.2 does: a
         // server of TLS 1.2 may warn with unrecognized_name before its

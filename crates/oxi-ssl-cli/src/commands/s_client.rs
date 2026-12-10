@@ -28,9 +28,9 @@ use std::sync::Arc;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    Alert, AlertDescription, CertifiedKey, ClientConfig, Connection, ContentType, EarlyData,
-    Error as TlsError, ExtendedCertificate, ProtocolVersion, SavedSession, SignatureScheme,
-    write_plaintext,
+    Alert, AlertDescription, CertifiedKey, CipherSuite, ClientConfig, Connection, ContentType,
+    Direction, EarlyData, Error as TlsError, ExtendedCertificate, Message, MessageCallback,
+    MessageKind, NamedGroup, ProtocolVersion, SavedSession, SignatureScheme, write_plaintext,
 };
 use oxi_ssl::x509::name::NameOptions;
 use oxi_ssl::x509::{Certificate, Purpose};
@@ -43,7 +43,7 @@ use crate::keys::codec::KeyCodecs;
 use crate::keys::file::KeySource;
 use crate::keys::file::read_secret_capped;
 use crate::keys::pass;
-use crate::net::address::{self, Family, HostPort};
+use crate::net::address::{self, Family, HostPort, Unparsed};
 use crate::net::chains::{self, Chains};
 use crate::net::hello;
 use crate::net::input::{self, Event};
@@ -432,6 +432,10 @@ enum Output {
 /// An `s_client` command line.
 struct Request<'a> {
     target: HostPort,
+    /// Whether the last `-connect` or target named a host and port both
+    /// oracles find malformed or ambiguous, which ends the command once the
+    /// options are read.
+    target_malformed: bool,
     /// `-connect` or a `host:port` parameter, which `-proxy` needs.
     connect_given: bool,
     /// An option that names an internet address (`-connect`, `-host`,
@@ -549,6 +553,7 @@ fn parse<'a>(
             host: "localhost".to_string(),
             port: address::DEFAULT_PORT.to_string(),
         },
+        target_malformed: false,
         connect_given: false,
         internet: false,
         unix: None,
@@ -617,7 +622,7 @@ fn parse<'a>(
     match params.as_slice() {
         [] => {}
         [target] => {
-            request.target = target_of(target, &request.target);
+            set_target(&mut request, target);
             request.connect_given = true;
             request.internet = true;
         }
@@ -626,10 +631,17 @@ fn parse<'a>(
     Ok(request)
 }
 
-/// The host and port `value` names, with `current`'s port when it names
-/// none.
-fn target_of(value: &[u8], current: &HostPort) -> HostPort {
-    HostPort::parse(value).unwrap_or_else(|| current.clone())
+/// Takes the host and port `value` names, keeping the last ones for a
+/// value that is not text, and noting one that is malformed.
+fn set_target(request: &mut Request<'_>, value: &[u8]) {
+    match HostPort::parse(value) {
+        Ok(target) => {
+            request.target = target;
+            request.target_malformed = false;
+        }
+        Err(Unparsed::Malformed) => request.target_malformed = true,
+        Err(Unparsed::NotText) => request.target_malformed = false,
+    }
 }
 
 fn option<'a>(
@@ -681,7 +693,7 @@ fn option<'a>(
             }
         }
         "connect" => {
-            request.target = target_of(value, &request.target);
+            set_target(request, value);
             request.connect_given = true;
             request.internet = true;
         }
@@ -729,9 +741,9 @@ fn option<'a>(
         "pass" => request.pass = Some(value),
         "verify" => {
             let number = crate::verification::number(value);
-            let depth = usize::try_from(number).unwrap_or(0);
-            request.validation.options.max_depth = depth;
-            request.verify_depth = Some(depth);
+            // The depth past which a failure ends the check; unlike
+            // `-verify_depth` it leaves the chain's length alone.
+            request.verify_depth = Some(usize::try_from(number).unwrap_or(0));
             // Said as the option is read, unless -brief or -quiet came
             // before it, as `s_server` says it.
             if !request.brief && !request.quiet {
@@ -803,10 +815,8 @@ struct Setup {
     /// The verify result of the last connection's chain, which the
     /// sessions it gives carry, as the oracle's do.
     verify_result: std::sync::atomic::AtomicU64,
-    /// Whether `-sess_in`'s session allows 0-RTT data and was made for a
-    /// name the server acknowledged other than the one sent, under which
-    /// the oracle refuses `-early_data` (RFC 9846 §4.6.1).
-    early_data_misnamed: bool,
+    /// `-sess_in`'s TLS 1.3 session, which `-early_data` sends under.
+    early_session: Option<EarlySession>,
     /// The certificate of `-psk_session`'s session, which the oracle
     /// prints as the server's when the server takes the session's key.
     psk_peer: Option<Certificate>,
@@ -862,6 +872,25 @@ fn prepare(
             "s_client: Can't use -servername and -noservername together"
         );
         say!(io.stderr, "s_client: Use -help for summary.");
+        return Err(Stop(1));
+    }
+    // Malformed or ambiguous addresses, refused before any lookup: the
+    // server's first, then the proxy's.
+    if request.target_malformed {
+        say!(
+            io.stderr,
+            "s_client: -connect argument or target parameter malformed or ambiguous"
+        );
+        return Err(Stop(1));
+    }
+    if request
+        .proxy
+        .is_some_and(|proxy| HostPort::parse(proxy) == Err(Unparsed::Malformed))
+    {
+        say!(
+            io.stderr,
+            "s_client: -proxy argument malformed or ambiguous"
+        );
         return Err(Stop(1));
     }
     let proxy_password = match request.proxy_pass {
@@ -1058,14 +1087,22 @@ fn prepare(
         None => request.target.sni().map(String::from),
     };
     let sessions = Arc::new(Arrivals::new());
-    let mut early_data_misnamed = false;
+    let mut early_session = None;
     // A session the TLS library will not resume (a failed verification,
     // no extended master secret, a TLS 1.3 external PSK) leaves a full
     // handshake, where the oracle resumes.
-    if let Some(Ok(saved)) = saved.as_deref().map(|pem| SavedSession::from_pem(pem)) {
+    // The session as `sess_id` reads it, a start time of 0 now among
+    // them, which is what the TLS library resumes.
+    if let Some(Ok(saved)) = saved
+        .as_ref()
+        .map(|session| SavedSession::from_der(&session.to_resumable_der()))
+    {
         if let SavedSession::Tls13(ticket) = &saved {
-            early_data_misnamed =
-                ticket.max_early_data() > 0 && !ticket.early_data_goes_to(sni.as_deref());
+            early_session = Some(EarlySession {
+                suite: ticket.suite(),
+                peer: ticket.server_certificates().first().cloned(),
+                misnamed: ticket.max_early_data() > 0 && !ticket.early_data_goes_to(sni.as_deref()),
+            });
         }
         sessions.load(sni.as_deref(), saved);
     }
@@ -1163,7 +1200,7 @@ fn prepare(
         sessions,
         msg,
         verify_result: std::sync::atomic::AtomicU64::new(0),
-        early_data_misnamed,
+        early_session,
         psk_verify_result: psk_session.as_ref().map_or(0, Session::verify_result),
         psk_peer: psk_session.and_then(|session| session.peer().cloned()),
         names_too_long: matches!(requested_names, Some(chains::Requested::TooLong)),
@@ -1171,14 +1208,15 @@ fn prepare(
     })
 }
 
-/// The `-sess_in` file, read whole, once `sess_id` would read it: `Can't
+/// The `-sess_in` file's session, as `sess_id` would read it: `Can't
 /// open session file NAME` otherwise.
-fn read_session(name: &[u8], io: &mut Io<'_>) -> Result<zeroize::Zeroizing<Vec<u8>>, Stop> {
-    let bytes = std::fs::File::open(crate::opts::path(name))
+fn read_session(name: &[u8], io: &mut Io<'_>) -> Result<Session, Stop> {
+    let now = u64::try_from(crate::verification::now()).unwrap_or(0);
+    let session = std::fs::File::open(crate::opts::path(name))
         .ok()
         .and_then(session::read)
-        .filter(|bytes| Session::from_pem(bytes, 0).is_some());
-    bytes.ok_or_else(|| {
+        .and_then(|bytes| Session::from_pem(&bytes, now));
+    session.ok_or_else(|| {
         say!(io.stderr, "Can't open session file ", name);
         Stop(1)
     })
@@ -1314,7 +1352,7 @@ fn open_socket(request: &Request<'_>) -> Result<Socket, address::ConnectError> {
         return address::connect_unix(&crate::opts::path(path));
     }
     let target = match request.proxy {
-        Some(proxy) => HostPort::parse(proxy).ok_or(address::ConnectError { errno: 22 })?,
+        Some(proxy) => HostPort::parse(proxy).map_err(|_| address::ConnectError { errno: 22 })?,
         None => request.target.clone(),
     };
     address::connect(&target, request.family)
@@ -1422,6 +1460,7 @@ fn unstarted_summary(
         session: None,
         unstarted: true,
         held: None,
+        early: None,
     };
     full_summary(request, &connection, counts, &summary, io);
 }
@@ -1447,8 +1486,11 @@ fn connection(
     let Some(mut connection) = started else {
         // No ClientHello can be built: names past its list, or extensions
         // past their block. The oracle fails the handshake there, after
-        // connecting, and prints the summary of one that never began.
-        let counts = (link.handshake_read, link.handshake_written);
+        // connecting, with internal_error in the clear, and prints the
+        // summary of one that never began.
+        let written = send_clear_internal_error(link, setup);
+        drain(setup, io);
+        let counts = (link.handshake_read, link.handshake_written + written);
         unstarted_summary(request, setup, counts, io);
         if request.prexit {
             unstarted_summary(request, setup, counts, io);
@@ -1463,14 +1505,15 @@ fn connection(
         // A session made for another name: the oracle refuses its 0-RTT
         // data before the ClientHello, which it never sends, and sends
         // internal_error in the clear instead.
-        let misnamed = setup.early_data_misnamed;
+        let misnamed = setup
+            .early_session
+            .as_ref()
+            .is_some_and(|session| session.misnamed);
         let mut counts = (link.handshake_read, link.handshake_written);
         if misnamed {
             drop(connection.take_output());
             msg::drain(setup.msg.as_deref(), &mut std::io::sink());
-            let alert = clear_internal_error();
-            link.write_raw(&alert);
-            counts = (0, alert.len());
+            counts = (0, send_clear_internal_error(link, setup));
         }
         // A session that allows none sends none, and reads nothing; the
         // server's refusal drops what was sent: the oracle sends it no
@@ -1483,9 +1526,22 @@ fn connection(
             // allows, with internal_error under the 0-RTT keys.
             say!(io.stderr, "Error writing early data");
             let _ = link.flush(&mut connection);
+            if !misnamed {
+                counts = (link.handshake_read, link.written());
+            }
             drain(setup, io);
             if request.output() == Output::Full {
                 let verdict = Verdict::default();
+                // The oracle's summary describes the session the data went
+                // under, and the group of its first key share.
+                let early = setup.early_session.as_ref().map(|session| EarlySummary {
+                    session,
+                    group: setup
+                        .config
+                        .as_deref()
+                        .and_then(|config| config.key_shares().first().copied()),
+                    rejected: !misnamed,
+                });
                 let summary = Summary {
                     verdict: &verdict,
                     psk_peer: None,
@@ -1493,6 +1549,7 @@ fn connection(
                     session: None,
                     unstarted: false,
                     held: None,
+                    early,
                 };
                 full_summary(request, &connection, counts, &summary, io);
             }
@@ -1540,6 +1597,7 @@ fn connection(
         session: arrived(request, setup, io).pop(),
         unstarted: false,
         held,
+        early: None,
     };
     let counts = (link.handshake_read, link.handshake_written);
     if result.is_err() {
@@ -1592,6 +1650,28 @@ struct Summary<'a> {
     /// The scheme the certificate `-strict` held back would have signed
     /// with, which 4.1.1's `-brief` names as its own.
     held: Option<SignatureScheme>,
+    /// The session of `-early_data` that failed before the handshake.
+    early: Option<EarlySummary<'a>>,
+}
+
+/// `-sess_in`'s TLS 1.3 session: its suite and the server's certificate,
+/// and whether it allows 0-RTT data but was made for a name the server
+/// acknowledged other than the one sent, under which the oracle refuses
+/// `-early_data` (RFC 9846 §4.6.1).
+struct EarlySession {
+    suite: CipherSuite,
+    peer: Option<Certificate>,
+    misnamed: bool,
+}
+
+/// What the oracle's summary of a failed `-early_data` names: the session
+/// the data went under, as for a resumption, the group of the client's
+/// first key share, and whether the server could have refused the data,
+/// which a chunk past what the session allows was sent after.
+struct EarlySummary<'a> {
+    session: &'a EarlySession,
+    group: Option<NamedGroup>,
+    rejected: bool,
 }
 
 /// `-brief`'s summary, on stderr.
@@ -1711,13 +1791,29 @@ fn early_data_fits(connection: &mut Connection, file: std::fs::File) -> bool {
         .all(|chunk| connection.send_whole_early_data(chunk).is_ok())
 }
 
-/// `internal_error` as a record in the clear, as the oracle's first record,
-/// which sends the ClientHello's record version.
-fn clear_internal_error() -> Vec<u8> {
+/// Sends `internal_error` as a record in the clear, as the oracle sends it
+/// for its first record, under the ClientHello's record version, and
+/// reports it to `-msg` as the oracle does: the record header under TLS
+/// 1.0's version, the alert under TLS 1.3's. Returns the bytes written.
+fn send_clear_internal_error(link: &mut Link<'_>, setup: &Setup) -> usize {
     let alert = Alert::new(AlertDescription::InternalError).encode();
     let mut record = Vec::new();
     let _ = write_plaintext(ContentType::Alert, 0x0301, &alert, &mut record);
-    record
+    if let (Some(log), Some((header, _))) = (setup.msg.as_deref(), record.split_at_checked(5)) {
+        for (version, kind, bytes) in [
+            (0x0301, MessageKind::RecordHeader, header),
+            (0x0304, MessageKind::Alert, &alert[..]),
+        ] {
+            log.message(&Message {
+                direction: Direction::Sent,
+                version,
+                kind,
+                bytes,
+            });
+        }
+    }
+    link.write_raw(&record);
+    record.len()
 }
 
 /// The certificate of `-psk_session`'s session when `connection` resumed
@@ -1742,8 +1838,10 @@ fn full_summary(
     let (verdict, first) = (summary.verdict, summary.first);
     let flags = request.names.flags();
     let settings = request.tls.settings().ok();
+    let early = summary.early.as_ref();
     let peer = summary
         .psk_peer
+        .or_else(|| early.and_then(|early| early.session.peer.as_ref()))
         .map_or(connection.peer_certificates(), core::slice::from_ref);
     let connected = connection.is_connected();
     let version = connection.protocol_version().unwrap_or(
@@ -1757,13 +1855,21 @@ fn full_summary(
             ProtocolVersion::Tls13
         },
     );
+    // A TLS 1.2 handshake that failed after the server's chain was taken,
+    // as when the server refuses the client's own after its Finished: the
+    // oracle's session holds the server's chain and the suite.
+    let past_chain = !connected
+        && version == ProtocolVersion::Tls12
+        && verdict.refused_chain.is_empty()
+        && !peer.is_empty();
+    let described = connected || past_chain || early.is_some();
     if first {
         say!(io.stdout, "---");
         match peer.first() {
-            Some(leaf) if connected => {
+            Some(leaf) if described => {
                 // A resumption receives no chain; the session keeps the
                 // server's certificate alone.
-                if !connection.is_resumed() {
+                if !connection.is_resumed() && early.is_none() {
                     say!(io.stdout, "Certificate chain");
                     for line in summary::chain(peer, flags, request.showcerts) {
                         say!(io.stdout, line);
@@ -1806,10 +1912,13 @@ fn full_summary(
             }
             say!(io.stdout, "Peer signature type: ", scheme.name());
         }
-        match connection.group() {
-            // The server chose the group, but its share was refused, so
-            // there is no key of the peer's to describe.
-            Some(group) if connection.error() == Some(TlsError::InvalidKeyShare) => {
+        match connection.group().or(early.and_then(|early| early.group)) {
+            // The server chose the group, but its share was refused, or
+            // never answered the share: there is no key of the peer's to
+            // describe.
+            Some(group)
+                if connection.error() == Some(TlsError::InvalidKeyShare) || early.is_some() =>
+            {
                 say!(io.stdout, "Negotiated TLS1.3 group: ", group.name());
             }
             Some(group) => say!(io.stdout, names::key_exchange_line(group)),
@@ -1839,22 +1948,24 @@ fn full_summary(
     // A TLS 1.2 handshake that ended at the server's Certificate has no
     // suite in use yet, so the oracle names neither it nor its version.
     let refused12 = version == ProtocolVersion::Tls12 && !verdict.refused_chain.is_empty();
-    let version_name = if (connected || connection.protocol_version().is_some()) && !refused12 {
+    let version_name = if (connected || connection.protocol_version().is_some() || early.is_some())
+        && !refused12
+    {
         names::version_name(version)
     } else {
         "(NONE)"
     };
-    let suite = if refused12 {
-        "(NONE)"
-    } else {
-        suite_name(connection)
+    let suite = match early {
+        _ if refused12 => "(NONE)",
+        Some(early) => early.session.suite.name(),
+        None => suite_name(connection),
     };
     say!(
         io.stdout,
         format!("{new}, {version_name}, Cipher is {suite}")
     );
     say!(io.stdout, "Protocol: ", names::version_name(version));
-    if connected
+    if described
         && first
         && let Some(Ok(key)) = peer.first().map(Certificate::public_key)
     {
@@ -1908,7 +2019,9 @@ fn full_summary(
         (version, connected, &summary.session)
     {
         let _ = io.stdout.write_all(&session.text());
-    } else if version == ProtocolVersion::Tls12 && connected {
+    } else if version == ProtocolVersion::Tls12 && (connected || past_chain) {
+        // A session the client cannot resume, whose master secret the TLS
+        // library keeps inside.
         say!(io.stdout, "SSL-Session:");
         say!(io.stdout, "    Protocol  : TLSv1.2");
         say!(io.stdout, "    Cipher    : ", suite_name(connection));
@@ -1937,12 +2050,13 @@ fn full_summary(
         say!(io.stdout, "    Extended master secret: ", ems);
     }
     if version == ProtocolVersion::Tls13 {
-        let early = match connection.early_data() {
+        let line = match connection.early_data() {
             EarlyData::Accepted => "Early data was accepted",
             EarlyData::Rejected => "Early data was rejected",
+            _ if early.is_some_and(|early| early.rejected) => "Early data was rejected",
             _ => "Early data was not sent",
         };
-        say!(io.stdout, early);
+        say!(io.stdout, line);
         say!(io.stdout, format!("Verify return code: {code} ({text})"));
     }
     for line in request.tls.keying_material(connection) {
