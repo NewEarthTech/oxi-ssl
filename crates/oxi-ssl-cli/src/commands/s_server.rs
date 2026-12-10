@@ -953,14 +953,14 @@ impl Setup {
     }
 }
 
-/// An anti-replay record that takes every ClientHello, for
+/// An anti-replay record that resumes every ticket again, for
 /// `-no_anti_replay`.
 struct NoAntiReplay;
 
 impl AntiReplay for NoAntiReplay {
     fn first_use(
         &self,
-        _client_random: &[u8; 32],
+        _ticket: &[u8; 32],
         _expires: oxi_ssl::tls::UnixTime,
         _now: oxi_ssl::tls::UnixTime,
     ) -> bool {

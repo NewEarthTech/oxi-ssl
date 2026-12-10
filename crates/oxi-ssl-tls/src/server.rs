@@ -463,7 +463,7 @@ impl WaitClientHello {
         let early_accepted = first_hello
             && choice.early_data
             && resumed.as_ref().is_some_and(|resumed| {
-                takes_early_data(&config, resumed, &choice, offered, hello, cx.now)
+                takes_early_data(&config, resumed, &choice, offered, cx.now)
             });
 
         let hash = transcript.hash()?;
@@ -846,9 +846,14 @@ fn find_psk(
 /// is opened as a sealed ticket. A ticket of another server, or one whose
 /// session has left the cache or outlived its lifetime, gives `None`.
 ///
-/// A server that takes 0-RTT data takes a stateful ticket's session out of
-/// the cache as it finds it, so that the ticket resumes once (§8.1), as
-/// OpenSSL's server does with anti-replay on.
+/// A server that takes 0-RTT data resumes each ticket once (§8.1), as
+/// OpenSSL's server does with anti-replay on, whether or not the
+/// ClientHello offers 0-RTT data or has it taken: it takes a stateful
+/// ticket's session out of the cache as it finds it, and asks its
+/// [`AntiReplay`](crate::AntiReplay) record whether a sealed ticket, which
+/// opens wherever its key is held, is new. The record names a sealed
+/// ticket by its first 32 bytes, its key's name and the nonce it was sealed
+/// under, and keeps it until the ticket expires.
 pub(crate) fn ticket_session(
     config: &ServerConfig,
     identity: &[u8],
@@ -867,21 +872,30 @@ pub(crate) fn ticket_session(
         return Some(state);
     }
     let state = SessionState::open(config.ticket_openers()?, identity)?;
-    state.is_valid_at(now).then_some(state)
+    if !state.is_valid_at(now) {
+        return None;
+    }
+    if config.takes_early_data() {
+        let name = identity.first_chunk::<SESSION_ID_LEN>()?;
+        let expires = UnixTime(state.issued.0.saturating_add(u64::from(state.lifetime)));
+        if !config.anti_replay()?.first_use(name, expires, now) {
+            return None;
+        }
+    }
+    Some(state)
 }
 
 /// Whether the server takes the 0-RTT data of a resumed ClientHello
 /// (§4.3.10, §8): it is the first identity, the server takes 0-RTT data and
-/// the ticket allows it, the suite and ALPN protocol are the ticket's, the
-/// ticket age the client reports is within [`TICKET_AGE_TOLERANCE`] of the
-/// one the server measures, and the anti-replay record has not seen the
-/// ClientHello.
+/// the ticket allows it, the suite and ALPN protocol are the ticket's, and
+/// the ticket age the client reports is within [`TICKET_AGE_TOLERANCE`] of
+/// the one the server measures. The ticket was used up as it was found
+/// ([`ticket_session`]), so no replay of the ClientHello resumes.
 fn takes_early_data(
     config: &ServerConfig,
     resumed: &Resumed,
     choice: &Choice<'_>,
     offered: Option<&OfferedPsks<'_>>,
-    hello: &ClientHello<'_>,
     now: UnixTime,
 ) -> bool {
     let Some(state) = resumed.ticket() else {
@@ -890,27 +904,15 @@ fn takes_early_data(
     let Some(identity) = offered.and_then(|offered| offered.identities.first()) else {
         return false;
     };
-    let Some(anti_replay) = config.anti_replay() else {
-        return false;
-    };
     let client_age = u64::from(identity.obfuscated_ticket_age.wrapping_sub(state.age_add));
     let server_age = now.0.saturating_sub(state.issued.0).saturating_mul(1000);
     let fresh = server_age.abs_diff(client_age) <= TICKET_AGE_TOLERANCE * 1000;
-    let usable = resumed.index == 0
+    resumed.index == 0
         && config.takes_early_data()
         && state.max_early_data > 0
         && state.suite == choice.suite
         && state.alpn.as_deref() == choice.alpn
-        && fresh;
-    // A replay passes the freshness check until its expected arrival time
-    // plus the tolerance; the record must last that long.
-    let expires = UnixTime(
-        state
-            .issued
-            .0
-            .saturating_add(client_age / 1000 + TICKET_AGE_TOLERANCE + 1),
-    );
-    usable && anti_replay.first_use(&hello.random, expires, now)
+        && fresh
 }
 
 /// Chooses the suite, group, and ALPN protocol for a ClientHello, after a

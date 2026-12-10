@@ -165,7 +165,7 @@ fn a_server_that_takes_none_refuses_zero_rtt_and_still_resumes() {
 }
 
 #[test]
-fn a_replayed_client_hello_resumes_but_its_zero_rtt_data_is_refused() {
+fn a_replayed_client_hello_gets_a_full_handshake_and_its_zero_rtt_data_is_refused() {
     let pair = early_pair(16_384, |c| c, |s| s);
     let (mut client, mut first) = session(&pair, 540);
     client.send_early_data(b"pay once").expect("sends");
@@ -178,17 +178,18 @@ fn a_replayed_client_hello_resumes_but_its_zero_rtt_data_is_refused() {
     );
     replay.receive(&flight, NOW).expect("answers");
     assert_eq!(replay.early_data(), EarlyData::Rejected);
-    assert!(replay.is_resumed());
+    assert!(!replay.is_resumed(), "the ticket resumes once");
     let mut buf = [0u8; 16];
     assert_eq!(replay.read_early_data(&mut buf), 0);
 }
 
 /// 0-RTT taken at T by one server, then the same flight replayed to a
 /// second server that shares the anti-replay record, at every second up to
-/// T + 10 s, the last the freshness check passes (§8.3), and once past it:
-/// the record must hold the ClientHello that long (§8.2).
+/// T + 11 s, past the freshness check (§8.3), and at the last second of the
+/// ticket's lifetime: the record holds the ticket for as long as it lives
+/// (§8.1), so none resumes.
 #[test]
-fn a_replay_to_a_second_server_is_refused_up_to_the_freshness_edge() {
+fn a_replay_to_a_second_server_is_refused_for_the_ticket_s_lifetime() {
     let register = Arc::new(crate::StrikeRegister::new(16));
     let pair = early_pair(16_384, |c| c, |s| s);
     let server = |s: ServerConfigBuilder| {
@@ -213,7 +214,9 @@ fn a_replay_to_a_second_server_is_refused_up_to_the_freshness_edge() {
     );
     first.receive(&flight, at).expect("takes it");
     assert_eq!(first.early_data(), EarlyData::Accepted);
-    for late in 0..=11 {
+    // The ticket was issued at NOW, for the default 7,200 s.
+    let last = 7200 - 100;
+    for late in (0..=11).chain([last]) {
         let mut replay = crate::Connection::server(
             Arc::clone(&two.server),
             alloc::boxed::Box::new(crate::test_support::TestRng::new(547 + late)),
@@ -222,32 +225,121 @@ fn a_replay_to_a_second_server_is_refused_up_to_the_freshness_edge() {
             .receive(&flight, UnixTime(at.0 + late))
             .expect("answers");
         assert_eq!(replay.early_data(), EarlyData::Rejected, "{late} s later");
-        assert!(replay.is_resumed(), "{late} s later");
+        assert!(!replay.is_resumed(), "{late} s later");
     }
 }
 
-/// A record of two refuses a third ClientHello's 0-RTT data, and takes it
-/// once the first two have expired.
+/// A server whose clock runs 15 s behind the client's refuses the 0-RTT
+/// data for its ticket age (§8.3), and the client would send that data
+/// again after the handshake (§4.3.10). The same flight replayed once the
+/// clocks agree must not have its data taken a second time.
+#[test]
+fn a_flight_refused_for_its_age_is_not_taken_when_replayed_later() {
+    for stateful in [false, true] {
+        let (pair, _) = resumable(
+            |c| c.early_data(true),
+            |s| s.max_early_data(16_384).stateful_tickets(stateful),
+        );
+        run(&pair, 700);
+        let (mut client, mut first) = session_at(&pair, 710, UnixTime(NOW.0 + 20));
+        client.send_early_data(b"pay once").expect("sends");
+        let flight = client.take_output();
+        first
+            .receive(&flight, UnixTime(NOW.0 + 5))
+            .expect("answers");
+        assert_eq!(first.early_data(), EarlyData::Rejected, "{stateful}");
+        let mut replay = crate::Connection::server(
+            Arc::clone(&pair.server),
+            alloc::boxed::Box::new(crate::test_support::TestRng::new(730)),
+        );
+        replay
+            .receive(&flight, UnixTime(NOW.0 + 20))
+            .expect("answers");
+        assert_eq!(replay.early_data(), EarlyData::Rejected, "{stateful}");
+        assert!(!replay.is_resumed(), "{stateful}: the ticket was used");
+        let mut buf = [0u8; 16];
+        assert_eq!(replay.read_early_data(&mut buf), 0, "{stateful}");
+    }
+}
+
+/// A register of one record that is full when a ticket first arrives
+/// refuses it, and goes on refusing it once the record before it has
+/// expired and left room: a register that cannot record a ticket fails
+/// closed for as long as that ticket lives.
+#[test]
+fn a_ticket_a_full_register_refused_stays_refused_once_there_is_room() {
+    let register = Arc::new(crate::StrikeRegister::new(1));
+    let (pair, store) = resumable(
+        |c| c.early_data(true),
+        |s| {
+            s.max_early_data(16_384)
+                .ticket_lifetime(20)
+                .anti_replay(register.clone())
+        },
+    );
+    let ticket_at = |seed: u64, at: UnixTime| {
+        let (mut client, mut server) = session_at(&pair, seed, at);
+        super::pump_at(&mut client, &mut server, at).expect("handshake");
+        let ticket = store.take(None).expect("a ticket");
+        while store.take(None).is_some() {}
+        ticket
+    };
+    let first = ticket_at(740, NOW);
+    let second = ticket_at(742, UnixTime(NOW.0 + 15));
+    // The first ticket fills the register until it expires, 20 s on.
+    store.put(None, first);
+    let at = UnixTime(NOW.0 + 16);
+    let (mut client, mut server) = session_at(&pair, 744, at);
+    client.send_early_data(b"once").expect("sends");
+    server.receive(&client.take_output(), at).expect("answers");
+    assert_eq!(server.early_data(), EarlyData::Accepted);
+    // The second arrives while the register is full.
+    store.put(None, second);
+    let at = UnixTime(NOW.0 + 18);
+    let (mut client, mut server) = session_at(&pair, 746, at);
+    client.send_early_data(b"pay once").expect("sends");
+    let flight = client.take_output();
+    server.receive(&flight, at).expect("answers");
+    assert_eq!(server.early_data(), EarlyData::Rejected, "full");
+    // 10 s on, the first ticket and its record have expired, and the
+    // flight still passes the freshness check.
+    let mut replay = crate::Connection::server(
+        Arc::clone(&pair.server),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(748)),
+    );
+    replay
+        .receive(&flight, UnixTime(NOW.0 + 28))
+        .expect("answers");
+    assert_eq!(replay.early_data(), EarlyData::Rejected, "replayed");
+    let mut buf = [0u8; 16];
+    assert_eq!(replay.read_early_data(&mut buf), 0);
+}
+
+/// A register of two takes each ticket once, keeps it to its expiry in any
+/// order of expiry, and when full refuses a third ticket, then every
+/// ticket that expires no later, until that ticket has expired; a ticket
+/// that expires later is taken once there is room.
 #[test]
 fn a_full_strike_register_refuses_until_its_records_expire() {
     use crate::AntiReplay;
+    let at = |seconds: u64| UnixTime(NOW.0 + seconds);
     let register = crate::StrikeRegister::new(2);
-    let until = UnixTime(NOW.0 + 11);
-    assert!(register.first_use(&[1; 32], until, NOW));
-    assert!(register.first_use(&[2; 32], until, NOW));
-    assert!(!register.first_use(&[3; 32], until, NOW), "full");
-    assert!(
-        !register.first_use(&[3; 32], until, until),
-        "still full at the others' expiry"
-    );
+    assert!(register.first_use(&[1; 32], at(30), NOW));
+    assert!(register.first_use(&[2; 32], at(10), NOW));
+    assert!(!register.first_use(&[1; 32], at(30), at(5)), "seen");
+    assert!(!register.first_use(&[3; 32], at(20), at(5)), "full");
     assert_eq!(register.len(), 2);
-    let later = UnixTime(until.0 + 1);
-    assert!(
-        register.first_use(&[3; 32], UnixTime(later.0 + 11), later),
-        "taken once the others expire"
-    );
+    // The second has expired and left room, but a ticket that expires no
+    // later than the one refused may be that one.
+    assert!(!register.first_use(&[3; 32], at(20), at(11)), "refused");
+    assert!(!register.first_use(&[4; 32], at(20), at(11)), "as early");
     assert_eq!(register.len(), 1);
-    assert!(!register.first_use(&[3; 32], UnixTime(later.0 + 11), later));
+    assert!(register.first_use(&[5; 32], at(21), at(11)), "later");
+    assert!(
+        !register.first_use(&[1; 32], at(30), at(30)),
+        "to its expiry"
+    );
+    assert!(register.first_use(&[1; 32], at(60), at(31)), "after it");
 }
 
 #[test]
@@ -330,7 +422,9 @@ fn zero_rtt_ends_with_a_hello_retry_request() {
     let (mut client, mut server) = session(&pair, 600);
     client.send_early_data(b"retried").expect("sends");
     pump(&mut client, &mut server).expect("handshake");
-    assert!(client.hello_retried() && client.is_resumed());
+    // The first ClientHello used the ticket up, so the second makes a full
+    // handshake, as OpenSSL 4.1.1's server does.
+    assert!(client.hello_retried() && !client.is_resumed());
     assert_eq!(client.early_data(), EarlyData::Rejected);
     assert_eq!(server.early_data(), EarlyData::Rejected);
     assert_eq!(
