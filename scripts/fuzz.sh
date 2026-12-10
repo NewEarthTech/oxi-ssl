@@ -11,8 +11,8 @@
 #                                           each for that many CPU seconds;
 #                                           with K/N, the K-th of N shards of
 #                                           the targets in list order
-#   scripts/fuzz.sh coverage <target>       regions the target's corpus
-#                                           covers, through llvm-cov
+#   scripts/fuzz.sh coverage <target>       regions the target's seeds and
+#                                           corpus cover, through llvm-cov
 #   scripts/fuzz.sh cmin <target> [dir]     adds to the committed corpus the
 #                                           fewest inputs from a run's corpus
 #                                           (default target/fuzz/out/<target>
@@ -65,9 +65,10 @@ case "${1:-}" in
     corpus="$build/out/$2/corpus"
     profiles=$(mktemp -d "$build/coverage-XXXXXX")
     trap 'rm -rf "$profiles" "$build"/parent-*.profraw' EXIT
-    seeds=$("$bin" seeds "$2")
-    { echo "$seeds"; find "$corpus" -type f 2>/dev/null; } | grep . \
-      | LLVM_PROFILE_FILE="$profiles/replay-%p.profraw" xargs -d '\n' -n 2000 "$bin" replay "$2" > /dev/null
+    seeds=$("$bin" seeds "$2" --generated "$profiles/generated")
+    { echo "$seeds"; find "$corpus" -type f 2>/dev/null || true; } | { grep . || true; } \
+      | LLVM_PROFILE_FILE="$profiles/replay-%p.profraw" xargs -r -d '\n' -n 2000 "$bin" replay "$2" > /dev/null
+    ls "$profiles"/replay-*.profraw > /dev/null 2>&1 || { echo "$2: no inputs replayed, so it covers nothing"; exit 0; }
     "$tools/llvm-profdata" merge -sparse "$profiles"/replay-*.profraw -o "$profiles/merged.profdata"
     "$tools/llvm-cov" report "$bin" -instr-profile="$profiles/merged.profdata" \
       -ignore-filename-regex='(/rustc/|/\.cargo/|crates/oxi-ssl-fuzz/)' \

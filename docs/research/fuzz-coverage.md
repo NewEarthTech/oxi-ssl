@@ -17,125 +17,153 @@ There are no index files: oxi-ssl has no `ca` command. The serial file `x509 -CA
 
 ## How reach was measured
 
-`scripts/fuzz-reach.py` builds the fuzzer as `scripts/fuzz.sh` does, with coverage instrumentation, replays each target's seed files, its committed corpus, and the corpus its CPU hour kept, merges the raw profiles, and counts the calls of every function from `llvm-cov export`. A target reaches a parser when that replay calls the parser's function at least once; linking the parser is not enough. `scripts/fuzz-parsers.tsv` names each parser's file and a piece of its function's name, and the script prints the table below from it:
+`scripts/fuzz-reach.py` builds the fuzzer as `scripts/fuzz.sh` does, with coverage instrumentation, replays each target's seed files, the seeds it makes itself (`oxi-ssl-fuzz seeds <target> --generated DIR` writes them out), its committed corpus, and with `--runs` the corpus a CPU hour kept, merges the raw profiles, and counts the calls of every function from `llvm-cov export`. A target reaches a parser when that replay calls the parser's function at least once; linking the parser is not enough. `scripts/fuzz-parsers.tsv` names each parser's file and a piece of its function's name, and the script prints the table below from it:
 
 ```
-scripts/fuzz-reach.py --runs ~/.cache/oxi-ssl-fuzz-cpu-hours ... > table.md
+scripts/fuzz-reach.py --keep ~/.cache/oxi-ssl-fuzz-seeds-keep > table.md
 ```
 
-A count is calls over that replay, not over the hour: it shows that the target reaches the parser, and roughly how often, not how hard the hour pressed on it.
+The table below replays the seeds alone, with no `--runs`: it is what every release hour starts from. A count is calls over that replay, not over the hour: it shows that the target reaches the parser, and roughly how often, not how hard the hour pressed on it. A target with nothing to replay is reported as reaching nothing; before the generated seeds were replayed, the targets whose seeds are all generated (`tls-server`, `tls-client`, `tls12-server`, `tls12-client`, `key-wrap`, `cli-verify`, `revocation`, `verifyrecover`, `values`, `cli-commands`, `passwd`, and `asn1parse-oid`) crashed the script or showed only what an hour's corpus reached.
 
 ## The parsers
 
-Of the 103 parsers, 67 were called by targets that existed at 5700aec4, and the other 36 by this unit's new targets and seeds; every one is called by at least one target. The section "Still uncovered" lists the input-reading code outside the table that no target feeds.
+The table has 132 parsers, and the seeds alone reach every one, measured at 1d99ed05. The first inventory, at 5700aec4, had 103, of which 36 no target called ("What the inventory changed"); the section "Seeds for every target" says what the seeds lacked at 1ae90ef3. The section "Still uncovered" lists the input-reading code outside the table that no target feeds.
 
 | Crate | Parser | Input | Targets that call it (calls) |
 |---|---|---|---|
-| asn1 | DER reader, every primitive | DER from a file or a peer | `crl` (1,084,676), `cli-commands` (386,914), `certificate` (53,458), `request` (38,553), `cms` (33,265), `revocation` (21,273), `cli-verify` (11,337), `pkcs12` (9,543), `ocsp` (9,034), `tls12-server` (8,736), `tls12-client` (8,236), `tls-server` (6,983), `tls-client` (3,921), `saved-session` (3,007), `session-file` (1,760), `private-key` (1,503), `encrypted-key` (1,472), `public-key` (1,317), `values` (860), `config` (460), `cli-opts` (259), `der` (138), `ber` (137), `dh-params` (131) |
-| asn1 | BER to DER | BER from a file | `cli-commands` (9,111), `cms` (8,304), `ocsp` (4,269), `request` (1,575), `cli-opts` (951), `revocation` (883), `crl` (878), `pkcs12` (837), `tls12-client` (789), `tls12-server` (781), `private-key` (726), `public-key` (602), `encrypted-key` (581), `dh-params` (484), `tls-server` (437), `certificate` (293), `cli-verify` (209), `tls-client` (171), `ber` (114) |
-| asn1 | dotted object identifiers | text of options and configuration files | `values` (136,404), `config` (560), `cli-commands` (267), `cli-opts` (39), `cli-verify` (33) |
-| pem | PEM blocks (decode, decode_all) | PEM text | `cli-commands` (20,904), `crl` (924), `cli-verify` (917), `certificate` (445), `cli-opts` (163), `pem` (28) |
-| pem | PEM by label (decode_labeled) | PEM text | `crl` (2,735), `request` (1,547), `cms` (1,108), `certificate` (840), `private-key` (809), `cli-commands` (622), `dh-params` (562), `public-key` (527), `saved-session` (475), `encrypted-key` (434), `session-file` (337), `cli-verify` (326), `pem` (200), `revocation` (20), `ocsp` (8) |
-| pem | base64 | PEM bodies | `cli-commands` (22,732), `crl` (1,957), `cli-verify` (1,080), `request` (765), `cms` (554), `certificate` (533), `encrypted-key` (174), `private-key` (163), `cli-opts` (151), `pem` (103), `dh-params` (96), `saved-session` (93), `public-key` (62), `session-file` (46), `revocation` (10), `ocsp` (4) |
-| bignum | decimal and hexadecimal numbers | text | `values` (68,333) |
-| x509 | Certificate (DER, PEM, PEM bundles) | files, peers' Certificate messages | `cli-commands` (20,704), `cms` (1,935), `certificate` (964), `tls12-server` (687), `tls-server` (657), `cli-verify` (639), `tls12-client` (624), `ocsp` (412), `tls-client` (405), `saved-session` (214), `session-file` (182), `crl` (36), `revocation` (10) |
-| x509 | Name | certificates, requests, CRLs | `cli-commands` (43,033), `certificate` (15,060), `cms` (7,256), `crl` (3,685), `request` (2,355), `cli-verify` (1,409), `ocsp` (1,297), `tls12-server` (1,189), `tls-server` (1,108), `revocation` (1,107), `tls12-client` (1,071), `values` (732), `tls-client` (597), `saved-session` (250), `session-file` (196) |
-| x509 | extension values | certificates, requests, CRLs | `revocation` (12,782), `cli-commands` (11,804), `request` (5,572), `crl` (4,593), `certificate` (2,086), `cli-verify` (2,066), `ocsp` (640), `cms` (27) |
-| x509 | GeneralName | extensions | `cli-commands` (8,096), `request` (2,726), `revocation` (961), `certificate` (900), `crl` (328), `ocsp` (316), `cli-verify` (138) |
-| x509 | Time | certificates, CRLs | `cli-commands` (41,554), `crl` (30,410), `cms` (3,847), `revocation` (2,793), `cli-verify` (1,621), `certificate` (1,475), `tls12-server` (1,188), `tls-server` (1,095), `tls12-client` (1,070), `ocsp` (693), `tls-client` (578), `saved-session` (234), `session-file` (189) |
-| x509 | AlgorithmIdentifier | signatures and keys | `cli-commands` (83,705), `crl` (20,199), `certificate` (18,766), `cms` (8,110), `revocation` (6,809), `request` (5,596), `cli-verify` (3,400), `tls12-server` (2,576), `tls-server` (2,450), `tls12-client` (2,332), `ocsp` (2,127), `tls-client` (1,438), `saved-session` (731), `session-file` (590) |
-| x509 | CertificateRequest | files | `request` (1,877), `cli-commands` (125) |
-| x509 | CertificateRevocationList | files | `crl` (9,151), `revocation` (3,588), `cli-verify` (439), `cli-commands` (202), `cms` (150) |
-| x509 | -nameopt (NameFlags, NameOptions) | command lines | `values` (1,969,532), `cli-commands` (745), `cli-verify` (82) |
-| x509 | IP addresses | command lines, certificates | `values` (34,085), `cli-verify` (12), `cli-commands` (8) |
-| x509 | attribute names (object_by_name) | configuration files, -subj | `values` (91,553,776), `config` (436,342), `cli-commands` (318,403) |
-| x509 | purpose names | command lines | `values` (374,717), `cli-verify` (183), `cli-commands` (95) |
-| pkcs | PrivateKey (PKCS #8, SEC1, PKCS #1) | key files | `private-key` (726), `tls12-client` (140), `tls12-server` (132), `encrypted-key` (61), `ocsp` (2) |
-| pkcs | SEC1 ECPrivateKey | key files | `cli-commands` (1,235), `cli-opts` (163) |
-| pkcs | PKCS #1 RSAPrivateKey | key files | `cli-commands` (1,224), `cli-opts` (163) |
-| pkcs | encrypted PrivateKey | key files | `encrypted-key` (514), `cli-commands` (68) |
-| pkcs | PublicKey (SPKI, PKCS #1) | key files, certificates | `request` (1,575), `cli-commands` (1,176), `revocation` (687), `tls12-server` (649), `tls12-client` (649), `public-key` (602), `tls-server` (437), `crl` (320), `certificate` (293), `cms` (262), `cli-verify` (209), `tls-client` (171), `ocsp` (142), `cli-opts` (102) |
-| pkcs | PrivateKeyInfo | key files | `cli-commands` (2,090), `private-key` (1,629), `cli-opts` (292), `pkcs12` (178), `encrypted-key` (172), `tls12-client` (140), `tls12-server` (132), `ocsp` (2) |
-| pkcs | SubjectPublicKeyInfo | key files, certificates | `cli-commands` (46,753), `revocation` (13,227), `request` (4,733), `cms` (4,021), `cli-verify` (3,705), `tls12-server` (1,735), `certificate` (1,691), `tls12-client` (1,627), `tls-server` (1,443), `public-key` (1,319), `ocsp` (1,311), `tls-client` (659), `crl` (392), `saved-session` (176), `session-file` (126), `cli-opts` (55) |
-| pkcs | EncryptedPrivateKeyInfo, PBES2 parameters | key files | `encrypted-key` (651), `pkcs12` (388), `cli-commands` (184), `cli-opts` (4) |
-| pkcs | EncryptedPrivateKeyInfo::ber_to_der, OpenSSL's key wrap parameters | key files, PKCS #12 files | `cli-commands` (2,499), `encrypted-key` (670), `pkcs12` (377), `cli-opts` (324), `traditional-pem` (252), `wrap-ber` (165), `ms-blob` (12) |
-| pkcs | DhParameters (PKCS #3, X9.42) | parameter files | `dh-params` (484), `cli-commands` (99) |
-| pkcs | PKCS #12 PFX | files | `pkcs12` (369) |
-| pkcs | PKCS #12 bags | files | `pkcs12` (94) |
-| pkcs | ML key format lists | -provparam values | `values` (34,072), `cli-opts` (10), `cli-commands` (9) |
-| pkey | ML-KEM encapsulation key | peers' key shares, keys | `private-key` (35), `public-key` (18), `cli-commands` (16), `request` (10), `cli-opts` (10), `certificate` (5), `ocsp` (2), `cms` (2) |
-| pkey | ML-DSA public key | certificates, keys | `request` (141), `certificate` (50), `cli-commands` (41), `cms` (31), `public-key` (20), `cli-verify` (17), `crl` (14), `cli-opts` (14), `ocsp` (3) |
-| pkey | SLH-DSA public key | certificates, keys | `request` (215), `cli-commands` (79), `cms` (60), `public-key` (53), `cli-opts` (30), `certificate` (30), `private-key` (17), `crl` (10), `ocsp` (5) |
-| pkey | X25519 public key | peers' key shares, keys | `tls-client` (814), `tls-server` (702), `tls12-server` (281), `tls12-client` (219), `request` (8), `public-key` (8), `cli-commands` (5), `cli-opts` (2), `ocsp` (1), `cms` (1), `certificate` (1) |
-| pkey | X448 public key | peers' key shares, keys | `public-key` (4), `cli-opts` (4), `cli-commands` (1), `certificate` (1) |
-| pkey | Ed25519 public key | certificates, keys | `revocation` (687), `tls-server` (428), `cli-commands` (427), `request` (413), `tls12-server` (245), `tls12-client` (192), `cli-verify` (192), `tls-client` (160), `crl` (154), `cms` (36), `ocsp` (27), `certificate` (14), `public-key` (8), `cli-opts` (6) |
-| pkey | Ed448 public key | certificates, keys | `cli-commands` (177), `request` (40), `crl` (16), `public-key` (8), `certificate` (8), `cms` (4), `cli-opts` (2) |
-| pkey | EC points (SEC1) | peers' key shares, certificates | `tls12-client` (465), `tls12-server` (438), `request` (378), `cli-commands` (329), `cms` (204), `certificate` (157), `crl` (104), `public-key` (99), `ocsp` (74), `cli-opts` (58), `encrypted-key` (50), `private-key` (49), `tls-client` (3) |
-| pkey | ECDSA signature | signatures | `tls12-server` (89), `tls12-client` (74), `certificate` (70), `request` (63), `crl` (52), `cms` (50), `cli-commands` (37), `ocsp` (25), `cli-opts` (3) |
-| pkey | DH public value | peers' key exchange, keys | `tls12-server` (54), `tls12-client` (35), `public-key` (18), `cli-commands` (16) |
-| pkey | RSA OAEP decoding | ciphertexts | `cli-commands` (2) |
-| pkey | RSA PKCS #1 v1.5 decryption block | ciphertexts | `tls12-client` (130), `tls12-server` (123), `cli-commands` (50) |
-| symm | AES key unwrap (KW, KWP) | wrapped keys | `cms` (420), `key-wrap` (162), `cli-commands` (24) |
-| cms | ContentInfo (CMS, PKCS #7) | messages | `cms` (2,226), `cli-commands` (659) |
-| cms | attributes | messages | `cms` (91), `cli-commands` (2) |
-| ocsp | OCSPRequest | requests | `ocsp` (882) |
-| ocsp | OCSPResponse, BasicOCSPResponse | responses | `ocsp` (1,377) |
-| tls | record deframer | peers | `tls-server` (65,545), `tls12-client` (44,394), `tls-client` (39,720), `tls12-server` (22,470), `tls-records` (1,944) |
-| tls | record protection (open) | peers | `tls-server` (761), `tls-client` (558), `tls-records` (104) |
-| tls | handshake messages, TLS 1.3 | peers | `tls-server` (2,764), `tls-client` (2,314), `tls12-server` (1,204), `tls12-client` (1,178) |
-| tls | extensions | peers | `tls-server` (5,222), `tls-client` (4,889), `tls12-server` (3,414), `tls12-client` (2,365) |
-| tls | HelloRetryRequest key_share and cookie | servers | `tls-client` (20) |
-| tls | alerts | peers | `tls12-server` (137), `tls12-client` (88), `tls-server` (71), `tls-client` (61), `tls-records` (44) |
-| tls | TLS 1.2 messages | peers | `tls12-client` (1,505), `tls12-server` (1,451) |
-| tls | TLS 1.2 DHE ServerKeyExchange | servers | `tls12-server` (29), `tls12-client` (17) |
-| tls | TLS 1.2 DHE public value | peers | `tls12-server` (54), `tls12-client` (35) |
-| tls | tickets a server reads back | clients | `tls-server` (142), `tls12-server` (134), `tls-client` (114) |
-| tls | session files (SavedSession, Ticket, Tls12Session) | files | `saved-session` (504) |
-| cli | option parser | command lines | `cli-commands` (155,748), `cli-verify` (17,798), `cli-opts` (15,096) |
-| cli | configuration files | files | `config` (710), `cli-commands` (33) |
-| cli | extension sections (x509v3_config) | configuration files | `config` (6,739), `cli-commands` (945) |
-| cli | distinguished names from sections | configuration files | `config` (368), `cli-commands` (30) |
-| cli | -subj and -set_issuer | command lines | `values` (141,332), `cli-commands` (670) |
-| cli | string_mask | configuration files | `values` (34,092) |
-| cli | password sources | command lines | `values` (182,436), `cli-commands` (604), `cli-opts` (20) |
-| cli | -pkeyopt values (split, hex, integers) | command lines | `values` (875,139), `cli-commands` (9,029), `cli-opts` (4,492) |
-| cli | -kdfopt, -macopt, -pkeyopt parameters | command lines | `cli-commands` (12,112) |
-| cli | key files (format detection, PEM and DER) | files, standard input | `cli-commands` (38,124), `cli-opts` (4,261) |
-| cli | cipher strings (ciphers) | command lines | `cli-commands` (405) |
-| cli | cipher strings, groups, sigalgs (s_client, s_server) | command lines | `values` (5,681,304) |
-| cli | s_client and s_server shared options | command lines | `values` (14,138) |
-| cli | host:port | command lines | `values` (34,083) |
-| cli | s_server's ClientHello reader | peers | `tls-server` (484) |
-| cli | session files (sess_id, -sess_in) | files | `session-file` (331), `cli-commands` (204) |
-| cli | enc base64 | standard input, files | `cli-commands` (55,885) |
-| cli | enc salt header and hex values | standard input, files | `cli-commands` (766) |
-| cli | kdf options | command lines | `cli-commands` (252) |
-| cli | mac options | command lines | `cli-commands` (266) |
-| cli | req options and inputs | command lines, files | `cli-commands` (356) |
-| cli | x509 options and inputs | command lines, files | `cli-commands` (5,577) |
-| cli | x509 dates (-not_before, -not_after) | command lines | `cli-commands` (5,021) |
-| cli | trust settings (TRUSTED CERTIFICATE) | files | `cli-commands` (41) |
-| cli | crl options and inputs | command lines, files | `cli-commands` (283) |
-| cli | cms and smime options | command lines | `cli-commands` (923) |
-| cli | cms inputs (read_input, first_message) | files, standard input | `cli-commands` (886) |
-| cli | pkcs7 and crl2pkcs7 inputs | files, standard input | `cli-commands` (77) |
-| cli | dhparam options and inputs | command lines, files | `cli-commands` (136) |
-| cli | pkeyparam options and inputs | command lines, files | `cli-commands` (51) |
-| cli | sess_id options | command lines | `cli-commands` (230) |
-| cli | rand count | command lines | `cli-commands` (102) |
-| cli | verify inputs (CA files, CA paths, CRLs, purposes) | command lines, files | `cli-commands` (16,270), `cli-verify` (9,473) |
-| cli | MIME (S/MIME messages) | files, standard input | `cli-commands` (228) |
-| names | digest names | command lines | `values` (2,989,859), `cli-commands` (16,089), `cli-opts` (6,688) |
-| names | MAC and KDF names | command lines | `values` (1,666,931), `cli-commands` (5,786) |
-| names | PBES2 cipher and PRF names | command lines | `values` (1,362,707) |
-| names | PKCS #12 PBE names | command lines | `values` (102,220) |
-| names | DH group names | command lines | `values` (511,078) |
-| names | TLS group, scheme, and suite names | command lines | `values` (749,642) |
-| names | CMS cipher and key-wrap names | command lines | `values` (681,337), `cli-commands` (16) |
-| pkey | ML-DSA signature hints | signatures | `request` (2,474), `cms` (1,684), `cli-commands` (1,255), `certificate` (979), `crl` (782), `cli-verify` (624), `cli-opts` (216) |
-| pkey | RSA-PSS encoded message | signatures | `tls12-server` (15,520), `tls12-client` (11,868), `cli-commands` (8,814), `crl` (3,146), `request` (2,771), `certificate` (1,180), `cms` (984) |
-| symm | CBC padding (PKCS #7) | decrypted messages | `cli-commands` (33), `cms` (6) |
-| tls | TLS 1.2 CBC record padding and MAC | peers | `tls12-client` (156), `tls12-server` (147) |
+| asn1 | DER reader, every primitive | DER from a file or a peer | `crl` (1,081,938), `cli-commands` (526,691), `cms` (24,550), `revocation` (17,947), `certificate` (16,778), `request` (7,803), `cli-verify` (7,577), `pkcs12` (5,409), `values` (3,620), `wrap-ber` (2,600), `ocsp` (1,955), `rehash` (1,794), `ocsp-responder` (1,774), `tls12-server` (1,712), `tls12-client` (1,506), `asn1parse` (1,502), `encrypted-key` (1,227), `saved-session` (962), `crl-answer` (680), `http-response` (510), `config` (454), `dh-keygen` (347), `session-file` (344), `tls-server` (322), `private-key` (310), `traditional-pem` (286), `tls-client` (283), `public-key` (272), `cli-opts` (239), `ber` (121), `der` (110), `dh-params` (99), `ms-blob` (20), `ocsp-index` (18), `verifyrecover` (2) |
+| asn1 | BER to DER | BER from a file | `cli-commands` (13,336), `cms` (5,217), `revocation` (2,123), `crl` (1,986), `ocsp` (1,605), `traditional-pem` (816), `ocsp-responder` (800), `cli-opts` (552), `request` (359), `http-response` (300), `pkcs12` (298), `wrap-ber` (288), `encrypted-key` (287), `dh-params` (281), `private-key` (253), `dh-keygen` (249), `cli-verify` (239), `tls12-server` (203), `tls12-client` (195), `public-key` (178), `asn1parse` (171), `certificate` (110), `crl-answer` (65), `ber` (52), `ms-blob` (36), `tls-server` (21), `tls-client` (19), `rehash` (13), `verifyrecover` (1) |
+| asn1 | dotted object identifiers | text of options and configuration files | `values` (294,524), `config` (538), `cli-commands` (240), `der` (159), `cli-verify` (19), `cli-opts` (5), `ocsp-index` (3) |
+| pem | PEM blocks (decode, decode_all) | PEM text | `cli-commands` (26,958), `crl` (712), `cli-verify` (593), `rehash` (296), `traditional-pem` (168), `certificate` (110), `cli-opts` (99), `pem` (19), `ms-blob` (8) |
+| pem | PEM by label (decode_labeled) | PEM text | `crl` (2,754), `cms` (682), `cli-commands` (574), `request` (358), `certificate` (350), `dh-params` (344), `private-key` (329), `cli-verify` (200), `encrypted-key` (162), `dh-keygen` (158), `pem` (150), `public-key` (106), `saved-session` (102), `session-file` (54), `revocation` (20), `ocsp-responder` (4), `ocsp` (4), `ocsp-index` (2) |
+| pem | base64 | PEM bodies | `cli-commands` (32,762), `crl` (2,018), `cli-verify` (693), `cms` (341), `rehash` (304), `certificate` (240), `request` (179), `traditional-pem` (168), `private-key` (124), `dh-params` (95), `cli-opts` (93), `pem` (91), `encrypted-key` (67), `saved-session` (44), `public-key` (34), `dh-keygen` (33), `session-file` (26), `ocsp-responder` (24), `revocation` (10), `ocsp` (2), `ocsp-index` (1) |
+| bignum | decimal and hexadecimal numbers | text | `values` (147,428) |
+| x509 | Certificate (DER, PEM, PEM bundles) | files, peers' Certificate messages | `cli-commands` (28,231), `cms` (1,053), `cli-verify` (397), `certificate` (348), `rehash` (113), `asn1parse` (113), `ocsp-responder` (85), `tls12-server` (81), `ocsp` (67), `tls12-client` (65), `saved-session` (56), `http-response` (28), `session-file` (24), `crl` (24), `tls-server` (16), `tls-client` (16), `revocation` (10), `ocsp-index` (1) |
+| x509 | Name | certificates, requests, CRLs | `cli-commands` (58,087), `certificate` (6,461), `cms` (6,171), `crl` (3,542), `values` (3,488), `cli-verify` (893), `revocation` (880), `request` (481), `asn1parse` (331), `rehash` (265), `ocsp` (263), `ocsp-responder` (254), `tls12-server` (168), `tls12-client` (136), `saved-session` (112), `http-response` (80), `crl-answer` (72), `tls-server` (48), `session-file` (48), `tls-client` (42), `ocsp-index` (2) |
+| x509 | extension values | certificates, requests, CRLs | `cli-commands` (10,004), `revocation` (8,977), `crl` (2,759), `cli-verify` (1,358), `request` (892), `certificate` (684), `ocsp` (251), `cms` (20) |
+| x509 | GeneralName | extensions | `cli-commands` (5,941), `revocation` (717), `request` (460), `crl` (287), `cli-verify` (92), `certificate` (92), `cms` (23), `ocsp-responder` (8), `ocsp` (4), `crl-answer` (2) |
+| x509 | Time | certificates, CRLs | `cli-commands` (56,677), `crl` (29,053), `revocation` (2,427), `cms` (2,118), `crl-answer` (1,282), `cli-verify` (1,044), `certificate` (570), `rehash` (310), `ocsp-responder` (170), `tls12-server` (168), `tls12-client` (136), `asn1parse` (135), `ocsp` (134), `saved-session` (112), `http-response` (56), `tls-server` (48), `session-file` (48), `tls-client` (42), `ocsp-index` (2) |
+| x509 | AlgorithmIdentifier | signatures and keys | `cli-commands` (113,868), `crl` (19,339), `certificate` (7,416), `revocation` (5,173), `cms` (4,546), `cli-verify` (2,176), `request` (1,002), `rehash` (670), `crl-answer` (428), `ocsp-responder` (424), `ocsp` (392), `tls12-server` (336), `asn1parse` (296), `tls12-client` (272), `saved-session` (224), `http-response` (138), `tls-server` (96), `session-file` (96), `tls-client` (84), `ocsp-index` (4) |
+| x509 | CertificateRequest | files | `request` (416), `cli-commands` (119) |
+| x509 | CertificateRevocationList | files | `crl` (8,756), `revocation` (2,562), `cli-verify` (294), `crl-answer` (210), `asn1parse` (151), `rehash` (105), `cli-commands` (103), `cms` (18) |
+| x509 | -nameopt (NameFlags, NameOptions) | command lines | `values` (4,273,535), `cli-commands` (997), `cli-verify` (4) |
+| x509 | IP addresses | command lines, certificates | `values` (73,622), `cli-verify` (5), `cli-commands` (3) |
+| x509 | attribute names (object_by_name) | configuration files, -subj | `values` (200,001,525), `cli-commands` (353,040), `config` (321,097), `asn1parse-oid` (51,504), `cli-verify` (51,148), `ocsp-index` (10,749) |
+| x509 | purpose names | command lines | `values` (809,549), `cli-verify` (150), `cli-commands` (92) |
+| pkcs | PrivateKey (PKCS #8, SEC1, PKCS #1) | key files | `private-key` (253), `encrypted-key` (67), `tls12-server` (54), `tls12-client` (54), `dh-keygen` (46), `verifyrecover` (1), `ocsp-responder` (1), `ocsp` (1) |
+| pkcs | SEC1 ECPrivateKey | key files | `cli-commands` (1,836), `traditional-pem` (262), `cli-opts` (98), `ms-blob` (8) |
+| pkcs | PKCS #1 RSAPrivateKey | key files | `cli-commands` (1,826), `traditional-pem` (134), `cli-opts` (98), `ms-blob` (8) |
+| pkcs | encrypted PrivateKey | key files | `encrypted-key` (287), `cli-commands` (105) |
+| pkcs | PublicKey (SPKI, PKCS #1) | key files, certificates | `cli-commands` (1,799), `revocation` (681), `request` (359), `cms` (325), `crl` (192), `public-key` (178), `cli-verify` (167), `tls12-server` (149), `tls12-client` (141), `certificate` (110), `cli-opts` (49), `dh-keygen` (46), `ocsp-responder` (44), `tls-server` (21), `tls-client` (19), `ocsp` (18) |
+| pkcs | PrivateKeyInfo | key files | `cli-commands` (2,736), `private-key` (465), `cli-opts` (166), `encrypted-key` (134), `pkcs12` (96), `tls12-server` (54), `tls12-client` (54), `dh-keygen` (46), `verifyrecover` (1), `ocsp-responder` (1), `ocsp` (1) |
+| pkcs | SubjectPublicKeyInfo | key files, certificates | `cli-commands` (62,532), `revocation` (11,007), `cli-verify` (2,625), `cms` (2,431), `request` (1,077), `certificate` (680), `tls12-server` (625), `tls12-client` (551), `ocsp` (382), `public-key` (288), `crl` (240), `rehash` (230), `ocsp-responder` (214), `asn1parse` (132), `saved-session` (112), `tls-server` (99), `tls-client` (89), `http-response` (56), `session-file` (48), `dh-keygen` (46), `cli-opts` (28), `ocsp-index` (2) |
+| pkcs | EncryptedPrivateKeyInfo, PBES2 parameters | key files | `encrypted-key` (249), `cli-commands` (149), `wrap-ber` (144), `pkcs12` (136) |
+| pkcs | EncryptedPrivateKeyInfo::ber_to_der, OpenSSL's key wrap parameters | key files, PKCS #12 files | `cli-commands` (3,719), `traditional-pem` (252), `encrypted-key` (229), `cli-opts` (196), `wrap-ber` (165), `pkcs12` (149), `ms-blob` (16) |
+| pkcs | DhParameters (PKCS #3, X9.42) | parameter files | `dh-params` (281), `dh-keygen` (157), `cli-commands` (90) |
+| pkcs | PKCS #12 PFX | files | `pkcs12` (117), `cli-commands` (59), `traditional-pem` (24), `cli-opts` (7), `ms-blob` (4) |
+| pkcs | PKCS #12 bags | files | `pkcs12` (34) |
+| pkcs | ML key format lists | -provparam values | `values` (73,603), `cli-commands` (6), `cli-opts` (5) |
+| pkcs | MSBLOB PRIVATEKEYBLOB | key files | `cli-commands` (67), `ms-blob` (34), `traditional-pem` (24), `cli-opts` (7) |
+| pkcs | MSBLOB PUBLICKEYBLOB | key files | `ms-blob` (19), `cli-commands` (9), `cli-opts` (1) |
+| pkcs | PVK files | key files | `cli-commands` (68), `ms-blob` (28), `traditional-pem` (24), `cli-opts` (8) |
+| pkcs | traditional PEM headers (Proc-Type, DEK-Info) | key files | `traditional-pem` (3,060), `cli-commands` (244) |
+| pkcs | traditional PEM decryption and the key inside | key files | `traditional-pem` (168), `cli-commands` (16) |
+| pkey | ML-KEM encapsulation key | peers' key shares, keys | `private-key` (30), `cli-commands` (16), `public-key` (14), `cli-opts` (6), `certificate` (3), `tls-server` (1) |
+| pkey | ML-DSA public key | certificates, keys | `request` (42), `cli-commands` (38), `cms` (36), `cli-verify` (17), `public-key` (14), `certificate` (13), `crl` (8), `cli-opts` (7) |
+| pkey | SLH-DSA public key | certificates, keys | `request` (147), `cms` (106), `cli-commands` (77), `public-key` (50), `certificate` (24), `cli-opts` (14), `private-key` (13), `crl` (8) |
+| pkey | X25519 public key | peers' key shares, keys | `tls12-server` (46), `tls12-client` (41), `tls-server` (22), `tls-client` (18), `cli-commands` (14), `public-key` (6), `cli-opts` (2), `certificate` (1) |
+| pkey | X448 public key | peers' key shares, keys | `public-key` (4), `cli-opts` (2), `cli-commands` (1), `certificate` (1) |
+| pkey | Ed25519 public key | certificates, keys | `revocation` (681), `cli-commands` (527), `cli-verify` (150), `crl` (96), `request` (76), `cms` (66), `tls12-server` (65), `tls12-client` (48), `ocsp-responder` (44), `tls-server` (21), `tls-client` (19), `ocsp` (17), `certificate` (11), `public-key` (6), `cli-opts` (4) |
+| pkey | Ed448 public key | certificates, keys | `cli-commands` (183), `request` (12), `crl` (8), `public-key` (4), `cms` (2), `certificate` (2) |
+| pkey | EC points (SEC1) | peers' key shares, certificates | `cli-commands` (432), `traditional-pem` (272), `cms` (188), `tls12-client` (128), `tls12-server` (122), `certificate` (98), `request` (88), `crl` (64), `public-key` (40), `encrypted-key` (36), `cli-opts` (24), `private-key` (18), `tls-client` (4), `ocsp` (2) |
+| pkey | ECDSA signature | signatures | `cms` (60), `certificate` (49), `cli-commands` (39), `crl` (32), `request` (15), `tls12-client` (11), `tls12-server` (8), `cli-opts` (2), `ocsp` (1) |
+| pkey | DH public value | peers' key exchange, keys | `cli-commands` (73), `dh-keygen` (46), `tls12-server` (18), `tls12-client` (16), `public-key` (8), `tls-server` (1), `tls-client` (1) |
+| pkey | DH key generation on read parameters | parameter files (genpkey -paramfile) | `dh-keygen` (138), `tls12-server` (54), `tls12-client` (54), `tls-client` (6), `tls-server` (3) |
+| pkey | RSA OAEP decoding | ciphertexts | `cli-commands` (34) |
+| pkey | RSA PKCS #1 v1.5 decryption block | ciphertexts | `cli-commands` (104), `tls12-server` (30), `tls12-client` (18) |
+| symm | AES key unwrap (KW, KWP) | wrapped keys | `cms` (280), `key-wrap` (228), `cli-commands` (33) |
+| symm | Triple-DES key unwrap (RFC 3217) | wrapped keys | `key-wrap` (57), `cli-commands` (1) |
+| cms | ContentInfo (CMS, PKCS #7) | messages | `cms` (1,188), `asn1parse` (51) |
+| cms | attributes | messages | `cms` (52), `cli-commands` (2) |
+| cms | receipt requests (RFC 2634) | messages | `cms` (14), `cli-commands` (13) |
+| cms | receipts (RFC 2634) | messages, receipt files | `cms` (4) |
+| ocsp | OCSPRequest | requests | `ocsp` (119), `ocsp-responder` (89) |
+| ocsp | OCSPResponse, BasicOCSPResponse | responses | `ocsp` (340), `ocsp-responder` (192), `http-response` (81), `tls12-server` (73), `tls12-client` (73), `tls-server` (14), `tls-client` (14) |
+| tls | record deframer | peers | `tls12-client` (4,149), `tls12-server` (3,483), `tls-records` (2,107), `tls-client` (1,425), `tls-server` (1,223) |
+| tls | record protection (open) | peers | `tls-records` (27), `tls-server` (24), `tls-client` (22) |
+| tls | handshake messages, TLS 1.3 | peers | `tls12-server` (174), `tls12-client` (157), `tls-client` (88), `tls-server` (77) |
+| tls | extensions | peers | `tls12-server` (775), `tls12-client` (660), `tls-server` (268), `tls-client` (191) |
+| tls | HelloRetryRequest key_share and cookie | servers | `tls-client` (6) |
+| tls | alerts | peers | `tls12-server` (36), `tls12-client` (12), `tls-records` (10) |
+| tls | TLS 1.2 messages | peers | `tls12-client` (268), `tls12-server` (238) |
+| tls | TLS 1.2 DHE ServerKeyExchange | servers | `tls12-client` (5), `tls12-server` (4) |
+| tls | TLS 1.2 DHE public value | peers | `tls12-server` (18), `tls12-client` (16) |
+| tls | tickets a server reads back | clients | `tls12-server` (24), `tls-server` (6), `tls-client` (4) |
+| tls | stateful tickets a server looks up | clients | `tls-server` (6), `tls-client` (2) |
+| tls | session files (SavedSession, Ticket, Tls12Session) | files | `saved-session` (104) |
+| cli | option parser | command lines | `cli-commands` (263,315), `cli-verify` (9,745), `cli-opts` (6,370), `asn1parse` (5,814), `passwd` (2,871), `traditional-pem` (2,142), `ms-blob` (656) |
+| cli | configuration files | files | `config` (780), `cli-commands` (30) |
+| cli | extension sections (x509v3_config) | configuration files | `config` (7,128), `cli-commands` (784) |
+| cli | distinguished names from sections | configuration files | `config` (96), `cli-commands` (20) |
+| cli | -subj and -set_issuer | command lines | `values` (312,884), `cli-commands` (729) |
+| cli | string_mask | configuration files | `values` (73,603) |
+| cli | password sources | command lines | `values` (397,243), `cli-commands` (1,085), `traditional-pem` (756) |
+| cli | -pkeyopt values (split, hex, integers) | command lines | `values` (1,814,892), `cli-commands` (18,417), `cli-opts` (3,224) |
+| cli | -kdfopt, -macopt, -pkeyopt parameters | command lines | `cli-commands` (18,594) |
+| cli | key files (format detection, PEM and DER) | files, standard input | `cli-commands` (61,582), `cli-opts` (2,530), `traditional-pem` (2,506), `cli-verify` (1,995), `asn1parse` (765), `ms-blob` (402) |
+| cli | URLs (-url, CRL distribution points, AIA, Location) | command lines, certificates, servers | `url` (8) |
+| cli | CRL download answers (status, headers, Location, DER) | CRL distribution points | `crl-answer` (2,418) |
+| cli | OCSP responses over HTTP | OCSP responders | `http-response` (2,226) |
+| cli | OCSP requests over HTTP (ocsp -port) | OCSP clients | `ocsp-responder` (48) |
+| cli | cipher strings (ciphers) | command lines | `cli-commands` (265) |
+| cli | cipher strings, groups, sigalgs (s_client, s_server) | command lines | `values` (12,174,602) |
+| cli | s_client and s_server shared options | command lines | `values` (26,545) |
+| cli | host:port | command lines | `values` (73,603) |
+| cli | s_server's ClientHello reader | peers | `tls-server` (8) |
+| cli | session files (sess_id, -sess_in) | files | `cli-commands` (181), `session-file` (54) |
+| cli | enc base64 | standard input, files | `cli-commands` (60,593), `asn1parse` (46,925) |
+| cli | enc salt header and hex values | standard input, files | `cli-commands` (781) |
+| cli | kdf options | command lines | `cli-commands` (392) |
+| cli | mac options | command lines | `cli-commands` (284) |
+| cli | req options and inputs | command lines, files | `cli-commands` (589) |
+| cli | x509 options and inputs | command lines, files | `cli-commands` (7,169) |
+| cli | x509 dates (-not_before, -not_after) | command lines | `cli-commands` (6,090) |
+| cli | trust settings (TRUSTED CERTIFICATE) | files | `cli-commands` (28) |
+| cli | crl options and inputs | command lines, files | `cli-commands` (270) |
+| cli | cms and smime options | command lines | `cli-commands` (1,036) |
+| cli | cms inputs (read_input, first_message) | files, standard input | `cli-commands` (207) |
+| cli | pkcs7 and crl2pkcs7 inputs | files, standard input | `cli-commands` (93) |
+| cli | dhparam options and inputs | command lines, files | `cli-commands` (126) |
+| cli | pkeyparam options and inputs | command lines, files | `cli-commands` (89) |
+| cli | sess_id options | command lines | `cli-commands` (205) |
+| cli | rand count | command lines | `cli-commands` (117) |
+| cli | verify inputs (CA files, CA paths, CRLs, purposes) | command lines, files | `cli-commands` (18,180), `cli-verify` (6,126) |
+| cli | MIME (S/MIME messages) | files, standard input | `cli-commands` (285), `mime` (21) |
+| cli | asn1parse BER headers and printer | files, standard input | `asn1parse` (12,490), `cli-commands` (22), `asn1parse-oid` (9) |
+| cli | asn1parse -strparse values | files, standard input | `asn1parse` (56) |
+| cli | passwd salts and SHA-crypt rounds | command lines | `passwd` (26) |
+| cli | passwd password lines | files, standard input | `passwd` (1,833) |
+| cli | lines and reads before TLS (STARTTLS, a proxy's answer) | servers and proxies before TLS | `starttls` (114), `proxy-answer` (28) |
+| cli | s_client -starttls dialogues | servers before TLS | `starttls` (482) |
+| cli | s_client -proxy's CONNECT answer | proxies | `proxy-answer` (74) |
+| cli | s_server -WWW and -HTTP requests | clients | `www-request` (780) |
+| cli | asn1parse -oid files | files | `asn1parse-oid` (258) |
+| cli | asn1parse -oid identifiers | files | `asn1parse-oid` (13) |
+| cli | rehash link names | folder listings | `rehash` (148) |
+| cli | rehash certificate and CRL files | files in a folder | `rehash` (452) |
+| cli | -verifyrecover's recovered block (PKCS#1 v1.5 payload and DigestInfo, X9.31, none) | signatures | `cli-commands` (97), `verifyrecover` (21) |
+| names | digest names | command lines | `values` (6,466,924), `cli-commands` (22,498), `cli-opts` (694), `verifyrecover` (315) |
+| names | MAC and KDF names | command lines | `values` (4,483,440), `cli-commands` (11,000), `cli-opts` (51) |
+| names | PBES2 cipher and PRF names | command lines | `values` (11,695,915), `cli-commands` (2,880) |
+| names | PKCS #12 PBE names | command lines | `values` (220,817) |
+| names | DH group names | command lines | `values` (1,104,032) |
+| names | TLS group, scheme, and suite names | command lines | `values` (1,619,336) |
+| names | CMS cipher and key-wrap names | command lines | `values` (2,574,967), `cli-commands` (286) |
+| pkey | ML-DSA signature hints | signatures | `cms` (2,520), `cli-commands` (1,056), `request` (990), `certificate` (678), `crl` (624), `cli-verify` (624) |
+| pkey | RSA-PSS encoded message | signatures | `cli-commands` (8,828), `crl` (3,132), `tls12-client` (2,910), `cms` (2,360), `tls12-server` (2,328), `request` (1,552), `certificate` (776) |
+| symm | CBC padding (PKCS #7) | decrypted messages | `cli-commands` (115), `encrypted-key` (67), `traditional-pem` (56), `pkcs12` (32), `cms` (25) |
+| tls | TLS 1.2 CBC record padding and MAC | peers | `tls12-server` (32), `tls12-client` (26) |
+| tls | certificate_authorities (ClientHello, CertificateRequest) | peers | `tls-server` (21), `tls-client` (16) |
 
 ## The hours
 
@@ -177,6 +205,39 @@ Loop 3 was still running `tls-client` and `tls-records` at 8bcebce7 when this wa
 
 The hours ran at five commits, and the parsers changed between them: loop 1's targets ran at f8bfbe03, and `certificate` has gained eleven extension views since. The roadmap's claim holds for a release only when every target runs its hour at that release's commit, in one loop.
 
+## Seeds for every target
+
+At 1ae90ef3 the reach table, made from the seeds and the hours' corpora, showed seven parsers no target called. None of them was a target without seeds: every target starts its run from seeds, and `tests/seeds.rs` fails on one that has none. Twelve targets make all their seeds themselves, and fuzz-reach.py replayed only seed files, so it saw those targets only through an hour's corpus, and crashed on a target with neither. Three readers of a target's seeds had that blind spot, and all three now replay what a run starts from: fuzz-reach.py, `fuzz.sh coverage`, which also stopped on a target with no run folder, and `cmin`, which kept inputs the generated seeds already reach. Of the seven rows, two named functions that had been renamed (`cbc::pkcs7_unpadded_len`, and the plain reader's `fill`), and the other five were reached once the generated seeds were replayed.
+
+Coverage of each seed set under `fuzz.sh coverage` then found two parsers the targets never reached:
+
+- `passwd` gave a salt that names SHA-crypt rounds to the MD5 schemes only, so the rounds reader and its `strtoul` never ran. It now gives such a salt to `-5` and `-6` too when it names at most 5,000 rounds, the default's cost.
+- `verifyrecover` set the padding before the digest, and `rsa_padding_mode:x931` takes only a digest already set, so every X9.31 input was refused; and the block's first byte was always zero, which no X9.31 block has. The target sets the digest first, option bit 7 has the input fill the whole block, and the seeds add a whole X9.31 block and SHA-256's block read with no digest and with no padding: X9.31 recovery, the payload with no DigestInfo, and the raw block now run.
+
+The thinly seeded targets gained seeds from what a real run reads, each set cut by `fuzz.sh cmin` to the inputs that reach counters the seeds did not:
+
+| Target | Seeds before | Added | From |
+|---|---|---|---|
+| `passwd` | 7 made | 4 | the salts and password lines of the recorded `passwd` cases |
+| `asn1parse-oid` | 5 made | 4 | the `-oid` files of the recorded `asn1parse` cases |
+| `ocsp-index` | 4 | 4 | the index files of the recorded `ocsp -index` cases, and lines no case has: bad revocation dates, hold instructions, compromise times, and unknown reasons, and negative, zero, lower-case, and odd-length serials |
+| `url` | 6 | 2 | the recorded cases' `-url` values |
+| `ms-blob` | 6 | 2 | a DSA PRIVATEKEYBLOB and an RSA PVK under a password, written by OpenSSL 4.1.1 |
+| `verifyrecover` | 10 made | 2 made, 1 fixed | as above |
+
+Each ran 120 CPU seconds at 1d99ed05 with no crash, hang, or mismatch (`~/.cache/oxi-ssl-fuzz-seeds-smoke/`):
+
+| Target | Executions | Corpus | Counters |
+|---|---|---|---|
+| `passwd` | 4,405 | 11 to 14 | 418 to 422 of 53,618 |
+| `asn1parse-oid` | 8,179,125 | 9 to 61 | 174 to 269 |
+| `verifyrecover` | 13,658 | 12 to 24 | 1,603 to 1,624 |
+| `ocsp-index` | 2,776,604 | 8 to 39 | 458 to 495 |
+| `url` | 17,451,710 | 8 to 13 | 56 to 64 |
+| `ms-blob` | 489,940 | 8 to 126 | 1,418 to 1,929 |
+
+`passwd` runs 28 inputs a second: each input hashes up to eight lines with five schemes, and SHA-crypt's default is 5,000 rounds, so an hour gives it about 100,000 inputs.
+
 ## What the inventory changed
 
 The first measurement, over the targets as they stood at 5700aec4 and the corpora of their last hours, found 36 of the 103 parsers in the table that no target called. Three new targets and two seed changes cover all 36:
@@ -205,7 +266,6 @@ Two first plants found nothing in their runs, for reasons outside the targets: a
 
 ## Still uncovered
 
-- `s_client`'s and `s_server`'s own option handling, and `s_server -www`'s reading of a request line: running either command opens sockets, which no target does. Their shared option values go through `net::options` and `net::names`, which `values` reads, and `s_server`'s ClientHello reader is `tls-server`'s.
+- `s_client`'s and `s_server`'s own option handling: running either command opens sockets, which no target does; `starttls`, `proxy-answer`, and `www-request` feed their readers of what comes before TLS and of `-WWW` requests. Their shared option values go through `net::options` and `net::names`, which `values` reads, and `s_server`'s ClientHello reader is `tls-server`'s.
 - The serial file `x509 -CAserial` reads: `cli-commands` runs its reader, but only on fixtures, since a sandbox's files are not the input.
 - A TLS 1.3 client's answer to a CertificateRequest after the handshake: its reader is the one `tls-client` calls in the handshake, but the targets' client does not offer post-handshake authentication, so the client refuses the message before reading it.
-- Two units in flight add targets of their own: the CMS fix round's `mime` target for `mime::read`, which `cli-commands` already calls through `cms -smime` and `smime`, and OCSP part 2's for its HTTP request reading, which is not in this tree yet.

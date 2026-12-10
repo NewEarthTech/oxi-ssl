@@ -15,9 +15,9 @@
 //!
 //! `passwd` reads a salt and password lines: the input up to its first NUL
 //! is the salt, the rest standard input, of which the first eight lines
-//! are hashed with each scheme. A salt that names SHA-crypt's rounds,
-//! which the input could set to a billion, is given to the MD5 schemes
-//! only.
+//! are hashed with each scheme. A salt that names more than 5,000
+//! SHA-crypt rounds, which the input could set to a billion, is given to
+//! the MD5 schemes only.
 
 use oxi_ssl_cli::Io;
 
@@ -47,6 +47,9 @@ const SCHEMES: [&str; 5] = ["-1", "-apr1", "-aixmd5", "-5", "-6"];
 
 /// The most password lines one input hashes.
 const MAX_LINES: usize = 8;
+
+/// The most SHA-crypt rounds one input runs.
+const MAX_ROUNDS: u64 = 5_000;
 
 /// Runs one command in process, `stdin` its standard input, and drops
 /// what it writes.
@@ -166,9 +169,9 @@ pub(crate) fn passwd(input: &[u8]) -> Outcome {
         .nth(MAX_LINES - 1)
         .map_or(lines.len(), |(at, _)| at + 1);
     let lines = &lines[..end];
-    let rounds = salt.starts_with("rounds=");
+    let costly = costly_rounds(salt.as_bytes());
     for scheme in SCHEMES {
-        if rounds && matches!(scheme, "-5" | "-6") {
+        if costly && matches!(scheme, "-5" | "-6") {
             continue;
         }
         run_command(
@@ -177,6 +180,37 @@ pub(crate) fn passwd(input: &[u8]) -> Outcome {
         );
     }
     Outcome::Accepted
+}
+
+/// Whether the salt names more than [`MAX_ROUNDS`] SHA-crypt rounds: the
+/// count C's `strtoul` reads after `rounds=`, white space, a sign, and
+/// digits. A count with no digits reads as zero, a negative one wraps to
+/// the largest unless it is zero, and one past 64 bits is the largest.
+fn costly_rounds(salt: &[u8]) -> bool {
+    let Some(count) = salt.strip_prefix(b"rounds=") else {
+        return false;
+    };
+    let start = count
+        .iter()
+        .position(|byte| !b" \t\n\x0b\x0c\r".contains(byte))
+        .unwrap_or(count.len());
+    let count = &count[start..];
+    let (negative, count) = match count.split_first() {
+        Some((b'-', rest)) => (true, rest),
+        Some((b'+', rest)) => (false, rest),
+        _ => (false, count),
+    };
+    let value = count
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .try_fold(0u64, |value, &digit| {
+            value.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
+        });
+    match value {
+        None => true,
+        Some(0) => false,
+        Some(value) => negative || value > MAX_ROUNDS,
+    }
 }
 
 /// Salts of each kind with a few lines, long and with NULs among them.

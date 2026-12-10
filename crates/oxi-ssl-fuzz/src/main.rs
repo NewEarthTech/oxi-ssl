@@ -6,7 +6,7 @@
 //!                  [--memory-mb N] [--out DIR] [--crashes DIR]
 //!                  [--log-every N] [--batch N] [--blind]
 //! oxi-ssl-fuzz replay <target> <file>...
-//! oxi-ssl-fuzz seeds <target>
+//! oxi-ssl-fuzz seeds <target> [--generated DIR]
 //! oxi-ssl-fuzz cmin <target> <out-dir> <file or directory>...
 //! oxi-ssl-fuzz tmin <target> <file>
 //! oxi-ssl-fuzz child <target>
@@ -21,7 +21,7 @@ use std::time::Duration;
 use oxi_ssl_fuzz::targets::{self, Invariant, Outcome, TARGETS, Target};
 use oxi_ssl_fuzz::{child, engine, sandbox, seeds};
 
-const USAGE: &str = "usage: oxi-ssl-fuzz list | run <target> [options] | replay <target> <file>... | seeds <target> | cmin <target> <out-dir> <file>... | tmin <target> <file> | child <target>";
+const USAGE: &str = "usage: oxi-ssl-fuzz list | run <target> [options] | replay <target> <file>... | seeds <target> [--generated DIR] | cmin <target> <out-dir> <file>... | tmin <target> <file> | child <target>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,14 +42,7 @@ fn main() -> ExitCode {
                 .map_err(|error| error.to_string())
         }),
         Some("replay") => target_arg(&args).map(|target| replay(target, &args[2..])),
-        Some("seeds") => target_arg(&args).map(|target| {
-            for pattern in target.seeds {
-                for path in seeds::glob(&oxi_ssl_fuzz::repository_root(), pattern) {
-                    println!("{}", path.display());
-                }
-            }
-            ExitCode::SUCCESS
-        }),
+        Some("seeds") => target_arg(&args).and_then(|target| print_seeds(target, &args[2..])),
         Some("run") => target_arg(&args).and_then(|target| run(target, &args[2..])),
         Some("cmin") => target_arg(&args).and_then(|target| cmin(target, &args[2..])),
         Some("tmin") => target_arg(&args).and_then(|target| tmin(target, &args[2..])),
@@ -59,6 +52,31 @@ fn main() -> ExitCode {
         eprintln!("oxi-ssl-fuzz: {error}");
         ExitCode::from(2)
     })
+}
+
+/// Prints the target's seed files, and with `--generated DIR` also writes
+/// the seeds it makes itself into DIR and prints their paths, so a replay
+/// starts from what a run starts from.
+fn print_seeds(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
+    let generated = match args {
+        [] => None,
+        [flag, dir] if flag == "--generated" => Some(PathBuf::from(dir)),
+        _ => return Err(USAGE.into()),
+    };
+    for pattern in target.seeds {
+        for path in seeds::glob(&oxi_ssl_fuzz::repository_root(), pattern) {
+            println!("{}", path.display());
+        }
+    }
+    if let Some(dir) = generated {
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        for input in (target.generate)() {
+            let path = dir.join(engine::corpus_name(&input));
+            std::fs::write(&path, &input).map_err(|error| error.to_string())?;
+            println!("{}", path.display());
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn target_arg(args: &[String]) -> Result<&'static Target, String> {
@@ -212,6 +230,7 @@ fn cmin(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
         .iter()
         .flat_map(|pattern| seeds::glob(&root, pattern))
         .filter_map(|path| std::fs::read(path).ok())
+        .chain((target.generate)())
         .collect();
     let inputs: Vec<Vec<u8>> = files
         .iter()

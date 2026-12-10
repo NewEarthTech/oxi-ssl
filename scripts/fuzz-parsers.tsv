@@ -111,7 +111,7 @@ cli	asn1parse BER headers and printer	crates/oxi-ssl-cli/src/commands/asn1parse/
 cli	asn1parse -strparse values	crates/oxi-ssl-cli/src/commands/asn1parse/ber.rs	asn1parse::ber::dig	files, standard input
 cli	passwd salts and SHA-crypt rounds	crates/oxi-ssl-cli/src/commands/passwd/crypt.rs	ShaSalt>::parse	command lines
 cli	passwd password lines	crates/oxi-ssl-cli/src/commands/passwd.rs	Lines>::next_password	files, standard input
-cli	lines and reads before TLS (STARTTLS, a proxy's answer)	crates/oxi-ssl-cli/src/net/plain.rs	Plain<S>>::	servers and proxies before TLS
+cli	lines and reads before TLS (STARTTLS, a proxy's answer)	crates/oxi-ssl-cli/src/net/plain.rs	>>::fill	servers and proxies before TLS
 cli	s_client -starttls dialogues	crates/oxi-ssl-cli/src/net/starttls.rs	starttls::	servers before TLS
 cli	s_client -proxy's CONNECT answer	crates/oxi-ssl-cli/src/net/proxy.rs	proxy::	proxies
 cli	s_server -WWW and -HTTP requests	crates/oxi-ssl-cli/src/net/files.rs	files::answer	clients
@@ -129,6 +129,6 @@ names	TLS group, scheme, and suite names	crates/oxi-ssl-tls/src/group.rs	from_na
 names	CMS cipher and key-wrap names	crates/oxi-ssl-cms/src/cipher.rs	from_name	command lines
 pkey	ML-DSA signature hints	crates/oxi-ssl-pkey/src/ml_dsa/encoding.rs	hint_bit_unpack	signatures
 pkey	RSA-PSS encoded message	crates/oxi-ssl-pkey/src/rsa/pss.rs	verify	signatures
-symm	CBC padding (PKCS #7)	crates/oxi-ssl-symm/src/cbc.rs	padding_length	decrypted messages
+symm	CBC padding (PKCS #7)	crates/oxi-ssl-symm/src/cbc.rs	cbc::pkcs7_unpadded_len	decrypted messages
 tls	TLS 1.2 CBC record padding and MAC	crates/oxi-ssl-tls/src/tls12/cbc.rs	check_padding	peers
 tls	certificate_authorities (ClientHello, CertificateRequest)	crates/oxi-ssl-tls/src/message.rs	read_authorities_extension	peers
