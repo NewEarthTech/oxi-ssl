@@ -900,10 +900,12 @@ fn stream_mode_recipient_failures_give_one_error_and_no_content() {
 /// whose parameters it cannot set, key wrap over content that is not whole
 /// 8-byte blocks, Triple-DES CFB, which PKCS #7 cannot name, and GCM and
 /// CCM in PKCS #7), through `cms` and `smime`, in each output format, with
-/// `-stream` and without, to standard output and to `-out`: both sides
-/// exit alike, say the same lines, and write the same bytes, to standard
-/// output and to the file, which the oracle opens before it fails. 4.x
-/// only.
+/// `-stream` and without, to standard output and to `-out`, and for `cms`
+/// under `-noout` and to a password recipient (but under RFC 3217's wrap,
+/// where the oracle crashes): both sides exit alike, say the same lines
+/// with the error stack where the oracle's is, and write the same bytes,
+/// to standard output and to the file, which the oracle opens before it
+/// fails. 4.x only.
 #[test]
 fn refused_ciphers_fail_where_the_oracle_fails() {
     let ciphers: [(&str, bool); 11] = [
@@ -919,80 +921,94 @@ fn refused_ciphers_fail_where_the_oracle_fails() {
         ("-aes-128-gcm", false),
         ("-aes-256-ccm", false),
     ];
+    let mut lines_of_args: Vec<Vec<&str>> = Vec::new();
+    for (cipher, in_cms) in ciphers {
+        for command in ["cms", "smime"] {
+            if command == "cms" && !in_cms {
+                continue;
+            }
+            let mut ends: Vec<Vec<&str>> = vec![
+                vec!["certs/RSA.pem"],
+                vec!["-out", "out.bin", "certs/RSA.pem"],
+            ];
+            if command == "cms" {
+                ends.push(vec!["-noout", "certs/RSA.pem"]);
+                // The oracle crashes on a password recipient under RFC
+                // 3217's wrap.
+                if cipher != "-id-smime-alg-CMS3DESwrap" {
+                    ends.push(vec!["-out", "out.bin", "-pwri_password", "x"]);
+                }
+            }
+            for form in ["SMIME", "PEM", "DER"] {
+                for stream in [&[][..], &["-stream"][..]] {
+                    for end in &ends {
+                        let mut args = vec![
+                            command,
+                            "-encrypt",
+                            cipher,
+                            "-in",
+                            "content.txt",
+                            "-outform",
+                            form,
+                        ];
+                        args.extend_from_slice(stream);
+                        args.extend_from_slice(end);
+                        lines_of_args.push(args);
+                    }
+                }
+            }
+        }
+    }
     for oracle in live_oracles("refused_ciphers_fail_where_the_oracle_fails") {
         if !oracle.at_least(4, 0) {
             continue;
         }
         let mut failed = Vec::new();
-        let mut compared = 0;
-        for (cipher, in_cms) in ciphers {
-            for command in ["cms", "smime"] {
-                if command == "cms" && !in_cms {
-                    continue;
-                }
-                for form in ["SMIME", "PEM", "DER"] {
-                    for stream in [false, true] {
-                        for to_file in [false, true] {
-                            let name = format!(
-                                "refused-{}-{command}{cipher}-{form}-{stream}-{to_file}",
-                                oracle.version
-                            )
-                            .replace(' ', "-");
-                            let mut args = vec![
-                                command,
-                                "-encrypt",
-                                cipher,
-                                "-in",
-                                "content.txt",
-                                "-outform",
-                                form,
-                            ];
-                            if stream {
-                                args.push("-stream");
+        for (index, args) in lines_of_args.iter().enumerate() {
+            let name = format!("refused-{}-{index}", oracle.version).replace(' ', "-");
+            let outcomes: Vec<_> = sides(&oracle)
+                .iter()
+                .map(|(side, binary)| {
+                    let dir = folder(&format!("{name}-{side}"));
+                    let ran = run(binary, &dir, args);
+                    let file = fs::read(dir.join("out.bin")).ok();
+                    let mut lines: Vec<&str> = ran
+                        .stderr
+                        .lines()
+                        .map(|line| {
+                            if line.contains(":error:") {
+                                "<stack>"
+                            } else {
+                                line
                             }
-                            if to_file {
-                                args.extend(["-out", "out.bin"]);
-                            }
-                            args.push("certs/RSA.pem");
-                            let outcomes: Vec<_> = sides(&oracle)
-                                .iter()
-                                .map(|(side, binary)| {
-                                    let dir = folder(&format!("{name}-{side}"));
-                                    let ran = run(binary, &dir, &args);
-                                    let file = fs::read(dir.join("out.bin")).ok();
-                                    let lines: Vec<String> = ran
-                                        .lines()
-                                        .iter()
-                                        .map(|line| (*line).to_string())
-                                        .collect();
-                                    (ran.status, lines, ran.stdout, file)
-                                })
-                                .collect();
-                            compared += 1;
-                            if outcomes[0].0 == Some(0) || outcomes[0] != outcomes[1] {
-                                failed.push(format!(
-                                    "{args:?}: oxi-ssl {:?}, oracle {:?}",
-                                    (
-                                        &outcomes[0].0,
-                                        &outcomes[0].1,
-                                        outcomes[0].2.len(),
-                                        &outcomes[0].3
-                                    ),
-                                    (
-                                        &outcomes[1].0,
-                                        &outcomes[1].1,
-                                        outcomes[1].2.len(),
-                                        &outcomes[1].3
-                                    ),
-                                ));
-                            }
-                        }
-                    }
-                }
+                        })
+                        .collect();
+                    lines.dedup();
+                    let lines: Vec<String> = lines.into_iter().map(str::to_string).collect();
+                    (ran.status, lines, ran.stdout, file)
+                })
+                .collect();
+            let refused = outcomes[0].0 != Some(0) || args.contains(&"-noout");
+            if !refused || outcomes[0] != outcomes[1] {
+                let show = |(status, lines, stdout, file): &(_, _, Vec<u8>, _)| {
+                    format!(
+                        "{status:?} {lines:?} {} bytes out, file {file:?}",
+                        stdout.len()
+                    )
+                };
+                failed.push(format!(
+                    "{args:?}: oxi-ssl {}, oracle {}",
+                    show(&outcomes[0]),
+                    show(&outcomes[1])
+                ));
             }
         }
         assert!(failed.is_empty(), "{failed:#?}");
-        eprintln!("{}: {compared} refused encryptions alike", oracle.version);
+        eprintln!(
+            "{}: {} refused encryptions alike",
+            oracle.version,
+            lines_of_args.len()
+        );
     }
 }
 
