@@ -992,3 +992,304 @@ fn a_revocation_hook_checks_the_certificates_below_the_trust_anchor() {
     // built on above it, and nothing is below the anchor.
     assert_eq!(depths(&leaf, true), (2, vec![]));
 }
+
+/// What one oracle's `s_client -crl_check -CRL crl.pem` reported against
+/// its own `s_server` serving `leaf.pem` from `dir`: each
+/// `verify error:num=N` with the depth of the `depth=D` line before it, and
+/// the code of `Verify return code`. Every wait has a deadline.
+fn s_client_crl_verdicts(
+    oracle: &oxi_ssl_conformance::Oracle,
+    dir: &Path,
+    anchor: &str,
+) -> (Vec<(u32, u32)>, Option<u32>) {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let mut server = oracle
+        .command()
+        .current_dir(dir)
+        .env("OPENSSL_CONF", "/dev/null")
+        .args(["s_server", "-accept", "127.0.0.1:0", "-naccept", "1"])
+        .args(["-cert", "leaf.pem", "-key", "leaf.key"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("s_server starts");
+    let stdout = server.stdout.take().expect("piped stdout");
+    let (lines, ready) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let port = loop {
+        match ready.recv_timeout(Duration::from_secs(60)) {
+            Ok(line) => {
+                if let Some(address) = line.strip_prefix("ACCEPT ") {
+                    break address
+                        .rsplit(':')
+                        .next()
+                        .and_then(|port| port.parse::<u16>().ok());
+                }
+            }
+            Err(_) => break None,
+        }
+    };
+    let Some(port) = port else {
+        let _ = server.kill();
+        let _ = server.wait();
+        panic!("{}: s_server printed no ACCEPT within 60 s", oracle.version);
+    };
+    let output = oracle
+        .command()
+        .current_dir(dir)
+        .env("OPENSSL_CONF", "/dev/null")
+        .args(["s_client", "-connect", &format!("127.0.0.1:{port}")])
+        .args(["-CAfile", anchor, "-crl_check", "-CRL", "crl.pem"])
+        .output_within(Duration::from_secs(60))
+        .expect("s_client runs");
+    let _ = server.kill();
+    let _ = server.wait();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut depth = None;
+    let mut errors = Vec::new();
+    for line in stderr.lines() {
+        if let Some(rest) = line.strip_prefix("depth=") {
+            depth = rest.split(' ').next().and_then(|d| d.parse::<u32>().ok());
+        } else if let Some(rest) = line.strip_prefix("verify error:num=") {
+            let code = rest.split(':').next().and_then(|c| c.parse::<u32>().ok());
+            errors.push((
+                code.expect("error number"),
+                depth.expect("depth line first"),
+            ));
+        }
+    }
+    let code = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Verify return code: "))
+        .and_then(|rest| rest.split(' ').next().and_then(|c| c.parse::<u32>().ok()));
+    (errors, code)
+}
+
+/// RFC 5280 section 6.3.3 (b)(2): a CRL whose issuingDistributionPoint
+/// names a point the certificate does not list is of another scope, and
+/// gives the certificate no status. Both oracles report that (44), go on
+/// through the CRL's other checks, the issuer's keyUsage before it (35)
+/// and the validity (12), the signature (8), a critical extension (36) and
+/// the entry (23) after it, and end with no CRL to use (3), which
+/// `s_client` without `-verify_return_error` prints as its final code,
+/// with and without `-crl_download`. oxi-ssl must report the same
+/// sequence.
+#[test]
+fn a_crl_of_another_scope_ends_in_unable_to_get_crl() {
+    use oxi_ssl::asn1::DateTime;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
+    use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{
+        Algorithm, AttributeValue, BasicConstraints, CertificateBuilder, CrlBuilder,
+        CrlDistributionPoints, CrlScope, DistributionPoint, DistributionPointName, Extension,
+        GeneralName, IssuingDistributionPoint, KeyUsage, Name, RevokedCertificate, Validity,
+        date_time_from_unix,
+    };
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let name = |text: &str| {
+        Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    };
+    let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+    let key = |seed: u8| PrivateKey::from(SigningKey::from_seed(&[seed; 32]));
+    let (root_key, plain_key, leaf_key, stranger_key) = (key(1), key(2), key(3), key(4));
+    let algorithm = Algorithm::for_key(root_key.algorithm(), None).expect("Ed25519");
+    let root = |subject: &str, signer: &PrivateKey, usage: u16| {
+        CertificateBuilder::new(
+            1.into(),
+            name(subject),
+            Validity::new(date(2026), date(2036)),
+            name(subject),
+            &signer.public_key(),
+        )
+        .extension(Extension::from_value(
+            true,
+            &BasicConstraints {
+                ca: true,
+                path_len_constraint: None,
+            },
+        ))
+        .extension(Extension::from_value(
+            true,
+            &KeyUsage::new(usage).expect("usage"),
+        ))
+        .sign_deterministic(signer, algorithm)
+        .expect("root")
+    };
+    let uri = |text: &str| DistributionPointName::FullName(vec![GeneralName::Uri(text.into())]);
+    let leaf = |issuer: &str, signer: &PrivateKey| {
+        CertificateBuilder::new(
+            7.into(),
+            name(issuer),
+            Validity::new(date(2026), date(2036)),
+            name("leaf"),
+            &leaf_key.public_key(),
+        )
+        .extension(Extension::from_value(
+            false,
+            &CrlDistributionPoints(vec![DistributionPoint {
+                distribution_point: Some(uri("http://crl.example/leaf.crl")),
+                reasons: None,
+                crl_issuer: None,
+            }]),
+        ))
+        .sign_deterministic(signer, algorithm)
+        .expect("leaf")
+    };
+    let other_scope = Extension::from_value(
+        true,
+        &IssuingDistributionPoint {
+            distribution_point: Some(uri("http://elsewhere.example/other.crl")),
+            scope: CrlScope::All,
+            only_some_reasons: None,
+            indirect_crl: false,
+        },
+    );
+    let unknown_critical =
+        Extension::new("1.2.3.4".parse().expect("OID"), true, vec![5, 0]).expect("extension");
+    // Each case: its name, the issuer's name and key, whether the issuer's
+    // keyUsage holds cRLSign, the CRL's signer, its dates, whether it
+    // revokes the leaf, and whether it carries an unknown critical
+    // extension.
+    let cases: [(
+        &str,
+        &str,
+        &PrivateKey,
+        bool,
+        &PrivateKey,
+        (u16, u16),
+        bool,
+        bool,
+    ); 6] = [
+        (
+            "clean",
+            "root",
+            &root_key,
+            true,
+            &root_key,
+            (2026, 2036),
+            false,
+            false,
+        ),
+        (
+            "revoking",
+            "root",
+            &root_key,
+            true,
+            &root_key,
+            (2026, 2036),
+            true,
+            false,
+        ),
+        (
+            "expired-revoking",
+            "root",
+            &root_key,
+            true,
+            &root_key,
+            (2020, 2021),
+            true,
+            false,
+        ),
+        (
+            "stranger-signed",
+            "root",
+            &root_key,
+            true,
+            &stranger_key,
+            (2026, 2036),
+            false,
+            false,
+        ),
+        (
+            "critical-revoking",
+            "root",
+            &root_key,
+            true,
+            &root_key,
+            (2026, 2036),
+            true,
+            true,
+        ),
+        (
+            "issuer-without-crl-sign",
+            "plain",
+            &plain_key,
+            false,
+            &plain_key,
+            (2026, 2036),
+            false,
+            false,
+        ),
+    ];
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let mut options =
+        VerifyOptions::new(date_time_from_unix(i64::try_from(now).expect("now")).expect("now"));
+    options.crl_check = CrlCheck::Target;
+    let found = oxi_ssl_conformance::oracles();
+    if found.is_empty() {
+        eprintln!("SKIP a_crl_of_another_scope_ends_in_unable_to_get_crl: no oracle");
+    }
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("crl-of-another-scope");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scratch folder");
+    fs::write(dir.join("leaf.key"), leaf_key.to_pem().as_bytes()).expect("key");
+    for (case, issuer, issuer_key, crl_sign, signer, (this, next), revokes, critical) in cases {
+        let usage = KeyUsage::KEY_CERT_SIGN | if crl_sign { KeyUsage::CRL_SIGN } else { 0 };
+        let anchor = root(issuer, issuer_key, usage);
+        let target = leaf(issuer, issuer_key);
+        let mut builder = CrlBuilder::new(name(issuer), date(this))
+            .next_update(date(next))
+            .extension(other_scope.clone());
+        if revokes {
+            builder = builder.revoke(RevokedCertificate::new(7.into(), date(this)));
+        }
+        if critical {
+            builder = builder.extension(unknown_critical.clone());
+        }
+        let crl = builder.sign_deterministic(signer, algorithm).expect("crl");
+        fs::write(dir.join("anchor.pem"), anchor.to_pem()).expect("anchor");
+        fs::write(dir.join("leaf.pem"), target.to_pem()).expect("leaf");
+        fs::write(dir.join("crl.pem"), crl.to_pem()).expect("crl");
+        let mut store = TrustStore::new();
+        store.add_crl(crl);
+        store.add(anchor);
+        let report = verify_report(&target, &[], &store, &options, Continuation::Always);
+        let ours: Vec<(u32, u32)> = report
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                VerifyEvent::Failed(error) => {
+                    Some((error.code(), u32::try_from(error.depth()).expect("depth")))
+                }
+                VerifyEvent::Passed(_) => None,
+            })
+            .collect();
+        for oracle in &found {
+            let (theirs, code) = s_client_crl_verdicts(oracle, &dir, "anchor.pem");
+            eprintln!("{} {case}: {theirs:?}, final {code:?}", oracle.version);
+            assert_eq!(code, Some(3), "{} {case}", oracle.version);
+            assert_eq!(ours, theirs, "{} {case}", oracle.version);
+        }
+        assert_eq!(
+            ours.last().map(|&(code, _)| code),
+            Some(3),
+            "{case}: oxi-ssl's final code, {ours:?}"
+        );
+    }
+}
