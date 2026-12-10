@@ -319,6 +319,12 @@
     "cms-decrypt-crafted-cipher": [
       "stderr"
     ],
+    "cms-decrypt-des-ede-kek-wrong": [
+      "stderr"
+    ],
+    "cms-decrypt-des-ede-pwri-wrong": [
+      "stderr"
+    ],
     "cms-decrypt-ecb-pwri-wrong": [
       "stderr"
     ],
@@ -370,19 +376,70 @@
     "cms-econtent-type-bad": [
       "stderr"
     ],
+    "cms-encrypt-aes-ctr-kek-refused-stream": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ctr-keyopt-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ctr-pwri-refused-stream": [
+      "stderr"
+    ],
     "cms-encrypt-aes-ctr-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ctr-refused-out": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ctr-refused-stream": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ctr-refused-stream-der": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ctr-refused-stream-pem": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ctr-refused-unwritable-out": [
       "stderr"
     ],
     "cms-encrypt-aes-gcm-pwri-refused": [
       "stderr"
     ],
+    "cms-encrypt-aes-ocb-pwri-refused-stream": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ocb-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-siv-refused-stream": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-wrap-pwri-refused-stream": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-wrap-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-wrap-refused-stream": [
+      "stderr"
+    ],
     "cms-encrypt-aes-xts-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-xts-refused-out": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-xts-refused-stream": [
       "stderr"
     ],
     "cms-encrypt-aria-256-ccm-refused": [
       "stderr"
     ],
     "cms-encrypt-aria-ccm-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-ccm-refused-stream": [
       "stderr"
     ],
     "cms-encrypt-aria-cfb1-refused": [
@@ -397,6 +454,9 @@
     "cms-encrypt-chacha-pwri-refused": [
       "stderr"
     ],
+    "cms-encrypt-chacha20-refused-stream-pem-out": [
+      "stderr"
+    ],
     "cms-encrypt-cofactor-mode-1-kem": [
       "stderr"
     ],
@@ -404,6 +464,15 @@
       "stderr"
     ],
     "cms-encrypt-cofactor-mode-1-x25519": [
+      "stderr"
+    ],
+    "cms-encrypt-des-ede3-refused-stream-out": [
+      "stderr"
+    ],
+    "cms-encrypt-des3-wrap-refused-stream-out": [
+      "stderr"
+    ],
+    "cms-encrypt-gcm-pwri-refused-out": [
       "stderr"
     ],
     "cms-encrypt-kdf-unknown": [
@@ -6221,7 +6290,40 @@
     "smime-decrypt-wrong-key-debug": [
       "stderr"
     ],
+    "smime-encrypt-aes-ccm-refused-stream-pem": [
+      "stderr"
+    ],
+    "smime-encrypt-aes-ctr-ec-refused": [
+      "stderr"
+    ],
+    "smime-encrypt-aes-ctr-refused-out": [
+      "stderr"
+    ],
+    "smime-encrypt-aes-ctr-refused-stream-out": [
+      "stderr"
+    ],
+    "smime-encrypt-aes-gcm-refused-out": [
+      "stderr"
+    ],
+    "smime-encrypt-aes-gcm-refused-stream": [
+      "stderr"
+    ],
+    "smime-encrypt-aes-ocb-refused": [
+      "stderr"
+    ],
+    "smime-encrypt-aes-wrap-refused": [
+      "stderr"
+    ],
+    "smime-encrypt-aes-wrap-refused-stream": [
+      "stderr"
+    ],
+    "smime-encrypt-aes-xts-refused-stream-out": [
+      "stderr"
+    ],
     "smime-encrypt-aria-ccm-refused": [
+      "stderr"
+    ],
+    "smime-encrypt-aria-ccm-refused-stream": [
       "stderr"
     ],
     "smime-encrypt-aria-cfb1-refused": [
@@ -6230,7 +6332,34 @@
     "smime-encrypt-aria-gcm-refused": [
       "stderr"
     ],
+    "smime-encrypt-chacha-refused-stream": [
+      "stderr"
+    ],
+    "smime-encrypt-des-ede3-cfb": [
+      "stderr"
+    ],
+    "smime-encrypt-des-ede3-cfb-der-out": [
+      "stderr"
+    ],
+    "smime-encrypt-des-ede3-cfb-ec": [
+      "stderr"
+    ],
+    "smime-encrypt-des-ede3-cfb-pem": [
+      "stderr"
+    ],
+    "smime-encrypt-des-ede3-cfb1-stream": [
+      "stderr"
+    ],
+    "smime-encrypt-des-ede3-cfb8-out": [
+      "stderr"
+    ],
+    "smime-encrypt-des3-wrap-refused-stream-der": [
+      "stderr"
+    ],
     "smime-encrypt-ec-refused": [
+      "stderr"
+    ],
+    "smime-encrypt-gcm-ec-refused-stream": [
       "stderr"
     ],
     "smime-pk7out-pem-cms-label": [
@@ -7053,135 +7182,6 @@
       "stderr"
     ],
     "x509-x509toreq-extfile": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ocb-pwri-refused-stream": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ctr-refused-unwritable-out": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-xts-refused-stream": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ocb-refused": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-ocb-refused": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-wrap-refused-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-xts-refused-stream-out": [
-      "stderr"
-    ],
-    "smime-encrypt-des-ede3-cfb-der-out": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ctr-keyopt-refused": [
-      "stderr"
-    ],
-    "cms-encrypt-aria-ccm-refused-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-wrap-refused-stream": [
-      "stderr"
-    ],
-    "cms-encrypt-des-ede3-refused-stream-out": [
-      "stderr"
-    ],
-    "smime-encrypt-des3-wrap-refused-stream-der": [
-      "stderr"
-    ],
-    "smime-encrypt-des-ede3-cfb1-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-des-ede3-cfb": [
-      "stderr"
-    ],
-    "smime-encrypt-des-ede3-cfb-ec": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ctr-pwri-refused-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-des-ede3-cfb8-out": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-xts-refused-out": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-gcm-refused-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-gcm-refused-out": [
-      "stderr"
-    ],
-    "cms-encrypt-gcm-pwri-refused-out": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-ccm-refused-stream-pem": [
-      "stderr"
-    ],
-    "smime-encrypt-chacha-refused-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-ctr-refused-stream-out": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ctr-refused-out": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ctr-refused-stream-der": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ctr-refused-stream-pem": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-wrap-pwri-refused-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-gcm-ec-refused-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-ctr-refused-out": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ctr-refused-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-aria-ccm-refused-stream": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-siv-refused-stream": [
-      "stderr"
-    ],
-    "cms-encrypt-des3-wrap-refused-stream-out": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-wrap-refused": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-ctr-ec-refused": [
-      "stderr"
-    ],
-    "cms-decrypt-des-ede-kek-wrong": [
-      "stderr"
-    ],
-    "cms-decrypt-des-ede-pwri-wrong": [
-      "stderr"
-    ],
-    "cms-encrypt-aes-ctr-kek-refused-stream": [
-      "stderr"
-    ],
-    "smime-encrypt-aes-wrap-refused": [
-      "stderr"
-    ],
-    "smime-encrypt-des-ede3-cfb-pem": [
-      "stderr"
-    ],
-    "cms-encrypt-chacha20-refused-stream-pem-out": [
       "stderr"
     ]
   },
