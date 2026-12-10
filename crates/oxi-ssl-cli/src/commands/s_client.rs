@@ -28,8 +28,8 @@ use std::sync::Arc;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    CertifiedKey, ClientConfig, Connection, EarlyData, Error as TlsError, ProtocolVersion,
-    SavedSession, SignatureScheme,
+    CertifiedKey, ClientConfig, Connection, EarlyData, Error as TlsError, ExtendedCertificate,
+    ProtocolVersion, SavedSession, SignatureScheme,
 };
 use oxi_ssl::x509::name::NameOptions;
 use oxi_ssl::x509::{Certificate, Purpose};
@@ -467,6 +467,8 @@ struct Request<'a> {
     validation: Validation,
     crls: Vec<&'a [u8]>,
     return_error: bool,
+    /// `-verify`'s depth, past which a failure ends the check.
+    verify_depth: Option<usize>,
     verify_quiet: bool,
     tls: Tls<'a>,
     /// `-msg` and `-msgfile`.
@@ -573,6 +575,7 @@ fn parse<'a>(
         validation: Validation::new()?,
         crls: Vec::new(),
         return_error: false,
+        verify_depth: None,
         verify_quiet: false,
         tls: Tls::default(),
         msg: MsgOptions::default(),
@@ -724,8 +727,15 @@ fn option<'a>(
         "keyform" => request.keyform = FileFormat::parse(value).ok(),
         "pass" => request.pass = Some(value),
         "verify" => {
-            request.validation.options.max_depth =
-                usize::try_from(crate::verification::number(value)).unwrap_or(0);
+            let number = crate::verification::number(value);
+            let depth = usize::try_from(number).unwrap_or(0);
+            request.validation.options.max_depth = depth;
+            request.verify_depth = Some(depth);
+            // Said as the option is read, unless -brief or -quiet came
+            // before it, as `s_server` says it.
+            if !request.brief && !request.quiet {
+                say!(io.stderr, format!("verify depth is {number}"));
+            }
         }
         "nameopt" => {
             std::str::from_utf8(value)
@@ -798,6 +808,12 @@ struct Setup {
     /// That session's verify result, which the sessions a handshake on its
     /// key gives carry, as the oracle's do.
     psk_verify_result: u64,
+    /// Whether `-requestCAfile` names more than a ClientHello holds, so
+    /// that none can be built: the oracle fails each handshake there.
+    names_too_long: bool,
+    /// The schemes of the certificate `-strict` holds to the check, whose
+    /// key signs with them.
+    held_schemes: Option<Vec<SignatureScheme>>,
 }
 
 /// Writes out the `-msg` lines waiting for stdout, before anything the
@@ -1057,7 +1073,8 @@ fn prepare(
             request.names.flags(),
         )
         .ocsp_check(request.ocsp_check)
-        .crl_download(request.chains.crl_download),
+        .crl_download(request.chains.crl_download)
+        .depth(request.verify_depth),
     );
     let mut builder = ClientConfig::builder(checker.clone())
         .status_request(request.status)
@@ -1091,10 +1108,27 @@ fn prepare(
     {
         builder = builder.tls13_psk(psk);
     }
+    let mut held_schemes = None;
     if let Some(certified) = client_certified {
-        builder = builder.client_certificate(certified);
+        builder = if request.tls.strict && checks.is_none() {
+            held_schemes = Some(certified.schemes().to_vec());
+            // `-strict` holds the certificate to the check `-xcert`'s get,
+            // unprinted, and given its `-cert_chain` alone: 4.1.1 sends
+            // none that fails it, in either version.
+            builder
+                .extended_client_certificates(
+                    vec![ExtendedCertificate::new(
+                        certified,
+                        given_chain.unwrap_or_default(),
+                    )],
+                    Arc::new(chains::Unreported),
+                )
+                .strict(true)
+        } else {
+            builder.client_certificate(certified)
+        };
     }
-    if let Some(names) = &requested_names {
+    if let Some(chains::Requested::Names(names)) = &requested_names {
         builder = builder.certificate_authorities(names);
     }
     if let Some(checks) = &checks {
@@ -1121,6 +1155,8 @@ fn prepare(
         verify_result: std::sync::atomic::AtomicU64::new(0),
         psk_verify_result: psk_session.as_ref().map_or(0, Session::verify_result),
         psk_peer: psk_session.and_then(|session| session.peer().cloned()),
+        names_too_long: matches!(requested_names, Some(chains::Requested::TooLong)),
+        held_schemes,
     })
 }
 
@@ -1353,15 +1389,19 @@ fn unstarted_summary(
     if request.output() != Output::Full {
         return;
     }
-    let Some(config) = &setup.config else {
+    if setup.config.is_none() {
+        return;
+    }
+    // A connection of a bare configuration, which nothing reads: the
+    // command's own may hold names past what a ClientHello holds, and its
+    // ClientHello would go to `-msg` and take a ticket from the store.
+    let Ok(config) = ClientConfig::builder(setup.checker.clone()).build() else {
         return;
     };
-    let Ok(connection) = Connection::client(config.clone(), Box::new(SystemRng), link::now())
+    let Ok(connection) = Connection::client(Arc::new(config), Box::new(SystemRng), link::now())
     else {
         return;
     };
-    // The ClientHello it made is never sent, so its `-msg` lines go nowhere.
-    msg::drain(setup.msg.as_deref(), &mut std::io::sink());
     let verdict = Verdict::default();
     let summary = Summary {
         verdict: &verdict,
@@ -1369,6 +1409,7 @@ fn unstarted_summary(
         first: true,
         session: None,
         unstarted: true,
+        held: None,
     };
     full_summary(request, &connection, counts, &summary, io);
 }
@@ -1388,8 +1429,18 @@ fn connection(
     let Some(config) = &setup.config else {
         return Ended::Done(1);
     };
-    let Ok(mut connection) = Connection::client(config.clone(), Box::new(SystemRng), link::now())
-    else {
+    let started = (!setup.names_too_long)
+        .then(|| Connection::client(config.clone(), Box::new(SystemRng), link::now()).ok())
+        .flatten();
+    let Some(mut connection) = started else {
+        // No ClientHello can be built: names past its list, or extensions
+        // past their block. The oracle fails the handshake there, after
+        // connecting, and prints the summary of one that never began.
+        let counts = (link.handshake_read, link.handshake_written);
+        unstarted_summary(request, setup, counts, io);
+        if request.prexit {
+            unstarted_summary(request, setup, counts, io);
+        }
         return Ended::Done(1);
     };
     if let (Some(name), 0) = (request.early_data, id) {
@@ -1414,6 +1465,7 @@ fn connection(
                     first: true,
                     session: None,
                     unstarted: false,
+                    held: None,
                 };
                 let counts = (link.handshake_read, link.handshake_written);
                 full_summary(request, &connection, counts, &summary, io);
@@ -1442,12 +1494,26 @@ fn connection(
     for line in setup.checks.iter().flat_map(|checks| checks.take()) {
         say!(io.stderr, line);
     }
+    // A certificate `-strict` held back still names the scheme it would
+    // have signed with, as 4.1.1's stays chosen.
+    let held = setup
+        .held_schemes
+        .as_ref()
+        .filter(|_| connection.signature_scheme().is_none())
+        .and_then(|schemes| {
+            let requested = connection.requested_signature_schemes()?;
+            schemes
+                .iter()
+                .copied()
+                .find(|scheme| requested.contains(&scheme.code()))
+        });
     let summary = Summary {
         verdict: &verdict,
         psk_peer: psk_peer(setup, &connection),
         first: id == 0,
         session: arrived(request, setup, io).pop(),
         unstarted: false,
+        held,
     };
     let counts = (link.handshake_read, link.handshake_written);
     if result.is_err() {
@@ -1497,6 +1563,9 @@ struct Summary<'a> {
     /// Whether the handshake never began, which the oracle summarizes in
     /// TLS 1.3's lines whatever the versions asked for.
     unstarted: bool,
+    /// The scheme the certificate `-strict` held back would have signed
+    /// with, which 4.1.1's `-brief` names as its own.
+    held: Option<SignatureScheme>,
 }
 
 /// `-brief`'s summary, on stderr.
@@ -1525,7 +1594,7 @@ fn brief_summary(
             hello::names(requested, hello::sigalg_name)
         );
     }
-    if let Some(scheme) = connection.signature_scheme() {
+    if let Some(scheme) = connection.signature_scheme().or(summary.held) {
         say!(io.stderr, "Own signature type: ", scheme.name());
     }
     let resumed = connection.is_resumed();
@@ -1972,7 +2041,7 @@ fn data(
                     link.push(&bytes);
                     Next::Go
                 }
-                Event::NetEnd(_) => net_end(request, connection, io),
+                Event::NetEnd(..) => net_end(request, connection, io),
                 Event::Input(bytes) => input_chunk(request, connection, link, &bytes, io),
                 Event::InputEnd => {
                     stdin_open = false;

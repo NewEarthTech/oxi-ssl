@@ -25,6 +25,8 @@ pub struct Offer {
     /// Whether it offered a session to resume: a session ID or a
     /// `session_ticket` that is not empty.
     pub offers_session: bool,
+    /// The host name of `server_name` (RFC 6066 §3), if sent.
+    pub server_name: Option<Vec<u8>>,
 }
 
 /// Collects the first handshake message from the records a server reads.
@@ -128,11 +130,24 @@ pub fn parse(body: &[u8]) -> Option<Offer> {
             10 => offer.groups = data.vec16().map(codes),
             11 => offer.point_formats = data.vec8().map(<[u8]>::to_vec),
             13 => offer.sigalgs = data.vec16().map(codes),
+            0 => offer.server_name = host_name(&mut data),
             35 => offer.offers_session |= !data.0.is_empty(),
             _ => {}
         }
     }
     Some(offer)
+}
+
+/// The first `host_name` of a `server_name` extension's list.
+fn host_name(data: &mut Bytes<'_>) -> Option<Vec<u8>> {
+    let mut list = Bytes(data.vec16()?);
+    while let Some(kind) = list.u8() {
+        let name = list.vec16()?;
+        if kind == 0 {
+            return Some(name.to_vec());
+        }
+    }
+    None
 }
 
 /// A suite's name as the oracle prints it, if it has one.

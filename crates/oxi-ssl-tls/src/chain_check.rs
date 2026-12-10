@@ -201,10 +201,12 @@ impl Family {
 
     /// The TLS 1.2 certificate type a CertificateRequest must ask for a
     /// key of this family (RFC 5246 §7.4.4, RFC 8422 §5.5): `rsa_sign` for
-    /// RSA, `ecdsa_sign` for EC; no other family is checked.
+    /// RSA, `ecdsa_sign` for EC; no other family is checked, an RSASSA-PSS
+    /// key's neither, as both oracles send one under `-strict` to a TLS
+    /// 1.3 request, which names no type.
     fn certificate_type(self) -> Option<u8> {
         match self {
-            Self::Rsa | Self::RsaPss => Some(1),
+            Self::Rsa => Some(1),
             Self::Ec => Some(64),
             _ => None,
         }

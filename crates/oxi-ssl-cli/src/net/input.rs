@@ -35,8 +35,9 @@ pub const QUEUE: usize = 4;
 pub enum Event {
     /// Bytes from connection `id`.
     Net(u64, Vec<u8>),
-    /// Connection `id` ended: the peer closed it, or a read failed.
-    NetEnd(u64),
+    /// Connection `id` ended: the peer closed it, or, with `true`, a read
+    /// failed, as on a connection the peer reset.
+    NetEnd(u64, bool),
     /// A chunk of stdin.
     Input(Vec<u8>),
     /// Stdin ended.
@@ -134,8 +135,12 @@ pub fn pump_socket<'scope>(
         let mut buffer = vec![0u8; CHUNK + 512];
         loop {
             match socket.receive(&mut buffer) {
-                Ok(0) | Err(_) => {
-                    let _ = events.send(Event::NetEnd(id));
+                Ok(0) => {
+                    let _ = events.send(Event::NetEnd(id, false));
+                    return;
+                }
+                Err(_) => {
+                    let _ = events.send(Event::NetEnd(id, true));
                     return;
                 }
                 Ok(read) => {

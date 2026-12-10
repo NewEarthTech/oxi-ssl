@@ -1,10 +1,11 @@
 //! The certificate check of `s_client` and `s_server`: RFC 5280 path
 //! validation under the validation options, which reports every step as
 //! the oracles' verify callback prints it, and goes on past a failure
-//! unless `-verify_return_error` says not to. Under `-ocsp_check_leaf`
-//! or `-ocsp_check_all` it first requires a good stapled OCSP status for
-//! each certificate those name, as 4.1.1 does, reporting each one missing
-//! as error 74 before the path's own steps. Under `-crl_download` it fetches
+//! unless `-verify_return_error` says not to or the failure is deeper in
+//! the chain than `-verify`'s depth. Under `-ocsp_check_leaf` or
+//! `-ocsp_check_all` it first requires a good stapled OCSP status for each
+//! certificate those name, as 4.1.1 does, reporting each one missing as
+//! error 74 before the path's own steps. Under `-crl_download` it fetches
 //! the CRLs a check needs as `verify -crl_download` does, and names each
 //! distribution point that gave none just before the failure it causes.
 
@@ -67,6 +68,9 @@ pub struct Checker {
     validation: Validation,
     purpose: Purpose,
     return_error: bool,
+    /// `-verify`'s depth: a failure deeper in the chain ends the check as
+    /// under `-verify_return_error`.
+    depth: Option<usize>,
     detail: Detail,
     names: NameFlags,
     ocsp: Option<Required>,
@@ -91,6 +95,7 @@ impl Checker {
             validation,
             purpose,
             return_error,
+            depth: None,
             detail,
             names,
             ocsp: None,
@@ -104,6 +109,15 @@ impl Checker {
     /// asks.
     pub fn crl_download(mut self, on: bool) -> Self {
         self.crl_download = on;
+        self
+    }
+
+    /// This check, ending at a failure deeper in the chain than `depth`,
+    /// `-verify`'s, which both oracles' callback refuses to pass over with
+    /// or without `-verify_return_error` (a client's self-signed root at
+    /// depth 2 under `-verify 1` gives error 19 and ends the handshake).
+    pub fn depth(mut self, depth: Option<usize>) -> Self {
+        self.depth = depth;
         self
     }
 
@@ -220,6 +234,7 @@ impl CertificateVerifier for Checker {
         // The error of the last failure stays the check's error, so the
         // steps after it name its date too, as the oracle's callback does.
         let mut last: Option<VerifyErrorKind> = None;
+        let mut ended_at: Option<VerifyErrorKind> = None;
         let first_event = verdict.lines.len();
         for event in report.events() {
             let certificate = report.certificate(event);
@@ -246,13 +261,18 @@ impl CertificateVerifier for Checker {
                     );
                     last = Some(error.kind());
                     verdict.lines.extend(date_line(certificate, last));
-                    if self.detail == Detail::Full && !self.return_error {
+                    let too_deep = self.depth.is_some_and(|depth| error.depth() > depth);
+                    if self.detail == Detail::Full && !self.return_error && !too_deep {
                         verdict.lines.push(b"verify return:1".to_vec());
                     }
                     verdict.failure = Some(Failure {
                         code: error.code(),
                         text: error.text(),
                     });
+                    if too_deep {
+                        ended_at = Some(error.kind());
+                        break;
+                    }
                 }
                 VerifyEvent::Passed(depth) => {
                     if self.detail == Detail::Full
@@ -276,7 +296,7 @@ impl CertificateVerifier for Checker {
         );
         let refused = match report.result() {
             Err(error) if self.return_error => Some(alert_for(error.kind())),
-            _ => None,
+            _ => ended_at.map(alert_for),
         };
         if refused.is_some() {
             verdict.refused_chain = presented(end_entity, intermediates);

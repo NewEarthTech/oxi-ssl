@@ -55,6 +55,8 @@ pub struct Link<'e> {
     written: usize,
     /// Whether the peer closed the socket.
     pub net_ended: bool,
+    /// Whether it ended in a failed read, as when the peer resets it.
+    net_failed: bool,
     /// The client's first ClientHello, on a server that asked for it.
     capture: Option<Capture>,
 }
@@ -78,6 +80,7 @@ impl<'e> Link<'e> {
             handshake_written: 0,
             written: 0,
             net_ended: false,
+            net_failed: false,
             capture: None,
         }
     }
@@ -214,11 +217,12 @@ impl<'e> Link<'e> {
         loop {
             match self.events.recv() {
                 Ok(Event::Net(id, bytes)) if id == self.id => return Some(bytes),
-                Ok(Event::NetEnd(id)) if id == self.id => {
+                Ok(Event::NetEnd(id, failed)) if id == self.id => {
                     self.net_ended = true;
+                    self.net_failed |= failed;
                     return None;
                 }
-                Ok(Event::Net(..) | Event::NetEnd(_)) => {}
+                Ok(Event::Net(..) | Event::NetEnd(..)) => {}
                 Ok(event) => self.pending.push_back(event),
                 Err(_) => {
                     self.net_ended = true;
@@ -238,11 +242,12 @@ impl<'e> Link<'e> {
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::Net(id, bytes) if id == self.id => return Event::Net(id, bytes),
-                Event::NetEnd(id) if id == self.id => {
+                Event::NetEnd(id, failed) if id == self.id => {
                     self.net_ended = true;
-                    return Event::NetEnd(id);
+                    self.net_failed |= failed;
+                    return Event::NetEnd(id, failed);
                 }
-                Event::Net(..) | Event::NetEnd(_) => {}
+                Event::Net(..) | Event::NetEnd(..) => {}
                 event => self.pending.push_back(event),
             }
         }
@@ -252,17 +257,18 @@ impl<'e> Link<'e> {
         if !stdin {
             return match self.wait_net() {
                 Some(bytes) => Event::Net(self.id, bytes),
-                None => Event::NetEnd(self.id),
+                None => Event::NetEnd(self.id, self.net_failed),
             };
         }
         loop {
             match self.events.recv() {
                 Ok(Event::Net(id, bytes)) if id == self.id => return Event::Net(id, bytes),
-                Ok(Event::NetEnd(id)) if id == self.id => {
+                Ok(Event::NetEnd(id, failed)) if id == self.id => {
                     self.net_ended = true;
-                    return Event::NetEnd(id);
+                    self.net_failed |= failed;
+                    return Event::NetEnd(id, failed);
                 }
-                Ok(Event::Net(..) | Event::NetEnd(_)) => {}
+                Ok(Event::Net(..) | Event::NetEnd(..)) => {}
                 Ok(event) => return event,
                 Err(_) => return Event::InputEnd,
             }
