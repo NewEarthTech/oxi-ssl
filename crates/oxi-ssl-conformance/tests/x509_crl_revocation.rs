@@ -1159,80 +1159,43 @@ fn a_crl_of_another_scope_ends_in_unable_to_get_crl() {
     );
     let unknown_critical =
         Extension::new("1.2.3.4".parse().expect("OID"), true, vec![5, 0]).expect("extension");
-    // Each case: its name, the issuer's name and key, whether the issuer's
-    // keyUsage holds cRLSign, the CRL's signer, its dates, whether it
-    // revokes the leaf, and whether it carries an unknown critical
-    // extension.
-    let cases: [(
-        &str,
-        &str,
-        &PrivateKey,
-        bool,
-        &PrivateKey,
-        (u16, u16),
-        bool,
-        bool,
-    ); 6] = [
-        (
-            "clean",
-            "root",
-            &root_key,
-            true,
-            &root_key,
-            (2026, 2036),
-            false,
-            false,
-        ),
-        (
-            "revoking",
-            "root",
-            &root_key,
-            true,
-            &root_key,
-            (2026, 2036),
-            true,
-            false,
-        ),
-        (
-            "expired-revoking",
-            "root",
-            &root_key,
-            true,
-            &root_key,
-            (2020, 2021),
-            true,
-            false,
-        ),
-        (
-            "stranger-signed",
-            "root",
-            &root_key,
-            true,
-            &stranger_key,
-            (2026, 2036),
-            false,
-            false,
-        ),
-        (
-            "critical-revoking",
-            "root",
-            &root_key,
-            true,
-            &root_key,
-            (2026, 2036),
-            true,
-            true,
-        ),
-        (
-            "issuer-without-crl-sign",
-            "plain",
-            &plain_key,
-            false,
-            &plain_key,
-            (2026, 2036),
-            false,
-            false,
-        ),
+    /// A CRL of another scope: the issuer's name and key, whether the
+    /// issuer's keyUsage holds cRLSign, the CRL's signer, its dates,
+    /// whether it revokes the leaf, and whether it carries an unknown
+    /// critical extension.
+    struct Case<'k> {
+        name: &'static str,
+        issuer: (&'static str, &'k PrivateKey),
+        crl_sign: bool,
+        signer: &'k PrivateKey,
+        dates: (u16, u16),
+        revokes: bool,
+        critical: bool,
+    }
+    let case = |name, signer, dates, revokes, critical| Case {
+        name,
+        issuer: ("root", &root_key),
+        crl_sign: true,
+        signer,
+        dates,
+        revokes,
+        critical,
+    };
+    let cases = [
+        case("clean", &root_key, (2026, 2036), false, false),
+        case("revoking", &root_key, (2026, 2036), true, false),
+        case("expired-revoking", &root_key, (2020, 2021), true, false),
+        case("stranger-signed", &stranger_key, (2026, 2036), false, false),
+        case("critical-revoking", &root_key, (2026, 2036), true, true),
+        Case {
+            name: "issuer-without-crl-sign",
+            issuer: ("plain", &plain_key),
+            crl_sign: false,
+            signer: &plain_key,
+            dates: (2026, 2036),
+            revokes: false,
+            critical: false,
+        },
     ];
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1249,7 +1212,16 @@ fn a_crl_of_another_scope_ends_in_unable_to_get_crl() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch folder");
     fs::write(dir.join("leaf.key"), leaf_key.to_pem().as_bytes()).expect("key");
-    for (case, issuer, issuer_key, crl_sign, signer, (this, next), revokes, critical) in cases {
+    for Case {
+        name: case,
+        issuer: (issuer, issuer_key),
+        crl_sign,
+        signer,
+        dates: (this, next),
+        revokes,
+        critical,
+    } in cases
+    {
         let usage = KeyUsage::KEY_CERT_SIGN | if crl_sign { KeyUsage::CRL_SIGN } else { 0 };
         let anchor = root(issuer, issuer_key, usage);
         let target = leaf(issuer, issuer_key);
