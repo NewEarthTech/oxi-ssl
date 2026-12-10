@@ -30,8 +30,8 @@ use std::time::Duration;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    AntiReplay, CertifiedKey, ClientAuth, Connection, EarlyData, GroupKind, NamedGroup,
-    ProtocolVersion, ServerConfig, SignatureScheme, UnknownName,
+    AntiReplay, CertifiedKey, ClientAuth, Connection, GroupKind, NamedGroup, ProtocolVersion,
+    ServerConfig, SignatureScheme, UnknownName,
 };
 use oxi_ssl::x509::name::NameOptions;
 use oxi_ssl::x509::{Certificate, Purpose, TrustStore};
@@ -1700,12 +1700,19 @@ fn connection(
         {
             counters.finished += 1;
         }
-        // More 0-RTT data than the server takes ends it as it reads that
-        // data, which the oracle reports so; past what a refusing server
-        // skips, the handshake fails as any other.
-        if connection.error() == Some(oxi_ssl::tls::Error::TooMuchEarlyData)
-            && connection.early_data() == EarlyData::Accepted
-        {
+        // Under -early_data the oracle reads 0-RTT data before the rest of
+        // the handshake, and so names a failure there: before a TLS 1.3
+        // server's first flight or while it still takes 0-RTT data, which
+        // more of it than the server takes ends, and anywhere in TLS 1.2,
+        // whose handshake that read runs whole.
+        let reading_early = request.early_data
+            && match connection.protocol_version() {
+                Some(ProtocolVersion::Tls13) => {
+                    connection.cipher_suite().is_none() || connection.early_data_open()
+                }
+                _ => true,
+            };
+        if reading_early {
             say!(io.stderr, "Error reading early data");
             if output == Output::Full {
                 say!(io.stdout, "shutting down SSL");

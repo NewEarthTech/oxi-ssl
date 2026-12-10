@@ -910,6 +910,14 @@ impl Connection {
         self.session.early_data
     }
 
+    /// Whether 0-RTT data is still open: on a client, whether it may still
+    /// send it; on a server, whether it still takes it, from a ClientHello
+    /// whose 0-RTT data it took until the client's EndOfEarlyData, a
+    /// connection that failed in between included.
+    pub fn early_data_open(&self) -> bool {
+        self.session.early_open
+    }
+
     /// How many bytes of 0-RTT data a client sent. When the server refused
     /// them ([`EarlyData::Rejected`]), none of them was delivered.
     pub fn early_data_sent(&self) -> usize {

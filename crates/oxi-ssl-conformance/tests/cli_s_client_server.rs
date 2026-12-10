@@ -389,20 +389,6 @@ const DIFFERENCES: &[Difference] = &[
         SHARED_LISTS,
     ),
     differs(
-        "early-sni/other-name",
-        Role::Server,
-        Part::Stderr,
-        Some(EARLY_READ_LINES),
-        EARLY_READ_ERROR,
-    ),
-    differs(
-        "early-over/*",
-        Role::Server,
-        Part::Stderr,
-        Some(EARLY_READ_LINES),
-        EARLY_READ_ERROR,
-    ),
-    differs(
         "msg/13*",
         Role::Server,
         Part::Msg,
@@ -651,9 +637,6 @@ const DIFFERENCES: &[Difference] = &[
         UNSAVED_MASTER_KEY,
     ),
 ];
-/// The line each server says of a connection that fails while it reads
-/// 0-RTT data.
-const EARLY_READ_LINES: &[Mask] = &[Mask::Line("Error reading early data"), Mask::Line("ERROR")];
 /// The server's PEM session after `ACCEPT`, which oxi-ssl does not print.
 const SESSION_LINES: &[Mask] = &[
     Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
@@ -721,12 +704,6 @@ const SHARED_LISTS: &str = "the library signs with and takes fewer schemes and g
 /// server without a certificate refuses the key, one with a certificate
 /// passes it over.
 const KEY_HASH_FIRST: &str = "the library's client puts the external key's hash first";
-/// `s_server -early_data` facing a client that gives up on its 0-RTT data,
-/// with `internal_error` in place of its ClientHello or after a chunk that
-/// did not fit: the oracle's server reads 0-RTT data before the rest of the
-/// handshake and says `Error reading early data` of a connection that
-/// fails there, where oxi-ssl's says `ERROR`.
-const EARLY_READ_ERROR: &str = "the oracle's server names a failure while it reads 0-RTT data";
 /// `-keymatexport ''` in TLS 1.3: RFC 9846 §7.1 holds an HkdfLabel's label
 /// to 7 to 255 bytes, `tls13 ` and at least one more, so the library's
 /// exporter refuses an empty label and the commands print `Error` where
@@ -8788,6 +8765,54 @@ fn sessions_review_fixes() {
         both: true,
         listening: true,
     });
+    // `-early_data` on a server: a handshake that fails before the 0-RTT
+    // data ends, or before a TLS 1.3 server's first flight, says `Error
+    // reading early data`, and so does any TLS 1.2 one; a TLS 1.3 one that
+    // fails after, at the client's certificate, says `ERROR`.
+    let refused_client = {
+        let mut args = strings(&["-Verify", "1", "-verify_return_error", "-CAfile"]);
+        args.push(fixture("bad/stranger-root.pem"));
+        args
+    };
+    for (name, server_extra, client) in [
+        (
+            "no-suite-tls1_3",
+            strings(&["-ciphersuites", "TLS_AES_256_GCM_SHA384"]),
+            strings(&["-brief", "-ciphersuites", "TLS_AES_128_GCM_SHA256"]),
+        ),
+        (
+            "no-suite-tls1_2",
+            strings(&["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]),
+            strings(&["-brief", "-cipher", "ECDHE-ECDSA-AES128-GCM-SHA256"]),
+        ),
+        (
+            "refused-certificate-tls1_3",
+            refused_client.clone(),
+            [strings(&["-brief"]), identity("ed25519")].concat(),
+        ),
+        (
+            "refused-certificate-tls1_2",
+            refused_client.clone(),
+            [strings(&["-brief"]), identity("ed25519")].concat(),
+        ),
+    ] {
+        let version = if name.ends_with("tls1_2") {
+            "-tls1_2"
+        } else {
+            "-tls1_3"
+        };
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&["-brief", "-early_data", version]));
+        server.extend(server_extra);
+        let mut client = client;
+        client.push(version.into());
+        cases.push(Case::new(
+            &format!("early-read/{name}"),
+            server,
+            client,
+            PING,
+        ));
+    }
     // Master secrets of 0, 512 and 513 bytes, and a timeout of 2^63.
     let files = [
         ("master-0", session_file("psk-master-0.pem", &[], 86_400)),
