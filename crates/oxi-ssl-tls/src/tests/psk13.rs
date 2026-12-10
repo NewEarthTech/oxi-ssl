@@ -447,6 +447,61 @@ fn a_sha_384_external_key_resumes_with_the_default_suites() {
 }
 
 #[test]
+fn the_default_order_chooses_a_suite_of_a_held_key_s_hash() {
+    // ADR 0011's order puts ChaCha20-Poly1305 first; a server holding the
+    // SHA-384 key a client offers chooses a suite of that hash instead,
+    // with a certificate or without one, which could serve nothing else.
+    for certified in [true, false] {
+        let pair = psk384_pair(certified, false, |c| c);
+        let (client, server) = run(&pair, 670);
+        for side in [&client, &server] {
+            assert_eq!(side.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
+            assert!(side.is_resumed(), "{certified}");
+            assert_eq!(side.psk_identity(), Some(IDENTITY));
+        }
+    }
+    // Otherwise the default order holds: ChaCha20-Poly1305 for a SHA-256
+    // key, and for a client that offers no key.
+    let pair = psk_pair(true, |c| c, |s| s);
+    let (client, _) = run(&pair, 675);
+    assert!(client.is_resumed());
+    assert_eq!(
+        client.cipher_suite(),
+        Some(CipherSuite::ChaCha20Poly1305Sha256)
+    );
+    let pair = psk384_pair(true, false, |c| {
+        c.tls13_psk(
+            ExternalPsk::with_suite(b"other", &KEY384, CipherSuite::Aes256GcmSha384)
+                .expect("a key"),
+        )
+    });
+    let (client, _) = run(&pair, 680);
+    assert!(!client.is_resumed());
+    assert_eq!(
+        client.cipher_suite(),
+        Some(CipherSuite::ChaCha20Poly1305Sha256)
+    );
+    // An order a caller chose stays as it is: the server's own, as
+    // OpenSSL's `-serverpref`, passes the key over for ChaCha20-Poly1305.
+    let tls13 = [ProtocolVersion::Tls13];
+    let pair = pair_with(
+        ml_dsa_key(50),
+        |c| c.protocol_versions(&tls13).tls13_psk(psk384()),
+        |s| {
+            s.protocol_versions(&tls13)
+                .tls13_psk(psk384())
+                .server_preference(true)
+        },
+    );
+    let (client, _) = run(&pair, 685);
+    assert!(!client.is_resumed());
+    assert_eq!(
+        client.cipher_suite(),
+        Some(CipherSuite::ChaCha20Poly1305Sha256)
+    );
+}
+
+#[test]
 fn an_empty_key_runs_tls_1_3_when_made_with_its_suite() {
     // As OpenSSL takes a session file's empty master secret for
     // `-psk_session`, with a server that follows the client's order as
@@ -504,10 +559,25 @@ fn keys_of_both_versions_put_sha_256_first_on_a_server_without_a_certificate() {
     let pair = psk384_pair(false, false, |c| c.cipher_suites(&sha384_first));
     let (client, _) = run(&pair, 640);
     assert_eq!(client.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
-    // With both, the SHA-256 suite comes first and the server's TLS 1.3
-    // key, the SHA-384 one, which it looks up first, fails as a wrong key.
-    let pair = psk384_pair(false, true, |c| c.cipher_suites(&sha384_first));
+    // With both, under the client's order, as `s_server`'s, the SHA-256
+    // suite comes first and the server's TLS 1.3 key, the SHA-384 one,
+    // which it looks up first, fails as a wrong key.
+    let tls13 = [ProtocolVersion::Tls13];
+    let mut pair = psk384_pair(false, true, |c| c.cipher_suites(&sha384_first));
+    let server = ServerConfig::builder(Vec::new())
+        .protocol_versions(&tls13)
+        .tls13_psk(psk384())
+        .psk(psk(IDENTITY, &KEY))
+        .server_preference(false)
+        .build();
+    pair.server = Arc::new(server.expect("a server of its PSKs alone"));
     assert_eq!(outcome(&pair, 650), Some(51), "decrypt_error");
+    // The library's default order puts that key's hash first instead, and
+    // it resumes.
+    let pair = psk384_pair(false, true, |c| c.cipher_suites(&sha384_first));
+    let (client, _) = run(&pair, 652);
+    assert!(client.is_resumed());
+    assert_eq!(client.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
     // With a certificate the client's SHA-384 suite serves, and the TLS
     // 1.3 key, looked up first, resumes.
     let pair = psk384_pair(true, true, |c| c.cipher_suites(&sha384_first));

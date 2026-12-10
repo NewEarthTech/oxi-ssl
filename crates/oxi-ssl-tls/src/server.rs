@@ -245,7 +245,13 @@ impl WaitClientHello {
             }
             None => None,
         };
-        let choice = choose(&self.config, &hello, extensions, self.retry.as_ref())?;
+        let choice = choose(
+            &self.config,
+            &hello,
+            extensions,
+            offered.as_ref(),
+            self.retry.as_ref(),
+        )?;
         self.config.check_name(choice.server_name.as_deref())?;
         // The authorities the client names (§4.2.4), which the server
         // reports and does not choose by, as OpenSSL's does.
@@ -922,6 +928,7 @@ fn choose<'h>(
     config: &ServerConfig,
     hello: &ClientHello<'h>,
     extensions: &Extensions<'h>,
+    offered: Option<&OfferedPsks<'_>>,
     retry: Option<&Retry>,
 ) -> Result<Choice<'h>, Error> {
     let suites: CodeSet = hello.cipher_suites.iter().collect();
@@ -946,6 +953,24 @@ fn choose<'h>(
             }
             if config.prefers_sha256() {
                 ordered.sort_by_key(|suite| suite.hash() != EXTERNAL_PSK_SUITE.hash());
+            }
+            // The library's default order (ADR 0011) gives way to an
+            // external key the client offers and the server holds: the
+            // suites of its hash go first, so that a SHA-384 key runs
+            // under a server that would choose ChaCha20-Poly1305, and one
+            // without a certificate serves at all. An order or suites a
+            // caller chose hold, and the server picks its suite before the
+            // key, as OpenSSL's does.
+            let held = offered.and_then(|offered| {
+                offered
+                    .identities
+                    .iter()
+                    .take(MAX_IDENTITIES_TRIED)
+                    .find_map(|identity| config.tls13_psk_for(identity.identity))
+            });
+            if let Some(psk) = held.filter(|_| config.default_order()) {
+                let hash = psk.suite().hash();
+                ordered.sort_by_key(|suite| suite.hash() != hash);
             }
             ordered.first().copied().ok_or(Error::NoCommonCipherSuite)?
         }

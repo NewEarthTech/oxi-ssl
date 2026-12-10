@@ -4751,7 +4751,7 @@ fn library_server(
     version: oxi_ssl::tls::ProtocolVersion,
     staple: Vec<u8>,
 ) -> thread::JoinHandle<()> {
-    use oxi_ssl::tls::{CertifiedKey, Connection, ServerConfig, UnixTime};
+    use oxi_ssl::tls::{CertifiedKey, ServerConfig};
     let certified = CertifiedKey::new(
         vec![certificate("certs/leaf16.pem")],
         private_key("keys/leaf16.pem"),
@@ -4763,7 +4763,16 @@ fn library_server(
         .ocsp_stapler(std::sync::Arc::new(RawStaple(staple)))
         .build()
         .expect("a server");
-    let config = std::sync::Arc::new(config);
+    serve_once(listener, std::sync::Arc::new(config))
+}
+
+/// A TLS server of the library on `listener` with `config`, serving one
+/// connection, as far as its peer takes it, under a deadline.
+fn serve_once(
+    listener: TcpListener,
+    config: std::sync::Arc<oxi_ssl::tls::ServerConfig>,
+) -> thread::JoinHandle<()> {
+    use oxi_ssl::tls::{Connection, UnixTime};
     thread::spawn(move || {
         let Some(mut socket) = accept_in_time(&listener) else {
             return;
@@ -8581,6 +8590,70 @@ fn sessions_tickets_and_the_server_cache() {
         });
     }
     matrix("sessions_tickets_and_the_server_cache", &cases);
+}
+
+/// The TLS library's server with its defaults, ChaCha20-Poly1305 first
+/// (ADR 0011), and a session file's SHA-384 key as its only key, against
+/// both oracles' `s_client -psk_session`: it chooses a suite of the key's
+/// hash and resumes, where it once chose ChaCha20-Poly1305 and, with no
+/// certificate to fall back on, refused the key.
+#[test]
+fn the_library_s_default_server_runs_a_sha_384_external_key() {
+    use oxi_ssl::tls::{CipherSuite, ExternalPsk, ProtocolVersion, ServerConfig};
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP the_library_s_default_server_runs_a_sha_384_external_key: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    for oracle in &found {
+        let file = fresh_session(&oracle.path, "TLS_AES_256_GCM_SHA384");
+        let pem = fs::read(&file).expect("session file");
+        let block = oxi_ssl::pem::decode(&pem).expect("PEM");
+        let mut outer = oxi_ssl::asn1::Reader::new(block.contents());
+        let mut session = outer.read_sequence().expect("a session");
+        session.read::<u64>().expect("format");
+        session.read::<u64>().expect("version");
+        session.read::<oxi_ssl::asn1::OctetString>().expect("suite");
+        session.read::<oxi_ssl::asn1::OctetString>().expect("ID");
+        let master = session
+            .read::<oxi_ssl::asn1::OctetString>()
+            .expect("master secret");
+        let key = ExternalPsk::with_suite(
+            b"Client_identity",
+            master.as_bytes(),
+            CipherSuite::Aes256GcmSha384,
+        )
+        .expect("a key");
+        let config = ServerConfig::builder(Vec::new())
+            .protocol_versions(&[ProtocolVersion::Tls13])
+            .tls13_psk(key)
+            .build()
+            .expect("a server of its key alone");
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("listens");
+        let port = listener.local_addr().expect("address").port();
+        let server = serve_once(listener, std::sync::Arc::new(config));
+        let output = command(&oracle.path)
+            .args(["s_client", "-connect", &format!("127.0.0.1:{port}")])
+            .args(["-brief", "-psk_session", &file])
+            .stdin(Stdio::null())
+            .output_in_time()
+            .expect("s_client runs");
+        let _ = server.join();
+        let err = readable(&output.stderr);
+        // The server holds no certificate, so a handshake that completes
+        // ran on the key.
+        assert!(
+            output.status.success() && err.contains("Ciphersuite: TLS_AES_256_GCM_SHA384"),
+            "{}: {:?} {err}",
+            oracle.version,
+            output.status.code()
+        );
+    }
 }
 
 /// A TLS 1.3 session file of TLS_AES_256_GCM_SHA384 begun now, for

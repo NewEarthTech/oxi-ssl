@@ -1819,6 +1819,13 @@ impl ServerConfig {
         self.preference.unwrap_or(true)
     }
 
+    /// Whether the library's default order of its default suites picks
+    /// (ADR 0011), the caller having chosen neither whose order nor the
+    /// suites.
+    pub(crate) fn default_order(&self) -> bool {
+        self.preference.is_none() && self.common.cipher_suites == DEFAULT_SUITES
+    }
+
     /// Whether the server's order picks the group and the signature
     /// scheme; by default the client's does, as OpenSSL's.
     pub(crate) fn others_by_server(&self) -> bool {
