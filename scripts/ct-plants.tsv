@@ -178,9 +178,13 @@ CM15	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	let formatted = cbc_raw(block, ke
 CM16	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	let cipher = Camellia::new(key)?;	key[0]	in: camellia_cbc_open
 CM17	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	let mut plain = whole_blocks::<16>(ciphertext)?;	key[0]	in: ecb_open
 CM18	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	cipher.decrypt_blocks(blocks);	blocks[0][0]	in: cbc_whole
-CM19	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	let cipher = Aria::new(key)?;	key[0]	in: aria_stream_open
-CM20	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	Ok(plain)	plain[0]	in: aria_stream_open
+CM19	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	let cipher = Aria::new(key)?;	key[0]	in: stream_open
+CM20	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	Ok(plain)	plain[0]	in: stream_open
 CM21	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	return authenticated_open(false, Aria::new(key)?, iv, aad, buffer, tag);	key[0]
+CM22	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	let cipher = Aes::new(key)?;	key[0]	in: stream_open
+CM23	cms	cms	oxi-ssl-cms/src/cipher.rs	before	1	let cipher = Camellia::new(key)?;	key[0]	in: stream_open
+CM24	cms	cms	oxi-ssl-cms/src/cipher.rs	after	1	stream_decrypt(stream, cipher, iv, &mut plain);	plain[0]	in: stream_open	hits: 3
+CM25	cms	cms	oxi-ssl-cms/src/cipher.rs	after	2	stream_decrypt(stream, cipher, iv, &mut plain);	plain[0]	in: stream_open	hits: 3
 T1	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	let ikm = ikm.unwrap_or(&zeros[..self.suite.hash_len()]);	ikm.first().copied().unwrap_or(0)
 T2	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	self.expand_label(label, context, next.as_mut_bytes())?;	next.as_bytes()[0]
 T4	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {	inner.first().copied().unwrap_or(0)

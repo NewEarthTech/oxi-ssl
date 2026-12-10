@@ -24,7 +24,13 @@
 #              ARIA-128 in GCM mode to RSA, ARIA-192 in GCM mode to P-256 and
 #              ARIA-256 in GCM mode to a KEK recipient, ARIA-128 in CFB mode
 #              to a password recipient (which the oracle cannot unwrap
-#              itself), cofactor ECDH on P-256 and
+#              itself), AES-128 in CFB, AES-256 in OFB, Camellia-192 in CFB,
+#              Camellia-128 in OFB and Camellia-256 in CTR mode to RSA,
+#              AES-192 in OFB mode to a KEK recipient, Camellia-128 in CTR
+#              mode to P-256, Camellia-256 in OFB mode to a password
+#              recipient under a Camellia-CBC -kekcipher and AES-128 in CFB
+#              mode to one without (which the oracle cannot unwrap itself),
+#              cofactor ECDH on P-256 and
 #              P-384 under SHA-1, SHA-256 and SHA-384, RSA-PSS signatures
 #              with a 20-byte, the longest, and the digest's salt, and two
 #              signers for -verify_partial: msg.txt signed by ED25519 with
@@ -109,6 +115,15 @@ enc aria128-gcm.der -aria-128-gcm certs/RSA.pem
 enc aria-gcm-kari.der -aria-192-gcm -recip certs/ecdh.pem
 enc aria-gcm-kek.der -aria-256-gcm -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
 enc aria-cfb-pwri.der -aria-128-cfb -pwri_password fixture
+enc aes128-cfb.der -aes-128-cfb certs/RSA.pem
+enc aes256-ofb.der -aes-256-ofb certs/RSA.pem
+enc camellia192-cfb.der -camellia-192-cfb certs/RSA.pem
+enc camellia128-ofb.der -camellia-128-ofb certs/RSA.pem
+enc camellia256-ctr.der -camellia-256-ctr certs/RSA.pem
+enc aes-ofb-kek.der -aes-192-ofb -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
+enc camellia-ctr-kari.der -camellia-128-ctr -recip certs/ecdh.pem
+enc camellia-ofb-pwri.der -camellia-256-ofb -pwri_password fixture -kekcipher camellia-256-cbc
+enc aes-cfb-pwri.der -aes-128-cfb -pwri_password fixture
 enc cofactor.der -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
 enc cofactor-sha256.der -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
 enc cofactor-p384.der -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384

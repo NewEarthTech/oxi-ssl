@@ -6174,6 +6174,15 @@ cms/options/aria128-gcm.der	cms -encrypt -aria-128-gcm certs/RSA.pem
 cms/options/aria-gcm-kari.der	cms -encrypt -aria-192-gcm -recip certs/ecdh.pem
 cms/options/aria-gcm-kek.der	cms -encrypt -aria-256-gcm -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
 cms/options/aria-cfb-pwri.der	cms -encrypt -aria-128-cfb -pwri_password fixture
+cms/options/aes128-cfb.der	cms -encrypt -aes-128-cfb certs/RSA.pem
+cms/options/aes256-ofb.der	cms -encrypt -aes-256-ofb certs/RSA.pem
+cms/options/camellia192-cfb.der	cms -encrypt -camellia-192-cfb certs/RSA.pem
+cms/options/camellia128-ofb.der	cms -encrypt -camellia-128-ofb certs/RSA.pem
+cms/options/camellia256-ctr.der	cms -encrypt -camellia-256-ctr certs/RSA.pem
+cms/options/aes-ofb-kek.der	cms -encrypt -aes-192-ofb -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01
+cms/options/camellia-ctr-kari.der	cms -encrypt -camellia-128-ctr -recip certs/ecdh.pem
+cms/options/camellia-ofb-pwri.der	cms -encrypt -camellia-256-ofb -pwri_password fixture -kekcipher camellia-256-cbc
+cms/options/aes-cfb-pwri.der	cms -encrypt -aes-128-cfb -pwri_password fixture
 cms/options/cofactor.der	cms -encrypt -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
 cms/options/cofactor-sha256.der	cms -encrypt -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256 -keyopt ecdh_cofactor_mode:1
 cms/options/cofactor-p384.der	cms -encrypt -recip certs/p384.pem -keyopt ecdh_cofactor_mode:1 -keyopt ecdh_kdf_md:sha384

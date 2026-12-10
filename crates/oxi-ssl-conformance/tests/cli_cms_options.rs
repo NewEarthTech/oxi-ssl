@@ -12,8 +12,10 @@
 //!   ARIA in CBC and ECB mode and AES in ECB mode, to key transport, key
 //!   agreement, KEK and password recipients, and with cofactor ECDH on each
 //!   curve, and the other decrypts; and the same with `smime` for ARIA to
-//!   key transport. ARIA in CFB, OFB, CTR and GCM mode the same way, at
-//!   each key size, and a GCM message whose tag fails, on both sides.
+//!   key transport. ARIA in CFB, OFB, CTR and GCM mode, AES in CFB and OFB
+//!   mode and Camellia in CFB, OFB and CTR mode the same way, at each key
+//!   size, and a GCM message whose tag fails, a KEK message under the wrong
+//!   key and a password message under the wrong password, on both sides.
 //! - RSA-PSS settings: one side signs with each salt length and MGF1
 //!   digest, and the other verifies.
 //! - Malformed receipt requests and receipts, which oxi-ssl builds: both
@@ -560,18 +562,26 @@ fn camellia_aria_ecb_and_cofactor_messages_decrypt_on_each_side() {
     }
 }
 
-/// ARIA in CFB, OFB, CTR and GCM mode at each key size, to key transport,
-/// and in each mode to a key agreement, a KEK and, with an ARIA-CBC
-/// `-kekcipher`, which 3.5 does not have, a password recipient: each
-/// side's message decrypts on both, with `cms` and, for the modes PKCS #7
-/// takes, `smime`.
+/// ARIA in CFB, OFB, CTR and GCM mode, AES in CFB and OFB mode and
+/// Camellia in CFB, OFB and CTR mode, which 4.1.1 takes as content, at
+/// each key size, to key transport, and in each mode to a key agreement, a
+/// KEK and, with a CBC `-kekcipher` of the same family, which 3.5 does not
+/// take, a password recipient: each side's message decrypts on both, with
+/// `cms` and, for the modes PKCS #7 takes, `smime`.
 #[test]
-fn aria_stream_and_gcm_modes_decrypt_on_each_side() {
-    let modes = ["cfb", "ofb", "ctr", "gcm"];
+fn stream_and_gcm_modes_decrypt_on_each_side() {
+    let families: [(&str, &[&str], &str); 3] = [
+        ("aria", &["cfb", "ofb", "ctr", "gcm"], "aria-128-cbc"),
+        ("aes", &["cfb", "ofb"], "aes-128-cbc"),
+        ("camellia", &["cfb", "ofb", "ctr"], "camellia-128-cbc"),
+    ];
     let mut runs: Vec<(&str, String, Vec<&str>, Vec<&str>)> = Vec::new();
-    for mode in modes {
+    for (family, mode, kek_cipher) in families
+        .iter()
+        .flat_map(|(family, modes, kek)| modes.iter().map(move |mode| (*family, *mode, *kek)))
+    {
         for size in ["128", "192", "256"] {
-            let cipher = format!("-aria-{size}-{mode}");
+            let cipher = format!("-{family}-{size}-{mode}");
             runs.push((
                 "cms",
                 cipher.clone(),
@@ -587,7 +597,7 @@ fn aria_stream_and_gcm_modes_decrypt_on_each_side() {
                 ));
             }
         }
-        let cipher = format!("-aria-192-{mode}");
+        let cipher = format!("-{family}-192-{mode}");
         runs.push((
             "cms",
             cipher.clone(),
@@ -604,11 +614,11 @@ fn aria_stream_and_gcm_modes_decrypt_on_each_side() {
         runs.push((
             "cms",
             cipher,
-            vec!["-pwri_password", "fixture", "-kekcipher", "aria-128-cbc"],
+            vec!["-pwri_password", "fixture", "-kekcipher", kek_cipher],
             vec!["-pwri_password", "fixture"],
         ));
     }
-    for oracle in live_oracles("aria_stream_and_gcm_modes_decrypt_on_each_side") {
+    for oracle in live_oracles("stream_and_gcm_modes_decrypt_on_each_side") {
         let mut failed = Vec::new();
         let mut opened_count = 0;
         for (index, (command, cipher, encrypt, decrypt)) in runs.iter().enumerate() {
@@ -616,7 +626,7 @@ fn aria_stream_and_gcm_modes_decrypt_on_each_side() {
                 continue;
             }
             for (maker, binary) in sides(&oracle) {
-                let name = format!("aria-{}-{index}-{maker}", oracle.version).replace(' ', "-");
+                let name = format!("stream-{}-{index}-{maker}", oracle.version).replace(' ', "-");
                 let dir = folder(&name);
                 let mut args = vec![
                     *command,
@@ -648,7 +658,10 @@ fn aria_stream_and_gcm_modes_decrypt_on_each_side() {
             }
         }
         assert!(failed.is_empty(), "{failed:#?}");
-        eprintln!("{}: {opened_count} ARIA decryptions", oracle.version);
+        eprintln!(
+            "{}: {opened_count} stream and GCM decryptions",
+            oracle.version
+        );
     }
 }
 
@@ -724,6 +737,105 @@ fn aria_gcm_failures_give_one_error_and_no_content() {
             }
         }
         assert!(failed.is_empty(), "{failed:#?}");
+    }
+}
+
+/// A stream mode has no padding or tag, so a wrong content key gives other
+/// bytes on both sides; what fails is the recipient: a KEK message under
+/// the wrong key, and a password message, its key wrapped with a CBC
+/// `-kekcipher` (4.x only), under the wrong password. Both sides refuse
+/// each with exit 4, the same lines, and no content.
+#[test]
+fn stream_mode_recipient_failures_give_one_error_and_no_content() {
+    let kek = [
+        "-secretkey",
+        "000102030405060708090a0b0c0d0e0f",
+        "-secretkeyid",
+        "01",
+    ];
+    let wrong_kek = [
+        "-secretkey",
+        "000102030405060708090a0b0c0d0e0e",
+        "-secretkeyid",
+        "01",
+    ];
+    let tries: [(&str, Vec<&str>, Vec<&str>); 4] = [
+        ("-aes-192-ofb", kek.to_vec(), wrong_kek.to_vec()),
+        ("-camellia-128-ctr", kek.to_vec(), wrong_kek.to_vec()),
+        (
+            "-aes-256-cfb",
+            vec!["-pwri_password", "fixture", "-kekcipher", "aes-128-cbc"],
+            vec!["-pwri_password", "wrong"],
+        ),
+        (
+            "-camellia-256-ofb",
+            vec![
+                "-pwri_password",
+                "fixture",
+                "-kekcipher",
+                "camellia-256-cbc",
+            ],
+            vec!["-pwri_password", "wrong"],
+        ),
+    ];
+    for oracle in live_oracles("stream_mode_recipient_failures_give_one_error_and_no_content") {
+        let mut failed = Vec::new();
+        let mut refused = 0;
+        for (index, (cipher, encrypt, decrypt)) in tries.iter().enumerate() {
+            if encrypt.contains(&"-kekcipher") && !oracle.at_least(4, 0) {
+                continue;
+            }
+            for (maker, binary) in sides(&oracle) {
+                let name =
+                    format!("stream-fail-{}-{index}-{maker}", oracle.version).replace(' ', "-");
+                let dir = folder(&name);
+                let mut args = vec![
+                    "cms",
+                    "-encrypt",
+                    cipher,
+                    "-in",
+                    "content.txt",
+                    "-outform",
+                    "DER",
+                    "-out",
+                    "m.der",
+                ];
+                args.extend_from_slice(encrypt);
+                let made = run(&binary, &dir, &args);
+                assert_eq!(made.status, Some(0), "{name} {args:?}: {}", made.stderr);
+                let mut args = vec!["cms", "-decrypt", "-inform", "DER", "-in", "m.der"];
+                args.extend_from_slice(decrypt);
+                let outcomes: Vec<(Option<i32>, Vec<u8>, Vec<String>)> = sides(&oracle)
+                    .iter()
+                    .map(|(_, reader)| {
+                        let opened = run(reader, &dir, &args);
+                        let lines = opened
+                            .lines()
+                            .iter()
+                            .map(|line| (*line).to_string())
+                            .collect();
+                        (opened.status, opened.stdout, lines)
+                    })
+                    .collect();
+                for (side, (status, stdout, _)) in ["oxi-ssl", "oracle"].iter().zip(&outcomes) {
+                    refused += 1;
+                    if *status != Some(4) || !stdout.is_empty() {
+                        failed.push(format!(
+                            "{name} {cipher}, read by {side}: {status:?}, {} bytes out",
+                            stdout.len()
+                        ));
+                    }
+                }
+                if outcomes[0].2 != outcomes[1].2 {
+                    failed.push(format!(
+                        "{name} {cipher}: lines {:?} and {:?}",
+                        outcomes[0].2, outcomes[1].2
+                    ));
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+        eprintln!("{}: {refused} stream-mode refusals", oracle.version);
     }
 }
 

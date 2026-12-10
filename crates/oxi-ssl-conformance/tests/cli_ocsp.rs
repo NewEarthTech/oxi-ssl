@@ -32,6 +32,9 @@
 //! (`https_requests_match_the_oracles`); and through a `CONNECT` proxy the
 //! test runs too, the same tunnel request and the same lines for each of
 //! the proxy's answers (`https_through_a_proxy_matches_the_oracles`).
+//! `s_client -proxy` reads the proxy's answer by the same rule, and is
+//! held to it through the same proxy
+//! (`s_client_reads_the_connect_answer_as_the_oracles_do`).
 //!
 //! [`DIFFERENCES`] lists what oxi-ssl prints otherwise, with its rule
 //! (docs/research/cli-ocsp.md); the test fails when one no longer
@@ -931,6 +934,9 @@ enum ProxyAnswer {
     Says(&'static [u8]),
     /// Nothing, until the client closes.
     Silent,
+    /// These bytes one at a time, 20 ms apart, then nothing, until the
+    /// client closes.
+    Trickles(&'static [u8]),
     /// `200` after 1.5 seconds, then nothing, until the client closes.
     LateThenSilent,
     /// `200` and a header line, then, 4.5 seconds later, the blank line
@@ -979,6 +985,15 @@ impl ConnectProxy {
                         let _ = tcp.write_all(bytes);
                     }
                     ProxyAnswer::Silent => until_closed(&mut tcp),
+                    ProxyAnswer::Trickles(bytes) => {
+                        for byte in bytes {
+                            if tcp.write_all(&[*byte]).is_err() {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
+                        until_closed(&mut tcp);
+                    }
                     ProxyAnswer::LateHeaders => {
                         let _ = tcp.write_all(b"HTTP/1.0 200 OK\r\nX: y\r\n");
                         std::thread::sleep(Duration::from_millis(4500));
@@ -1157,6 +1172,121 @@ fn https_through_a_proxy_matches_the_oracles() {
             scenarios.len(),
             sides[0].1.len()
         );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `s_client -proxy` through the same proxy, for each answer that opens
+/// no tunnel, and one that opens it and closes: oxi-ssl and each oracle
+/// send the same `CONNECT`, with credentials only for `-proxy_user`, end
+/// alike, say the same on stderr and count the same bytes read; against
+/// 4.1, the parity target, stdout is the same too, but for the tunnel
+/// that opened, where the bytes written count the TLS library's
+/// ClientHello, which is not the oracle's. The status line is
+/// the first line of 13 bytes or more, as for the OCSP client, whether the
+/// answer comes at once or a byte at a time. A proxy that ends the stream
+/// with no status line, after short lines or none, leaves both oracles
+/// waiting for ever, as `s_client` has no timeout; oxi-ssl says `HTTP
+/// CONNECT timed out` at once, as the OCSP client's oracle does at its
+/// `-timeout`, which is checked on oxi-ssl alone.
+#[test]
+fn s_client_reads_the_connect_answer_as_the_oracles_do() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no oracle");
+        return;
+    }
+    let credentials = ["-proxy_user", "alice", "-proxy_pass", "pass:s3cret"];
+    let scenarios: [(ProxyAnswer, &[&str]); 10] = [
+        (ProxyAnswer::Says(b"HTTP/1.0 403 Forbidden\r\n\r\n"), &[]),
+        (
+            ProxyAnswer::Says(b"HTTP/1.0 403 Forbidden\r\n\r\n"),
+            &credentials,
+        ),
+        (
+            ProxyAnswer::Says(b"ab\r\nHTTP/1.0 403 Forbidden\r\n\r\n"),
+            &[],
+        ),
+        (
+            ProxyAnswer::Says(b"xxxxxxxxxx\r\nHTTP/1.0 403 Forbidden\r\n\r\n"),
+            &[],
+        ),
+        (
+            ProxyAnswer::Says(b"xxxxxxxxxxx\r\nHTTP/1.0 403 Forbidden\r\n\r\n"),
+            &[],
+        ),
+        (ProxyAnswer::Says(b"not HTTP at all\r\n\r\n"), &[]),
+        (ProxyAnswer::Says(b"HTTP/2 200 OK\r\n\r\n"), &[]),
+        (ProxyAnswer::Says(b"HTTP/1.0 407 Auth"), &[]),
+        (ProxyAnswer::Says(b"HTTP/1.0 200 OK\r\n"), &[]),
+        (
+            ProxyAnswer::Trickles(b"ab\nHTTP/1.0 403 Forbidden\r\n\r\n"),
+            &[],
+        ),
+    ];
+    let s_client = |program: &Path, port: u16, extra: &[&str]| -> Shown {
+        let mut command = Command::new(program);
+        command
+            .args(["s_client", "-connect", "localhost:4433", "-proxy"])
+            .arg(format!("127.0.0.1:{port}"))
+            .args(extra)
+            .current_dir(fixtures())
+            .env("OPENSSL_CONF", "/dev/null")
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().expect("spawns");
+        let stdout = drain(child.stdout.take().expect("stdout"));
+        let stderr = drain(child.stderr.take().expect("stderr"));
+        let status = wait(&mut child);
+        (
+            status.code(),
+            clean(&stdout.join().unwrap_or_default(), false, false),
+            clean(&stderr.join().unwrap_or_default(), false, false),
+        )
+    };
+    let mut failures = Vec::new();
+    for oracle in &oracles {
+        for (answer, extra) in scenarios {
+            let opens =
+                matches!(answer, ProxyAnswer::Says(said) if said.starts_with(b"HTTP/1.0 200"));
+            let whole = oracle.at_least(4, 1) && !opens;
+            let mut sides = Vec::new();
+            for program in [&oracle.path, &oxi_ssl().to_path_buf()] {
+                let proxy = ConnectProxy::start(answer, 1);
+                let (code, stdout, stderr) = s_client(program, proxy.port, extra);
+                let read = stdout
+                    .lines()
+                    .find_map(|line| line.strip_prefix("SSL handshake has read "))
+                    .and_then(|rest| rest.split(' ').next())
+                    .map(str::to_string);
+                let stdout = if whole { stdout } else { String::new() };
+                sides.push((code, read, stdout, stderr, proxy.finish()));
+            }
+            if sides[0] != sides[1] {
+                failures.push(format!(
+                    "{} {answer:?} {extra:?}:\n{:#?}\n{:#?}",
+                    oracle.version, sides[0], sides[1]
+                ));
+            }
+        }
+        eprintln!(
+            "{}: s_client through a proxy: {} answers compared",
+            oracle.version,
+            scenarios.len()
+        );
+    }
+    for answer in [
+        ProxyAnswer::Says(b"garbage\r\n\r\n"),
+        ProxyAnswer::Says(b""),
+    ] {
+        let proxy = ConnectProxy::start(answer, 1);
+        let (code, _, stderr) = s_client(oxi_ssl(), proxy.port, &[]);
+        let _ = proxy.finish();
+        if code != Some(1) || !stderr.ends_with("s_client: HTTP CONNECT timed out\n") {
+            failures.push(format!("oxi-ssl {answer:?}: {code:?} {stderr:?}"));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

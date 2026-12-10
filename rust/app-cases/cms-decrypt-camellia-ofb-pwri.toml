@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-inform", "DER", "-in", "cms/options/camellia-ofb-pwri.der", "-pwri_password", "fixture"]
+status.code = 0
+fs.sandbox = true

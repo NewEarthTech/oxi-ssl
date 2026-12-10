@@ -6913,6 +6913,48 @@
     ],
     "x509-x509toreq-extfile": [
       "stderr"
+    ],
+    "cms-encrypt-aes-xts-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-gcm-pwri-refused": [
+      "stderr"
+    ],
+    "cms-decrypt-aes-cfb-pwri": [
+      "stderr"
+    ],
+    "smime-encrypt-aria-ccm-refused": [
+      "stderr"
+    ],
+    "cms-decrypt-aes-ofb-kek-wrong": [
+      "stderr"
+    ],
+    "cms-decrypt-camellia-ofb-pwri-wrong": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-cfb1-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-256-ccm-refused": [
+      "stderr"
+    ],
+    "smime-encrypt-aria-cfb1-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-ctr-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-chacha-pwri-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-camellia-cfb8-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aria-ccm-refused": [
+      "stderr"
+    ],
+    "cms-encrypt-aes-gcm-pwri-refused": [
+      "stderr"
     ]
   },
   "fresh": [
@@ -15840,6 +15882,32 @@
     "pkcs12-export-keypbe-unknown-1-2-3-4",
     "pkcs12-export-keypbe-unknown-aes-128-ctr",
     "pkcs12-export-keypbe-unknown-aes128",
-    "pkcs12-import-certpbe-refused-warns"
+    "pkcs12-import-certpbe-refused-warns",
+    "cms-encrypt-aria-cfb1-refused",
+    "cms-encrypt-aria-ccm-refused",
+    "cms-encrypt-aria-gcm-pwri-refused",
+    "cms-decrypt-aes128-cfb",
+    "cms-decrypt-aes256-ofb",
+    "cms-decrypt-camellia192-cfb",
+    "cms-decrypt-camellia128-ofb",
+    "cms-decrypt-camellia256-ctr",
+    "cms-decrypt-aes-ofb-kek",
+    "cms-decrypt-aes-ofb-kek-wrong",
+    "cms-decrypt-camellia-ctr-kari",
+    "cms-decrypt-camellia-ofb-pwri",
+    "cms-decrypt-camellia-ofb-pwri-wrong",
+    "cms-decrypt-aes-cfb-pwri",
+    "smime-decrypt-aes256-ofb",
+    "smime-decrypt-camellia256-ctr",
+    "cms-cmsout-print-aes128-cfb",
+    "cms-cmsout-print-camellia256-ctr",
+    "cms-encrypt-aes-ctr-refused",
+    "cms-encrypt-camellia-cfb8-refused",
+    "smime-encrypt-aria-cfb1-refused",
+    "cms-encrypt-aria-256-ccm-refused",
+    "smime-encrypt-aria-ccm-refused",
+    "cms-encrypt-aes-xts-refused",
+    "cms-encrypt-aes-gcm-pwri-refused",
+    "cms-encrypt-chacha-pwri-refused"
   ]
 }
