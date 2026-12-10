@@ -142,28 +142,41 @@ enum Operation {
     Pk7out,
 }
 
+/// Each operation and the option that asks for it.
+const OPERATIONS: [(&str, Operation); 17] = [
+    ("encrypt", Operation::Encrypt),
+    ("decrypt", Operation::Decrypt),
+    ("sign", Operation::Sign),
+    ("verify", Operation::Verify),
+    ("resign", Operation::Resign),
+    ("sign_receipt", Operation::SignReceipt),
+    ("verify_receipt", Operation::VerifyReceipt),
+    ("digest_create", Operation::DigestCreate),
+    ("digest_verify", Operation::DigestVerify),
+    ("compress", Operation::Compress),
+    ("uncompress", Operation::Uncompress),
+    ("EncryptedData_encrypt", Operation::EncryptedDataEncrypt),
+    ("EncryptedData_decrypt", Operation::EncryptedDataDecrypt),
+    ("data_create", Operation::DataCreate),
+    ("data_out", Operation::DataOut),
+    ("cmsout", Operation::Cmsout),
+    ("pk7out", Operation::Pk7out),
+];
+
 impl Operation {
     fn named(name: &str) -> Option<Self> {
-        Some(match name {
-            "encrypt" => Self::Encrypt,
-            "decrypt" => Self::Decrypt,
-            "sign" => Self::Sign,
-            "verify" => Self::Verify,
-            "resign" => Self::Resign,
-            "sign_receipt" => Self::SignReceipt,
-            "verify_receipt" => Self::VerifyReceipt,
-            "digest_create" => Self::DigestCreate,
-            "digest_verify" => Self::DigestVerify,
-            "compress" => Self::Compress,
-            "uncompress" => Self::Uncompress,
-            "EncryptedData_encrypt" => Self::EncryptedDataEncrypt,
-            "EncryptedData_decrypt" => Self::EncryptedDataDecrypt,
-            "data_create" => Self::DataCreate,
-            "data_out" => Self::DataOut,
-            "cmsout" => Self::Cmsout,
-            "pk7out" => Self::Pk7out,
-            _ => return None,
-        })
+        OPERATIONS
+            .iter()
+            .find(|(option, _)| *option == name)
+            .map(|(_, operation)| *operation)
+    }
+
+    /// The option that asks for the operation.
+    fn option(self) -> &'static str {
+        OPERATIONS
+            .iter()
+            .find(|(_, operation)| *operation == self)
+            .map_or("", |(option, _)| option)
     }
 }
 
@@ -461,11 +474,11 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         let (name, value) = match token {
             Ok(Token::Opt(opt, value)) if !opt.name.is_empty() => (opt.name, value),
             Ok(Token::Opt(_, _)) => {
-                unlisted_option(flavor, &mut request, &mut unlisted, b"", io)?;
+                unlisted_option(flavor, &mut unlisted, b"", io)?;
                 continue;
             }
             Ok(Token::Unlisted(name)) => {
-                unlisted_option(flavor, &mut request, &mut unlisted, name, io)?;
+                unlisted_option(flavor, &mut unlisted, name, io)?;
                 continue;
             }
             Err(error) => return Err(usage(flavor, &error, io)),
@@ -476,16 +489,33 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         }
         option(&mut request, name, value.unwrap_or_default(), io)?;
     }
+    // The cipher is looked up once the options are read, as the oracle
+    // looks it up: an option it does not know is a second cipher first.
+    if let Some(name) = unlisted {
+        let Some(cipher) = cipher_named(name) else {
+            say!(
+                io.stderr,
+                flavor.name(),
+                ": Unknown option or cipher: ",
+                name
+            );
+            if flavor == Flavor::Smime {
+                say!(io.stderr, flavor.name(), ": Use -help for summary.");
+            }
+            return Err(Stop(flavor.usage_code()));
+        };
+        request.cipher = Some(cipher);
+    }
     request.params = parser.params();
     finish_parse(&mut request, io)?;
     Ok(request)
 }
 
 /// An option the table does not list: a cipher, for every operation, or a
-/// digest-less mistake. A second one is refused with the first.
+/// mistake, kept to look up once the options are read. A second one is
+/// refused with the first, whether either names a cipher or not.
 fn unlisted_option<'a>(
     flavor: Flavor,
-    request: &mut Request<'a>,
     unlisted: &mut Option<&'a [u8]>,
     name: &'a [u8],
     io: &mut Io<'_>,
@@ -494,20 +524,7 @@ fn unlisted_option<'a>(
         let error = ParseError::MultipleCiphers(first.to_vec(), name.to_vec());
         return Err(usage(flavor, &error, io));
     }
-    let Some(cipher) = cipher_named(name) else {
-        say!(
-            io.stderr,
-            flavor.name(),
-            ": Unknown option or cipher: ",
-            name
-        );
-        if flavor == Flavor::Smime {
-            say!(io.stderr, flavor.name(), ": Use -help for summary.");
-        }
-        return Err(Stop(flavor.usage_code()));
-    };
     *unlisted = Some(name);
-    request.cipher = Some(cipher);
     Ok(())
 }
 
@@ -546,13 +563,21 @@ fn cipher_named(name: &[u8]) -> Option<ContentCipherChoice> {
             authenticated: true,
         });
     }
-    match super::enc::cipher::Lookup::find(name) {
-        super::enc::cipher::Lookup::Cipher(cipher) => Some(ContentCipherChoice::Other(cipher)),
-        super::enc::cipher::Lookup::Xts => Some(ContentCipherChoice::Unwritable {
+    use super::enc::cipher::{Family, Lookup, Mode};
+    match Lookup::find(name) {
+        // RFC 3217's wrap by any of its names: the CMS library runs it over
+        // content.
+        Lookup::Cipher(cipher)
+            if matches!((cipher.family, cipher.mode), (Family::DesEde3, Mode::Wrap)) =>
+        {
+            Some(ContentCipherChoice::Cms(ContentCipher::DesEde3Wrap))
+        }
+        Lookup::Cipher(cipher) => Some(ContentCipherChoice::Other(cipher)),
+        Lookup::Xts => Some(ContentCipherChoice::Unwritable {
             authenticated: false,
         }),
-        super::enc::cipher::Lookup::Aead => Some(ContentCipherChoice::Aead),
-        super::enc::cipher::Lookup::Unknown => None,
+        Lookup::Aead => Some(ContentCipherChoice::Aead),
+        Lookup::Unknown => None,
     }
 }
 
@@ -571,6 +596,20 @@ fn option<'a>(
 ) -> Result<(), Stop> {
     let flavor = request.flavor;
     if let Some(operation) = Operation::named(name) {
+        // smime takes one operation, cms the last.
+        if let Some(before) = request.operation
+            && flavor == Flavor::Smime
+            && before != operation
+        {
+            say!(
+                io.stderr,
+                "smime: Cannot use -",
+                name,
+                " together with -",
+                before.option()
+            );
+            return Err(Stop(flavor.usage_code()));
+        }
         request.operation = Some(operation);
         if operation == Operation::VerifyReceipt {
             request.receipt_file = Some(value);
@@ -682,7 +721,11 @@ fn option<'a>(
             }
         }
         "kekcipher" => match cipher_named(value) {
-            Some(ContentCipherChoice::Cms(cipher)) => request.kek_cipher = Some(cipher),
+            // RFC 3217's wrap cannot wrap a key RFC 3211's way; the oracle
+            // crashes on it.
+            Some(ContentCipherChoice::Cms(cipher)) if cipher != ContentCipher::DesEde3Wrap => {
+                request.kek_cipher = Some(cipher);
+            }
             _ => {
                 say!(
                     io.stderr,
@@ -1863,6 +1906,11 @@ const UNWRITABLE: &[(&str, &str)] = &[
 ];
 const ZERO_CONTENT: (&str, &str) = ("asn1 encoding", "illegal zero content");
 const UNSUPPORTED_KEK: (&str, &str) = ("CMS", "unsupported kek algorithm");
+/// RFC 3217's wrap refusing content that is not whole 8-byte blocks.
+const DES3_WRAP_FAILED: (&str, &str) = ("Provider", "cipher operation failed");
+/// How the oracle fails to encrypt content that is not whole 8-byte blocks
+/// under RFC 3217's wrap, as it fails for a cipher it cannot start.
+const DES3_WRAP_PARTIAL: Refusal = Refusal::unstarted(&[DES3_WRAP_FAILED]);
 
 impl Refusal {
     /// A cipher without an identifier.
@@ -1930,10 +1978,6 @@ impl Refusal {
                 (Family::Aes, Mode::Wrap) => {
                     Self::unstarted(&[("Provider", "invalid input length")])
                 }
-                (Family::DesEde3, Mode::Wrap) => Self {
-                    password: Some(("Provider", "cipher operation failed")),
-                    ..Self::unstarted(&[("Provider", "cipher operation failed")])
-                },
                 _ => Self::unnamed(false),
             }),
         }
@@ -1964,10 +2008,24 @@ impl Refusal {
             _ => "enveloped-data",
         };
         let out = write::MessageOut::open_on(output, request, Some(kind), io.stdout, io.stderr)?;
+        self.fail_writing(out, request, io)
+    }
+
+    /// Fails as the oracle does when it comes to write the message after
+    /// the headers `out` holds: writes them and stops there.
+    fn fail_writing(
+        self,
+        out: write::MessageOut<'_>,
+        request: &Request<'_>,
+        io: &mut Io<'_>,
+    ) -> Result<(), Stop> {
+        if request.noout {
+            return Ok(());
+        }
         out.flush_headers(request, io.stdout, io.stderr)?;
-        let (line, code) = match request.flavor {
-            Flavor::Cms => ("Error writing CMS output", 6),
-            Flavor::Smime => ("Error writing output", 3),
+        let (line, code, reasons) = match request.flavor {
+            Flavor::Cms => ("Error writing CMS output", 6, self.cms),
+            Flavor::Smime => ("Error writing output", 3, self.smime_reasons),
         };
         say!(io.stderr, line);
         reasons_of(io, reasons);
@@ -2115,6 +2173,11 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
                 reason(io, UNSUPPORTED_KEK.0, UNSUPPORTED_KEK.1, "");
                 return Err(Stop(3));
             }
+            // The oracle crashes here, writing or not.
+            (None, None) if cipher == Some(ContentCipher::DesEde3Wrap) => {
+                reason(io, DES3_WRAP_FAILED.0, DES3_WRAP_FAILED.1, "");
+                return Err(Stop(3));
+            }
             (None, None) => {}
         }
         recipients.push(recipient);
@@ -2141,9 +2204,14 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
         let updated = stream.update(&content, &mut ciphertext);
         drop(content);
         drop(raw);
-        let message = updated
-            .and_then(|()| stream.finish(&mut ciphertext))
-            .map_err(|error| write::creation_failed(&error, io))?;
+        let message = match updated.and_then(|()| stream.finish(&mut ciphertext)) {
+            Ok(message) => message,
+            // The wrap's one failure: content that is not whole blocks.
+            Err(_) if cipher == ContentCipher::DesEde3Wrap => {
+                return DES3_WRAP_PARTIAL.fail(request, output, io);
+            }
+            Err(error) => return Err(write::creation_failed(&error, io)),
+        };
         return write::write_framed(output, request, &message, &ciphertext, io);
     };
     let before = stream
@@ -2152,7 +2220,10 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
     let frame = stream::streamed(before.to_ber()).ok_or(Stop(3))?;
     let mut out =
         write::MessageOut::open_on(output, request, smime_type(&before), io.stdout, io.stderr)?;
-    out.write(request, &frame.head, io.stdout, io.stderr)?;
+    // The message's head goes out with its first ciphertext, so a cipher
+    // that refuses the content at its end, as RFC 3217's wrap does, leaves
+    // the headers alone written, as the oracle does.
+    let mut head = Some(&frame.head);
     let mut ciphertext = Vec::with_capacity(write::SEGMENT + 32);
     let mut refused = None;
     let stdout = &mut *io.stdout;
@@ -2166,6 +2237,9 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
             if ciphertext.is_empty() {
                 return Ok(());
             }
+            if let Some(head) = head.take() {
+                out.write(request, head, stdout, stderr)?;
+            }
             write::segment(&mut out, request, &ciphertext, stdout, stderr)
         });
     if let Some(error) = refused {
@@ -2173,9 +2247,21 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
     }
     streamed?;
     ciphertext.clear();
-    let message = stream
-        .finish(&mut ciphertext)
-        .map_err(|error| write::creation_failed(&error, io))?;
+    let message = match stream.finish(&mut ciphertext) {
+        // The oracle's wrap refuses streamed content that is empty too,
+        // with no reason, where it writes no wrap for it without -stream.
+        Ok(_) if cipher == ContentCipher::DesEde3Wrap && ciphertext.is_empty() => {
+            return Refusal::unstarted(&[]).fail_writing(out, request, io);
+        }
+        Ok(message) => message,
+        Err(_) if cipher == ContentCipher::DesEde3Wrap => {
+            return DES3_WRAP_PARTIAL.fail_writing(out, request, io);
+        }
+        Err(error) => return Err(write::creation_failed(&error, io)),
+    };
+    if let Some(head) = head.take() {
+        out.write(request, head, io.stdout, io.stderr)?;
+    }
     for piece in ciphertext.chunks(write::SEGMENT) {
         write::segment(&mut out, request, piece, io.stdout, io.stderr)?;
     }

@@ -18,6 +18,10 @@
 //!   way, at each key size, and a GCM message whose tag fails, a KEK
 //!   message under the wrong key and a password message under the wrong
 //!   password, on both sides.
+//! - RFC 3217's Triple-DES wrap over content of whole blocks: each side
+//!   encrypts to every recipient kind with `cms`, and to key transport with
+//!   `smime`, and the other decrypts; a wrong KEK, a wrong password and a
+//!   changed byte fail with one error and no content.
 //! - Refused ciphers: one of each way 4.1.1 refuses to encrypt content,
 //!   through `cms` and `smime`, with `-stream` and `-out`: both fail alike
 //!   and leave the same bytes.
@@ -1011,6 +1015,250 @@ fn refused_ciphers_fail_where_the_oracle_fails() {
             oracle.version,
             lines_of_args.len()
         );
+    }
+}
+
+/// RFC 3217's Triple-DES key wrap run over content of whole 8-byte blocks,
+/// which 4.1.1 writes (`-id-smime-alg-CMS3DESwrap`, `-DES3-WRAP`): each
+/// side's message, with `cms` to key transport, key agreement, KEK (16-
+/// and 24-byte keys), password (under an AES-128-CBC `-kekcipher`, which
+/// 3.5 does not take; without one the oracle crashes) and, on 4.x, ML-KEM
+/// recipients, and with `smime` to key transport, with `-stream` and
+/// without, decrypts on both sides to the content: empty (without
+/// `-stream`, where the oracle refuses it), 8, 64, and 4,072 bytes, the
+/// most the oracles read. A wrong KEK or password fails on both sides with
+/// exit 4, the same lines, and no content; a changed byte fails oxi-ssl's
+/// checksum the same way, where the oracles print nothing and exit 0.
+#[test]
+fn des3_wrap_content_passes_between_oxi_ssl_and_each_oracle() {
+    const KEK: &str = "000102030405060708090a0b0c0d0e0f";
+    const KEK24: &str = "000102030405060708090a0b0c0d0e0f1011121314151617";
+    let recipients: &[(&str, &str, &[&str], &[&str])] = &[
+        (
+            "cms",
+            "ktri",
+            &["-id-smime-alg-CMS3DESwrap", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+        (
+            "cms",
+            "kari",
+            &["-DES3-WRAP", "-recip", "certs/ecdh.pem"],
+            &["-inkey", "keys/ecdh.pem"],
+        ),
+        (
+            "cms",
+            "kek",
+            &[
+                "-id-smime-alg-CMS3DESwrap",
+                "-secretkey",
+                KEK,
+                "-secretkeyid",
+                "01",
+            ],
+            &["-secretkey", KEK, "-secretkeyid", "01"],
+        ),
+        (
+            "cms",
+            "kek24",
+            &["-DES3-WRAP", "-secretkey", KEK24, "-secretkeyid", "02"],
+            &["-secretkey", KEK24, "-secretkeyid", "02"],
+        ),
+        (
+            "cms",
+            "pwri",
+            &[
+                "-id-smime-alg-CMS3DESwrap",
+                "-pwri_password",
+                "fixture",
+                "-kekcipher",
+                "aes-128-cbc",
+            ],
+            &["-pwri_password", "fixture"],
+        ),
+        (
+            "cms",
+            "kem",
+            &["-id-smime-alg-CMS3DESwrap", "-recip", "certs/kem.pem"],
+            &["-inkey", "keys/kem.pem"],
+        ),
+        (
+            "smime",
+            "ktri",
+            &["-des3-wrap", "certs/RSA.pem"],
+            &["-inkey", "keys/RSA.pem"],
+        ),
+    ];
+    let lengths = [0usize, 8, 64, 4072];
+    for oracle in live_oracles("des3_wrap_content_passes_between_oxi_ssl_and_each_oracle") {
+        let mut failed = Vec::new();
+        let mut passed = 0;
+        for &(command, label, encrypt, decrypt) in recipients {
+            if label == "kem" && !oracle.at_least(4, 0) {
+                continue;
+            }
+            for len in lengths {
+                for stream in [false, true] {
+                    if stream && len == 0 {
+                        continue;
+                    }
+                    for (maker, binary) in sides(&oracle) {
+                        if label == "pwri" && maker == "oracle" && !oracle.at_least(4, 0) {
+                            continue;
+                        }
+                        let name = format!(
+                            "des3-wrap-{}-{command}-{label}-{len}-{stream}-{maker}",
+                            oracle.version
+                        )
+                        .replace(' ', "-");
+                        let dir = folder(&name);
+                        let content: Vec<u8> = (0..len).map(|i| (i * 7 + 3) as u8).collect();
+                        fs::write(dir.join("content.bin"), &content).expect("content");
+                        let mut args = vec![
+                            command,
+                            "-encrypt",
+                            "-binary",
+                            "-in",
+                            "content.bin",
+                            "-outform",
+                            "DER",
+                            "-out",
+                            "m.der",
+                        ];
+                        if stream {
+                            args.push("-stream");
+                        }
+                        args.extend_from_slice(encrypt);
+                        let made = run(&binary, &dir, &args);
+                        assert_eq!(made.status, Some(0), "{name}: {}", made.stderr);
+                        for (reader, other) in sides(&oracle) {
+                            let mut args = vec![
+                                command, "-decrypt", "-binary", "-inform", "DER", "-in", "m.der",
+                            ];
+                            args.extend_from_slice(decrypt);
+                            let opened = run(&other, &dir, &args);
+                            if opened.status == Some(0) && opened.stdout == content {
+                                passed += 1;
+                            } else {
+                                failed.push(format!(
+                                    "{name}, decrypted by {reader}: {:?} {}",
+                                    opened.status, opened.stderr
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Failures, on a message oxi-ssl writes.
+        let dir = folder(&format!("des3-wrap-fail-{}", oracle.version).replace(' ', "-"));
+        fs::write(dir.join("content.bin"), [0x5a; 64]).expect("content");
+        let make = |out: &str, recipient: &[&str]| {
+            let mut args = vec![
+                "cms",
+                "-encrypt",
+                "-binary",
+                "-id-smime-alg-CMS3DESwrap",
+                "-in",
+                "content.bin",
+                "-outform",
+                "DER",
+                "-out",
+                out,
+            ];
+            args.extend_from_slice(recipient);
+            let made = run(oxi_ssl(), &dir, &args);
+            assert_eq!(made.status, Some(0), "{out}: {}", made.stderr);
+        };
+        make("kek.der", &["-secretkey", KEK, "-secretkeyid", "01"]);
+        make(
+            "pwri.der",
+            &["-pwri_password", "fixture", "-kekcipher", "aes-128-cbc"],
+        );
+        make("ktri.der", &["certs/RSA.pem"]);
+        let mut changed = fs::read(dir.join("ktri.der")).expect("ktri.der");
+        if let Some(last) = changed.last_mut() {
+            *last ^= 1;
+        }
+        fs::write(dir.join("changed.der"), &changed).expect("changed.der");
+        let tries: [(&str, &[&str], bool); 3] = [
+            (
+                "kek.der",
+                &[
+                    "-secretkey",
+                    "000102030405060708090a0b0c0d0e0e",
+                    "-secretkeyid",
+                    "01",
+                ],
+                true,
+            ),
+            ("pwri.der", &["-pwri_password", "wrong"], true),
+            ("changed.der", &["-inkey", "keys/RSA.pem"], false),
+        ];
+        for (file, key, alike) in tries {
+            let mut args = vec!["cms", "-decrypt", "-binary", "-inform", "DER", "-in", file];
+            args.extend_from_slice(key);
+            let outcomes: Vec<(Option<i32>, Vec<u8>, Vec<String>)> = sides(&oracle)
+                .iter()
+                .map(|(_, reader)| {
+                    let opened = run(reader, &dir, &args);
+                    let lines = opened.lines().iter().map(|l| (*l).to_string()).collect();
+                    (opened.status, opened.stdout, lines)
+                })
+                .collect();
+            let (status, stdout, _) = &outcomes[0];
+            if *status != Some(4) || !stdout.is_empty() {
+                failed.push(format!(
+                    "{file}, read by oxi-ssl: {status:?}, {} bytes out",
+                    stdout.len()
+                ));
+            }
+            if !outcomes[1].1.is_empty() {
+                failed.push(format!("{file}, read by the oracle: content"));
+            }
+            if alike && outcomes[0] != outcomes[1] {
+                failed.push(format!("{file}: {:?} and {:?}", outcomes[0], outcomes[1]));
+            }
+        }
+        // A password recipient with no -kekcipher, and the wrap as one,
+        // where the oracle crashes: oxi-ssl refuses each and writes nothing.
+        let refusals: [(&[&str], i32, &str); 2] = [
+            (
+                &["-id-smime-alg-CMS3DESwrap", "-pwri_password", "x"],
+                3,
+                "cipher operation failed",
+            ),
+            (
+                &["-aes128", "-pwri_password", "x", "-kekcipher", "des3-wrap"],
+                1,
+                "cms: Unknown option or cipher: des3-wrap",
+            ),
+        ];
+        for (options, code, said) in refusals {
+            let mut args = vec![
+                "cms",
+                "-encrypt",
+                "-binary",
+                "-in",
+                "content.bin",
+                "-out",
+                "refused.der",
+            ];
+            args.extend_from_slice(options);
+            let refused = run(oxi_ssl(), &dir, &args);
+            let written = fs::read(dir.join("refused.der")).unwrap_or_default();
+            if refused.status != Some(code) || !refused.stderr.contains(said) || !written.is_empty()
+            {
+                failed.push(format!(
+                    "{options:?}: {:?} {}, {} bytes written",
+                    refused.status,
+                    refused.stderr,
+                    written.len()
+                ));
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+        eprintln!("{}: {passed} DES3-WRAP round trips", oracle.version);
     }
 }
 

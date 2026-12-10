@@ -20,8 +20,8 @@
 # shared secret (X9.63 or HKDF, the kdfs scan), kem_hkdf a KEM recipient's
 # (HKDF), password_kdf a password (PBKDF2), aes_unwrap a key-encryption key
 # (AES key wrap, symm-aes-modes), and cbc_open, des_cbc_open,
-# camellia_cbc_open, aria_cbc_open, ecb_open, stream_open and
-# aead_open the content-encryption key
+# camellia_cbc_open, aria_cbc_open, ecb_open, stream_open, des3_wrap_open
+# (the wrap that holds it) and aead_open the content-encryption key
 # (symm-cores, symm-aes-modes, symm-ciphers, symm-aes-gcm,
 # symm-chacha20-poly1305). A key agreement with an originator certificate
 # (-originator) reaches agreement_kdf as one with the message's key does.
@@ -44,7 +44,14 @@
 # outcomes, and what the caller does with them (a branch, a truncation) is
 # public too. stream_open runs AES, Camellia or ARIA in CFB, OFB or CTR
 # mode through oxi-ssl-symm's mode cores, with no padding to check, and
-# aead_open runs ARIA-GCM as it runs AES-GCM.
+# aead_open runs ARIA-GCM as it runs AES-GCM. des3_wrap_open undoes RFC
+# 3217's wrap over content through oxi-ssl-symm's des3_unwrap core
+# (symm-ciphers), which compares the checksum in constant time and
+# releases the outcome; it takes the wrap, holding the content key, from
+# its caller, which keys it through DesEde3::new (symm-ciphers), since a
+# function's address handed beside a secret counts as a static the callee
+# may write into. des3_wrap_checksum, the SHA-1 checksum that core calls
+# through a function pointer, holds the content secret.
 #
 # The public functions that draw from a generator are listed in
 # scripts/ct-draws.tsv: what they draw reaches select_key and the other
@@ -71,4 +78,6 @@ root 6cipher17camellia_cbc_open:key.0
 root 6cipher13aria_cbc_open:key.0
 root 6cipher8ecb_open:key.0
 root 6cipher11stream_open:key.0
+root 6cipher14des3_wrap_open:wrap
+root 6cipher18des3_wrap_checksum:content.0
 root 6cipher9aead_open:key.0
