@@ -447,6 +447,38 @@ fn a_sha_384_external_key_resumes_with_the_default_suites() {
 }
 
 #[test]
+fn an_empty_key_runs_tls_1_3_when_made_with_its_suite() {
+    // As OpenSSL takes a session file's empty master secret for
+    // `-psk_session`, with a server that follows the client's order as
+    // `s_server` does; a key of both versions must not be empty.
+    assert!(matches!(
+        ExternalPsk::new(IDENTITY, &[]),
+        Err(crate::Error::InvalidConfig)
+    ));
+    let empty =
+        || ExternalPsk::with_suite(IDENTITY, &[], CipherSuite::Aes256GcmSha384).expect("empty");
+    let tls13 = [ProtocolVersion::Tls13];
+    let mut pair = pair_with(
+        ml_dsa_key(50),
+        |c| c.protocol_versions(&tls13).tls13_psk(empty()),
+        |s| s,
+    );
+    let server = ServerConfig::builder(Vec::new())
+        .protocol_versions(&tls13)
+        .tls13_psk(empty())
+        .server_preference(false)
+        .key_log(pair.server_log.clone())
+        .build();
+    pair.server = Arc::new(server.expect("a server of its PSK alone"));
+    let (client, server) = run(&pair, 615);
+    for side in [&client, &server] {
+        assert!(side.is_resumed());
+        assert_eq!(side.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
+    }
+    assert_eq!(pair.client_log.sorted(), pair.server_log.sorted());
+}
+
+#[test]
 fn a_key_of_another_hash_than_the_suite_is_passed_over_or_refused() {
     // The server picks the suite first: under a SHA-256 suite a SHA-384
     // key is passed over for a full handshake, and a server without a

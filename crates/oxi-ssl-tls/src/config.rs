@@ -432,18 +432,23 @@ impl ExternalPsk {
     /// that is empty or over 65,535 bytes: the pre-master secret and the
     /// ClientKeyExchange give each a two-byte length.
     pub fn new(identity: &[u8], key: &[u8]) -> Result<Self, Error> {
+        if key.is_empty() {
+            return Err(Error::InvalidConfig);
+        }
         Self::with_suite(identity, key, EXTERNAL_PSK_SUITE)
     }
 
     /// The pre-shared key `key`, under `identity`, whose TLS 1.3 hash is
     /// that of `suite`: a server takes it only with a suite of that hash,
     /// any of them, as OpenSSL takes a session's key for `-psk_session`.
+    /// An empty key is taken here, as OpenSSL takes a session's empty
+    /// master secret for `-psk_session`.
     ///
     /// # Errors
     ///
-    /// As for [`new`](ExternalPsk::new).
+    /// [`Error::InvalidConfig`] for an identity or a key over 65,535 bytes.
     pub fn with_suite(identity: &[u8], key: &[u8], suite: CipherSuite) -> Result<Self, Error> {
-        if identity.len() > 0xffff || key.is_empty() || key.len() > 0xffff {
+        if identity.len() > 0xffff || key.len() > 0xffff {
             return Err(Error::InvalidConfig);
         }
         Ok(Self {
