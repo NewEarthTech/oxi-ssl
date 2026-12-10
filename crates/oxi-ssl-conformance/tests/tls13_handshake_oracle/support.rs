@@ -12,7 +12,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use oxi_ssl::pkcs::PrivateKey;
-use oxi_ssl::tls::KeyLog;
+use oxi_ssl::tls::{AlertDescription, Connection, Error, KeyLog};
 use oxi_ssl::x509::{Certificate, TrustStore};
 use oxi_ssl_conformance::{Oracle, kat, to_hex};
 
@@ -357,4 +357,131 @@ pub fn feed(mut stdin: ChildStdin, data: Vec<u8>) -> JoinHandle<()> {
         let _ = stdin.flush();
         drop(stdin);
     })
+}
+
+/// The records of `bytes`, each whole.
+pub fn split_records(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut records = Vec::new();
+    let mut rest = bytes;
+    while rest.len() >= 5 {
+        let len = 5 + usize::from(u16::from_be_bytes([rest[3], rest[4]]));
+        records.push(rest[..len].to_vec());
+        rest = &rest[len..];
+    }
+    records
+}
+
+/// `record` with its header's version set to `version`.
+pub fn versioned(record: &[u8], version: [u8; 2]) -> Vec<u8> {
+    let mut record = record.to_vec();
+    record[1..3].copy_from_slice(&version);
+    record
+}
+
+/// Sends `probe` and reads what the peer sends back until it closes, or
+/// for [`PROBE_QUIET`] after its last byte: the transport stays open, as
+/// both oracles answer an end of input without close_notify with
+/// decode_error.
+pub fn answer_to(tcp: &mut TcpStream, probe: &[u8]) -> Vec<u8> {
+    let _ = tcp.write_all(probe);
+    tcp.set_read_timeout(Some(PROBE_QUIET)).expect("timeout");
+    let mut answer = Vec::new();
+    let mut buffer = vec![0u8; 1 << 16];
+    while let Ok(read @ 1..) = tcp.read(&mut buffer) {
+        answer.extend_from_slice(&buffer[..read]);
+    }
+    answer
+}
+
+/// How long a record probe waits for more of an answer from a peer that
+/// neither answers nor closes.
+pub const PROBE_QUIET: Duration = Duration::from_secs(10);
+
+/// Whether `haystack` holds `needle`.
+fn holds(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+/// The side a record probe is sent to: an oracle's `s_server` or
+/// `s_client` on loopback, or oxi-ssl's own side in memory.
+pub enum Receiver {
+    Server(TcpStream, Server),
+    Client(TcpStream, Client),
+    OxiSsl(Connection),
+}
+
+impl Receiver {
+    /// Sends `bytes`, and moves what comes back into `sender` until `done`
+    /// says the sender has what it waits for.
+    pub fn round(
+        &mut self,
+        sender: &mut Connection,
+        bytes: &[u8],
+        done: impl Fn(&Connection) -> bool,
+    ) {
+        match self {
+            Self::Server(tcp, _) | Self::Client(tcp, _) => {
+                tcp.write_all(bytes).expect("sends");
+                let mut buffer = vec![0u8; 1 << 16];
+                while !done(sender) {
+                    let read = tcp.read(&mut buffer).expect("an answer");
+                    assert!(read > 0, "the oracle closed");
+                    sender
+                        .receive(&buffer[..read], now())
+                        .expect("the oracle's records");
+                }
+            }
+            Self::OxiSsl(receiver) => {
+                if !bytes.is_empty() {
+                    receiver.receive(bytes, now()).expect("oxi-ssl takes them");
+                }
+                sender
+                    .receive(&receiver.take_output(), now())
+                    .expect("oxi-ssl's records");
+                assert!(done(sender), "one round in memory");
+            }
+        }
+    }
+
+    /// Sends `probe`, then, with `close`, `sender`'s close_notify, so a
+    /// receiver that took the probe closes too; and returns the alert the
+    /// receiver sent, as `sender` reads it, and whether the receiver read the
+    /// application data `data`.
+    pub fn answer(
+        self,
+        sender: &mut Connection,
+        probe: &[u8],
+        data: &[u8],
+        close: bool,
+    ) -> (Option<AlertDescription>, bool) {
+        let mut probe = probe.to_vec();
+        if close && sender.close().is_ok() {
+            probe.extend(sender.take_output());
+        }
+        let (answer, took) = match self {
+            Self::Server(mut tcp, server) => {
+                let answer = answer_to(&mut tcp, &probe);
+                drop(tcp);
+                (answer, holds(server.finish().as_bytes(), data))
+            }
+            Self::Client(mut tcp, client) => {
+                let answer = answer_to(&mut tcp, &probe);
+                drop(tcp);
+                (answer, holds(&client.finish().0, data))
+            }
+            Self::OxiSsl(mut receiver) => {
+                let _ = receiver.receive(&probe, now());
+                let mut buffer = vec![0u8; 1 << 16];
+                let read = receiver.read(&mut buffer);
+                (receiver.take_output(), holds(&buffer[..read], data))
+            }
+        };
+        let alert = match sender.receive(&answer, now()) {
+            Err(Error::PeerAlert(description)) => Some(description),
+            _ => None,
+        };
+        (alert, took)
+    }
 }

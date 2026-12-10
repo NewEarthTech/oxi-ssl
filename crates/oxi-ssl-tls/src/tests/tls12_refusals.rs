@@ -124,7 +124,7 @@ pub(crate) fn alert(bytes: &[u8], opener: Option<&mut Opener12>) -> (AlertLevel,
     let content = match opener {
         Some(opener) => {
             let range = opener
-                .open(ContentType::Alert, &mut fragment)
+                .open(ContentType::Alert.code(), &mut fragment)
                 .expect("opens");
             fragment[range].to_vec()
         }
@@ -206,7 +206,7 @@ fn a_flipped_server_finished_byte_is_decrypt_error() {
     let mut sealer = keys.sealer(false);
     let broken = rewrite_record(&server_second, 1, |fragment| {
         let range = opener
-            .open(ContentType::Handshake, fragment)
+            .open(ContentType::Handshake.code(), fragment)
             .expect("opens");
         let mut finished = fragment[range].to_vec();
         finished[4] ^= 1;
@@ -223,7 +223,7 @@ fn a_flipped_server_finished_byte_is_decrypt_error() {
     let finished = records(&client_second).pop().expect("Finished").1;
     let mut finished = finished;
     client_opener
-        .open(ContentType::Handshake, &mut finished)
+        .open(ContentType::Handshake.code(), &mut finished)
         .expect("the client's Finished");
     assert_eq!(
         alert(&client.take_output(), Some(&mut client_opener)),
@@ -245,7 +245,7 @@ fn a_flipped_client_finished_byte_is_decrypt_error() {
     let last = records(&client_second).len() - 1;
     let broken = rewrite_record(&client_second, last, |fragment| {
         let range = opener
-            .open(ContentType::Handshake, fragment)
+            .open(ContentType::Handshake.code(), fragment)
             .expect("opens");
         let mut finished = fragment[range].to_vec();
         finished[15] ^= 0x80;
@@ -425,7 +425,7 @@ fn renegotiation_is_refused_with_a_warning_and_the_connection_goes_on() {
     let mut client_opener = keys.opener(true);
     let mut finished = records(&flights.client_second).pop().expect("Finished").1;
     client_opener
-        .open(ContentType::Handshake, &mut finished)
+        .open(ContentType::Handshake.code(), &mut finished)
         .expect("the client's Finished");
     assert_eq!(
         alert(&client.take_output(), Some(&mut client_opener)),
@@ -449,7 +449,7 @@ fn renegotiation_is_refused_with_a_warning_and_the_connection_goes_on() {
     let mut server_opener = keys.opener(false);
     let mut finished = records(&flights.server_second).pop().expect("Finished").1;
     server_opener
-        .open(ContentType::Handshake, &mut finished)
+        .open(ContentType::Handshake.code(), &mut finished)
         .expect("the server's Finished");
     assert_eq!(
         alert(&server.take_output(), Some(&mut server_opener)),
@@ -580,12 +580,13 @@ fn change_cipher_spec_out_of_place_is_unexpected_message() {
             AlertDescription::UnexpectedMessage
         );
     }
-    // After the handshake.
+    // After the handshake every record is opened before its type is looked
+    // at, as both oracles open one: one in the clear does not open.
     let (mut client, mut server, _) = connect(pair_of(GCM), 100);
     run(&mut client, &mut server);
     assert_eq!(
         client.receive(&ccs, NOW).expect_err("refused"),
-        Error::InvalidChangeCipherSpec
+        Error::BadRecordMac
     );
     // A Finished in the clear, without change_cipher_spec.
     let (mut client, mut server, _) = connect(pair_of(GCM), 101);
@@ -1610,8 +1611,8 @@ fn a_second_client_hello_of_tls_1_2_after_a_hello_retry_request_is_refused() {
 #[test]
 fn a_second_change_cipher_spec_in_the_clear_is_refused() {
     // Once the server's change_cipher_spec switched the client's keys,
-    // every record is protected: another one in the clear is not a
-    // handshake event.
+    // every record is protected and opened before its type is looked at:
+    // another one in the clear does not open, as both oracles answer it.
     let (mut client, mut server, _) = connect(pair_of(GCM), 145);
     server.receive(&client.take_output(), NOW).expect("hello");
     client
@@ -1623,7 +1624,7 @@ fn a_second_change_cipher_spec_in_the_clear_is_refused() {
     let flight = insert_record(&server.take_output(), 1, &record(20, &[1]));
     assert_eq!(
         client.receive(&flight, NOW).expect_err("refused"),
-        Error::InvalidChangeCipherSpec
+        Error::BadRecordMac
     );
 }
 

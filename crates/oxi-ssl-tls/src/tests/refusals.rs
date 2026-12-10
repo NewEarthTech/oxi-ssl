@@ -1201,8 +1201,10 @@ fn a_peer_that_does_not_speak_tls_gets_no_alert() {
 }
 
 /// After the peer's first record, bytes that start no TLS record, an HTTP
-/// request or an alert of version 4.3, are refused with an alert, as 4.1.1
-/// refuses them: unexpected_message in TLS 1.3, protocol_version in TLS
+/// request or an alert of version 4.3, are refused with an alert, as both
+/// oracles refuse them: unexpected_message in TLS 1.3 for a record of a
+/// type the side does not take, decode_error for one it takes (a server's
+/// alert in the clear during the handshake), and protocol_version in TLS
 /// 1.2. The peer reads that alert.
 #[test]
 fn bytes_that_are_not_tls_after_the_first_record_get_an_alert() {
@@ -1245,6 +1247,14 @@ fn bytes_that_are_not_tls_after_the_first_record_get_an_alert() {
                 );
             }
             // During the handshake: a server that has read the ClientHello.
+            // A TLS 1.3 server takes an alert in the clear there, so it
+            // refuses one of version 4.3 for its version, as both oracles
+            // do.
+            let (error, alert) = if version == ProtocolVersion::Tls13 && bytes == version_4 {
+                (Error::LegacyRecordVersion, AlertDescription::DecodeError)
+            } else {
+                (error, alert)
+            };
             let (mut client, mut server, _) = connect(pair(), 19);
             server.receive(&client.take_output(), NOW).expect("hello");
             let flight = server.take_output();

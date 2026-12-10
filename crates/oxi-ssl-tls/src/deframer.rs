@@ -40,35 +40,76 @@ pub(crate) fn append_wiping(buffer: &mut Vec<u8>, start: &mut usize, bytes: &[u8
     buffer.extend_from_slice(bytes);
 }
 
-/// What a record header whose version does not start with 3, which starts
-/// no TLS record, is refused with as the connection goes on.
+/// What a record's version must be as the connection goes on, as both
+/// oracles hold it (docs/research/tls13-oracle.md and tls12-oracle.md,
+/// "Record versions").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum OtherVersion {
-    /// Before the peer's first record: [`Error::NotTls`], with no alert, as
+enum RecordVersions {
+    /// Before the peer's first record: any version starting with 3. One that
+    /// does not starts no TLS record: [`Error::NotTls`], with no alert, as
     /// the peer does not speak TLS.
     #[default]
     First,
-    /// After it: [`Error::UnexpectedRecord`], as 4.1.1 answers one in TLS
-    /// 1.3.
-    Later,
-    /// Once TLS 1.2 is chosen: [`Error::RecordVersion`], as both oracles
-    /// answer one.
+    /// After it, until the connection settles on a version: any version
+    /// starting with 3; another is [`Error::UnexpectedRecord`].
+    Pending,
+    /// TLS 1.3, from the first key the reader opens with: at the header, a
+    /// record of a type the reader does not take at that point is refused
+    /// whatever its version ([`Error::UnexpectedRecord`]), and then one of a
+    /// version other than 0x0303 ([`Error::LegacyRecordVersion`], RFC 9846
+    /// §5.1).
+    Tls13,
+    /// TLS 1.2, once chosen: 0x0303 alone (RFC 5246 §6.2.1), checked at the
+    /// header before the record's type and length, [`Error::RecordVersion`];
+    /// an alert in the clear may carry any version starting with 3.
     Tls12,
 }
 
-impl OtherVersion {
-    const fn error(self) -> Error {
-        match self {
-            Self::First => Error::NotTls,
-            Self::Later => Error::UnexpectedRecord,
-            Self::Tls12 => Error::RecordVersion,
+/// What a reader takes as a record's header arrives.
+#[derive(Clone, Copy, Debug, Default)]
+struct HeaderRules {
+    /// Whether the reader's side is protected.
+    protected: bool,
+    /// Whether a compatibility `change_cipher_spec` is taken.
+    change_cipher_spec: bool,
+    /// Whether an alert in the clear is taken once records are protected.
+    clear_alerts: bool,
+    /// Whether part of a handshake message has been read.
+    message_pending: bool,
+}
+
+impl HeaderRules {
+    /// Refuses a TLS 1.3 record at its header: one of a type the reader
+    /// does not take at this point whatever its version, and then one of a
+    /// version other than 0x0303, in the order both oracles refuse them,
+    /// before reading the fragment.
+    fn check_tls13(
+        self,
+        content_type: Option<ContentType>,
+        header: &[u8; HEADER_LEN],
+    ) -> Result<(), Error> {
+        match content_type {
+            Some(ContentType::ApplicationData) => {}
+            Some(ContentType::ChangeCipherSpec) if self.message_pending => {
+                return Err(Error::IncompleteHandshakeMessage);
+            }
+            Some(ContentType::ChangeCipherSpec) if self.change_cipher_spec => {}
+            Some(ContentType::ChangeCipherSpec) => return Err(Error::InvalidChangeCipherSpec),
+            Some(ContentType::Alert) if self.change_cipher_spec && self.clear_alerts => {}
+            _ => return Err(Error::UnexpectedRecord),
         }
+        if header[1..3] != [3, 3] {
+            return Err(Error::LegacyRecordVersion);
+        }
+        Ok(())
     }
 }
 
 /// A record header that has arrived with all of its fragment.
 struct Framed {
-    content_type: ContentType,
+    /// The header's type, `None` for one TLS does not define, which only a
+    /// TLS 1.2 reader whose peer's records are protected frames.
+    content_type: Option<ContentType>,
     header: [u8; HEADER_LEN],
     /// Where the fragment sits in the deframer's buffer.
     fragment: Range<usize>,
@@ -82,16 +123,14 @@ struct Framed {
 /// limit for its type: 2^14 + 256 bytes for `application_data`, the outer
 /// type of every protected record, and 2^14 for the others
 /// (`record_overflow`). [`finish`](Deframer::finish) refuses a stream that
-/// ends inside a record. The legacy record version is not checked beyond
-/// its first byte: §5.1 says to ignore it. A header whose version does not
-/// start with 3 starts no TLS record: before the peer's first record the
-/// peer does not speak TLS, and after it the header is refused, once a
-/// connection has chosen TLS 1.2 with `protocol_version` and otherwise with
-/// `unexpected_message`, as 4.1.1 answers it. A protected record's header
-/// is its additional data,
-/// though, so an [`Opener`] refuses one whose version was changed with
-/// `bad_record_mac`, where both oracles answer a version of 0x0301 with
-/// `decode_error` before decrypting (docs/research/tls13-oracle.md).
+/// ends inside a record. A header whose version does not start with 3
+/// starts no TLS record: before the peer's first record the peer does not
+/// speak TLS, and after it the header is refused with
+/// `unexpected_message`. A [`RecordReader`] holds the version further, as
+/// both oracles do once the connection settles on one: in TLS 1.3 a record
+/// it takes must carry 0x0303, or it is refused with `decode_error` before
+/// it is opened, and in TLS 1.2 every record must, or it is refused with
+/// `protocol_version` at its header (docs/research/tls13-oracle.md).
 ///
 /// After an error the stream cannot be trusted, so the connection ends.
 #[derive(Default)]
@@ -99,7 +138,7 @@ pub struct Deframer {
     buffer: Vec<u8>,
     /// Where the first byte not yet returned in a record sits.
     start: usize,
-    other_version: OtherVersion,
+    versions: RecordVersions,
 }
 
 impl Deframer {
@@ -123,25 +162,40 @@ impl Deframer {
     /// # Errors
     ///
     /// For a header whose version does not start with 3, [`Error::NotTls`]
-    /// before the first record, then [`Error::UnexpectedRecord`], or
-    /// [`Error::RecordVersion`] in TLS 1.2; [`Error::UnexpectedRecord`] for
-    /// an unknown content type; and [`Error::RecordOverflow`] for a length
-    /// over the limit of the type.
+    /// before the first record, then [`Error::UnexpectedRecord`];
+    /// [`Error::UnexpectedRecord`] for an unknown content type; and
+    /// [`Error::RecordOverflow`] for a length over the limit of the type.
     pub fn next_record(&mut self) -> Result<Option<Record<'_>>, Error> {
-        let Some(framed) = self.next_framed(MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN)? else {
+        let rules = HeaderRules::default();
+        let Some(framed) = self.next_framed(MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN, rules)? else {
             return Ok(None);
         };
+        let Some(content_type) = framed.content_type else {
+            return Err(Error::UnexpectedRecord);
+        };
         Ok(Some(Record {
-            content_type: framed.content_type,
+            content_type,
             header: framed.header,
             fragment: &mut self.buffer[framed.fragment],
         }))
     }
 
-    /// Refuses, from now on, a header whose version does not start with 3
-    /// with [`Error::RecordVersion`]: TLS 1.2 was chosen.
+    /// Refuses, from now on, a header of a version other than 0x0303 with
+    /// [`Error::RecordVersion`], but for an alert in the clear: TLS 1.2 was
+    /// chosen.
     pub(crate) fn set_tls12(&mut self) {
-        self.other_version = OtherVersion::Tls12;
+        self.versions = RecordVersions::Tls12;
+    }
+
+    /// Holds TLS 1.3's records to 0x0303 from now on, unless the version is
+    /// settled already.
+    fn settle_tls13(&mut self) {
+        if matches!(
+            self.versions,
+            RecordVersions::First | RecordVersions::Pending
+        ) {
+            self.versions = RecordVersions::Tls13;
+        }
     }
 
     /// Checks, when the transport has closed, that no partial record is
@@ -158,28 +212,44 @@ impl Deframer {
         }
     }
 
-    /// The next whole record, refused at its header if it is longer than
-    /// its type allows: `application_data_limit` for `application_data`,
-    /// and `other_limit` for the others.
+    /// The next whole record, refused at its header for its version and,
+    /// in TLS 1.3, its type as [`RecordVersions`] and `rules` say, and if it
+    /// is longer than its type allows: `application_data_limit` for
+    /// `application_data`, and `other_limit` for the others.
     fn next_framed(
         &mut self,
         application_data_limit: usize,
         other_limit: usize,
+        rules: HeaderRules,
     ) -> Result<Option<Framed>, Error> {
         let available = &self.buffer[self.start..];
         let Some(&header) = available.first_chunk::<HEADER_LEN>() else {
             return Ok(None);
         };
-        if header[1] != 3 {
-            return Err(self.other_version.error());
+        match self.versions {
+            RecordVersions::First if header[1] != 3 => return Err(Error::NotTls),
+            RecordVersions::Pending if header[1] != 3 => return Err(Error::UnexpectedRecord),
+            RecordVersions::Tls12
+                if header[1..3] != [3, 3]
+                    && !(header[0] == ContentType::Alert.code()
+                        && !rules.protected
+                        && header[1] == 3) =>
+            {
+                return Err(Error::RecordVersion);
+            }
+            _ => {}
         }
-        let content_type = ContentType::from_code(header[0]).ok_or(Error::UnexpectedRecord)?;
+        let content_type = ContentType::from_code(header[0]);
+        match self.versions {
+            RecordVersions::Tls13 => rules.check_tls13(content_type, &header)?,
+            RecordVersions::Tls12 if rules.protected => {}
+            _ if content_type.is_none() => return Err(Error::UnexpectedRecord),
+            _ => {}
+        }
         let length = usize::from(u16::from_be_bytes([header[3], header[4]]));
         let limit = match content_type {
-            ContentType::ApplicationData => application_data_limit,
-            ContentType::ChangeCipherSpec | ContentType::Alert | ContentType::Handshake => {
-                other_limit
-            }
+            Some(ContentType::ApplicationData) => application_data_limit,
+            _ => other_limit,
         };
         if length > limit {
             return Err(Error::RecordOverflow);
@@ -189,8 +259,8 @@ impl Deframer {
         }
         let begin = self.start + HEADER_LEN;
         self.start = begin + length;
-        if self.other_version == OtherVersion::First {
-            self.other_version = OtherVersion::Later;
+        if self.versions == RecordVersions::First {
+            self.versions = RecordVersions::Pending;
         }
         Ok(Some(Framed {
             content_type,
@@ -244,7 +314,12 @@ impl fmt::Debug for Deframer {
 /// which the reader returns once it arrives in the clear on a handshake
 /// message boundary; from it on, every record of every type is protected
 /// under the TLS 1.2 opener the handshake installs, and may hold up to
-/// 2^14 + 2048 bytes (RFC 5246 §6.2.3).
+/// 2^14 + 2048 bytes (RFC 5246 §6.2.3). Each is opened before its type is
+/// looked at, a type TLS does not define and `change_cipher_spec` included,
+/// so one that does not open is `bad_record_mac`, as both oracles answer.
+///
+/// A record's version is held as [`Deframer`] says, in TLS 1.3 from the
+/// first key the reader opens with, and in TLS 1.2 once it is chosen.
 ///
 /// After an error the connection ends; the reader cannot go on.
 #[derive(Default)]
@@ -309,6 +384,7 @@ impl RecordReader {
     /// each key change.
     pub fn set_opener(&mut self, opener: Opener) {
         self.opener = Some(RecordOpener::Tls13(opener));
+        self.deframer.settle_tls13();
     }
 
     /// Opens every record from now on as TLS 1.2 protects it.
@@ -322,7 +398,10 @@ impl RecordReader {
         self.deliver_change_cipher_spec = on;
     }
 
-    /// See [`Deframer::set_tls12`].
+    /// Refuses, from now on, a record of a version other than 0x0303 with
+    /// [`Error::RecordVersion`] at its header, but for an alert in the clear,
+    /// which may carry any version starting with 3, as both oracles hold a
+    /// TLS 1.2 connection's records: TLS 1.2 was chosen.
     pub(crate) fn set_tls12(&mut self) {
         self.deframer.set_tls12();
     }
@@ -434,24 +513,50 @@ impl RecordReader {
                 _ if protected => (MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN),
                 _ => (MAX_PLAINTEXT_LEN, MAX_PLAINTEXT_LEN),
             };
-            let Some(framed) = self.deframer.next_framed(limit, other_limit)? else {
+            let rules = HeaderRules {
+                protected: self.opener.is_some(),
+                change_cipher_spec: self.change_cipher_spec,
+                clear_alerts: self.clear_alerts,
+                message_pending: self.message_pending,
+            };
+            let Some(framed) = self.deframer.next_framed(limit, other_limit, rules)? else {
                 return Ok(None);
             };
             if let Some(log) = log.as_deref_mut() {
                 log.header(Direction::Received, &framed.header);
             }
-            if framed.content_type == ContentType::ChangeCipherSpec {
+            let fragment = framed.fragment;
+            if let Some(RecordOpener::Tls12(opener)) = &mut self.opener {
+                let content = opener.open(
+                    framed.header[0],
+                    &mut self.deframer.buffer[fragment.clone()],
+                )?;
+                let content_type = match framed.content_type {
+                    Some(ContentType::ChangeCipherSpec) => {
+                        return Err(Error::InvalidChangeCipherSpec);
+                    }
+                    Some(content_type) => content_type,
+                    None => return Err(Error::UnexpectedRecord),
+                };
+                self.check_content(content.len())?;
+                let start = fragment.start + content.start;
+                return Ok(Some((content_type, start..start + content.len())));
+            }
+            let Some(content_type) = framed.content_type else {
+                return Err(Error::UnexpectedRecord);
+            };
+            if content_type == ContentType::ChangeCipherSpec {
                 if self.message_pending {
                     return Err(Error::IncompleteHandshakeMessage);
                 }
                 if self.deliver_change_cipher_spec && self.opener.is_none() {
-                    if self.deframer.buffer[framed.fragment.clone()] != [1] {
+                    if self.deframer.buffer[fragment.clone()] != [1] {
                         return Err(Error::InvalidChangeCipherSpec);
                     }
-                    return Ok(Some((ContentType::ChangeCipherSpec, framed.fragment)));
+                    return Ok(Some((ContentType::ChangeCipherSpec, fragment)));
                 }
                 if self.change_cipher_spec
-                    && self.deframer.buffer[framed.fragment] == [1]
+                    && self.deframer.buffer[fragment] == [1]
                     && self.change_cipher_specs_dropped < MAX_CHANGE_CIPHER_SPECS
                 {
                     self.change_cipher_specs_dropped += 1;
@@ -463,17 +568,7 @@ impl RecordReader {
                 return Err(Error::InvalidChangeCipherSpec);
             }
             self.change_cipher_specs_dropped = 0;
-            let fragment = framed.fragment;
-            if let Some(RecordOpener::Tls12(opener)) = &mut self.opener {
-                let content = opener.open(
-                    framed.content_type,
-                    &mut self.deframer.buffer[fragment.clone()],
-                )?;
-                self.check_content(content.len())?;
-                let start = fragment.start + content.start;
-                return Ok(Some((framed.content_type, start..start + content.len())));
-            }
-            if framed.content_type == ContentType::ApplicationData {
+            if content_type == ContentType::ApplicationData {
                 // A record too short to hold a tag still counts a byte, so
                 // that no run of them is skipped for free.
                 let skipped = fragment.len().saturating_sub(TAG_LEN).max(1);
@@ -485,7 +580,7 @@ impl RecordReader {
                     continue;
                 };
                 let opened = opener.open_in_place(
-                    framed.content_type,
+                    content_type,
                     &framed.header,
                     &mut self.deframer.buffer[fragment.clone()],
                 );
@@ -507,9 +602,8 @@ impl RecordReader {
                 self.check_content(len)?;
                 return Ok(Some((content_type, fragment.start..fragment.start + len)));
             }
-            let clear_alert_allowed = framed.content_type == ContentType::Alert
-                && self.change_cipher_spec
-                && self.clear_alerts;
+            let clear_alert_allowed =
+                content_type == ContentType::Alert && self.change_cipher_spec && self.clear_alerts;
             if self.opener.is_some() && !clear_alert_allowed {
                 return Err(Error::UnexpectedRecord);
             }
@@ -518,9 +612,9 @@ impl RecordReader {
             }
             self.check_content(fragment.len())?;
             if let (Some(log), true) = (log.as_deref_mut(), self.opener.is_some()) {
-                log.inner_type(Direction::Received, framed.content_type.code());
+                log.inner_type(Direction::Received, content_type.code());
             }
-            return Ok(Some((framed.content_type, fragment)));
+            return Ok(Some((content_type, fragment)));
         }
     }
 }
@@ -625,7 +719,7 @@ impl MessageReader {
         self.records.deliver_change_cipher_spec(on);
     }
 
-    /// See [`Deframer::set_tls12`].
+    /// See [`RecordReader::set_tls12`].
     pub(crate) fn set_tls12(&mut self) {
         self.records.set_tls12();
     }

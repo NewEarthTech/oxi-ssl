@@ -1237,8 +1237,9 @@ mod tests {
     }
 
     /// The header is the additional data, so a protected record whose
-    /// version was changed does not decrypt; both oracles answer a version
-    /// of 0x0301 with decode_error before decrypting instead.
+    /// version was changed does not decrypt; a
+    /// [`RecordReader`](crate::RecordReader) refuses one with decode_error
+    /// before opening it, as both oracles do.
     #[test]
     fn a_protected_record_with_another_version_does_not_decrypt() {
         let keys = || keys(CipherSuite::Aes128GcmSha256);
