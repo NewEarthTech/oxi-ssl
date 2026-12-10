@@ -1317,7 +1317,7 @@ fn before_tls(
         let tunnel = proxy::open(&mut Waiting(socket), &connect);
         counts = (tunnel.read, tunnel.written);
         if let Some(why) = tunnel.refused {
-            say!(io.stderr, b"s_client: HTTP CONNECT failed, ", why);
+            say!(io.stderr, b"s_client: ", why);
             return Err(counts);
         }
     }

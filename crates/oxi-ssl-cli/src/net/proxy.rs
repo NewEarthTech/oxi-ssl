@@ -7,10 +7,12 @@
 //!
 //! The proxy's answer comes before TLS from a peer that has not
 //! authenticated itself, so it is read through [`Plain`] and held to
-//! [`BUDGET`] bytes. The oracle checks the status line by its bytes: `HTTP/`,
-//! then `1.` for the version, then a status that starts with `2` at the
-//! tenth byte; it then reads header lines up to a blank one, or to the end
-//! of the stream, and goes on to TLS.
+//! [`BUDGET`] bytes. Both callers read it as both oracles do: the status
+//! line is the first line of [`SHORTEST_STATUS`] bytes or more, checked by
+//! its bytes: `HTTP/`, then `1.` for the version, then a status that starts
+//! with `2` at the tenth byte; then header lines up to a blank one, or to
+//! the end of the stream, and on to TLS. A proxy that sends no status line
+//! is one that timed out.
 
 use std::io::{Read, Write};
 
@@ -22,6 +24,11 @@ use super::plain::{Plain, TooMuch, c_str};
 /// takes of a response (`crate::http::MAX_RESPONSE`). The oracle reads as
 /// long as the proxy sends.
 pub const BUDGET: usize = crate::http::MAX_RESPONSE;
+
+/// The shortest line, its line end included, that both oracles take as a
+/// proxy's status line: `HTTP/1.x NNN` and a `\n`. They skip shorter lines
+/// before it.
+pub const SHORTEST_STATUS: usize = 13;
 
 /// The `CONNECT` request for `host` and `port`, an IPv6 address in
 /// brackets, with Basic credentials for `user` and `password` (empty
@@ -64,8 +71,8 @@ const AUTHORIZATION: &[u8] = b"Proxy-Authorization: Basic ";
 /// the handshake's bytes.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Tunnel {
-    /// The line the oracle prints when the proxy refused, after
-    /// `s_client: HTTP CONNECT failed, `; `None` when the tunnel is open.
+    /// The line the oracle prints after `s_client: ` when the tunnel did
+    /// not open; `None` when it is open.
     pub refused: Option<Vec<u8>>,
     /// The bytes read.
     pub read: usize,
@@ -74,16 +81,17 @@ pub struct Tunnel {
 }
 
 /// Sends `request` over `stream` and reads the proxy's answer, as
-/// `s_client` reads it: a proxy that sends nothing gives a status line that
-/// is no HTTP's.
+/// `s_client` reads it. A proxy that ends the stream with no status line
+/// timed out: both oracles, which `s_client` gives no timeout, wait for
+/// ever there, and this says so at once.
 pub fn open<S: Read + Write>(stream: &mut S, request: &[u8]) -> Tunnel {
     let mut plain = Plain::new(stream, BUDGET);
     plain.send(request);
-    let refused = match answer(&mut plain, 1) {
+    let refused = match answer(&mut plain) {
         Answer::Open => None,
-        Answer::Refused(line) => Some(line),
-        Answer::Silent => Some(b"non-HTTP response".to_vec()),
-        Answer::TooMuch => Some(b"answer longer than 102400 bytes".to_vec()),
+        Answer::Refused(line) => Some([b"HTTP CONNECT failed, ".as_slice(), &line].concat()),
+        Answer::Silent => Some(b"HTTP CONNECT timed out".to_vec()),
+        Answer::TooMuch => Some(b"HTTP CONNECT failed, answer longer than 102400 bytes".to_vec()),
     };
     Tunnel {
         refused,
@@ -108,10 +116,9 @@ pub enum Answer {
 }
 
 /// Reads the proxy's answer to a `CONNECT` sent over `plain`, its status
-/// line the first line of at least `shortest` bytes, its line end
-/// included: `s_client` takes any line, and the OCSP client skips shorter
-/// ones, as the oracle's does (`crate::http`).
-pub fn answer<S: Read + Write>(plain: &mut Plain<'_, S>, shortest: usize) -> Answer {
+/// line the first line of at least [`SHORTEST_STATUS`] bytes, its line end
+/// included.
+pub fn answer<S: Read + Write>(plain: &mut Plain<'_, S>) -> Answer {
     let status = loop {
         let Ok(line) = plain.line() else {
             return Answer::TooMuch;
@@ -119,7 +126,7 @@ pub fn answer<S: Read + Write>(plain: &mut Plain<'_, S>, shortest: usize) -> Ans
         if line.is_empty() {
             return Answer::Silent;
         }
-        if line.len() >= shortest {
+        if line.len() >= SHORTEST_STATUS {
             break line;
         }
     };
@@ -241,29 +248,46 @@ mod tests {
         }
     }
 
-    /// The OCSP client's status line is the first line of 13 bytes or
-    /// more; `s_client` takes the first line whatever its length.
+    /// The status line is the first line of 13 bytes or more, its line end
+    /// included, for `s_client` and the OCSP client alike; no status line
+    /// is a timeout, which `s_client` says at once.
     #[test]
-    fn the_shortest_status_line_is_the_callers() {
-        let answer_to = |bytes: &[u8], shortest| {
+    fn the_status_line_is_the_first_of_13_bytes() {
+        let answer_to = |bytes: &[u8]| {
             let mut proxy = Proxy {
                 reads: [bytes.to_vec()].into(),
                 written: Vec::new(),
             };
-            answer(&mut Plain::new(&mut proxy, BUDGET), shortest)
+            answer(&mut Plain::new(&mut proxy, BUDGET))
         };
         let refused = |said: &[u8]| Answer::Refused(said.to_vec());
         let skipped = b"ab\r\nHTTP/1.0 403 Forbidden\r\n\r\n";
-        assert_eq!(answer_to(skipped, 13), refused(b"reason=403 Forbidden"));
-        assert_eq!(answer_to(skipped, 1), refused(b"non-HTTP response"));
-        assert_eq!(answer_to(b"garbage\r\n\r\n", 13), Answer::Silent);
-        assert_eq!(answer_to(b"xxxxxxxxxx\r\n", 13), Answer::Silent);
+        assert_eq!(answer_to(skipped), refused(b"reason=403 Forbidden"));
+        assert_eq!(answer_to(b"garbage\r\n\r\n"), Answer::Silent);
+        assert_eq!(answer_to(b"xxxxxxxxxx\r\n"), Answer::Silent);
         assert_eq!(
-            answer_to(b"xxxxxxxxxxx\r\n", 13),
+            answer_to(b"xxxxxxxxxx\r\nHTTP/1.0 403 Forbidden\r\n"),
+            refused(b"reason=403 Forbidden")
+        );
+        assert_eq!(
+            answer_to(b"xxxxxxxxxxx\r\nHTTP/1.0 403 Forbidden\r\n"),
             refused(b"non-HTTP response")
         );
-        assert_eq!(answer_to(b"HTTP/1.1 200\n\n", 13), Answer::Open);
-        assert_eq!(answer_to(b"", 1), Answer::Silent);
+        assert_eq!(answer_to(b"HTTP/1.1 200\n\n"), Answer::Open);
+        assert_eq!(answer_to(b""), Answer::Silent);
+        let said = |bytes: &[u8]| {
+            let mut proxy = Proxy {
+                reads: [bytes.to_vec()].into(),
+                written: Vec::new(),
+            };
+            open(&mut proxy, b"x").refused
+        };
+        assert_eq!(
+            said(skipped),
+            Some(b"HTTP CONNECT failed, reason=403 Forbidden".to_vec())
+        );
+        assert_eq!(said(b"ab\r\n"), Some(b"HTTP CONNECT timed out".to_vec()));
+        assert_eq!(said(b""), Some(b"HTTP CONNECT timed out".to_vec()));
     }
 
     #[test]

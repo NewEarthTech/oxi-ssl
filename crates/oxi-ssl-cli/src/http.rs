@@ -387,16 +387,11 @@ impl Post<'_> {
     }
 }
 
-/// The shortest line, its line end included, that both oracles take as a
-/// proxy's status line: `HTTP/1.x NNN` and a `\n`. They skip shorter lines
-/// before it, and a proxy that sends none is one that timed out.
-const SHORTEST_STATUS: usize = 13;
-
 /// Opens a `CONNECT` tunnel to `host` and `port` through the proxy at the
 /// far end of `transport`, with the request `s_client -proxy` sends and no
 /// credentials, which neither oracle takes from the proxy's URL, and reads
 /// the answer with `s_client`'s reader ([`proxy::answer`]), its status
-/// line the first of [`SHORTEST_STATUS`] bytes or more.
+/// line the first of [`proxy::SHORTEST_STATUS`] bytes or more.
 ///
 /// # Errors
 ///
@@ -409,7 +404,7 @@ fn tunnel(transport: &mut Timed<'_>, host: &str, port: u16) -> Result<(), Client
     let request = proxy::request(host, &port.to_string(), None, None);
     let mut plain = Plain::new(transport, proxy::BUDGET);
     plain.send(&request);
-    match proxy::answer(&mut plain, SHORTEST_STATUS) {
+    match proxy::answer(&mut plain) {
         proxy::Answer::Open => Ok(()),
         proxy::Answer::Refused(why) => Err(ClientError::TunnelRefused(why)),
         proxy::Answer::Silent => Err(ClientError::TunnelSilent),
