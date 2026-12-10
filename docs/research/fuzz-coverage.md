@@ -58,6 +58,7 @@ Of the 103 parsers, 67 were called by targets that existed at 5700aec4, and the 
 | pkcs | PrivateKeyInfo | key files | `cli-commands` (2,090), `private-key` (1,629), `cli-opts` (292), `pkcs12` (178), `encrypted-key` (172), `tls12-client` (140), `tls12-server` (132), `ocsp` (2) |
 | pkcs | SubjectPublicKeyInfo | key files, certificates | `cli-commands` (46,753), `revocation` (13,227), `request` (4,733), `cms` (4,021), `cli-verify` (3,705), `tls12-server` (1,735), `certificate` (1,691), `tls12-client` (1,627), `tls-server` (1,443), `public-key` (1,319), `ocsp` (1,311), `tls-client` (659), `crl` (392), `saved-session` (176), `session-file` (126), `cli-opts` (55) |
 | pkcs | EncryptedPrivateKeyInfo, PBES2 parameters | key files | `encrypted-key` (651), `pkcs12` (388), `cli-commands` (184), `cli-opts` (4) |
+| pkcs | EncryptedPrivateKeyInfo::ber_to_der, OpenSSL's key wrap parameters | key files, PKCS #12 files | `cli-commands` (2,499), `encrypted-key` (670), `pkcs12` (377), `cli-opts` (324), `traditional-pem` (252), `wrap-ber` (165), `ms-blob` (12) |
 | pkcs | DhParameters (PKCS #3, X9.42) | parameter files | `dh-params` (484), `cli-commands` (99) |
 | pkcs | PKCS #12 PFX | files | `pkcs12` (369) |
 | pkcs | PKCS #12 bags | files | `pkcs12` (94) |
