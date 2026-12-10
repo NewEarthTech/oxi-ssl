@@ -5518,18 +5518,7 @@ fn strict_holds_each_authority_to_the_client_s_curves() {
                 .expect("utf-8 path")
                 .to_string()
         };
-        let make = |args: &[&str]| {
-            let made = command(&oracle.path)
-                .args(args)
-                .stdin(Stdio::null())
-                .output_in_time()
-                .unwrap_or_else(|err| panic!("{args:?}: {err}"));
-            assert!(
-                made.status.success(),
-                "{args:?}: {}",
-                readable(&made.stderr)
-            );
-        };
+        let make = |args: &[&str]| made_by(&oracle, args);
         let paramgen = format!("ec_paramgen_curve:{curve}");
         make(&[
             "genpkey",
@@ -5624,6 +5613,225 @@ fn strict_holds_each_authority_to_the_client_s_curves() {
         }
     }
     matrix("strict_holds_each_authority_to_the_client_s_curves", &cases);
+}
+
+/// Runs `oracle` with `args`, which must succeed: the files a test makes.
+fn made_by(oracle: &Oracle, args: &[&str]) {
+    let made = command(&oracle.path)
+        .args(args)
+        .stdin(Stdio::null())
+        .output_in_time()
+        .unwrap_or_else(|err| panic!("{args:?}: {err}"));
+    assert!(
+        made.status.success(),
+        "{args:?}: {}",
+        readable(&made.stderr)
+    );
+}
+
+/// The signatures of a chain `-strict` holds to a TLS 1.2 client's
+/// schemes, as both oracles hold them: a PKCS #1 RSA signature is covered
+/// by any RSA scheme of its digest the client offered, RSASSA-PSS and
+/// EdDSA signatures never, and a self-issued certificate's own signature
+/// is not checked. The same rule decides `-xcert`'s `EE signature` in TLS
+/// 1.2 and, under `-strict`, its `CA signature` in either version. The
+/// first oracle makes the RSA and Ed448 chains; the Ed25519 one is the
+/// OCSP fixtures'.
+#[test]
+fn strict_holds_each_signature_to_the_client_s_schemes() {
+    let Some(oracle) = oracles().into_iter().next() else {
+        eprintln!(
+            "SKIP strict_holds_each_signature_to_the_client_s_schemes: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    };
+    let dir = scratch("strict_signatures", &oracle);
+    let file = |name: &str| dir.join(name).to_str().expect("utf-8 path").to_string();
+    let make = |args: &[&str]| made_by(&oracle, args);
+    let key = |name: &str, algorithm: &[&str]| {
+        let out = file(name);
+        make(&[&["genpkey"][..], algorithm, &["-out", &out]].concat());
+    };
+    let root = |name: &str, subject: &str| {
+        make(&[
+            "req",
+            "-x509",
+            "-new",
+            "-key",
+            &file(&format!("{name}.key")),
+            "-subj",
+            subject,
+            "-days",
+            "3650",
+            "-out",
+            &file(&format!("{name}.pem")),
+        ]);
+    };
+    let signed = |name: &str, subject: &str, issuer: &str, more: &[&str]| {
+        let csr = file(&format!("{name}.csr"));
+        make(&[
+            "req",
+            "-new",
+            "-key",
+            &file(&format!("{name}.key")),
+            "-subj",
+            subject,
+            "-out",
+            &csr,
+        ]);
+        let issuer_pem = file(&format!("{issuer}.pem"));
+        let issuer_key = file(&format!("{issuer}.key"));
+        let out = file(&format!("{name}.pem"));
+        make(
+            &[
+                &[
+                    "x509",
+                    "-req",
+                    "-in",
+                    &csr,
+                    "-CA",
+                    &issuer_pem,
+                    "-CAkey",
+                    &issuer_key,
+                ][..],
+                &["-set_serial", "2", "-days", "3650", "-out", &out],
+                more,
+            ]
+            .concat(),
+        );
+    };
+    let rsa = ["-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"];
+    let p256 = ["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256"];
+    key("rsa-root.key", &rsa);
+    root("rsa-root", "/CN=RSA root");
+    key("rsa-int.key", &rsa);
+    signed("rsa-int", "/CN=RSA intermediate", "rsa-root", &["-sha256"]);
+    key("ed448-root.key", &["-algorithm", "ED448"]);
+    root("ed448-root", "/CN=Ed448 root");
+    for name in ["leaf-pkcs1", "leaf-pss", "leaf-ed448"] {
+        key(&format!("{name}.key"), &p256);
+    }
+    signed("leaf-pkcs1", "/CN=localhost", "rsa-int", &["-sha256"]);
+    signed(
+        "leaf-pss",
+        "/CN=localhost",
+        "rsa-root",
+        &["-sha256", "-sigopt", "rsa_padding_mode:pss"],
+    );
+    signed("leaf-ed448", "/CN=localhost", "ed448-root", &[]);
+    let pkcs1_chain = file("pkcs1-chain.pem");
+    fs::write(
+        &pkcs1_chain,
+        [
+            fs::read(file("rsa-int.pem")).expect("intermediate"),
+            fs::read(file("rsa-root.pem")).expect("root"),
+        ]
+        .concat(),
+    )
+    .expect("chain");
+    let plain = |leaf: &str, chain: &str| {
+        vec![
+            "-cert".to_string(),
+            file(&format!("{leaf}.pem")),
+            "-key".into(),
+            file(&format!("{leaf}.key")),
+            "-cert_chain".into(),
+            chain.to_string(),
+        ]
+    };
+    let ed25519_chain = vec![
+        "-cert".to_string(),
+        ocsp_path("certs/leaf-int.pem"),
+        "-key".into(),
+        ocsp_path("keys/leaf-int.pem"),
+        "-cert_chain".into(),
+        ocsp_path("certs/int.pem"),
+    ];
+    let extended = [
+        identity("ed25519"),
+        vec![
+            "-xcert".to_string(),
+            file("leaf-pkcs1.pem"),
+            "-xkey".into(),
+            file("leaf-pkcs1.key"),
+            "-xchain".into(),
+            pkcs1_chain.clone(),
+        ],
+    ]
+    .concat();
+    let rsa_schemes =
+        "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pss_pss_sha256:rsa_pkcs1_sha256";
+    let mut cases = Vec::new();
+    for (name, server, strict, sigalgs) in [
+        (
+            "pkcs1-under-rsae-tls1_2",
+            plain("leaf-pkcs1", &pkcs1_chain),
+            true,
+            Some("ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256"),
+        ),
+        (
+            "pkcs1-under-pss-tls1_2",
+            plain("leaf-pkcs1", &pkcs1_chain),
+            true,
+            Some("ecdsa_secp256r1_sha256:rsa_pss_pss_sha256"),
+        ),
+        (
+            "pkcs1-other-digest-tls1_2",
+            plain("leaf-pkcs1", &pkcs1_chain),
+            true,
+            Some("ecdsa_secp256r1_sha256:rsa_pkcs1_sha384"),
+        ),
+        (
+            "pss-signed-tls1_2",
+            plain("leaf-pss", &file("rsa-root.pem")),
+            true,
+            Some(rsa_schemes),
+        ),
+        (
+            "ed448-signed-tls1_2",
+            plain("leaf-ed448", &file("ed448-root.pem")),
+            true,
+            Some("ecdsa_secp256r1_sha256:ed448"),
+        ),
+        ("ed25519-chain-tls1_2", ed25519_chain, true, None),
+        (
+            "xcert-pkcs1-under-rsae-tls1_2",
+            extended.clone(),
+            false,
+            Some("ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256"),
+        ),
+        (
+            "xcert-pkcs1-under-rsae-strict-tls1_3",
+            extended,
+            true,
+            Some("ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256"),
+        ),
+    ] {
+        let version = if name.ends_with("tls1_2") {
+            "-tls1_2"
+        } else {
+            "-tls1_3"
+        };
+        let mut server_args = strings(&["-brief", version]);
+        if strict {
+            server_args.push("-strict".into());
+        }
+        server_args.extend(server);
+        let mut client = strings(&["-brief", version]);
+        if let Some(sigalgs) = sigalgs {
+            client.extend(strings(&["-sigalgs", sigalgs]));
+        }
+        cases.push(Case::new(
+            &format!("strict/{name}"),
+            server_args,
+            client,
+            PING,
+        ));
+    }
+    matrix(
+        "strict_holds_each_signature_to_the_client_s_schemes",
+        &cases,
+    );
 }
 
 /// A server for the STARTTLS cases: what it sends, and what it reads, of

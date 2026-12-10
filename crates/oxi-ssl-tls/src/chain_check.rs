@@ -11,7 +11,8 @@
 //! both sides take must sign with the key itself, and in TLS 1.2 the
 //! end-entity certificate's own signature must use a scheme the peer
 //! offered unless the certificate is self-issued (an EdDSA or RSASSA-PSS
-//! signature never does, as 4.1.1 names no scheme for one), whatever its
+//! signature never does, and a PKCS #1 one does under any RSA scheme of
+//! its digest, as 4.1.1 matches them), whatever its
 //! key signs with. The authorities' signatures and curves, and on a client
 //! the requested names, compared as RFC 5280 §7.1 compares names, and the
 //! certificate types, count only under `-strict`.
@@ -305,26 +306,21 @@ fn canonical(name: &[u8]) -> Option<Vec<u8>> {
 
 /// Whether `certificate`'s subject and issuer names match (RFC 5280
 /// §6.1).
-fn self_issued(certificate: &Certificate) -> bool {
+pub(crate) fn self_issued(certificate: &Certificate) -> bool {
     certificate.subject() == certificate.issuer()
 }
 
 /// Whether `certificate` is signed with a scheme among `offered`, as
-/// 4.1.1 matches a certificate's signature: by its key and digest, and
-/// never for an EdDSA or RSASSA-PSS signature, which it names no scheme
-/// for, however the peer's list reads.
-fn signed_as_offered(certificate: &Certificate, offered: &CodeSet) -> bool {
+/// 4.1.1 matches a certificate's signature ([`certificate_schemes`]).
+pub(crate) fn signed_as_offered(certificate: &Certificate, offered: &CodeSet) -> bool {
     certificate_schemes(certificate)
         .iter()
-        .filter(|scheme| {
-            !scheme.is_pss() && !matches!(scheme.key(), SchemeKey::Ed25519 | SchemeKey::Ed448)
-        })
         .any(|scheme| offered.contains(scheme.code()))
 }
 
 /// Whether `certificate`'s key, if it is an EC key, is on a curve among
 /// `groups`, when the peer listed any.
-fn curve_listed(certificate: &Certificate, groups: Option<&CodeSet>) -> bool {
+pub(crate) fn curve_listed(certificate: &Certificate, groups: Option<&CodeSet>) -> bool {
     match (key_curve(certificate), groups) {
         (KeyCurve::NotEc, _) | (_, None) => true,
         (KeyCurve::Group(code), Some(groups)) => groups.contains(code),
@@ -332,32 +328,30 @@ fn curve_listed(certificate: &Certificate, groups: Option<&CodeSet>) -> bool {
     }
 }
 
-/// The TLS signature schemes that name `certificate`'s signature
-/// algorithm: an ECDSA scheme of the digest on any curve, as TLS 1.2
-/// names them and OpenSSL matches a certificate's signature in either
-/// version.
-pub(crate) fn certificate_schemes(certificate: &Certificate) -> Vec<SignatureScheme> {
+/// The TLS signature schemes of a peer's list that cover `certificate`'s
+/// signature, as 4.1.1 matches one in either version, by the signing key's
+/// family and the digest: for ECDSA each ECDSA scheme of the digest, on
+/// any curve; for PKCS #1 v1.5 each RSA scheme of the digest, RSASSA-PSS
+/// ones included; for ML-DSA and SLH-DSA the parameter set's scheme; and
+/// none for an EdDSA or RSASSA-PSS signature, however the peer's list
+/// reads.
+fn certificate_schemes(certificate: &Certificate) -> Vec<SignatureScheme> {
     use oxi_ssl_x509::SignatureAlgorithm;
-    let (key, digest, pss) = match certificate.signature_algorithm() {
-        SignatureAlgorithm::Known(algorithm) | SignatureAlgorithm::KnownWithoutNull(algorithm) => {
-            (algorithm.key(), algorithm.digest(), false)
-        }
-        SignatureAlgorithm::RsaPss(parameters) => {
-            (Some(KeyAlgorithm::Rsa), Some(parameters.digest), true)
-        }
-        _ => return Vec::new(),
+    let (SignatureAlgorithm::Known(algorithm) | SignatureAlgorithm::KnownWithoutNull(algorithm)) =
+        certificate.signature_algorithm()
+    else {
+        return Vec::new();
     };
+    let (key, digest) = (algorithm.key(), algorithm.digest());
     SignatureScheme::ALL
         .iter()
         .copied()
         .filter(|scheme| match (scheme.key(), key) {
-            (SchemeKey::Ecdsa(_), Some(KeyAlgorithm::Ec)) => scheme.digest() == digest,
-            (SchemeKey::RsaPkcs1, Some(KeyAlgorithm::Rsa)) => !pss && scheme.digest() == digest,
-            (SchemeKey::RsaPssRsae | SchemeKey::RsaPssPss, Some(KeyAlgorithm::Rsa)) => {
-                pss && scheme.digest() == digest
-            }
-            (SchemeKey::Ed25519, Some(KeyAlgorithm::Ed25519))
-            | (SchemeKey::Ed448, Some(KeyAlgorithm::Ed448)) => true,
+            (SchemeKey::Ecdsa(_), Some(KeyAlgorithm::Ec))
+            | (
+                SchemeKey::RsaPkcs1 | SchemeKey::RsaPssRsae | SchemeKey::RsaPssPss,
+                Some(KeyAlgorithm::Rsa),
+            ) => scheme.digest() == digest,
             (SchemeKey::MlDsa(set), Some(KeyAlgorithm::MlDsa(key))) => set == key,
             (SchemeKey::SlhDsa(set), Some(KeyAlgorithm::SlhDsa(key))) => set == key,
             _ => false,
@@ -366,7 +360,7 @@ pub(crate) fn certificate_schemes(certificate: &Certificate) -> Vec<SignatureSch
 }
 
 /// The curve of a certificate's key, which the peer's groups must list.
-pub(crate) enum KeyCurve {
+enum KeyCurve {
     /// Not an EC key.
     NotEc,
     /// An EC key on the curve of this TLS group code.
@@ -391,7 +385,7 @@ const CURVE_GROUPS: [(ObjectIdentifier, u16); 7] = [
 /// The curve of `certificate`'s key, read from its SubjectPublicKeyInfo,
 /// so a curve oxi-ssl has no arithmetic for is told apart from a key that
 /// is not EC.
-pub(crate) fn key_curve(certificate: &Certificate) -> KeyCurve {
+fn key_curve(certificate: &Certificate) -> KeyCurve {
     let Ok(info) = SubjectPublicKeyInfo::from_der(certificate.subject_public_key_info()) else {
         return KeyCurve::NotEc;
     };

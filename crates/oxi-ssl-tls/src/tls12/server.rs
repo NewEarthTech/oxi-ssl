@@ -42,7 +42,7 @@ use oxi_ssl_x509::Certificate;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::alert::{Alert, AlertDescription};
-use crate::chain_check::{ExtendedCertificate, KeyCurve, certificate_schemes, key_curve};
+use crate::chain_check::{ExtendedCertificate, curve_listed, self_issued, signed_as_offered};
 use crate::codec::{CodeSet, U16List, Writer};
 use crate::config::{CertifiedKey, ClientAuth, ExternalPsk};
 use crate::connection::{Context, Phase};
@@ -885,7 +885,8 @@ fn certificate_types(requested: &[SignatureScheme]) -> Vec<u8> {
 
 /// Whether the client's lists cover `certified`'s chain, as `s_server
 /// -strict` holds a TLS 1.2 chain to them: each certificate but a
-/// self-issued one signed with a scheme the client offered, and each
+/// self-issued one signed with a scheme the client offered, as 4.1.1
+/// matches a signature (never an EdDSA or RSASSA-PSS one), and each
 /// authority's EC key on a curve it listed, which a curve no TLS group
 /// names never is.
 fn strictly_covered(
@@ -898,17 +899,8 @@ fn strictly_covered(
         .iter()
         .enumerate()
         .all(|(index, certificate)| {
-            let signed = certificate.subject() == certificate.issuer()
-                || certificate_schemes(certificate)
-                    .iter()
-                    .any(|scheme| offered.contains(scheme.code()));
-            let curve_listed = index == 0
-                || match (key_curve(certificate), client_groups) {
-                    (KeyCurve::NotEc, _) | (_, None) => true,
-                    (KeyCurve::Group(code), Some(groups)) => groups.contains(code),
-                    (KeyCurve::Unnamed, Some(_)) => false,
-                };
-            signed && curve_listed
+            (self_issued(certificate) || signed_as_offered(certificate, offered))
+                && (index == 0 || curve_listed(certificate, client_groups))
         })
 }
 
