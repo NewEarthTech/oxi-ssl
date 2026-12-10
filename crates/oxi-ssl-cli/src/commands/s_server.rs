@@ -44,7 +44,7 @@ use crate::http::{LINGER, LINGER_BYTES};
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{KeySource, read_file_or_empty};
 use crate::keys::pass;
-use crate::net::address::{self, Family, HostPort};
+use crate::net::address::{self, Family, HostPort, Unparsed};
 use crate::net::chains::{self, Chains, Given};
 use crate::net::files::{self, Answer, Root};
 use crate::net::hello::{self, Listed, Offer};
@@ -822,12 +822,20 @@ fn option<'a>(
         "accept" => {
             request.target = match HostPort::parse(value) {
                 // A bare number is a port.
-                Some(target) if !value.contains(&b':') => HostPort {
+                Ok(target) if !value.contains(&b':') => HostPort {
                     host: String::new(),
                     port: target.host,
                 },
-                Some(target) => target,
-                None => request.target.clone(),
+                Ok(target) => target,
+                // Refused as the option is read, as both oracles refuse it.
+                Err(Unparsed::Malformed) => {
+                    say!(
+                        io.stderr,
+                        "s_server: -accept argument malformed or ambiguous"
+                    );
+                    return Err(Stop(1));
+                }
+                Err(Unparsed::NotText) => request.target.clone(),
             };
         }
         "cert" => request.cert = Some(value),
@@ -934,9 +942,10 @@ struct Setup {
     stapler: Option<Arc<Stapler>>,
     /// The folder `-WWW` and `-HTTP` serve.
     root: Option<Root>,
-    /// The certificate of `-psk_session`'s session, which the oracle
-    /// prints as the client's when the client takes the session's key.
-    psk_peer: Option<Certificate>,
+    /// The certificate of `-psk_session`'s session and the result of its
+    /// check, which the oracle prints as the client's when the client takes
+    /// the session's key.
+    psk_peer: Option<(Certificate, u64)>,
     /// The name `-servername` serves the second certificate for, when
     /// there is one, which the oracle's servername callback prints of each
     /// ClientHello.
@@ -949,13 +958,36 @@ impl Setup {
     /// which only that session gives one; else the one the client sent or
     /// its session kept.
     fn client_certificate<'a>(&'a self, connection: &'a Connection) -> Option<&'a Certificate> {
+        match self.psk_peer(connection) {
+            Some((peer, _)) => Some(peer),
+            None => connection.peer_certificates().first(),
+        }
+    }
+
+    /// The text of the check of the client's certificate as `-brief` names
+    /// it: the session file's result when `connection` resumed on
+    /// `-psk_session`'s key, else the failure `verdict` found; `None` for
+    /// one that passed.
+    fn client_failure(
+        &self,
+        connection: &Connection,
+        verdict: Option<&Verdict>,
+    ) -> Option<&'static str> {
+        match self.psk_peer(connection) {
+            Some(&(_, code)) => (code != 0).then(|| session::verify_text(code)),
+            None => verdict
+                .and_then(|verdict| verdict.failure)
+                .map(|failure| failure.text),
+        }
+    }
+
+    /// `-psk_session`'s certificate and check, when `connection` resumed
+    /// TLS 1.3 on its key.
+    fn psk_peer(&self, connection: &Connection) -> Option<&(Certificate, u64)> {
         let external = connection.is_resumed()
             && connection.psk_identity().is_some()
             && connection.protocol_version() == Some(ProtocolVersion::Tls13);
-        match &self.psk_peer {
-            Some(peer) if external => Some(peer),
-            _ => connection.peer_certificates().first(),
-        }
+        self.psk_peer.as_ref().filter(|_| external)
     }
 }
 
@@ -1431,7 +1463,11 @@ fn prepare(
         msg,
         stapler,
         root,
-        psk_peer: psk_session.and_then(|session| session.peer().cloned()),
+        psk_peer: psk_session.and_then(|session| {
+            session
+                .peer()
+                .map(|peer| (peer.clone(), session.verify_result()))
+        }),
         second_name,
     })
 }
@@ -1874,7 +1910,7 @@ fn brief_lines(
     {
         say!(io.stderr, "Own signature type: ", scheme.name());
     }
-    match connection.peer_certificates().first() {
+    match setup.client_certificate(connection) {
         Some(leaf) => {
             say!(
                 io.stderr,
@@ -1885,8 +1921,8 @@ fn brief_lines(
                 say!(io.stderr, "Hash used: ", names::digest_name(scheme));
                 say!(io.stderr, "Signature type: ", scheme.name());
             }
-            match verdict.and_then(|verdict| verdict.failure) {
-                Some(failure) => say!(io.stderr, "Verification error: ", failure.text),
+            match setup.client_failure(connection, verdict) {
+                Some(text) => say!(io.stderr, "Verification error: ", text),
                 None => say!(io.stderr, "Verification: OK"),
             }
         }

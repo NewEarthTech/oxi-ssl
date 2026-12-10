@@ -570,7 +570,7 @@ const VERIFY_ERRORS: [VerifyErrorKind; 44] = [
 ];
 
 /// The text of a verify result, as OpenSSL's verify errors name it.
-fn verify_text(code: u64) -> &'static str {
+pub fn verify_text(code: u64) -> &'static str {
     match code {
         0 => return "ok",
         // The stapled-status check of `-ocsp_check_leaf`, which is no
