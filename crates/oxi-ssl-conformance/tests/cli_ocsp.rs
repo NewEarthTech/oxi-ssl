@@ -715,11 +715,12 @@ fn the_responder_stands_up_to_hostile_clients() {
 /// answer the client has not read yet, so the server reads on after each
 /// answer until the client closes, for a while, or for so many bytes.
 ///
-/// The first client sends more after its answer, then closes. The second
-/// sends without end, and the server stops reading it after the bound,
-/// long before its time is up. The third never closes, and its answer is
-/// the last, after which the server ends. The first and the third must
-/// end without a reset, the third once the server has ended.
+/// The first client sends more a tenth of a second after its answer, a
+/// tenth of the server's wait, then closes. The second sends without end,
+/// and the server stops reading it after the bound, long before its time
+/// is up. The third never closes, and its answer is the last, after which
+/// the server ends. The first and the third must end without a reset, the
+/// third once the server has ended.
 #[test]
 fn the_responder_reads_what_is_left_before_it_closes() {
     let server = Server::start(oxi_ssl(), &["-nrequest", "3"]);
@@ -739,6 +740,7 @@ fn the_responder_reads_what_is_left_before_it_closes() {
     let mut first = connect();
     first.write_all(&more).expect("sends");
     answer(&mut first);
+    std::thread::sleep(Duration::from_millis(100));
     first.write_all(&more).expect("sends after the answer");
     let _ = first.shutdown(std::net::Shutdown::Write);
 
