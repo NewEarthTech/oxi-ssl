@@ -42,33 +42,56 @@ pub struct HostPort {
     pub port: String,
 }
 
+/// Why a host and port were not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unparsed {
+    /// The value is not text.
+    NotText,
+    /// Malformed or ambiguous, as both oracles refuse it before any
+    /// lookup: a `[` with no `]`, anything but `:PORT` after the `]`, or a
+    /// second `:` outside the brackets or in the port, as in an IPv6
+    /// address without its brackets.
+    Malformed,
+}
+
 impl HostPort {
-    /// `host:port`, `[v6]:port`, or `host` alone, whose port is
-    /// [`DEFAULT_PORT`]; `None` for a value that is not text.
-    pub fn parse(value: &[u8]) -> Option<Self> {
-        let text = std::str::from_utf8(value).ok()?;
-        if let Some(rest) = text.strip_prefix('[') {
-            let (host, after) = rest.split_once(']')?;
-            let port = match after.strip_prefix(':') {
-                Some(port) => port,
-                None if after.is_empty() => DEFAULT_PORT,
-                None => return None,
-            };
-            return Some(Self {
-                host: host.to_string(),
-                port: port.to_string(),
-            });
-        }
-        let (host, port) = match text.rsplit_once(':') {
-            // An IPv6 address without brackets has more than one colon.
-            Some((host, _)) if host.contains(':') => (text, DEFAULT_PORT),
-            Some((host, port)) => (host, port),
-            None => (text, DEFAULT_PORT),
+    /// `host:port`, `[host]:port`, or the host alone, whose port is
+    /// [`DEFAULT_PORT`]. Either part may be empty.
+    ///
+    /// # Errors
+    ///
+    /// [`Unparsed`] for a value that is not text or that both oracles find
+    /// malformed or ambiguous.
+    pub fn parse(value: &[u8]) -> Result<Self, Unparsed> {
+        let text = std::str::from_utf8(value).map_err(|_| Unparsed::NotText)?;
+        let (host, port) = match text.strip_prefix('[') {
+            Some(rest) => {
+                let (host, after) = rest.split_once(']').ok_or(Unparsed::Malformed)?;
+                match after.strip_prefix(':') {
+                    Some(port) => (host, port),
+                    None if after.is_empty() => (host, DEFAULT_PORT),
+                    None => return Err(Unparsed::Malformed),
+                }
+            }
+            None => text.split_once(':').unwrap_or((text, DEFAULT_PORT)),
         };
-        Some(Self {
+        if port.contains(':') {
+            return Err(Unparsed::Malformed);
+        }
+        Ok(Self {
             host: host.to_string(),
             port: port.to_string(),
         })
+    }
+
+    /// The port's number: an empty port is 0, as both oracles take it.
+    fn port_number(&self) -> std::io::Result<u16> {
+        if self.port.is_empty() {
+            return Ok(0);
+        }
+        self.port
+            .parse()
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))
     }
 
     /// The name a client sends in `server_name` by default: the host when
@@ -79,10 +102,7 @@ impl HostPort {
 
     /// The addresses the host and port resolve to.
     fn addresses(&self) -> std::io::Result<Vec<SocketAddr>> {
-        let port: u16 = self
-            .port
-            .parse()
-            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        let port = self.port_number()?;
         let host = if self.host.is_empty() {
             "localhost"
         } else {
@@ -106,9 +126,13 @@ pub struct ConnectError {
 /// # Errors
 ///
 /// The error number of the last address tried, 22 when the name does not
-/// resolve, and 0 when it resolves to no address of `family`, as the
-/// oracle prints them.
+/// resolve, and 0 when it resolves to no address of `family` or names
+/// neither a host nor a port (`:`), which both oracles look up nothing
+/// for, as the oracle prints them.
 pub fn connect(target: &HostPort, family: Family) -> Result<Socket, ConnectError> {
+    if target.host.is_empty() && target.port.is_empty() {
+        return Err(ConnectError { errno: 0 });
+    }
     let addresses = target.addresses().map_err(|_| ConnectError { errno: 22 })?;
     let mut last = if addresses.is_empty() {
         ConnectError { errno: 22 }
@@ -172,10 +196,7 @@ const ANY: &str = "0.0.0.0";
 /// When the address does not resolve, resolves to none of `family`, or
 /// does not bind.
 pub fn listen(target: &HostPort, family: Family) -> std::io::Result<Listener> {
-    let port: u16 = target
-        .port
-        .parse()
-        .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    let port = target.port_number()?;
     if target.host.is_empty() || target.host == "*" {
         let listener = match family {
             Family::Any => {
@@ -219,7 +240,7 @@ fn unix_listener(_path: &std::path::Path) -> std::io::Result<Listener> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Family, HostPort, listen};
+    use super::{ConnectError, Family, HostPort, Unparsed, connect, listen};
 
     #[test]
     fn the_default_listener_takes_ipv4_clients() {
@@ -239,24 +260,76 @@ mod tests {
         assert!(client.is_ok(), "{client:?}");
     }
 
-    fn parsed(value: &str) -> Option<(String, String)> {
+    fn parsed(value: &str) -> Result<(String, String), Unparsed> {
         HostPort::parse(value.as_bytes()).map(|hp| (hp.host, hp.port))
     }
 
     #[test]
     fn host_and_port_forms() {
-        let pair = |h: &str, p: &str| Some((h.to_string(), p.to_string()));
+        let pair = |h: &str, p: &str| Ok((h.to_string(), p.to_string()));
         assert_eq!(parsed("example.com:443"), pair("example.com", "443"));
         assert_eq!(parsed("example.com"), pair("example.com", "4433"));
         assert_eq!(parsed("[::1]:443"), pair("::1", "443"));
-        assert_eq!(parsed("::1"), pair("::1", "4433"));
+        assert_eq!(parsed("[::1]"), pair("::1", "4433"));
+        assert_eq!(parsed("[::1]:"), pair("::1", ""));
         assert_eq!(parsed(":443"), pair("", "443"));
+        assert_eq!(parsed("127.0.0.1:"), pair("127.0.0.1", ""));
+        assert_eq!(parsed("[]"), pair("", "4433"));
+        // Only the first `]` closes, as both oracles read it.
+        assert_eq!(parsed("[[::1]:1"), pair("[::1", "1"));
+        assert_eq!(parsed("bob@host:1"), pair("bob@host", "1"));
+        assert_eq!(HostPort::parse(&[0xff, b':', b'1']), Err(Unparsed::NotText));
+    }
+
+    #[test]
+    fn malformed_and_ambiguous_forms_are_refused() {
+        // Each refused by both oracles' s_client -connect and -proxy and
+        // s_server -accept, 4.1.1 and 3.5.10, before any lookup.
+        for value in [
+            "::1",
+            "::1:1",
+            "::",
+            "a:b:c",
+            "h:1:2",
+            "bob:pw@h:p",
+            "http://h:1",
+            "[::1",
+            "[::1]x",
+            "[::1]]:1",
+            "[::1]:1:2",
+        ] {
+            assert_eq!(parsed(value), Err(Unparsed::Malformed), "{value}");
+        }
+    }
+
+    #[test]
+    fn an_empty_port_is_port_0_and_no_host_or_port_looks_up_nothing() {
+        let port = |value: &str| {
+            HostPort::parse(value.as_bytes())
+                .map(|hp| hp.port_number().ok())
+                .ok()
+                .flatten()
+        };
+        assert_eq!(port("127.0.0.1:"), Some(0));
+        assert_eq!(port("127.0.0.1"), Some(4433));
+        for value in [":", "[]:"] {
+            let target = HostPort::parse(value.as_bytes()).expect("parses");
+            assert!(
+                matches!(
+                    connect(&target, Family::Any),
+                    Err(ConnectError { errno: 0 })
+                ),
+                "{value}"
+            );
+        }
     }
 
     #[test]
     fn only_names_are_sent_as_server_names() {
         let sni = |value: &str| {
-            HostPort::parse(value.as_bytes()).and_then(|hp| hp.sni().map(String::from))
+            HostPort::parse(value.as_bytes())
+                .ok()
+                .and_then(|hp| hp.sni().map(String::from))
         };
         assert_eq!(sni("example.com:443").as_deref(), Some("example.com"));
         assert_eq!(sni("127.0.0.1:443"), None);

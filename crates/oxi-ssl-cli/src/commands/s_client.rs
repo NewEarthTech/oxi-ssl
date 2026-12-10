@@ -43,7 +43,7 @@ use crate::keys::codec::KeyCodecs;
 use crate::keys::file::KeySource;
 use crate::keys::file::read_secret_capped;
 use crate::keys::pass;
-use crate::net::address::{self, Family, HostPort};
+use crate::net::address::{self, Family, HostPort, Unparsed};
 use crate::net::chains::{self, Chains};
 use crate::net::hello;
 use crate::net::input::{self, Event};
@@ -432,6 +432,10 @@ enum Output {
 /// An `s_client` command line.
 struct Request<'a> {
     target: HostPort,
+    /// Whether the last `-connect` or target named a host and port both
+    /// oracles find malformed or ambiguous, which ends the command once the
+    /// options are read.
+    target_malformed: bool,
     /// `-connect` or a `host:port` parameter, which `-proxy` needs.
     connect_given: bool,
     /// An option that names an internet address (`-connect`, `-host`,
@@ -549,6 +553,7 @@ fn parse<'a>(
             host: "localhost".to_string(),
             port: address::DEFAULT_PORT.to_string(),
         },
+        target_malformed: false,
         connect_given: false,
         internet: false,
         unix: None,
@@ -617,7 +622,7 @@ fn parse<'a>(
     match params.as_slice() {
         [] => {}
         [target] => {
-            request.target = target_of(target, &request.target);
+            set_target(&mut request, target);
             request.connect_given = true;
             request.internet = true;
         }
@@ -626,10 +631,17 @@ fn parse<'a>(
     Ok(request)
 }
 
-/// The host and port `value` names, with `current`'s port when it names
-/// none.
-fn target_of(value: &[u8], current: &HostPort) -> HostPort {
-    HostPort::parse(value).unwrap_or_else(|| current.clone())
+/// Takes the host and port `value` names, keeping the last ones for a
+/// value that is not text, and noting one that is malformed.
+fn set_target(request: &mut Request<'_>, value: &[u8]) {
+    match HostPort::parse(value) {
+        Ok(target) => {
+            request.target = target;
+            request.target_malformed = false;
+        }
+        Err(Unparsed::Malformed) => request.target_malformed = true,
+        Err(Unparsed::NotText) => request.target_malformed = false,
+    }
 }
 
 fn option<'a>(
@@ -681,7 +693,7 @@ fn option<'a>(
             }
         }
         "connect" => {
-            request.target = target_of(value, &request.target);
+            set_target(request, value);
             request.connect_given = true;
             request.internet = true;
         }
@@ -862,6 +874,25 @@ fn prepare(
             "s_client: Can't use -servername and -noservername together"
         );
         say!(io.stderr, "s_client: Use -help for summary.");
+        return Err(Stop(1));
+    }
+    // Malformed or ambiguous addresses, refused before any lookup: the
+    // server's first, then the proxy's.
+    if request.target_malformed {
+        say!(
+            io.stderr,
+            "s_client: -connect argument or target parameter malformed or ambiguous"
+        );
+        return Err(Stop(1));
+    }
+    if request
+        .proxy
+        .is_some_and(|proxy| HostPort::parse(proxy) == Err(Unparsed::Malformed))
+    {
+        say!(
+            io.stderr,
+            "s_client: -proxy argument malformed or ambiguous"
+        );
         return Err(Stop(1));
     }
     let proxy_password = match request.proxy_pass {
@@ -1313,7 +1344,7 @@ fn open_socket(request: &Request<'_>) -> Result<Socket, address::ConnectError> {
         return address::connect_unix(&crate::opts::path(path));
     }
     let target = match request.proxy {
-        Some(proxy) => HostPort::parse(proxy).ok_or(address::ConnectError { errno: 22 })?,
+        Some(proxy) => HostPort::parse(proxy).map_err(|_| address::ConnectError { errno: 22 })?,
         None => request.target.clone(),
     };
     address::connect(&target, request.family)

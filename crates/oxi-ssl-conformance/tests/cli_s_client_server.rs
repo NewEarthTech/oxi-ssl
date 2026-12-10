@@ -6672,6 +6672,77 @@ fn an_end_without_close_notify() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Hosts and ports both oracles find malformed or ambiguous, refused as
+/// the options are read with no lookup and no wait, in `s_client -connect`
+/// and its target, `-proxy`, and `s_server -accept`; and `:`, which names
+/// neither and is looked up for nothing (`connect:errno=0`). An IPv6
+/// address without brackets is one of them: `::1:1` once made oxi-ssl's
+/// client connect to that address and wait.
+#[test]
+fn malformed_addresses_are_refused_as_the_oracles_refuse() {
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!(
+            "SKIP malformed_addresses_are_refused_as_the_oracles_refuse: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH"
+        );
+        return;
+    }
+    let forms = [
+        "::1",
+        "::1:1",
+        "a:b:c",
+        "h:1:2",
+        "bob:pw@h:p",
+        "http://h:1",
+        "[::1",
+        "[::1]x",
+        "[::1]]:1",
+        "[::1]:1:2",
+    ];
+    let mut command_lines: Vec<Vec<String>> = Vec::new();
+    for form in forms {
+        command_lines.push(strings(&["s_client", "-connect", form]));
+        command_lines.push(strings(&["s_client", form]));
+        command_lines.push(strings(&["s_client", "-proxy", form, "-connect", "h:1"]));
+        // The server's address comes first.
+        command_lines.push(strings(&["s_client", "-proxy", form, "-connect", form]));
+        let mut server = strings(&["s_server", "-accept", form]);
+        server.extend(identity("ed25519"));
+        command_lines.push(server);
+    }
+    for form in [":", "[]:"] {
+        command_lines.push(strings(&["s_client", "-connect", form]));
+        command_lines.push(strings(&["s_client", "-proxy", form, "-connect", "h:1"]));
+    }
+    let run = |binary: &Path, args: &[String]| {
+        let output = command(binary)
+            .args(args)
+            .stdin(Stdio::null())
+            .output_within(Duration::from_secs(20))
+            .unwrap_or_else(|err| panic!("{args:?}: {err}"));
+        // 3.5.10's client names the host it connects to first.
+        let err: String = readable(&output.stderr)
+            .lines()
+            .filter(|line| !line.starts_with("Connecting to "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        (output.status.code(), err)
+    };
+    let mut failures = Vec::new();
+    for oracle in &found {
+        for args in &command_lines {
+            let (theirs, ours) = (run(&oracle.path, args), run(oxi_ssl(), args));
+            if theirs != ours {
+                failures.push(format!(
+                    "{} {args:?}: oracle {theirs:?}, oxi-ssl {ours:?}",
+                    oracle.version
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// `s_server -unix`, which both oracles' servers cannot accept on (they
 /// print `ACCEPTunknown:error` and end), serving each oracle's `s_client
 /// -unix` and oxi-ssl's, and `-unlink`, which takes the place of what is
@@ -8462,6 +8533,18 @@ fn sessions_tickets_and_the_server_cache() {
     for (name, server, client) in [
         ("sha384-nocert", nocert(&session(&tls13)), offering(&tls13)),
         ("sha384", certified(&session(&tls13)), offering(&tls13)),
+        // `-brief` names the session's certificate as the client's, and
+        // the session's verify result.
+        (
+            "sha384-nocert-brief",
+            nocert(&with(session(&tls13), &["-brief"])),
+            with(offering(&tls13), &["-brief"]),
+        ),
+        (
+            "sha384-brief",
+            certified(&with(session(&tls13), &["-brief"])),
+            with(offering(&tls13), &["-brief"]),
+        ),
         // The client's default suites, ChaCha20-Poly1305 first in
         // oxi-ssl's, which puts the key's hash first; the server's are
         // named, the same three.
