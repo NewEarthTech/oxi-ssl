@@ -445,7 +445,7 @@ pub fn prompt_verified(
     }
 }
 
-/// Asks as [`prompt_verified`] does, with at most [`PROMPT_MAX`] bytes, as
+/// Asks as [`prompt_verified`] does, with an answer of at most 1,024 bytes, as
 /// `pkcs8` and `pkcs12` ask for their passwords themselves: a cancelled
 /// prompt says nothing, for their own line to follow.
 pub fn prompt_password(
