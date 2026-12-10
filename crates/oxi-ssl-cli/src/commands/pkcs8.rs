@@ -17,12 +17,14 @@
 //! `-v2prf`, `-iter` or `-noiter`, and `-saltlen`. `-scrypt` puts scrypt in
 //! place of PBKDF2 with N 16,384, r 8, and p 1, and `-scrypt_N`, `-scrypt_r`,
 //! and `-scrypt_p` set them; scrypt runs when all three are set. `-v1`
-//! chooses a PKCS #12 scheme over Triple DES, with an 8-byte salt. `-v1`
-//! and `-v2prf` set one value, as in the oracle: the last of them wins, and
-//! a PBES2 key under a `-v1` scheme fails to encrypt.
+//! chooses a PKCS #12 scheme over Triple DES, with an 8-byte salt, by any
+//! name or number the oracle's object table gives it; any other object it
+//! knows is taken and fails to encrypt, and any other name is an unknown
+//! PBE algorithm. `-v1` and `-v2prf` set one value, as in the oracle: the
+//! last of them wins, and a PBES2 key under a `-v1` scheme fails to
+//! encrypt.
 //!
-//! Not here: PBES2 under the ciphers that have an object identifier but no
-//! CBC mode (ECB, OFB, CFB, SM4), the PRFs over MD5 and SM3, and the PBES1
+//! Not here: PBES2 under SM4, the PRFs over MD5 and SM3, and the PBES1
 //! and PKCS #12 schemes OpenSSL 4.1 leaves to its legacy provider, which
 //! the oracle refuses too; the provider options other than `-provider
 //! default` and `base`.
@@ -39,8 +41,8 @@ use oxi_ssl::pkcs::{
 use oxi_ssl::rand::{Rng, SystemRng};
 use zeroize::Zeroizing;
 
-use super::enc::cipher::Lookup;
 use super::key_cipher::{self, KeyCipher};
+use super::objects::{self, Object};
 use super::params::Providers;
 use super::random::{self, RandomState};
 use super::usage_error;
@@ -136,38 +138,13 @@ const SCRYPT_DEFAULT: (u64, u64, u64) = (16384, 8, 1);
 enum Scheme {
     /// A PKCS #12 scheme over Triple DES.
     Pkcs12(Pkcs12PbeCipher),
-    /// A scheme the oracle knows and its default provider cannot run, or
-    /// any other object it names, which fails as a scheme.
+    /// Any other object the oracle knows by that name, which it takes and
+    /// then fails to encrypt with: a scheme its default provider cannot
+    /// run, a cipher, a digest, or anything else in its object table.
     Refused,
     /// A PBKDF2 PRF.
     Prf(Pbkdf2Prf),
 }
-
-/// The PBES1 and PKCS #12 schemes OpenSSL 4.1 leaves to its legacy
-/// provider, by short and long name, which `-v1` takes and then fails to
-/// encrypt with.
-const LEGACY_SCHEMES: &[&str] = &[
-    "PBE-MD2-DES",
-    "PBE-MD5-DES",
-    "PBE-SHA1-DES",
-    "PBE-MD2-RC2-64",
-    "PBE-MD5-RC2-64",
-    "PBE-SHA1-RC2-64",
-    "PBE-SHA1-RC4-128",
-    "PBE-SHA1-RC4-40",
-    "PBE-SHA1-RC2-128",
-    "PBE-SHA1-RC2-40",
-    "pbeWithMD2AndDES-CBC",
-    "pbeWithMD5AndDES-CBC",
-    "pbeWithSHA1AndDES-CBC",
-    "pbeWithMD2AndRC2-CBC",
-    "pbeWithMD5AndRC2-CBC",
-    "pbeWithSHA1AndRC2-CBC",
-    "pbeWithSHA1And128BitRC4",
-    "pbeWithSHA1And40BitRC4",
-    "pbeWithSHA1And128BitRC2-CBC",
-    "pbeWithSHA1And40BitRC2-CBC",
-];
 
 /// A `pkcs8` command line, read before any work is done.
 #[derive(Debug, Default)]
@@ -311,20 +288,21 @@ fn is_sha3(digest: Algorithm) -> bool {
     )
 }
 
-/// The scheme `-v1` names: a PKCS #12 scheme over Triple DES, or any other
-/// object the oracle knows by that name, which it fails to encrypt with.
-/// `None` for a name the oracle does not know.
+/// The scheme `-v1` names, looked up as the oracle looks it up among the
+/// objects it knows ([`objects::lookup`]): a PKCS #12 scheme over Triple
+/// DES, or any other object, which it fails to encrypt with. `None` for a
+/// name it does not know, which it refuses as an unknown PBE algorithm:
+/// `aes128` and `des3`, a cipher's aliases and no object's names, an
+/// identifier no object has, or a name in another letter case.
 fn v1_scheme(value: &[u8]) -> Option<Scheme> {
     let name = std::str::from_utf8(value).ok()?;
-    if let Some(cipher) = Pkcs12PbeCipher::from_name(name) {
-        return Some(Scheme::Pkcs12(cipher));
-    }
-    let known = LEGACY_SCHEMES
-        .iter()
-        .any(|scheme| scheme.eq_ignore_ascii_case(name))
-        || Lookup::find(value) != Lookup::Unknown
-        || name.parse::<oxi_ssl::asn1::ObjectIdentifier>().is_ok();
-    known.then_some(Scheme::Refused)
+    Some(match objects::lookup(name)? {
+        Object::Oid(oid) => Pkcs12PbeCipher::ALL
+            .into_iter()
+            .find(|cipher| cipher.oid() == oid)
+            .map_or(Scheme::Refused, Scheme::Pkcs12),
+        Object::WithoutOid => Scheme::Refused,
+    })
 }
 
 fn convert(request: &Pkcs8Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {

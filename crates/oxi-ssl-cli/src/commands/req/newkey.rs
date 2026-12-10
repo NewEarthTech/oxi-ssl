@@ -13,7 +13,7 @@ use oxi_ssl::pkcs::{KeyAlgorithm, Pbes2Cipher, PrivateKey, PublicKey};
 use oxi_ssl::x509::Certificate;
 use zeroize::Zeroizing;
 
-use super::{Request, Settings, Stop, config_value};
+use super::{Request, Settings, Stop, ciphers, config_value};
 use crate::Io;
 use crate::commands::genpkey;
 use crate::keys::codec::KeyCodecs;
@@ -192,9 +192,20 @@ fn key_parameters(key: &PublicKey) -> Option<Parameters> {
     })
 }
 
+/// How the new key is written: in the clear, under PBES2, or under a
+/// cipher the oracle takes and its default provider has that PBES2 does
+/// not run, which fails once the passphrase is read.
+#[derive(Clone, Copy)]
+enum KeyCipher {
+    Clear,
+    Pbes2(Pbes2Cipher),
+    Unwritable,
+}
+
 /// Writes `key` to `-keyout`, the `default_keyfile`, or stdout, encrypted
 /// unless `encrypt` is off, then prints the oracle's `-----` line. The
-/// file's name when it wrote to one.
+/// file's name when it wrote to one. A cipher PBES2 does not run leaves
+/// the output made and empty, as the oracle leaves it ([`super::ciphers`]).
 pub(super) fn write(
     request: &Request<'_>,
     settings: &Settings,
@@ -215,16 +226,23 @@ pub(super) fn write(
     }
     let mut output = create_output(path, Access::Private, Some("req"), io).map_err(|_| Stop(1))?;
     let cipher = match (encrypt, request.cipher) {
-        (false, _) => None,
-        (true, Some(name)) => write::cipher(name),
-        (true, None) => Some(Pbes2Cipher::Aes256Cbc),
+        (false, _) => KeyCipher::Clear,
+        (true, None) => KeyCipher::Pbes2(Pbes2Cipher::Aes256Cbc),
+        (true, Some(name)) => match write::cipher(name) {
+            Some(cipher) => KeyCipher::Pbes2(cipher),
+            None if ciphers::fetched(name) => KeyCipher::Unwritable,
+            None => return Err(Stop(1)),
+        },
     };
     let passphrase: Option<Zeroizing<Vec<u8>>> = match (cipher, passout) {
-        (None, _) => None,
-        (Some(_), Some(given)) => Some(Zeroizing::new(given.to_vec())),
-        (Some(_), None) => {
-            Some(pass::prompt_output(NewPassphrase::Pem, "-passout", io).ok_or(Stop(1))?)
-        }
+        (KeyCipher::Clear, _) => None,
+        (_, Some(given)) => Some(Zeroizing::new(given.to_vec())),
+        (_, None) => Some(pass::prompt_output(NewPassphrase::Pem, "-passout", io).ok_or(Stop(1))?),
+    };
+    let cipher = match cipher {
+        KeyCipher::Clear => None,
+        KeyCipher::Pbes2(cipher) => Some(cipher),
+        KeyCipher::Unwritable => return Err(Stop(1)),
     };
     let encoding = Encoding {
         der: false,

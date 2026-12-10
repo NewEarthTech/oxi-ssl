@@ -17,6 +17,7 @@ mod kdf;
 pub(crate) mod key_cipher;
 mod list;
 mod mac;
+mod objects;
 pub mod ocsp;
 mod params;
 mod passwd;

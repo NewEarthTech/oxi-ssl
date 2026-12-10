@@ -6955,6 +6955,105 @@
     ],
     "x509-x509toreq-extfile": [
       "stderr"
+    ],
+    "req-cipher-aes-128-gcm-prompt": [
+      "stderr"
+    ],
+    "req-cipher-aes-128-gcm-stdout": [
+      "stderr"
+    ],
+    "req-cipher-aes-128-gcm": [
+      "stderr"
+    ],
+    "pkcs8-v1-3des-oid-trailing-dot": [
+      "stderr"
+    ],
+    "pkcs8-v1-member-body": [
+      "stderr"
+    ],
+    "pkcs12-export-keypbe-des3-wrap-p256": [
+      "stderr"
+    ],
+    "pkcs8-v1-sha256": [
+      "stderr"
+    ],
+    "req-cipher-bf-cbc-mixed-case": [
+      "stderr"
+    ],
+    "pkcs8-v1-ffdhe2048": [
+      "stderr"
+    ],
+    "req-cipher-chacha20-poly1305": [
+      "stderr"
+    ],
+    "pkcs8-v1-3des-oid-trailing-space": [
+      "stderr"
+    ],
+    "pkcs8-v1-x25519": [
+      "stderr"
+    ],
+    "req-cipher-camellia-128-cfb8": [
+      "stderr"
+    ],
+    "pkcs8-read-pbes2-des3-wrap-wrong-pass": [
+      "stderr"
+    ],
+    "req-cipher-des3-wrap-p256": [
+      "stderr"
+    ],
+    "pkcs8-v2-des3-wrap-p256": [
+      "stderr"
+    ],
+    "req-cipher-des-ede3-ecb-no-oid": [
+      "stderr"
+    ],
+    "pkcs12-export-certpbe-des3-wrap-ed25519": [
+      "stderr"
+    ],
+    "req-cipher-rc4-prompt": [
+      "stderr"
+    ],
+    "pkey-cipher-des3-wrap-p256": [
+      "stderr"
+    ],
+    "req-cipher-rc4": [
+      "stderr"
+    ],
+    "genpkey-cipher-des3-wrap-p256-out": [
+      "stderr"
+    ],
+    "req-cipher-aes-128-gcm-oid": [
+      "stderr"
+    ],
+    "req-cipher-des-cbc-oid": [
+      "stderr"
+    ],
+    "pkcs8-v1-aes-128-ctr": [
+      "stderr"
+    ],
+    "pkcs8-v1-common-name-oid-zero-arc": [
+      "stderr"
+    ],
+    "pkcs8-v1-3des-oid-zero-arc": [
+      "stderr"
+    ],
+    "req-cipher-aes-128-xts": [
+      "stderr"
+    ],
+    "pkcs8-v1-common-name": [
+      "stderr"
+    ],
+    "pkcs12-export-keypbe-oid-zero-arc": [
+      "stderr"
+    ],
+    "pkey-read-pbes2-des-ede-wrong-pass": [
+      "stderr"
+    ],
+    "pkcs8-v1-no-oid-object": [
+      "stderr"
+    ],
+    "req-cipher-aes-128-ctr": [
+      "stderr"
     ]
   },
   "fresh": [
@@ -15908,6 +16007,60 @@
     "smime-encrypt-aria-ccm-refused",
     "cms-encrypt-aes-xts-refused",
     "cms-encrypt-aes-gcm-pwri-refused",
-    "cms-encrypt-chacha-pwri-refused"
+    "cms-encrypt-chacha-pwri-refused",
+    "pkey-read-pbes2-des-ede",
+    "pkey-read-pbes2-des3-wrap",
+    "pkcs8-read-pbes2-des-ede",
+    "pkcs8-read-pbes2-des3-wrap",
+    "pkcs8-read-pbes2-des3-wrap-wrong-pass",
+    "pkey-read-pbes2-des-ede-wrong-pass",
+    "pkey-cipher-des3-wrap-p256",
+    "genpkey-cipher-des3-wrap-p256-out",
+    "pkcs8-v2-des3-wrap-p256",
+    "pkcs12-export-keypbe-des3-wrap-p256",
+    "pkcs12-export-certpbe-des3-wrap-ed25519",
+    "pkcs12-export-keypbe-des3-wrap-alias",
+    "pkcs12-export-keypbe-des-ede-ecb-alias",
+    "req-cipher-des3-wrap-p256",
+    "pkcs8-v1-sha256",
+    "pkcs8-v1-sha256-lower-case",
+    "pkcs8-v1-ffdhe2048",
+    "pkcs8-v1-aes128",
+    "pkcs8-v1-des3",
+    "pkcs8-v1-unknown-oid",
+    "pkcs8-v1-member-body",
+    "pkcs8-v1-common-name",
+    "pkcs8-v1-common-name-oid-zero-arc",
+    "pkcs8-v1-no-oid-object",
+    "pkcs8-v1-aes-128-ctr",
+    "pkcs8-v1-x25519",
+    "pkcs8-v1-null-lower-case",
+    "pkcs8-v1-scheme-lower-case",
+    "pkcs8-v1-3des-oid-zero-arc",
+    "pkcs8-v1-3des-oid-trailing-dot",
+    "pkcs8-v1-3des-oid-trailing-space",
+    "pkcs8-v1-3des-oid-two-spaces",
+    "pkcs8-v1-3des-oid-leading-space",
+    "pkcs8-v1-oid-first-arc-zero-pad",
+    "pkcs12-export-keypbe-oid-zero-arc",
+    "req-cipher-aes-128-gcm",
+    "req-cipher-aes-128-ctr",
+    "req-cipher-aes-128-xts",
+    "req-cipher-chacha20-poly1305",
+    "req-cipher-camellia-128-cfb8",
+    "req-cipher-des-ede3-ecb-no-oid",
+    "req-cipher-rc4",
+    "req-cipher-bf-cbc-mixed-case",
+    "req-cipher-des-cbc-oid",
+    "req-cipher-aes-128-gcm-oid",
+    "req-cipher-aes-128-gcm-prompt",
+    "req-cipher-rc4-prompt",
+    "req-cipher-aes-128-gcm-stdout",
+    "req-cipher-cbc-cts",
+    "req-cipher-siv",
+    "req-cipher-wrap-inv",
+    "req-cipher-null",
+    "req-cipher-digest",
+    "req-cipher-oid-zero-arc"
   ]
 }

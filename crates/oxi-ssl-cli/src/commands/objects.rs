@@ -1,7 +1,42 @@
-//! The objects OpenSSL 4.1.1 names that have no object identifier, as
-//! `openssl list -objects` lists them (`# None-OID object: SHORT, LONG`),
-//! duplicates dropped: a `-keypbe` or `-certpbe` value the oracle looks up
-//! finds these as it finds the objects that have one.
+//! The objects OpenSSL 4.1.1 knows by name, as `pkcs12 -keypbe` and
+//! `-certpbe` and `pkcs8 -v1` look a scheme's name up: by short name, long
+//! name or number, the objects that have an identifier, and by short or
+//! long name the ones that have none, which `openssl list -objects` lists
+//! (`# None-OID object: SHORT, LONG`), duplicates dropped.
+
+use oxi_ssl::asn1::ObjectIdentifier;
+use oxi_ssl::x509::name::{object_by_name, object_name};
+
+use crate::x509v3::dotted;
+
+/// An object the oracle knows by a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Object {
+    /// One with an object identifier.
+    Oid(ObjectIdentifier),
+    /// One with none.
+    WithoutOid,
+}
+
+/// The object `name` names, as the oracle looks one up for a scheme's
+/// name: a short or long name with case significant, or a number read as
+/// the oracle reads one (`x509v3::dotted`: a dot or a space separates
+/// arcs, one at the very end is dropped, and arcs after the first may have
+/// leading zeros) of an object it has a name for. `None` for a name it
+/// does not know, such as a cipher's alias (`aes128`) or an identifier no
+/// object has (`1.2.3.4`).
+pub(crate) fn lookup(name: &str) -> Option<Object> {
+    if let Some(oid) = object_by_name(name) {
+        return Some(Object::Oid(oid));
+    }
+    if let Some(oid) = dotted(name)
+        .and_then(|text| text.parse::<ObjectIdentifier>().ok())
+        .filter(|oid| object_name(oid).is_some())
+    {
+        return Some(Object::Oid(oid));
+    }
+    without_oid(name).then_some(Object::WithoutOid)
+}
 
 /// Each object's short and long name.
 const WITHOUT_OID: &[(&str, &str)] = &[
@@ -156,7 +191,7 @@ const WITHOUT_OID: &[(&str, &str)] = &[
 
 /// Whether `name` is the short or the long name of an object without an
 /// object identifier, with case significant.
-pub(super) fn without_oid(name: &str) -> bool {
+fn without_oid(name: &str) -> bool {
     WITHOUT_OID
         .iter()
         .any(|&(short, long)| short == name || long == name)
