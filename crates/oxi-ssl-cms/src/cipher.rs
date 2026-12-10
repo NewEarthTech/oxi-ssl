@@ -1,8 +1,9 @@
 //! The algorithms that encrypt content and wrap keys in EnvelopedData and
 //! AuthEnvelopedData: AES-CBC and Triple-DES CBC (RFC 3565, RFC 3370),
 //! Camellia-CBC (RFC 3657), ARIA in CBC, CFB, OFB, CTR and GCM mode under
-//! its RFC 5794 identifiers, AES, Camellia and ARIA in ECB mode as OpenSSL
-//! writes them, AES-GCM and AES-CCM (RFC 5084), ARIA-GCM with RFC 5084's
+//! its RFC 5794 identifiers, AES, Camellia and ARIA in ECB mode and AES in
+//! CFB and OFB mode and Camellia in CFB, OFB and CTR mode as OpenSSL writes
+//! them, AES-GCM and AES-CCM (RFC 5084), ARIA-GCM with RFC 5084's
 //! parameters as OpenSSL writes them, ChaCha20-Poly1305 (RFC 8103), AES key
 //! wrap with and without padding (RFC 3394, RFC 5649, RFC 3565), and the
 //! password recipient's key wrap (RFC 3211). Each algorithm is one row of a
@@ -114,9 +115,42 @@ pub enum ContentCipher {
     Aria192Gcm,
     /// ARIA-256 in GCM mode.
     Aria256Gcm,
+    /// AES-128 in CFB mode with 128-bit segments, as OpenSSL writes it:
+    /// no padding, and the IV its parameters, as for CBC (NIST's
+    /// identifiers).
+    Aes128Cfb,
+    /// AES-192 in CFB mode.
+    Aes192Cfb,
+    /// AES-256 in CFB mode.
+    Aes256Cfb,
+    /// AES-128 in OFB mode, as CFB.
+    Aes128Ofb,
+    /// AES-192 in OFB mode.
+    Aes192Ofb,
+    /// AES-256 in OFB mode.
+    Aes256Ofb,
+    /// Camellia-128 in CFB mode with 128-bit segments, as AES-128-CFB
+    /// (the identifiers of the Camellia arc RFC 3657 uses).
+    Camellia128Cfb,
+    /// Camellia-192 in CFB mode.
+    Camellia192Cfb,
+    /// Camellia-256 in CFB mode.
+    Camellia256Cfb,
+    /// Camellia-128 in OFB mode.
+    Camellia128Ofb,
+    /// Camellia-192 in OFB mode.
+    Camellia192Ofb,
+    /// Camellia-256 in OFB mode.
+    Camellia256Ofb,
+    /// Camellia-128 in CTR mode, the IV the first counter block.
+    Camellia128Ctr,
+    /// Camellia-192 in CTR mode.
+    Camellia192Ctr,
+    /// Camellia-256 in CTR mode.
+    Camellia256Ctr,
 }
 
-/// The block cipher under a CBC or ECB content cipher.
+/// The block cipher under a content cipher's mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Block {
     Aes,
@@ -144,9 +178,9 @@ enum Mode {
     /// ECB with PKCS #7 padding over this block cipher; the parameters
     /// are an empty OCTET STRING.
     Ecb(Block),
-    /// ARIA run as a stream cipher by this mode, with no padding; the
-    /// parameters are the IV.
-    AriaStream(Stream),
+    /// A 16-byte block cipher run as a stream cipher by this mode, with
+    /// no padding; the parameters are the IV.
+    Stream(Block, Stream),
     /// GCM over AES or ARIA; the parameters are GCMParameters.
     Gcm(Block),
     /// CCM; the parameters are CCMParameters.
@@ -192,7 +226,7 @@ const fn row(
     }
 }
 
-const ROWS: [Row; 38] = [
+const ROWS: [Row; 53] = [
     row(
         ContentCipher::Aes128Cbc,
         "aes-128-cbc",
@@ -380,63 +414,63 @@ const ROWS: [Row; 38] = [
         "aria-128-cfb",
         "1.2.410.200046.1.1.3",
         16,
-        Mode::AriaStream(Stream::Cfb),
+        Mode::Stream(Block::Aria, Stream::Cfb),
     ),
     row(
         ContentCipher::Aria192Cfb,
         "aria-192-cfb",
         "1.2.410.200046.1.1.8",
         24,
-        Mode::AriaStream(Stream::Cfb),
+        Mode::Stream(Block::Aria, Stream::Cfb),
     ),
     row(
         ContentCipher::Aria256Cfb,
         "aria-256-cfb",
         "1.2.410.200046.1.1.13",
         32,
-        Mode::AriaStream(Stream::Cfb),
+        Mode::Stream(Block::Aria, Stream::Cfb),
     ),
     row(
         ContentCipher::Aria128Ofb,
         "aria-128-ofb",
         "1.2.410.200046.1.1.4",
         16,
-        Mode::AriaStream(Stream::Ofb),
+        Mode::Stream(Block::Aria, Stream::Ofb),
     ),
     row(
         ContentCipher::Aria192Ofb,
         "aria-192-ofb",
         "1.2.410.200046.1.1.9",
         24,
-        Mode::AriaStream(Stream::Ofb),
+        Mode::Stream(Block::Aria, Stream::Ofb),
     ),
     row(
         ContentCipher::Aria256Ofb,
         "aria-256-ofb",
         "1.2.410.200046.1.1.14",
         32,
-        Mode::AriaStream(Stream::Ofb),
+        Mode::Stream(Block::Aria, Stream::Ofb),
     ),
     row(
         ContentCipher::Aria128Ctr,
         "aria-128-ctr",
         "1.2.410.200046.1.1.5",
         16,
-        Mode::AriaStream(Stream::Ctr),
+        Mode::Stream(Block::Aria, Stream::Ctr),
     ),
     row(
         ContentCipher::Aria192Ctr,
         "aria-192-ctr",
         "1.2.410.200046.1.1.10",
         24,
-        Mode::AriaStream(Stream::Ctr),
+        Mode::Stream(Block::Aria, Stream::Ctr),
     ),
     row(
         ContentCipher::Aria256Ctr,
         "aria-256-ctr",
         "1.2.410.200046.1.1.15",
         32,
-        Mode::AriaStream(Stream::Ctr),
+        Mode::Stream(Block::Aria, Stream::Ctr),
     ),
     row(
         ContentCipher::Aria128Gcm,
@@ -458,6 +492,111 @@ const ROWS: [Row; 38] = [
         "1.2.410.200046.1.1.36",
         32,
         Mode::Gcm(Block::Aria),
+    ),
+    row(
+        ContentCipher::Aes128Cfb,
+        "aes-128-cfb",
+        "2.16.840.1.101.3.4.1.4",
+        16,
+        Mode::Stream(Block::Aes, Stream::Cfb),
+    ),
+    row(
+        ContentCipher::Aes192Cfb,
+        "aes-192-cfb",
+        "2.16.840.1.101.3.4.1.24",
+        24,
+        Mode::Stream(Block::Aes, Stream::Cfb),
+    ),
+    row(
+        ContentCipher::Aes256Cfb,
+        "aes-256-cfb",
+        "2.16.840.1.101.3.4.1.44",
+        32,
+        Mode::Stream(Block::Aes, Stream::Cfb),
+    ),
+    row(
+        ContentCipher::Aes128Ofb,
+        "aes-128-ofb",
+        "2.16.840.1.101.3.4.1.3",
+        16,
+        Mode::Stream(Block::Aes, Stream::Ofb),
+    ),
+    row(
+        ContentCipher::Aes192Ofb,
+        "aes-192-ofb",
+        "2.16.840.1.101.3.4.1.23",
+        24,
+        Mode::Stream(Block::Aes, Stream::Ofb),
+    ),
+    row(
+        ContentCipher::Aes256Ofb,
+        "aes-256-ofb",
+        "2.16.840.1.101.3.4.1.43",
+        32,
+        Mode::Stream(Block::Aes, Stream::Ofb),
+    ),
+    row(
+        ContentCipher::Camellia128Cfb,
+        "camellia-128-cfb",
+        "0.3.4401.5.3.1.9.4",
+        16,
+        Mode::Stream(Block::Camellia, Stream::Cfb),
+    ),
+    row(
+        ContentCipher::Camellia192Cfb,
+        "camellia-192-cfb",
+        "0.3.4401.5.3.1.9.24",
+        24,
+        Mode::Stream(Block::Camellia, Stream::Cfb),
+    ),
+    row(
+        ContentCipher::Camellia256Cfb,
+        "camellia-256-cfb",
+        "0.3.4401.5.3.1.9.44",
+        32,
+        Mode::Stream(Block::Camellia, Stream::Cfb),
+    ),
+    row(
+        ContentCipher::Camellia128Ofb,
+        "camellia-128-ofb",
+        "0.3.4401.5.3.1.9.3",
+        16,
+        Mode::Stream(Block::Camellia, Stream::Ofb),
+    ),
+    row(
+        ContentCipher::Camellia192Ofb,
+        "camellia-192-ofb",
+        "0.3.4401.5.3.1.9.23",
+        24,
+        Mode::Stream(Block::Camellia, Stream::Ofb),
+    ),
+    row(
+        ContentCipher::Camellia256Ofb,
+        "camellia-256-ofb",
+        "0.3.4401.5.3.1.9.43",
+        32,
+        Mode::Stream(Block::Camellia, Stream::Ofb),
+    ),
+    row(
+        ContentCipher::Camellia128Ctr,
+        "camellia-128-ctr",
+        "0.3.4401.5.3.1.9.9",
+        16,
+        Mode::Stream(Block::Camellia, Stream::Ctr),
+    ),
+    row(
+        ContentCipher::Camellia192Ctr,
+        "camellia-192-ctr",
+        "0.3.4401.5.3.1.9.29",
+        24,
+        Mode::Stream(Block::Camellia, Stream::Ctr),
+    ),
+    row(
+        ContentCipher::Camellia256Ctr,
+        "camellia-256-ctr",
+        "0.3.4401.5.3.1.9.49",
+        32,
+        Mode::Stream(Block::Camellia, Stream::Ctr),
     ),
 ];
 
@@ -523,8 +662,7 @@ impl ContentCipher {
     /// The length of the IV or nonce oxi-ssl draws.
     pub(crate) fn iv_len(self) -> usize {
         match self.row().mode {
-            Mode::Cbc(block) => block.size(),
-            Mode::AriaStream(_) => Block::Aria.size(),
+            Mode::Cbc(block) | Mode::Stream(block, _) => block.size(),
             Mode::Ecb(_) => 0,
             Mode::Gcm(_) | Mode::Ccm | Mode::ChaChaPoly => NONCE_LEN,
         }
@@ -535,7 +673,7 @@ impl ContentCipher {
     pub(crate) fn identifier(self, iv: &[u8]) -> AlgorithmIdentifier {
         let mut writer = Writer::new();
         match self.row().mode {
-            Mode::Cbc(_) | Mode::Ecb(_) | Mode::AriaStream(_) | Mode::ChaChaPoly => {
+            Mode::Cbc(_) | Mode::Ecb(_) | Mode::Stream(..) | Mode::ChaChaPoly => {
                 writer.element(Tag::OCTET_STRING, iv);
             }
             Mode::Gcm(_) | Mode::Ccm => writer.sequence(|w| {
@@ -567,9 +705,9 @@ impl ContentCipher {
                 }
                 Parameters { iv, tag_len: 0 }
             }
-            Mode::AriaStream(_) => {
+            Mode::Stream(block, _) => {
                 let iv = reader.octets(None)?;
-                if iv.len() != Block::Aria.size() {
+                if iv.len() != block.size() {
                     return Err(Error::InvalidParameters);
                 }
                 Parameters { iv, tag_len: 0 }
@@ -659,10 +797,26 @@ impl ContentCipher {
                 let cipher = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
                 Encryptor::Des(CbcEncryptor::new(cipher, iv, Padding::Pkcs7))
             }
-            Mode::AriaStream(stream) => {
+            Mode::Stream(block, stream) => {
                 let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
-                let cipher = Aria::new(key).map_err(|_| Error::InvalidKeyLength)?;
-                Encryptor::AriaStream(AriaStream::new(stream, cipher, iv))
+                match block {
+                    Block::Aes => Encryptor::AesStream(StreamEncryptor::new(
+                        stream,
+                        Aes::new(key).map_err(|_| Error::InvalidKeyLength)?,
+                        iv,
+                    )),
+                    Block::Camellia => Encryptor::CamelliaStream(StreamEncryptor::new(
+                        stream,
+                        Camellia::new(key).map_err(|_| Error::InvalidKeyLength)?,
+                        iv,
+                    )),
+                    Block::Aria => Encryptor::AriaStream(StreamEncryptor::new(
+                        stream,
+                        Aria::new(key).map_err(|_| Error::InvalidKeyLength)?,
+                        iv,
+                    )),
+                    Block::DesEde3 => return Err(Error::UnsupportedAlgorithm),
+                }
             }
             Mode::Gcm(Block::Aria) => {
                 let cipher =
@@ -719,8 +873,8 @@ impl ContentCipher {
             Mode::Cbc(Block::Aria) => aria_cbc_open(key, iv, ciphertext).map(Zeroizing::new),
             Mode::Cbc(Block::DesEde3) => des_cbc_open(key, iv, ciphertext).map(Zeroizing::new),
             Mode::Ecb(block) => ecb_open(block, key, ciphertext).map(Zeroizing::new),
-            Mode::AriaStream(stream) => {
-                aria_stream_open(stream, key, iv, ciphertext).map(Zeroizing::new)
+            Mode::Stream(block, stream) => {
+                stream_open(block, stream, key, iv, ciphertext).map(Zeroizing::new)
             }
             mode => {
                 let mut buffer = Zeroizing::new(ciphertext.to_vec());
@@ -760,7 +914,9 @@ pub(crate) enum Encryptor {
     AesEcb(EcbEncryptor<Aes>),
     CamelliaEcb(EcbEncryptor<Camellia>),
     AriaEcb(EcbEncryptor<Aria>),
-    AriaStream(AriaStream),
+    AesStream(StreamEncryptor<Aes>),
+    CamelliaStream(StreamEncryptor<Camellia>),
+    AriaStream(StreamEncryptor<Aria>),
     /// GCM, and the tag length the parameters give.
     Gcm {
         sealer: GcmSealer<Aes>,
@@ -803,11 +959,9 @@ impl Encryptor {
             Self::AesEcb(ecb) => ecb.update(plaintext, ciphertext),
             Self::CamelliaEcb(ecb) => ecb.update(plaintext, ciphertext),
             Self::AriaEcb(ecb) => ecb.update(plaintext, ciphertext),
-            Self::AriaStream(stream) => {
-                let start = ciphertext.len();
-                ciphertext.extend_from_slice(plaintext);
-                stream.encrypt(&mut ciphertext[start..]);
-            }
+            Self::AesStream(stream) => stream.update(plaintext, ciphertext),
+            Self::CamelliaStream(stream) => stream.update(plaintext, ciphertext),
+            Self::AriaStream(stream) => stream.update(plaintext, ciphertext),
             Self::Gcm { sealer, .. } => {
                 return sealed(plaintext, ciphertext, |piece| sealer.update(piece));
             }
@@ -835,7 +989,7 @@ impl Encryptor {
             Self::AesEcb(ecb) => ecb.finish(ciphertext),
             Self::CamelliaEcb(ecb) => ecb.finish(ciphertext),
             Self::AriaEcb(ecb) => ecb.finish(ciphertext),
-            Self::AriaStream(_) => {}
+            Self::AesStream(_) | Self::CamelliaStream(_) | Self::AriaStream(_) => {}
             Self::Gcm { sealer, tag_len } => {
                 return Ok(sealer.finish().as_bytes()[..tag_len].to_vec());
             }
@@ -924,17 +1078,18 @@ impl<C: BlockCipher> EcbEncryptor<C> {
     }
 }
 
-/// ARIA run as a stream cipher, in the mode a [`Stream`] names: each byte
-/// is encrypted as it comes, so a piece's ciphertext is as long as the
-/// piece. The keystream state wipes itself on drop in oxi-ssl-symm.
-pub(crate) enum AriaStream {
-    Cfb(Cfb128<Aria>),
-    Ofb(Ofb<Aria>),
-    Ctr(Ctr<Aria>),
+/// A 16-byte block cipher run as a stream cipher, in the mode a [`Stream`]
+/// names: each byte is encrypted as it comes, so a piece's ciphertext is as
+/// long as the piece. The keystream state wipes itself on drop in
+/// oxi-ssl-symm.
+pub(crate) enum StreamEncryptor<C: BlockCipher> {
+    Cfb(Cfb128<C>),
+    Ofb(Ofb<C>),
+    Ctr(Ctr<C>),
 }
 
-impl AriaStream {
-    fn new(stream: Stream, cipher: Aria, iv: &[u8; 16]) -> Self {
+impl<C: BlockCipher> StreamEncryptor<C> {
+    fn new(stream: Stream, cipher: C, iv: &[u8; 16]) -> Self {
         match stream {
             Stream::Cfb => Self::Cfb(Cfb128::new(cipher, iv)),
             Stream::Ofb => Self::Ofb(Ofb::new(cipher, iv)),
@@ -942,8 +1097,11 @@ impl AriaStream {
         }
     }
 
-    /// Encrypts `data` in place.
-    fn encrypt(&mut self, data: &mut [u8]) {
+    /// Appends `plaintext`, encrypted, to `ciphertext`.
+    fn update(&mut self, plaintext: &[u8], ciphertext: &mut Vec<u8>) {
+        let start = ciphertext.len();
+        ciphertext.extend_from_slice(plaintext);
+        let data = &mut ciphertext[start..];
         match self {
             Self::Cfb(cfb) => cfb.encrypt(data),
             Self::Ofb(ofb) => ofb.apply_keystream(data),
@@ -962,6 +1120,8 @@ impl core::fmt::Debug for Encryptor {
             Self::AesEcb(_) => "Encryptor::AesEcb(..)",
             Self::CamelliaEcb(_) => "Encryptor::CamelliaEcb(..)",
             Self::AriaEcb(_) => "Encryptor::AriaEcb(..)",
+            Self::AesStream(_) => "Encryptor::AesStream(..)",
+            Self::CamelliaStream(_) => "Encryptor::CamelliaStream(..)",
             Self::AriaStream(_) => "Encryptor::AriaStream(..)",
             Self::Gcm { .. } => "Encryptor::Gcm(..)",
             Self::AriaGcm { .. } => "Encryptor::AriaGcm(..)",
@@ -1051,14 +1211,16 @@ fn ecb_open(block: Block, key: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_
     unpadded(plain)
 }
 
-/// ARIA in CFB, OFB or CTR mode, as `stream` picks, over `ciphertext`: the
-/// key goes to oxi-ssl-symm's ARIA and the mode's non-generic core and
-/// nowhere else. A stream mode has no padding to check, so every branch,
-/// index and length here is decided by the ciphertext's length, and a
-/// wrong key gives other bytes, as in the oracle. Not generic and kept out
-/// of line, so that `scripts/ct-scans/cms.scan` roots it.
+/// AES, Camellia or ARIA, as `block` picks, in CFB, OFB or CTR mode, as
+/// `stream` picks, over `ciphertext`: the key goes to oxi-ssl-symm's block
+/// cipher and the mode's core and nowhere else. A stream mode has no
+/// padding to check, so every branch, index and length here is decided by
+/// the ciphertext's length, and a wrong key gives other bytes, as in the
+/// oracle. Not generic and kept out of line, so that
+/// `scripts/ct-scans/cms.scan` roots it.
 #[inline(never)]
-fn aria_stream_open(
+fn stream_open(
+    block: Block,
     stream: Stream,
     key: &[u8],
     iv: &[u8],
@@ -1067,16 +1229,35 @@ fn aria_stream_open(
     let Ok(iv) = <&[u8; 16]>::try_from(iv) else {
         return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() });
     };
-    let cipher = Aria::new(key)?;
     let mut plain = ciphertext.to_vec();
-    // The mode is picked from `stream`, a public value, not from an
-    // [`AriaStream`] in memory beside the key schedule.
-    match stream {
-        Stream::Cfb => Cfb128::new(cipher, iv).decrypt(&mut plain),
-        Stream::Ofb => Ofb::new(cipher, iv).apply_keystream(&mut plain),
-        Stream::Ctr => Ctr::new(cipher, iv).apply_keystream(&mut plain),
+    // The cipher and the mode are picked from `block` and `stream`, public
+    // values, not from a [`StreamEncryptor`] in memory beside the key
+    // schedule.
+    match block {
+        Block::Aes => {
+            let cipher = Aes::new(key)?;
+            stream_decrypt(stream, cipher, iv, &mut plain);
+        }
+        Block::Camellia => {
+            let cipher = Camellia::new(key)?;
+            stream_decrypt(stream, cipher, iv, &mut plain);
+        }
+        Block::Aria => {
+            let cipher = Aria::new(key)?;
+            stream_decrypt(stream, cipher, iv, &mut plain);
+        }
+        Block::DesEde3 => return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() }),
     }
     Ok(plain)
+}
+
+/// Decrypts `data` in place with `cipher` in the mode `stream` names.
+fn stream_decrypt<C: BlockCipher>(stream: Stream, cipher: C, iv: &[u8; 16], data: &mut [u8]) {
+    match stream {
+        Stream::Cfb => Cfb128::new(cipher, iv).decrypt(data),
+        Stream::Ofb => Ofb::new(cipher, iv).apply_keystream(data),
+        Stream::Ctr => Ctr::new(cipher, iv).apply_keystream(data),
+    }
 }
 
 /// Triple-DES CBC, as [`cbc_open`]: the key goes to oxi-ssl-symm's 8-byte
@@ -1530,8 +1711,10 @@ fn cbc_raw(
 /// The block size of a CBC or ECB `mode`.
 fn block_size(mode: Mode) -> usize {
     match mode {
-        Mode::Cbc(block) | Mode::Ecb(block) | Mode::Gcm(block) => block.size(),
-        Mode::AriaStream(_) | Mode::Ccm | Mode::ChaChaPoly => 16,
+        Mode::Cbc(block) | Mode::Ecb(block) | Mode::Gcm(block) | Mode::Stream(block, _) => {
+            block.size()
+        }
+        Mode::Ccm | Mode::ChaChaPoly => 16,
     }
 }
 
@@ -2226,6 +2409,176 @@ mod tests {
                     .decrypt(&key, &parameters, b"", &out, b"")
                     .expect("opens");
                 assert_eq!(*opened, plain, "{}", cipher.name());
+            }
+        }
+    }
+
+    /// AES in CFB and OFB mode and Camellia in CFB, OFB and CTR mode under
+    /// the identifiers 4.1.1 writes, their parameters the IV as an OCTET
+    /// STRING, and an IV of another length refused.
+    #[test]
+    fn aes_and_camellia_stream_modes_take_the_oracles_identifiers() {
+        for (cipher, name, dotted) in [
+            (
+                ContentCipher::Aes128Cfb,
+                "aes-128-cfb",
+                "2.16.840.1.101.3.4.1.4",
+            ),
+            (
+                ContentCipher::Aes192Cfb,
+                "aes-192-cfb",
+                "2.16.840.1.101.3.4.1.24",
+            ),
+            (
+                ContentCipher::Aes256Cfb,
+                "aes-256-cfb",
+                "2.16.840.1.101.3.4.1.44",
+            ),
+            (
+                ContentCipher::Aes128Ofb,
+                "aes-128-ofb",
+                "2.16.840.1.101.3.4.1.3",
+            ),
+            (
+                ContentCipher::Aes192Ofb,
+                "aes-192-ofb",
+                "2.16.840.1.101.3.4.1.23",
+            ),
+            (
+                ContentCipher::Aes256Ofb,
+                "aes-256-ofb",
+                "2.16.840.1.101.3.4.1.43",
+            ),
+            (
+                ContentCipher::Camellia128Cfb,
+                "camellia-128-cfb",
+                "0.3.4401.5.3.1.9.4",
+            ),
+            (
+                ContentCipher::Camellia192Cfb,
+                "camellia-192-cfb",
+                "0.3.4401.5.3.1.9.24",
+            ),
+            (
+                ContentCipher::Camellia256Cfb,
+                "camellia-256-cfb",
+                "0.3.4401.5.3.1.9.44",
+            ),
+            (
+                ContentCipher::Camellia128Ofb,
+                "camellia-128-ofb",
+                "0.3.4401.5.3.1.9.3",
+            ),
+            (
+                ContentCipher::Camellia192Ofb,
+                "camellia-192-ofb",
+                "0.3.4401.5.3.1.9.23",
+            ),
+            (
+                ContentCipher::Camellia256Ofb,
+                "camellia-256-ofb",
+                "0.3.4401.5.3.1.9.43",
+            ),
+            (
+                ContentCipher::Camellia128Ctr,
+                "camellia-128-ctr",
+                "0.3.4401.5.3.1.9.9",
+            ),
+            (
+                ContentCipher::Camellia192Ctr,
+                "camellia-192-ctr",
+                "0.3.4401.5.3.1.9.29",
+            ),
+            (
+                ContentCipher::Camellia256Ctr,
+                "camellia-256-ctr",
+                "0.3.4401.5.3.1.9.49",
+            ),
+        ] {
+            assert_eq!(ContentCipher::from_name(name), Some(cipher), "{name}");
+            assert_eq!(cipher.name(), name);
+            let oid = ObjectIdentifier::from_dotted(dotted);
+            assert_eq!(cipher.oid(), oid, "{name}");
+            assert_eq!(ContentCipher::from_oid(&oid), Some(cipher), "{name}");
+            assert!(!cipher.is_authenticated(), "{name}");
+            let iv = [0xa5; 16];
+            let mut expected = vec![0x04, 0x10];
+            expected.extend_from_slice(&iv);
+            assert_eq!(
+                cipher.identifier(&iv).parameters(),
+                Some(&expected[..]),
+                "{name}"
+            );
+            let short = AlgorithmIdentifier::with_parameters(
+                cipher.oid(),
+                vec![0x04, 0x08, 0, 0, 0, 0, 0, 0, 0, 0],
+            );
+            assert_eq!(
+                cipher.parameters(&short),
+                Err(Error::InvalidParameters),
+                "{name}"
+            );
+        }
+    }
+
+    /// NIST SP 800-38A's CFB128-AES128 and OFB-AES128 examples (F.3.13,
+    /// F.4.1) and RFC 5528's first Camellia-CTR vector, the counter block
+    /// the IV, each encrypted in pieces split anywhere and decrypted back.
+    #[test]
+    fn aes_and_camellia_stream_modes_match_published_vectors() {
+        let sp_key = hex("2b7e151628aed2a6abf7158809cf4f3c");
+        let sp_iv = hex("000102030405060708090a0b0c0d0e0f");
+        let sp_plain = hex(
+            "6bc1bee22e409f96e93d7e117393172a ae2d8a571e03ac9c9eb76fac45af8e51 \
+             30c81c46a35ce411e5fbc1191a0a52ef f69f2445df4f9b17ad2b417be66c3710",
+        );
+        let rfc_key = hex("ae6852f8121067cc4bf7a5765577f39e");
+        let rfc_iv = hex("00000030000000000000000000000001");
+        let rfc_plain = b"Single block msg".to_vec();
+        for (cipher, key, iv, plain, expected) in [
+            (
+                ContentCipher::Aes128Cfb,
+                &sp_key,
+                &sp_iv,
+                &sp_plain,
+                hex(
+                    "3b3fd92eb72dad20333449f8e83cfb4a c8a64537a0b3a93fcde3cdad9f1ce58b \
+                     26751f67a3cbb140b1808cf187a4f4df c04b05357c5d1c0eeac4c66f9ff7f2e6",
+                ),
+            ),
+            (
+                ContentCipher::Aes128Ofb,
+                &sp_key,
+                &sp_iv,
+                &sp_plain,
+                hex(
+                    "3b3fd92eb72dad20333449f8e83cfb4a 7789508d16918f03f53c52dac54ed825 \
+                     9740051e9c5fecf64344f7a82260edcc 304c6528f659c77866a510d9c1d6ae5e",
+                ),
+            ),
+            (
+                ContentCipher::Camellia128Ctr,
+                &rfc_key,
+                &rfc_iv,
+                &rfc_plain,
+                hex("d09dc29a8214619a20877c76db1f0b3f"),
+            ),
+        ] {
+            let parameters = cipher
+                .parameters(&cipher.identifier(iv))
+                .expect("parameters");
+            for split in [0, 1, 15, 16, 17, plain.len()] {
+                let split = split.min(plain.len());
+                let mut encryptor = cipher.encryptor(key, &parameters, b"").expect("encryptor");
+                let mut out = Vec::new();
+                encryptor.update(&plain[..split], &mut out).expect("update");
+                encryptor.update(&plain[split..], &mut out).expect("update");
+                assert_eq!(encryptor.finish(&mut out), Ok(Vec::new()));
+                assert_eq!(out, expected, "{} split {split}", cipher.name());
+                let opened = cipher
+                    .decrypt(key, &parameters, b"", &out, b"")
+                    .expect("opens");
+                assert_eq!(*opened, **plain, "{}", cipher.name());
             }
         }
     }

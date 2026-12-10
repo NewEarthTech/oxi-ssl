@@ -20,7 +20,7 @@
 # shared secret (X9.63 or HKDF, the kdfs scan), kem_hkdf a KEM recipient's
 # (HKDF), password_kdf a password (PBKDF2), aes_unwrap a key-encryption key
 # (AES key wrap, symm-aes-modes), and cbc_open, des_cbc_open,
-# camellia_cbc_open, aria_cbc_open, ecb_open, aria_stream_open and
+# camellia_cbc_open, aria_cbc_open, ecb_open, stream_open and
 # aead_open the content-encryption key
 # (symm-cores, symm-aes-modes, symm-ciphers, symm-aes-gcm,
 # symm-chacha20-poly1305). A key agreement with an originator certificate
@@ -42,8 +42,8 @@
 # integrity check and KWP's key length, each checked in constant time first
 # (symm-aes-modes). Named declassify, these three hand back public
 # outcomes, and what the caller does with them (a branch, a truncation) is
-# public too. aria_stream_open runs ARIA in CFB, OFB or CTR mode through
-# oxi-ssl-symm's non-generic mode cores, with no padding to check, and
+# public too. stream_open runs AES, Camellia or ARIA in CFB, OFB or CTR
+# mode through oxi-ssl-symm's mode cores, with no padding to check, and
 # aead_open runs ARIA-GCM as it runs AES-GCM.
 #
 # The public functions that draw from a generator are listed in
@@ -70,5 +70,5 @@ root 6cipher12des_cbc_open:key.0
 root 6cipher17camellia_cbc_open:key.0
 root 6cipher13aria_cbc_open:key.0
 root 6cipher8ecb_open:key.0
-root 6cipher16aria_stream_open:key.0
+root 6cipher11stream_open:key.0
 root 6cipher9aead_open:key.0
