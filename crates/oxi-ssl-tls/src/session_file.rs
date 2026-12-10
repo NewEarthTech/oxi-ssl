@@ -752,9 +752,14 @@ UGylVAAtz9K/zfWda2jBXYf0M80HHQ9c/xZssxQXwT9HTDitAwIBAbMDAgEA\n\
         // 5077 §3.3); a TLS 1.3 one ends the ticket.
         let mut fields = fields13(&master);
         fields.lifetime_hint = Some(0);
-        assert!(
-            matches!(reads(&fields), Ok(SavedSession::Tls13(ticket)) if ticket.lifetime() == 0)
-        );
+        match reads(&fields) {
+            Ok(SavedSession::Tls13(ticket)) => {
+                assert_eq!(ticket.lifetime(), 0);
+                // Never offered, even in the second it was received.
+                assert!(!ticket.is_valid_at(ticket.received()));
+            }
+            other => panic!("{:?}", other.err()),
+        }
         let master12 = [2u8; 48];
         let mut fields = fields13(&master12);
         fields.version = TLS12;

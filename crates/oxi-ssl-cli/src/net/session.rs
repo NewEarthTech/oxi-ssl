@@ -850,6 +850,21 @@ pub(crate) mod tests {
             (super::TIMEOUT, 1 << 55, None),
         ] {
             let (shown, kept) = seconds_of(tag, value);
+            // Written in whole seconds, and not at all when that is 0.
+            let der = Session::from_der(&tls13(&[7; 48], tag, value), 1234)
+                .expect("reads")
+                .to_der();
+            let mut outer = oxi_ssl::asn1::Reader::new(&der);
+            let mut fields = outer.read_sequence().expect("a session");
+            let mut written = false;
+            while !fields.is_empty() {
+                let element = fields.read_element().expect("a field");
+                let field_tag = element.tag();
+                written |=
+                    field_tag.class() == super::Class::ContextSpecific && field_tag.number() == tag;
+            }
+            let whole_seconds = !matches!(printed.as_deref(), Some("0") | None);
+            assert_eq!(written, whole_seconds, "{tag} {value} in the DER");
             assert_eq!(shown, printed, "{tag} {value}");
             // Written back as printed, but one written as 0 or not at all
             // reads again as none given: now, here 99, or 3 seconds.

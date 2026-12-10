@@ -886,22 +886,17 @@ fn certificate_types(requested: &[SignatureScheme]) -> Vec<u8> {
 /// Whether the client's lists cover `certified`'s chain, as `s_server
 /// -strict` holds a TLS 1.2 chain to them: each certificate but a
 /// self-issued one signed with a scheme the client offered, as 4.1.1
-/// matches a signature (never an EdDSA or RSASSA-PSS one), and each
-/// authority's EC key on a curve it listed, which a curve no TLS group
-/// names never is.
+/// matches a signature (never an EdDSA or RSASSA-PSS one), and each EC
+/// key on a curve it listed, which a curve no TLS group names never is.
 fn strictly_covered(
     certified: &CertifiedKey,
     offered: &CodeSet,
     client_groups: Option<&CodeSet>,
 ) -> bool {
-    certified
-        .chain()
-        .iter()
-        .enumerate()
-        .all(|(index, certificate)| {
-            (self_issued(certificate) || signed_as_offered(certificate, offered))
-                && (index == 0 || curve_listed(certificate, client_groups))
-        })
+    certified.chain().iter().all(|certificate| {
+        (self_issued(certificate) || signed_as_offered(certificate, offered))
+            && curve_listed(certificate, client_groups)
+    })
 }
 
 /// A TLS 1.2 ServerHello: version 0x0303, `session_id`, the suite, no
