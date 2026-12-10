@@ -30,12 +30,12 @@
 //! and its answer to a name it does not know.
 //!
 //! One process pair runs at a time, each server on a loopback port of its
-//! own; a client that finds the port not yet open is started again, for
-//! up to 30 seconds, and every process is stopped by its PID. A server
-//! that finds its port taken, by another test or another program between
-//! the port's choice and its bind, says `unable to bind socket`, and the
-//! run starts again on another port. The binary is built as in
-//! cli_dgst.rs.
+//! own, taken from outside the ports the system hands out for port 0
+//! ([`free_port`]); a client that finds the port not yet open is started
+//! again, for up to 30 seconds, and every process is stopped by its PID. A
+//! server that finds its port taken, by another program between the port's
+//! choice and its bind, says `unable to bind socket`, and the run starts
+//! again on another port. The binary is built as in cli_dgst.rs.
 
 #![forbid(unsafe_code)]
 
@@ -46,6 +46,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -904,10 +905,43 @@ impl Drop for Process {
     }
 }
 
-/// A free loopback port.
+/// The first of the loopback ports [`free_port`] hands out, and how many:
+/// below the ranges Linux (32768 up), macOS and Windows (49152 up) take
+/// ports from for a socket bound to port 0 or an outgoing connection.
+const PORTS_FROM: u16 = 20_000;
+const PORTS_COUNT: u16 = 12_000;
+
+/// A loopback port no socket holds, for a server to bind. A port the
+/// system hands out for port 0 could go to another test's server, or
+/// another program's, between its choice and this one's bind, and this
+/// one's client then talks to that server; so the port comes from outside
+/// those ranges, where only a program that names its port binds. This
+/// process takes them in turn, from a place drawn for each process, so
+/// that two runs of the matrix side by side seldom meet, and passes over
+/// one some socket holds.
 fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
-    listener.local_addr().expect("address").port()
+    static NEXT: AtomicU32 = AtomicU32::new(u32::MAX);
+    let start = {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.subsec_nanos());
+        std::process::id().wrapping_mul(7919).wrapping_add(nanos)
+    };
+    let _ = NEXT.compare_exchange(
+        u32::MAX,
+        start % u32::from(PORTS_COUNT),
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    );
+    for _ in 0..PORTS_COUNT {
+        let turn = NEXT.fetch_add(1, Ordering::Relaxed);
+        let offset = u16::try_from(turn % u32::from(PORTS_COUNT)).unwrap_or(0);
+        let port = PORTS_FROM + offset;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("no free loopback port from {PORTS_FROM} on");
 }
 
 /// One client run of a case: its options, its stdin, a file whose
@@ -1108,6 +1142,19 @@ fn run_on_a_port(
             .args(&case.server);
         Process::server(command)
     });
+    // The client starts once the port is held: by this case's server, or,
+    // when that server finds the port taken, by the other server, which
+    // the run then leaves for another port. A client started before
+    // could reach a server that held the port for a moment and left it.
+    if let Some(process) = server_process.as_mut() {
+        let start = Instant::now();
+        while TcpListener::bind(("127.0.0.1", port)).is_ok()
+            && !process.exited()
+            && start.elapsed() < START
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
     let mut result = Run::default();
     for client_run in &case.clients {
         let (args, stdin) = (&client_run.args, &client_run.stdin);
