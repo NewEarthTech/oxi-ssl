@@ -17,7 +17,9 @@
 
 use std::collections::VecDeque;
 use std::io::Read;
+use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::time::{Duration, Instant};
 
 use super::socket::Socket;
 use crate::Io;
@@ -120,22 +122,56 @@ fn process_stdin() -> Option<std::fs::File> {
     None
 }
 
+/// How long the thread reading a socket waits in one read before it looks
+/// again at whether to stop.
+const TICK: Duration = Duration::from_millis(100);
+
+/// When the thread reading a connection's socket stops, short of the
+/// peer's end: at the instant the connection sets, which the thread looks
+/// at before each read, and so at least every [`TICK`] while the peer
+/// sends nothing. It so stops by itself: a shutdown from another thread
+/// does not wake a read on Windows.
+#[derive(Debug, Default)]
+pub struct StopReading(Mutex<Option<Instant>>);
+
+impl StopReading {
+    /// Stops the reading at `at`, or at the earlier instant already set.
+    pub fn at(&self, at: Instant) {
+        if let Ok(mut held) = self.0.lock() {
+            *held = Some(held.map_or(at, |set| set.min(at)));
+        }
+    }
+
+    fn passed(&self) -> bool {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|held| *held)
+            .is_some_and(|at| Instant::now() >= at)
+    }
+}
+
 /// Starts reading connection `id` from a thread of `scope`, which sends
 /// what it reads to `events`, waiting while the channel is full, and ends
-/// when the socket does. The caller shuts the socket down and takes the
-/// events left to stop it ([`super::link::Link::into_pending`]).
+/// when the socket does or at the instant `stop` is given, then saying the
+/// connection ended. Each read waits [`TICK`] at most, so the thread looks
+/// at `stop` while the peer is silent; the caller sets `stop` and takes the
+/// events left to end it ([`super::link::Link::into_pending`]).
 pub fn pump_socket<'scope>(
     scope: &'scope std::thread::Scope<'scope, '_>,
     id: u64,
     socket: Socket,
     events: SyncSender<Event>,
+    stop: std::sync::Arc<StopReading>,
 ) {
     scope.spawn(move || {
         let mut socket = socket;
+        // A non-blocking socket (`-nbio`) has no use for it.
+        let _ = socket.set_read_timeout(Some(TICK));
         let mut buffer = vec![0u8; CHUNK + 512];
         loop {
-            match socket.receive(&mut buffer) {
-                Ok(0) => {
+            match socket.receive_until(&mut buffer, &|| stop.passed()) {
+                Ok(None | Some(0)) => {
                     let _ = events.send(Event::NetEnd(id, false));
                     return;
                 }
@@ -143,7 +179,7 @@ pub fn pump_socket<'scope>(
                     let _ = events.send(Event::NetEnd(id, true));
                     return;
                 }
-                Ok(read) => {
+                Ok(Some(read)) => {
                     let bytes = buffer.get(..read).unwrap_or_default().to_vec();
                     if events.send(Event::Net(id, bytes)).is_err() {
                         return;

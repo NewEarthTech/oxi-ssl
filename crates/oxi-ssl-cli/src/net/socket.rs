@@ -130,6 +130,33 @@ impl Socket {
         }
     }
 
+    /// Reads into `buffer` as [`Socket::receive`] does, unless `stopped`
+    /// says so before a read: `None` then. A read the socket's read timeout
+    /// ends (`WouldBlock` on Unix, `TimedOut` on Windows) is tried again
+    /// once `stopped` is asked anew.
+    ///
+    /// # Errors
+    ///
+    /// When the stream fails.
+    pub fn receive_until(
+        &mut self,
+        buffer: &mut [u8],
+        stopped: &dyn Fn() -> bool,
+    ) -> io::Result<Option<usize>> {
+        let mut pause = Pause::default();
+        loop {
+            if stopped() {
+                return Ok(None);
+            }
+            match self.read(buffer) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => pause.wait(),
+                result => return result.map(Some),
+            }
+        }
+    }
+
     /// The descriptor `s_client` prints in `CONNECTED(...)`.
     pub fn descriptor(&self) -> u64 {
         descriptor(self)
