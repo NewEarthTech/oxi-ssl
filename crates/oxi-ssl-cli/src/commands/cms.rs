@@ -33,8 +33,8 @@
 //!
 //! Not here (`docs/research/cli-cms.md`): compression (4.1.1 has none
 //! either), the ciphers the CMS library does not encrypt with (refused
-//! with the oracle's reasons), and the
-//! validation options the X.509 library has no setting for.
+//! with the oracle's reasons), and the validation options the X.509
+//! library has no setting for.
 
 mod load;
 mod sink;
