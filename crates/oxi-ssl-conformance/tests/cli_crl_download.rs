@@ -506,6 +506,65 @@ fn answer(mut stream: TcpStream, heads: &Heads, port: u16, reply: &impl Fn(&Aske
         port,
     };
     let _ = stream.write_all(&reply(&asked));
+    linger(&mut stream);
+}
+
+/// `serve` reads what a client sends past its request's head, an injected
+/// second request included, before it closes, so the close is a FIN and
+/// not the reset of a socket closed with bytes unread, which on Windows
+/// drops the answer before the client reads it.
+#[test]
+fn the_responder_reads_what_is_left_before_it_closes() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("listens");
+    let port = listener.local_addr().expect("address").port();
+    let heads = Heads::default();
+    let stop = Arc::new(AtomicBool::new(false));
+    let server = {
+        let (heads, stop) = (Arc::clone(&heads), Arc::clone(&stop));
+        thread::spawn(move || serve(listener, heads, stop, |_| ok(b"crl")))
+    };
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connects");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    stream
+        .write_all(b"GET /revoked HTTP/1.0\r\n\r\nGET /smuggled HTTP/1.0\r\nX-Injected: 1\r\n\r\n")
+        .expect("sends");
+    let mut answer = Vec::new();
+    let read = stream.read_to_end(&mut answer);
+    stop.store(true, Ordering::Relaxed);
+    server.join().expect("the responder ends");
+    assert!(read.is_ok(), "{read:?} after {} bytes", answer.len());
+    assert!(answer.starts_with(b"HTTP/1.0 200 OK"), "{answer:?}");
+}
+
+/// How long the responder reads what a client sends after its answer,
+/// and how much it reads, as the CLI's responders do (`http.rs`).
+const LINGER: Duration = Duration::from_secs(1);
+const LINGER_BYTES: usize = 2 << 20;
+
+/// Shuts `stream`'s write side and reads what the client sends until it
+/// closes, [`LINGER`] passes, or [`LINGER_BYTES`] have come.
+fn linger(stream: &mut TcpStream) {
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let start = Instant::now();
+    let mut buffer = [0u8; 16_384];
+    let mut taken = 0;
+    while taken < LINGER_BYTES {
+        let Some(left) = LINGER
+            .checked_sub(start.elapsed())
+            .filter(|left| !left.is_zero())
+        else {
+            return;
+        };
+        if stream.set_read_timeout(Some(left)).is_err() {
+            return;
+        }
+        match stream.read(&mut buffer) {
+            Ok(0) | Err(_) => return,
+            Ok(read) => taken += read,
+        }
+    }
 }
 
 /// A `200` answer carrying `der`.
