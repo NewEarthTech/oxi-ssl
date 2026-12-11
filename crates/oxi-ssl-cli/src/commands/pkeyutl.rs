@@ -63,7 +63,7 @@ use crate::keys::table::{KeyType, Operation};
 use crate::keys::{split_pkeyopt, text_or_hex};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value, integer};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "pkeyutl",
     usage: "[options]",
     entries: &[

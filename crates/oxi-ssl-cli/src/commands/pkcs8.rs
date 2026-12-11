@@ -56,7 +56,7 @@ use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value, integer};
 use crate::stream::MAX_INPUT;
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "pkcs8",
     usage: "[options]",
     entries: &[

@@ -4,7 +4,7 @@ use super::{CIPHER_COMMANDS, DIGEST_COMMANDS, STANDARD, columns};
 use crate::Io;
 use crate::opts::{Entry, Spec};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "help",
     usage: "[options] [command]",
     entries: &[

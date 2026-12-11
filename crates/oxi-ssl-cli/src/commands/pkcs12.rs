@@ -34,7 +34,7 @@ use crate::keys::write;
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 use crate::verification::Trust;
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "pkcs12",
     usage: "[options]",
     entries: &[

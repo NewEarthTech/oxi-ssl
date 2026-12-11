@@ -21,7 +21,7 @@ use crate::commands::strerror;
 use crate::keys::file::{Access, create_output, read_capped, read_file_or_empty};
 use crate::opts::{self, Entry, FileFormat, Spec, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "pkcs7",
     usage: "[options]",
     entries: &[

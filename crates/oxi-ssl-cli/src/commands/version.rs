@@ -9,7 +9,7 @@ use crate::Io;
 use crate::keys::file::Output;
 use crate::opts::{Entry, ParseError, Spec};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "version",
     usage: "[options]",
     entries: &[

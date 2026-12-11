@@ -31,7 +31,7 @@ use crate::keys::file::{Access, Input, create_output, open_input, read_capped};
 use crate::keys::text;
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "pkeyparam",
     usage: "[options]",
     entries: &[

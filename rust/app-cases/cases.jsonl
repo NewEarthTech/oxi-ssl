@@ -9286,3 +9286,50 @@
 {"name": "genpkey-properties-paramfile", "args": ["genpkey", "-paramfile", "keys/P-256.ecparams.pem", "-pkeyopt", "properties:x"]}
 {"name": "genpkey-properties-genparam-ed25519", "args": ["genpkey", "-genparam", "-algorithm", "ED25519", "-pkeyopt", "properties:x"]}
 {"name": "genpkey-properties-genparam-x25519", "args": ["genpkey", "-genparam", "-algorithm", "X25519", "-pkeyopt", "properties:x"]}
+{"name": "list-options-asn1parse", "args": ["list", "-options", "asn1parse"]}
+{"name": "list-options-ciphers", "args": ["list", "-options", "ciphers"]}
+{"name": "list-options-cms", "args": ["list", "-options", "cms"]}
+{"name": "list-options-crl", "args": ["list", "-options", "crl"]}
+{"name": "list-options-crl2pkcs7", "args": ["list", "-options", "crl2pkcs7"]}
+{"name": "list-options-dhparam", "args": ["list", "-options", "dhparam"]}
+{"name": "list-options-ec", "args": ["list", "-options", "ec"]}
+{"name": "list-options-ecparam", "args": ["list", "-options", "ecparam"]}
+{"name": "list-options-genrsa", "args": ["list", "-options", "genrsa"]}
+{"name": "list-options-help", "args": ["list", "-options", "help"]}
+{"name": "list-options-kdf", "args": ["list", "-options", "kdf"]}
+{"name": "list-options-mac", "args": ["list", "-options", "mac"]}
+{"name": "list-options-passwd", "args": ["list", "-options", "passwd"]}
+{"name": "list-options-pkcs12", "args": ["list", "-options", "pkcs12"]}
+{"name": "list-options-pkcs7", "args": ["list", "-options", "pkcs7"]}
+{"name": "list-options-pkcs8", "args": ["list", "-options", "pkcs8"]}
+{"name": "list-options-pkey", "args": ["list", "-options", "pkey"]}
+{"name": "list-options-pkeyparam", "args": ["list", "-options", "pkeyparam"]}
+{"name": "list-options-prime", "args": ["list", "-options", "prime"]}
+{"name": "list-options-rand", "args": ["list", "-options", "rand"]}
+{"name": "list-options-rehash", "args": ["list", "-options", "rehash"]}
+{"name": "list-options-req", "args": ["list", "-options", "req"]}
+{"name": "list-options-rsa", "args": ["list", "-options", "rsa"]}
+{"name": "list-options-sess_id", "args": ["list", "-options", "sess_id"]}
+{"name": "list-options-smime", "args": ["list", "-options", "smime"]}
+{"name": "list-options-version", "args": ["list", "-options", "version"]}
+{"name": "list-options-x509", "args": ["list", "-options", "x509"]}
+{"name": "list-options-digest-command", "args": ["list", "-options", "sha256"]}
+{"name": "list-options-digest-command-md5", "args": ["list", "-options", "md5"]}
+{"name": "list-options-unknown-command", "args": ["list", "-options", "bogus"]}
+{"name": "list-options-cipher-alias", "args": ["list", "-options", "aes128"]}
+{"name": "list-options-cipher-upper-case", "args": ["list", "-options", "AES-128-CBC"]}
+{"name": "list-options-empty-name", "args": ["list", "-options", ""]}
+{"name": "list-options-needs-value", "args": ["list", "-options"]}
+{"name": "list-options-twice", "args": ["list", "-options", "rand", "-options", "version"]}
+{"name": "list-options-before-tables", "args": ["list", "-mac-algorithms", "-options", "version"]}
+{"name": "list-options-then-unknown", "args": ["list", "-options", "version", "-bogus"]}
+{"name": "list-options-then-extra", "args": ["list", "-options", "version", "extra"]}
+{"name": "list-options-then-select-without-value", "args": ["list", "-options", "version", "-select"]}
+{"name": "list-options-then-bad-provider", "args": ["list", "-options", "version", "-provider", "bogus"]}
+{"name": "list-options-unknown-then-command", "args": ["list", "-options", "bogus", "-options", "help"]}
+{"name": "list-asymcipher-algorithms-select-rsa", "args": ["list", "-asymcipher-algorithms", "-select", "rsaEncryption"]}
+{"name": "list-asymcipher-algorithms-select-bogus", "args": ["list", "-asymcipher-algorithms", "-select", "bogus"]}
+{"name": "list-verbose-alone", "args": ["list", "-verbose"]}
+{"name": "list-verbose-asymcipher-select-bogus", "args": ["list", "-verbose", "-asymcipher-algorithms", "-select", "bogus"]}
+{"name": "list-options-genpkey", "args": ["list", "-options", "genpkey"]}
+{"name": "list-options-pkeyutl", "args": ["list", "-options", "pkeyutl"]}

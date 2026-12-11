@@ -54,6 +54,8 @@ pub mod pkcs12;
 mod pkcs8;
 mod rsa_der;
 mod spki;
+#[cfg(test)]
+mod timing;
 mod traditional;
 
 pub use algorithm::{AlgorithmIdentifier, KeyAlgorithm};

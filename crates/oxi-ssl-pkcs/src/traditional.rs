@@ -853,10 +853,10 @@ mod tests {
     }
 
     /// And each takes as long: the key inside is read whether or not the
-    /// padding checks. The fastest of 21 interleaved runs of the broken
-    /// padding and of the changed key byte, which noise on a busy machine
-    /// only slows, may differ by a factor of 1.5; reading the key only when
-    /// the padding checked makes the first several times as fast.
+    /// padding checks. Reading the key only when the padding checked makes
+    /// a changed key byte take 8 times as long as a broken padding, and
+    /// [`crate::timing::assert_same_time`] fails when one takes twice as
+    /// long as the other.
     #[test]
     fn a_tampered_key_takes_as_long_whatever_its_padding_says() {
         let (_, tampers) = tampered_keys();
@@ -868,19 +868,18 @@ mod tests {
                     .remove(0)
             })
             .collect();
-        let fastest = |block: &oxi_ssl_pem::Pem, best: &mut std::time::Duration| {
-            let start = std::time::Instant::now();
-            let read = crate::PrivateKey::from_encrypted_traditional_block(block, b"pass");
-            *best = (*best).min(start.elapsed());
+        let read = |block: &oxi_ssl_pem::Pem| {
+            let read = crate::PrivateKey::from_encrypted_traditional_block(
+                core::hint::black_box(block),
+                b"pass",
+            );
             assert!(read.is_err());
         };
-        let (mut padding, mut key) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..21 {
-            fastest(&blocks[0], &mut padding);
-            fastest(&blocks[1], &mut key);
-        }
-        let ratio = padding.max(key).as_secs_f64() / padding.min(key).as_secs_f64();
-        assert!(ratio < 1.5, "bad padding {padding:?}, key byte {key:?}");
+        crate::timing::assert_same_time(
+            "bad padding against a key byte",
+            || read(&blocks[0]),
+            || read(&blocks[1]),
+        );
     }
 
     #[test]

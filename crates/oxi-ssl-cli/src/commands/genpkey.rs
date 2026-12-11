@@ -68,7 +68,7 @@ use crate::keys::write::{self, Encoding};
 use crate::keys::{int_value, signed_magnitude, split_pkeyopt, text, text_or_hex};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "genpkey",
     usage: "[options]",
     entries: &[

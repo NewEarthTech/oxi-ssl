@@ -189,6 +189,15 @@ const WITHOUT_OID: &[(&str, &str)] = &[
     ("AES-256-CBC-HMAC-SHA512-ETM", "aes-256-cbc-hmac-sha512-etm"),
 ];
 
+/// The long name of the object without an object identifier whose short
+/// name is `short`, with case significant.
+pub(crate) fn long_name_without_oid(short: &str) -> Option<&'static str> {
+    WITHOUT_OID
+        .iter()
+        .find(|&&(known, _)| known == short)
+        .map(|&(_, long)| long)
+}
+
 /// Whether `name` is the short or the long name of an object without an
 /// object identifier, with case significant.
 fn without_oid(name: &str) -> bool {

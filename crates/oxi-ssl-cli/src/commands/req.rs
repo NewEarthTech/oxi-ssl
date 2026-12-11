@@ -42,7 +42,7 @@ mod name;
 mod newkey;
 mod spec;
 
-use spec::SPEC;
+pub(super) use spec::SPEC;
 
 /// Why the command stopped, with what it printed already.
 struct Stop(u8);

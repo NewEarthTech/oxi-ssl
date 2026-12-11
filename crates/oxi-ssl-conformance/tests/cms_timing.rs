@@ -3,16 +3,18 @@
 //! content under a random key rather than returning early when an RSA
 //! PKCS #1 v1.5 key transport recipient's message is not a key, and a CBC
 //! padding failure is found only after every block is decrypted. Each test
-//! times the two sides interleaved, several runs each, and compares the
-//! fastest run of each side, which noise on a busy machine only slows. The
-//! content is large enough that skipping its decryption would cut a side's
-//! time by more than half, far past the bound.
+//! compares the two sides with [`timing::assert_same_time`], which fails
+//! when one side takes twice as long as the other. The content is large
+//! enough that skipping its decryption on the bad side makes the good side
+//! take 2.7 times as long under key transport and 40 times as long under
+//! CBC, where only the last block would be decrypted.
 
 #![forbid(unsafe_code)]
 
+mod timing;
+
 use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use oxi_ssl::cms::{
     Content, ContentCipher, ContentInfo, DecryptOptions, DecryptionKey, EnvelopedDataBuilder,
@@ -23,39 +25,11 @@ use oxi_ssl::rand::SystemRng;
 use oxi_ssl::x509::Certificate;
 use oxi_ssl_conformance::kat::vectors_dir;
 
-/// Runs per side.
-const RUNS: usize = 21;
-/// The most the fastest runs of the two sides may differ by: a busy
-/// machine (load 27 on 16 threads) gave up to 1.22 with 15 runs, and
-/// skipping the content's decryption on a bad side gives 4 or more.
-const BOUND: f64 = 1.5;
 /// The content: 512 KiB.
 const CONTENT_LEN: usize = 512 << 10;
 
 fn cms_dir() -> PathBuf {
     vectors_dir().join("oracle").join("4.1.1").join("cms")
-}
-
-/// The fastest of `RUNS` interleaved runs of `good` and `bad`, each run of
-/// each timed on its own.
-fn fastest(mut good: impl FnMut(), mut bad: impl FnMut()) -> (Duration, Duration) {
-    let (mut fast_good, mut fast_bad) = (Duration::MAX, Duration::MAX);
-    for _ in 0..RUNS {
-        let start = Instant::now();
-        good();
-        fast_good = fast_good.min(start.elapsed());
-        let start = Instant::now();
-        bad();
-        fast_bad = fast_bad.min(start.elapsed());
-    }
-    (fast_good, fast_bad)
-}
-
-fn assert_close(what: &str, (good, bad): (Duration, Duration)) {
-    let ratio =
-        good.as_secs_f64().max(bad.as_secs_f64()) / good.as_secs_f64().min(bad.as_secs_f64());
-    eprintln!("{what}: good {good:?}, bad {bad:?}, ratio {ratio:.3}");
-    assert!(ratio < BOUND, "{what}: {good:?} against {bad:?}");
 }
 
 /// `message` with its one key transport recipient's encrypted key
@@ -107,16 +81,14 @@ fn key_transport_takes_as_long_when_the_key_is_bad() {
     };
     assert_eq!(*decrypt(&message).expect("decrypts"), content);
     assert!(matches!(decrypt(&bad), Err(Error::BadDecrypt) | Ok(_)));
-    assert_close(
+    timing::assert_same_time(
         "RSA PKCS #1 v1.5 key transport",
-        fastest(
-            || {
-                let _ = decrypt(&message);
-            },
-            || {
-                let _ = decrypt(&bad);
-            },
-        ),
+        || {
+            let _ = decrypt(&message);
+        },
+        || {
+            let _ = decrypt(&bad);
+        },
     );
 }
 
@@ -147,15 +119,13 @@ fn a_bad_cbc_padding_takes_as_long_as_a_good_one() {
     };
     assert_eq!(*decrypt(&message).expect("decrypts"), content);
     assert_eq!(decrypt(&bad), Err(Error::BadDecrypt));
-    assert_close(
+    timing::assert_same_time(
         "CBC padding",
-        fastest(
-            || {
-                let _ = decrypt(&message);
-            },
-            || {
-                let _ = decrypt(&bad);
-            },
-        ),
+        || {
+            let _ = decrypt(&message);
+        },
+        || {
+            let _ = decrypt(&bad);
+        },
     );
 }

@@ -32,7 +32,7 @@ use crate::keys::file::{Input, open_input};
 use crate::keys::pass::prompt_verified;
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "passwd",
     usage: "[options] [password]",
     entries: &[
