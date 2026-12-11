@@ -237,13 +237,23 @@ impl EncryptionScheme {
         }))
     }
 
-    /// The iteration count of the key derivation; 1 for scrypt, which
-    /// counts its cost otherwise.
+    /// The iteration count of the key derivation; 1 for scrypt, whose cost
+    /// counts against the iteration limits as N r p.
     pub fn iterations(&self) -> NonZeroU32 {
         match self {
             Self::Pbes2(parameters) => parameters.iterations,
             Self::Pkcs12Pbe(parameters) => parameters.iterations,
             Self::Scrypt(_) => NonZeroU32::MIN,
+        }
+    }
+
+    /// What the key derivation charges against the iteration limits: its
+    /// iteration count, or scrypt's N r p, the work `scrypt::Limits` also
+    /// bounds, held at `u64::MAX` past it.
+    pub(crate) fn work(&self) -> u64 {
+        match self {
+            Self::Scrypt(parameters) => u64::try_from(parameters.params.work()).unwrap_or(u64::MAX),
+            _ => u64::from(self.iterations().get()),
         }
     }
 
@@ -270,18 +280,18 @@ impl EncryptionScheme {
     }
 
     /// Refuses what [`EncryptionScheme::decrypt`] cannot decrypt, before
-    /// anything is derived: more than `max_iterations` iterations, scrypt's
-    /// cost over OpenSSL's default limits, and a ciphertext that is not a
-    /// whole, nonzero number of the cipher's blocks, which a wrong password
-    /// cannot give.
+    /// anything is derived or allocated: more than `max_iterations`
+    /// iterations, or of scrypt's N r p, scrypt's cost over OpenSSL's
+    /// default limits, and a ciphertext that is not a whole, nonzero number
+    /// of the cipher's blocks, which a wrong password cannot give.
     pub(crate) fn check(&self, ciphertext: &[u8], max_iterations: u32) -> Result<(), Error> {
+        if self.work() > u64::from(max_iterations) {
+            return Err(Error::TooManyIterations);
+        }
         match self {
             Self::Pbes2(parameters) => Ok(parameters.check(ciphertext, max_iterations)?),
             Self::Scrypt(parameters) => {
                 Ok(parameters.check(ciphertext, &scrypt::Limits::default())?)
-            }
-            Self::Pkcs12Pbe(parameters) if parameters.iterations.get() > max_iterations => {
-                Err(Error::TooManyIterations)
             }
             Self::Pkcs12Pbe(_)
                 if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(DES_BLOCK) =>
@@ -603,6 +613,37 @@ mod tests {
                 Some(super::Error::DecryptionFailed)
             );
         }
+    }
+
+    /// A scrypt scheme's N r p counts against `max_iterations` before
+    /// anything is derived or allocated: N 16, r 2, and p 3 decrypt under a
+    /// limit of 96 and are refused under 95, and scrypt's ceiling, N 2^20,
+    /// r 8, and p 2, is refused under the default limit.
+    #[test]
+    fn scrypt_work_counts_against_the_iteration_limit() {
+        let scheme = |n, r, p| {
+            EncryptionScheme::Scrypt(crate::ScryptParameters {
+                salt: alloc::vec![7; 16],
+                params: oxi_ssl_hash::scrypt::Params { n, r, p },
+                cipher: crate::Pbes2Cipher::Aes128Cbc,
+                iv: alloc::vec![9; 16],
+            })
+        };
+        let small = scheme(16, 2, 3);
+        let ciphertext = small
+            .encrypt(b"sixteen bytes!!!", Some(b"pw"))
+            .expect("encrypts");
+        let (plaintext, valid) = checked(&small, &ciphertext, 96).expect("at the limit");
+        assert!(valid);
+        assert_eq!(plaintext.as_slice(), b"sixteen bytes!!!");
+        assert_eq!(
+            checked(&small, &ciphertext, 95).err(),
+            Some(super::Error::TooManyIterations)
+        );
+        assert_eq!(
+            scheme(1 << 20, 8, 2).check(&ciphertext, crate::encrypted::DEFAULT_MAX_ITERATIONS),
+            Err(super::Error::TooManyIterations)
+        );
     }
 
     /// A Triple DES ciphertext that is not a whole number of blocks is

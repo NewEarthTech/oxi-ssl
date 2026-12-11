@@ -210,17 +210,17 @@ impl Pfx {
         self.mac.as_ref()
     }
 
-    /// Charges a derivation of `iterations` to the budget, refusing one
-    /// above the per-derivation limit or past the budget before anything is
-    /// derived.
-    fn charge(&self, iterations: u32) -> Result<(), Error> {
-        if iterations > self.limits.max_iterations {
+    /// Charges a derivation of `work`, its iterations or scrypt's N r p, to
+    /// the budget, refusing one above the per-derivation limit or past the
+    /// budget before anything is derived.
+    fn charge(&self, work: u64) -> Result<(), Error> {
+        if work > u64::from(self.limits.max_iterations) {
             return Err(Error::TooManyIterations);
         }
         let left = self
             .iterations_left
             .get()
-            .checked_sub(u64::from(iterations))
+            .checked_sub(work)
             .ok_or(Error::WorkLimit)?;
         self.iterations_left.set(left);
         Ok(())
@@ -236,7 +236,7 @@ impl Pfx {
     /// [`Error::WorkLimit`] from the limits, and [`Error::UnsupportedMac`].
     pub fn verify_mac(&self, password: Option<&[u8]>) -> Result<(), Error> {
         let mac = self.mac.as_ref().ok_or(Error::MissingMac)?;
-        self.charge(mac.parameters.work().get())?;
+        self.charge(u64::from(mac.parameters.work().get()))?;
         if bool::from(mac.verify(password, &self.auth_safe)?) {
             Ok(())
         } else {
@@ -384,7 +384,7 @@ impl Pfx {
         bag: &ShroudedKeyBag,
         password: Option<&[u8]>,
     ) -> Result<KeyBag, Error> {
-        self.charge(bag.scheme()?.iterations().get())?;
+        self.charge(bag.scheme()?.work())?;
         bag.decrypt(password, self.limits.max_iterations)
     }
 
@@ -569,7 +569,7 @@ fn open_safe(
     ciphertext: &[u8],
     password: Option<&[u8]>,
 ) -> Result<(Zeroizing<Vec<u8>>, Padding), Error> {
-    pfx.charge(scheme.iterations().get())?;
+    pfx.charge(scheme.work())?;
     scheme.check(ciphertext, pfx.limits.max_iterations)?;
     let (plaintext, padding) = scheme.decrypt(ciphertext, password);
     Ok((plaintext, padding))

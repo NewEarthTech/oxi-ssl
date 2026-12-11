@@ -455,10 +455,11 @@ impl ShroudedKeyBag {
     }
 
     /// The key, decrypted with `password`, refusing more than
-    /// `max_iterations` iterations before anything is derived. A wrong
-    /// password, padding that does not check, and decrypted bytes that are
-    /// not a PrivateKeyInfo give one error; the decrypted bytes are read
-    /// either way, so the time taken does not tell them apart.
+    /// `max_iterations` iterations, or of scrypt's N r p, before anything is
+    /// derived. A wrong password, padding that does not check, and decrypted
+    /// bytes that are not a PrivateKeyInfo give one error; the decrypted
+    /// bytes are read either way, so the time taken does not tell them
+    /// apart.
     ///
     /// # Errors
     ///

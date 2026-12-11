@@ -61,7 +61,8 @@ pub enum Error {
     /// not a PrivateKeyInfo all give this one error, as they do in OpenSSL,
     /// so the reason a passphrase failed is not told apart.
     DecryptionFailed,
-    /// The encrypted key asks for more PBKDF2 iterations than
+    /// The encrypted key asks for more PBKDF2 iterations, or of scrypt's
+    /// N r p, than
     /// [`DecodeOptions::max_iterations`](crate::DecodeOptions::max_iterations)
     /// allows, or for scrypt's memory or work past OpenSSL's default limits
     /// (`oxi_ssl_hash::scrypt::Limits`). It is refused before any key is
