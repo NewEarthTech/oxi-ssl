@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-propquery", "fips=yes", "-digest_verify", "-inform", "DER", "-in", "cms/other/digested.der"]
+status.code = 4
+fs.sandbox = true
