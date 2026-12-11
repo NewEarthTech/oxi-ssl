@@ -37,3 +37,17 @@ fn written_back(read: Option<Session>) -> Outcome {
     };
     combine([der, pem])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Outcome, run};
+
+    #[test]
+    fn a_session_with_no_start_time_writes_back_the_one_it_was_read_at() {
+        // What CI's run 48685406495 found: a TLS 1.3 session with nothing
+        // after its master secret, which both oracles' `sess_id` give the
+        // clock's time, a timeout of 3, an empty context and group 0.
+        let seed = include_bytes!("../../corpus/session-file/tls13-no-optional-fields.der");
+        assert_eq!(run(seed), Outcome::Accepted);
+    }
+}
