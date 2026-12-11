@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-rmd", "sha256", "-rmd", "bogus", "-respin", "ocsp/responses/ca.der", "-noverify"]
+status.code = 1
+fs.sandbox = true

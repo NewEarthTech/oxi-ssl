@@ -344,6 +344,9 @@ struct Settings<'a> {
     /// fetches once the options are read.
     no_algorithms: bool,
     rmd_name: Option<&'a [u8]>,
+    /// The digest option given since the last `-cert` or `-serial`, as
+    /// written, which one after it must use.
+    unused_digest: Option<&'a [u8]>,
 }
 
 /// The verification flags, each as its option names it.
@@ -390,19 +393,18 @@ fn run_inner(
             io,
         )));
     }
-    let mut out = create_output(settings.out, Access::Public, None, io).map_err(|_| Stop(1))?;
     let responder = match settings.index {
         Some(file) => Some(ResponderFiles::load(&settings, file, io)?),
         None => None,
     };
     let signer = settings.load_signer(io)?;
     let responder = match responder {
-        Some(files) if serving => {
-            return Ok(serve::serve(&settings, files, listener, &mut out, io));
-        }
+        Some(files) if serving => return Ok(serve::serve(&settings, files, listener, io)),
         other => other,
     };
     let request = settings.request(signer.as_ref(), io)?;
+    // The oracle opens the output once the request is read or made.
+    let mut out = create_output(settings.out, Access::Public, None, io).map_err(|_| Stop(1))?;
     if let Some(request) = &request {
         if settings.req_text {
             emit(&mut out, &request_text(request), io)?;
@@ -893,11 +895,6 @@ impl ResponderFiles {
         let cas = settings.certificates(ca, "CA certificates", io)?;
         let index = load_index(index_file, io)?;
         let algorithm = settings.signature_algorithm(&key);
-        // The oracle fails to sign with a key that is not the signer's,
-        // and says so only in its error stack.
-        if signer.public_key().ok().as_ref() != Some(&key.public_key()) {
-            return Err(Stop(1));
-        }
         Ok(Self {
             signer,
             key,
@@ -916,13 +913,19 @@ impl ResponderFiles {
     ///
     /// # Errors
     ///
-    /// Only when even the internal error's response cannot be made.
+    /// When the key is not the signer's, and when even the internal
+    /// error's response cannot be made.
     fn answer(
         &self,
         settings: &Settings<'_>,
         request: &OcspRequest,
         io: &mut Io<'_>,
     ) -> Result<(OcspResponse, bool), OcspError> {
+        // The oracle fails to sign with a key that is not the signer's,
+        // says so only in its error stack, and answers nothing.
+        if self.signer.public_key().ok().as_ref() != Some(&self.key.public_key()) {
+            return Err(OcspError::KeyMismatch);
+        }
         let internal = || Ok((OcspResponse::error(ResponseStatus::InternalError)?, false));
         let Ok(now) = verification::time_at(verification::now()) else {
             return internal();
@@ -1284,6 +1287,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Settings<'a>, Stop>
         codecs: KeyCodecs::default(),
         no_algorithms: false,
         rmd_name: None,
+        unused_digest: None,
     };
     let usage = |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("ocsp", &SPEC, error, io));
     let mut providers = Providers::default();
@@ -1299,22 +1303,48 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Settings<'a>, Stop>
                     settings.no_algorithms = !providers.query_matches();
                 }
             }
-            Ok(Token::Unlisted(name)) => match settings.digest_named(name) {
-                Some(digest) => settings.digest = digest,
-                None => return Err(usage(&ParseError::UnknownDigest(name.to_vec()), io)),
-            },
+            // A digest serves the -cert and -serial after it, so a second
+            // before them is refused, as is an unknown option.
+            Ok(Token::Unlisted(name)) => {
+                if let Some(digest) = settings.unused_digest {
+                    return Err(usage(
+                        &ParseError::MultipleDigests(digest.to_vec(), name.to_vec()),
+                        io,
+                    ));
+                }
+                let Some(digest) = settings.digest_named(name) else {
+                    return Err(usage(&ParseError::UnknownDigest(name.to_vec()), io));
+                };
+                settings.digest = digest;
+                settings.unused_digest = Some(name);
+            }
             Err(error) => return Err(usage(&error, io)),
         }
     }
     if let Some(param) = parser.params().first() {
-        return Err(usage(&ParseError::Extra(param.to_vec()), io));
+        let error = match settings.unused_digest {
+            Some(digest) => ParseError::ExtraUnknown(digest.to_vec(), param.to_vec()),
+            None => ParseError::Extra(param.to_vec()),
+        };
+        return Err(usage(&error, io));
     }
-    // -rmd is fetched once the options are read, under the last -propquery.
-    if settings.no_algorithms
-        && let Some(name) = settings.rmd_name
-    {
-        say!(io.stderr, "ocsp: Unknown option or message digest: ", name);
-        return Err(Stop(1));
+    if settings.unused_digest.is_some() {
+        return Err(usage(
+            &ParseError::Usage("Digest must be before -cert or -serial"),
+            io,
+        ));
+    }
+    // The last -rmd is fetched once the options are read, under the last
+    // -propquery.
+    if let Some(name) = settings.rmd_name {
+        let digest = std::str::from_utf8(name).ok().and_then(Digest::from_name);
+        match digest {
+            Some(digest) if !settings.no_algorithms => settings.rmd = Some(digest),
+            _ => {
+                say!(io.stderr, "ocsp: Unknown option or message digest: ", name);
+                return Err(Stop(1));
+            }
+        }
     }
     Ok(settings)
 }
@@ -1350,14 +1380,7 @@ fn option<'a>(
         "rkey" => settings.rkey = Some(value),
         "passin" => settings.passin = Some(value),
         "rother" => settings.rother = Some(value),
-        "rmd" => {
-            let Some(digest) = std::str::from_utf8(value).ok().and_then(Digest::from_name) else {
-                say!(io.stderr, "ocsp: Unknown option or message digest: ", value);
-                return Err(Stop(1));
-            };
-            settings.rmd = Some(digest);
-            settings.rmd_name = Some(value);
-        }
+        "rmd" => settings.rmd_name = Some(value),
         "rsigopt" => settings.rsigopts.push(value),
         "header" => {
             let Some(at) = value.iter().position(|&byte| byte == b'=') else {
@@ -1428,6 +1451,7 @@ fn option<'a>(
             let id = CertId::for_certificate(settings.digest, &certificate, &issuer)
                 .map_err(|_| creating(io))?;
             settings.ids.push((value.to_vec(), id));
+            settings.unused_digest = None;
         }
         "serial" => {
             let Some(issuer) = settings.issuer.clone() else {
@@ -1440,6 +1464,7 @@ fn option<'a>(
             };
             let id = CertId::new(settings.digest, &issuer, &serial).map_err(|_| creating(io))?;
             settings.ids.push((value.to_vec(), id));
+            settings.unused_digest = None;
         }
         "validity_period" => settings.validity_period = opts::ulong(value).unwrap_or(0),
         "signkey" => settings.signkey = Some(value),

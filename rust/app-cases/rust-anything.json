@@ -280,6 +280,9 @@
     "cms-compress": [
       "stderr"
     ],
+    "cms-compress-out": [
+      "stderr"
+    ],
     "cms-config-bad": [
       "stderr"
     ],
@@ -287,6 +290,9 @@
       "stderr"
     ],
     "cms-data-out-not-data": [
+      "stderr"
+    ],
+    "cms-data-out-signed-out": [
       "stderr"
     ],
     "cms-decrypt-aes-cfb-pwri": [
@@ -377,6 +383,9 @@
       "stderr"
     ],
     "cms-digest-verify-not-digested": [
+      "stderr"
+    ],
+    "cms-digest-verify-signed-out": [
       "stderr"
     ],
     "cms-econtent-type-bad": [
@@ -499,6 +508,9 @@
     "cms-encrypteddata-decrypt-no-key": [
       "stderr"
     ],
+    "cms-encrypteddata-decrypt-signed-out": [
+      "stderr"
+    ],
     "cms-encrypteddata-encrypt-key-length": [
       "stderr"
     ],
@@ -506,6 +518,9 @@
       "stderr"
     ],
     "cms-encrypteddata-encrypt-no-key": [
+      "stderr"
+    ],
+    "cms-encrypteddata-encrypt-no-key-out": [
       "stderr"
     ],
     "cms-in-missing": [
@@ -559,6 +574,9 @@
     "cms-propquery-digest-create-fips-yes": [
       "stderr"
     ],
+    "cms-propquery-digest-create-out": [
+      "stderr"
+    ],
     "cms-propquery-digest-verify-fips-yes": [
       "stderr"
     ],
@@ -602,6 +620,9 @@
       "stderr"
     ],
     "cms-propquery-sign-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-sign-out": [
       "stderr"
     ],
     "cms-propquery-sign-receipt": [
@@ -655,10 +676,22 @@
     "cms-secretkeyid-bad-hex": [
       "stderr"
     ],
+    "cms-sign-digest-wrong-key-out": [
+      "stderr"
+    ],
     "cms-sign-in-missing": [
       "stderr"
     ],
+    "cms-sign-in-missing-out": [
+      "stderr"
+    ],
     "cms-sign-key-mismatch": [
+      "stderr"
+    ],
+    "cms-sign-keyopt-bogus-out": [
+      "stderr"
+    ],
+    "cms-sign-out-folder-signer-missing": [
       "stderr"
     ],
     "cms-sign-passin": [
@@ -694,7 +727,13 @@
     "cms-sign-receipt-first-signer-asks-nothing": [
       "stderr"
     ],
+    "cms-sign-receipt-no-request-out": [
+      "stderr"
+    ],
     "cms-sign-rsa-keyopt-bad": [
+      "stderr"
+    ],
+    "cms-sign-wrong-key-out": [
       "stderr"
     ],
     "cms-unknown-cipher": [
@@ -709,10 +748,16 @@
     "cms-verify-cafile-missing": [
       "stderr"
     ],
+    "cms-verify-cafile-missing-out": [
+      "stderr"
+    ],
     "cms-verify-cafile-not-certs": [
       "stderr"
     ],
     "cms-verify-castore-missing": [
+      "stderr"
+    ],
+    "cms-verify-content-missing-out": [
       "stderr"
     ],
     "cms-verify-crafted-cades": [
@@ -838,6 +883,9 @@
     "cms-verify-receipt-badsig": [
       "stderr"
     ],
+    "cms-verify-receipt-cafile-missing-out": [
+      "stderr"
+    ],
     "cms-verify-receipt-ed25519": [
       "stderr"
     ],
@@ -845,6 +893,9 @@
       "stderr"
     ],
     "cms-verify-receipt-enveloped": [
+      "stderr"
+    ],
+    "cms-verify-receipt-missing-out": [
       "stderr"
     ],
     "cms-verify-receipt-no-content": [
@@ -3856,6 +3907,9 @@
     "ocsp-cafile-dev-zero": [
       "stderr"
     ],
+    "ocsp-digest-used-then-unknown": [
+      "stderr"
+    ],
     "ocsp-index-rmd-eddsa": [
       "stderr"
     ],
@@ -3866,6 +3920,9 @@
       "stderr"
     ],
     "ocsp-index-wrong-key": [
+      "stderr"
+    ],
+    "ocsp-index-wrong-key-out": [
       "stderr"
     ],
     "ocsp-issuer-pkcs12-nocerts": [
@@ -3952,10 +4009,31 @@
     "ocsp-reqin-folder": [
       "stderr"
     ],
+    "ocsp-reqin-garbage-out": [
+      "stderr"
+    ],
+    "ocsp-reqin-req-text-reqout-folder-out": [
+      "stderr"
+    ],
     "ocsp-respin-dev-zero": [
       "stderr"
     ],
     "ocsp-respin-folder": [
+      "stderr"
+    ],
+    "ocsp-respin-garbage-out": [
+      "stderr"
+    ],
+    "ocsp-rmd-bogus-then-unknown": [
+      "stderr"
+    ],
+    "ocsp-rmd-bogus-then-url": [
+      "stderr"
+    ],
+    "ocsp-rmd-sha256-then-bogus": [
+      "stderr"
+    ],
+    "ocsp-signkey-wrong-out": [
       "stderr"
     ],
     "ocsp-verify-anyeku": [
@@ -6203,6 +6281,9 @@
     "req-prompt-1022": [
       "stderr"
     ],
+    "req-propquery-digest-passin-missing": [
+      "stderr"
+    ],
     "req-propquery-key": [
       "stderr"
     ],
@@ -6339,6 +6420,12 @@
       "stderr"
     ],
     "req-sigopt-x931-rsa": [
+      "stderr"
+    ],
+    "req-unknown-config-missing": [
+      "stderr"
+    ],
+    "req-unknown-passin-missing": [
       "stderr"
     ],
     "req-verify-bad": [
@@ -6926,6 +7013,12 @@
     "smime-sign-nocerts-refused-ed448": [
       "stderr"
     ],
+    "smime-sign-wrong-key-out": [
+      "stderr"
+    ],
+    "smime-verify-cafile-missing-out": [
+      "stderr"
+    ],
     "smime-verify-content-override": [
       "stderr"
     ],
@@ -7042,6 +7135,55 @@
     ],
     "verify-xp-issuer-wrong-key": [
       "stderr"
+    ],
+    "x509-ca-bad-date-caserial": [
+      "file s.srl"
+    ],
+    "x509-ca-cakey-garbage": [
+      "file x509/ca.srl"
+    ],
+    "x509-ca-cakey-mismatch": [
+      "stderr",
+      "file x509/ca.srl"
+    ],
+    "x509-ca-cakey-mismatch-bad-date": [
+      "file x509/ca.srl"
+    ],
+    "x509-ca-cakey-mismatch-caserial": [
+      "stderr",
+      "file s.srl"
+    ],
+    "x509-ca-cakey-mismatch-out": [
+      "stderr",
+      "file x509/ca.srl"
+    ],
+    "x509-ca-cakey-mismatch-serial-negative": [
+      "stderr"
+    ],
+    "x509-ca-cakey-mismatch-sigopt": [
+      "stderr",
+      "file x509/ca.srl"
+    ],
+    "x509-ca-cakey-missing": [
+      "file x509/ca.srl"
+    ],
+    "x509-ca-cakey-missing-bad-date": [
+      "file x509/ca.srl"
+    ],
+    "x509-ca-cakey-missing-caserial": [
+      "file s.srl"
+    ],
+    "x509-ca-caserial-folder-bad-date": [
+      "stderr"
+    ],
+    "x509-ca-input-issued-other-key": [
+      "stderr"
+    ],
+    "x509-ca-input-under-int": [
+      "stderr"
+    ],
+    "x509-ca-no-cakey": [
+      "file x509/ca.srl"
     ],
     "x509-caserial-dev-zero": [
       "stderr"
@@ -7703,6 +7845,10 @@
     "x509-leaf-subject-hash-old": [
       "stdout"
     ],
+    "x509-new-ca-cakey-mismatch": [
+      "stderr",
+      "file x509/ca.srl"
+    ],
     "x509-new-sigopt-bad": [
       "stderr"
     ],
@@ -7780,6 +7926,13 @@
     ],
     "x509-req-bad-signature": [
       "stderr"
+    ],
+    "x509-req-ca-cakey-mismatch": [
+      "stderr",
+      "file x509/ca.srl"
+    ],
+    "x509-req-ca-cakey-missing-bad-date": [
+      "file x509/ca.srl"
     ],
     "x509-req-caserial": [
       "file x509/ca.srl"
@@ -17218,6 +17371,106 @@
     "s-client-propquery-crl",
     "s-server-propquery-key",
     "s-server-propquery-dkey",
-    "s-server-propquery-crl"
+    "s-server-propquery-crl",
+    "cms-sign-signer-missing-out",
+    "cms-sign-key-missing-out",
+    "cms-sign-wrong-key-out",
+    "cms-propquery-sign-out",
+    "cms-sign-stream-signer-missing-out",
+    "cms-sign-nodetach-signer-missing-out",
+    "cms-sign-digest-signer-missing-out",
+    "cms-sign-digest-wrong-key-out",
+    "cms-sign-keyopt-bogus-out",
+    "cms-sign-out-folder-signer-missing",
+    "cms-sign-certfile-missing-out",
+    "cms-sign-in-missing-out",
+    "cms-resign-signer-missing-out",
+    "cms-sign-receipt-no-request-out",
+    "cms-sign-receipt-key-missing-out",
+    "cms-propquery-digest-create-out",
+    "cms-encrypteddata-encrypt-no-key-out",
+    "cms-compress-out",
+    "cms-digest-verify-signed-out",
+    "cms-encrypteddata-decrypt-signed-out",
+    "cms-data-out-signed-out",
+    "cms-verify-cafile-missing-out",
+    "cms-verify-content-missing-out",
+    "cms-verify-receipt-cafile-missing-out",
+    "cms-verify-receipt-missing-out",
+    "smime-sign-signer-missing-out",
+    "smime-sign-wrong-key-out",
+    "smime-verify-cafile-missing-out",
+    "x509-ca-input-issued",
+    "x509-ca-input-issued-other-key",
+    "x509-ca-input-under-int",
+    "x509-ca-input-self-signed",
+    "x509-ca-input-root",
+    "x509-ca-input-self-signed-expired",
+    "x509-ca-input-expired",
+    "x509-ca-input-critical",
+    "x509-ca-input-itself",
+    "x509-ca-no-cakey",
+    "x509-ca-cakey-missing",
+    "x509-ca-cakey-garbage",
+    "x509-ca-cakey-mismatch",
+    "x509-ca-cakey-mismatch-out",
+    "x509-req-ca-cakey-mismatch",
+    "x509-new-ca-cakey-mismatch",
+    "x509-ca-cakey-mismatch-bad-date",
+    "x509-ca-cakey-missing-bad-date",
+    "x509-req-ca-cakey-missing-bad-date",
+    "x509-ca-caserial-folder-bad-date",
+    "x509-ca-cakey-mismatch-caserial",
+    "x509-ca-cakey-missing-caserial",
+    "x509-ca-bad-date-caserial",
+    "x509-ca-cakey-mismatch-sigopt",
+    "x509-ca-cakey-mismatch-serial-negative",
+    "ocsp-digest-after-serial",
+    "ocsp-digest-after-cert",
+    "ocsp-digest-between-serials",
+    "ocsp-digest-after-digest-serial",
+    "ocsp-digest-no-certid",
+    "ocsp-digest-issuer-only",
+    "ocsp-digest-twice",
+    "ocsp-digest-then-unknown",
+    "ocsp-digest-used-then-unknown",
+    "ocsp-digest-double-dash",
+    "ocsp-digest-md5-after-serial",
+    "ocsp-digest-extra",
+    "ocsp-digest-used-extra",
+    "ocsp-digest-twice-extra",
+    "ocsp-digest-then-propquery",
+    "ocsp-digest-then-rmd-bogus",
+    "ocsp-rmd-bogus-then-unknown",
+    "ocsp-rmd-bogus-then-issuer-missing",
+    "ocsp-rmd-bogus-extra",
+    "ocsp-rmd-bogus-then-header",
+    "ocsp-rmd-bogus-then-url",
+    "ocsp-rmd-bogus-then-sha256",
+    "ocsp-rmd-sha256-then-bogus",
+    "ocsp-signkey-missing-out",
+    "ocsp-signkey-wrong-out",
+    "ocsp-signkey-missing-out-folder",
+    "ocsp-signer-missing-out",
+    "ocsp-reqin-garbage-out",
+    "ocsp-reqin-out",
+    "ocsp-reqin-req-text-reqout-folder-out",
+    "ocsp-respin-garbage-out",
+    "ocsp-index-rkey-missing-out",
+    "ocsp-index-rother-missing-out",
+    "ocsp-index-wrong-key-out",
+    "x509-digest-extra",
+    "x509-digest-first-extra",
+    "x509-unknown-extra",
+    "req-digest-extra",
+    "req-unknown-extra",
+    "req-unknown-twice",
+    "req-unknown-days-zero",
+    "req-unknown-config-missing",
+    "req-unknown-passin-missing",
+    "req-unknown-not-before-warning",
+    "req-propquery-digest-passin-missing",
+    "crl-digest-extra",
+    "crl-unknown-extra"
   ]
 }

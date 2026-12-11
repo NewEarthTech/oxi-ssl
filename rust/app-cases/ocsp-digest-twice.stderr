@@ -1,0 +1,3 @@
+ocsp: Multiple digest or unknown options: -sha256 and -sha384
+ocsp: Use -help for summary.
+[..]

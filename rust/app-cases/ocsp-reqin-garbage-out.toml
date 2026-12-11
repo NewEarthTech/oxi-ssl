@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-reqin", "keys/garbage.pem", "-reqout", "r.der", "-out", "o.pem"]
+status.code = 1
+fs.sandbox = true

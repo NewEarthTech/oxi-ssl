@@ -55,7 +55,7 @@ use crate::Io;
 use crate::http::{
     LINGER, LINGER_BYTES, MALFORMED, REQUEST_TIME, Received, Timed, read_request, response_message,
 };
-use crate::keys::file::Output;
+use crate::keys::file::{Access, Output, create_output};
 use crate::opts;
 use crate::verification::Stop;
 
@@ -79,7 +79,6 @@ pub fn serve(
     settings: &Settings<'_>,
     files: ResponderFiles,
     listener: Option<TcpListener>,
-    out: &mut Output<'_>,
     io: &mut Io<'_>,
 ) -> u8 {
     let Some(port) = settings.listen_port() else {
@@ -97,7 +96,7 @@ pub fn serve(
         );
         return 1;
     };
-    serve_on(settings, files, &listener, port, out, io)
+    serve_on(settings, files, &listener, port, io)
 }
 
 /// [`serve`] on a listener already bound.
@@ -106,7 +105,6 @@ fn serve_on(
     mut files: ResponderFiles,
     listener: &TcpListener,
     port: u16,
-    out: &mut Output<'_>,
     io: &mut Io<'_>,
 ) -> u8 {
     let bound = listener.local_addr().map_or(port, |address| address.port());
@@ -137,7 +135,7 @@ fn serve_on(
             return 1;
         }
     };
-    let code = respond(settings, &mut files, &receiver, time, out, io);
+    let code = respond(settings, &mut files, &receiver, time, io);
     stop.store(true, Ordering::Relaxed);
     code
 }
@@ -231,10 +229,11 @@ fn respond(
     files: &mut ResponderFiles,
     receiver: &Receiver<Handed>,
     time: Duration,
-    out: &mut Output<'_>,
     io: &mut Io<'_>,
 ) -> u8 {
-    let mut read_whole = false;
+    // The oracle opens the output again for each request it reads whole,
+    // and writes there until the next.
+    let mut out: Option<Output<'_>> = None;
     let mut count = 0u64;
     let mut index_time = modified(files);
     for (mut stream, received, back) in receiver {
@@ -243,7 +242,11 @@ fn respond(
                 say!(io.stderr, "ocsp: received request, 1st line: ", first_line);
                 match OcspRequest::from_der(&der) {
                     Ok(request) => {
-                        read_whole = true;
+                        let Ok(opened) = create_output(settings.out, Access::Public, None, io)
+                        else {
+                            return 1;
+                        };
+                        let out = out.insert(opened);
                         if settings.multi.is_some() {
                             let now = modified(files);
                             if now != index_time {
@@ -281,7 +284,7 @@ fn respond(
         };
         count += 1;
         let failed = status != ResponseStatus::Successful;
-        if failed && read_whole {
+        if failed && let Some(out) = out.as_mut() {
             let _ = emit(out, &responder_error(status), io);
         }
         // Under `-multi` each oracle child ends after `-nrequest` requests
