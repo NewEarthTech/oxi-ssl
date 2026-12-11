@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=int
+error 7 at 1 depth lookup: certificate signature failure
+error verify/leaf.pem: verification failed
+[..]

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-config", "bad.cnf", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]
+status.code = 1
+fs.sandbox = true
+fs.base = "pkeyutl-config-syntax.in"

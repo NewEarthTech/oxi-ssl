@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-mac", "CMAC", "-macopt", "cipher:2.16.840.1.101.3.4.1.2", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-mac-cmac-oid.in"

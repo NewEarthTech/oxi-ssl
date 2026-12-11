@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-propquery", "fips=yes", "-encrypt", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/msg.txt", "-out", "c.bin"]
+status.code = 1
+fs.sandbox = true

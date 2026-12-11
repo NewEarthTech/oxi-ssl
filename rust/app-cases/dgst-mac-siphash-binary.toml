@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["dgst", "-mac", "SipHash", "-macopt", "key:0123456789abcdef", "-binary", "in.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-mac-siphash-binary.in"
+binary = true

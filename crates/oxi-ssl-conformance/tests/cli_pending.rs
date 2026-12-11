@@ -55,9 +55,16 @@ const AGREES: &[(&str, &str)] = &[
     ("ocsp-index-missing", STACK_FIRST),
     ("req-addext-config-error", STACK_INLINE),
     ("req-addext-config-variable", STACK_INLINE),
+    ("genpkey-rand-missing", STACK_BETWEEN),
+    ("genpkey-writerand-provider-*", STACK_BETWEEN),
+    ("pkeyutl-rand-missing", STACK_BETWEEN),
+    ("pkeyutl-writerand-provider-bogus", STACK_BETWEEN),
+    ("dgst-rand-two-missing", STACK_BETWEEN),
+    ("verify-propquery-two-targets*", STACK_BETWEEN),
 ];
 
 const STACK_FIRST: &str = "the oracle prints its error stack before its own line, which the corpus normalizers cannot take apart; with the stack dropped, as this test drops it, both print the same line";
+const STACK_BETWEEN: &str = "the oracle prints its error stack between two of its own lines, which the corpus normalizers cannot take apart; with the stack dropped, as this test drops it, both print the same lines";
 const STACK_INLINE: &str = "the oracle prints its error stack on the same line as its own message, which the corpus normalizers cannot take apart; with the stack cut off, as this test cuts it, both print the same line";
 
 /// How long a run goes on before it is stopped and counted as still

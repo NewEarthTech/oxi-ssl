@@ -529,7 +529,22 @@
     "cms-out-unwritable": [
       "stderr"
     ],
+    "cms-propquery-detached": [
+      "stderr"
+    ],
+    "cms-propquery-noverify": [
+      "stderr"
+    ],
     "cms-providers-bogus": [
+      "stderr"
+    ],
+    "cms-providers-propquery-fips-no": [
+      "stderr"
+    ],
+    "cms-providers-propquery-fips-yes": [
+      "stderr"
+    ],
+    "cms-providers-propquery-x": [
       "stderr"
     ],
     "cms-rand-missing": [
@@ -844,6 +859,12 @@
     "crl-print-hash-old": [
       "stdout"
     ],
+    "crl-propquery-fips-no": [
+      "stderr"
+    ],
+    "crl-propquery-x": [
+      "stderr"
+    ],
     "crl-provider-unknown": [
       "stderr"
     ],
@@ -991,6 +1012,99 @@
     "dgst-mac-and-hmac": [
       "stderr"
     ],
+    "dgst-mac-cmac-bad-hex": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-chacha20": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-cipher-case": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-ctr": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-des3-short-key": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-digest-opt": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-ecb": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-empty-cipher": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-empty-key": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-gcm": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-hmac": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-keyenv-missing": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-keyfile-wrong-length": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-last-cipher": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-legacy-cipher": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-missing-file": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-no-cipher": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-no-key": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-not-a-stitched-cipher": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-opt-no-colon": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-shake-xoflen": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-short-key": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-sign": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-unknown-cipher": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-unknown-cipher-first": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-unknown-opt": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-wrap": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-xoflen": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-xoflen-ecb": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-xoflen-no-key": [
+      "stderr"
+    ],
+    "dgst-mac-cmac-xts": [
+      "stderr"
+    ],
     "dgst-mac-hmac-bad-hexkey": [
       "stderr"
     ],
@@ -1015,6 +1129,9 @@
     "dgst-mac-hmac-keyfile-missing": [
       "stderr"
     ],
+    "dgst-mac-hmac-lowercase-no-key": [
+      "stderr"
+    ],
     "dgst-mac-hmac-macopt-digest": [
       "stderr"
     ],
@@ -1037,6 +1154,30 @@
       "stderr"
     ],
     "dgst-mac-needs-value": [
+      "stderr"
+    ],
+    "dgst-mac-poly1305-digest-opt": [
+      "stderr"
+    ],
+    "dgst-mac-poly1305-no-key": [
+      "stderr"
+    ],
+    "dgst-mac-poly1305-short-key": [
+      "stderr"
+    ],
+    "dgst-mac-siphash-cipher": [
+      "stderr"
+    ],
+    "dgst-mac-siphash-no-key": [
+      "stderr"
+    ],
+    "dgst-mac-siphash-short-key": [
+      "stderr"
+    ],
+    "dgst-mac-siphash-size": [
+      "stderr"
+    ],
+    "dgst-mac-switch-back": [
       "stderr"
     ],
     "dgst-mac-unknown": [
@@ -1088,6 +1229,18 @@
       "stderr"
     ],
     "dgst-propquery": [
+      "stderr"
+    ],
+    "dgst-propquery-sign": [
+      "stderr"
+    ],
+    "dgst-propquery-sign-fips-yes": [
+      "stderr"
+    ],
+    "dgst-propquery-verify": [
+      "stderr"
+    ],
+    "dgst-propquery-verify-fips-yes": [
       "stderr"
     ],
     "dgst-providers-bogus": [
@@ -1571,6 +1724,12 @@
       "stderr"
     ],
     "ec-p8-md5des": [
+      "stderr"
+    ],
+    "ec-propquery-fips-no": [
+      "stderr"
+    ],
+    "ec-propquery-x": [
       "stderr"
     ],
     "ec-trad-badiv": [
@@ -2119,6 +2278,21 @@
     "genpkey-cipher-wrap-ec": [
       "stderr"
     ],
+    "genpkey-config-after-algorithm": [
+      "stderr"
+    ],
+    "genpkey-config-before-unknowns": [
+      "stderr"
+    ],
+    "genpkey-config-missing": [
+      "stderr"
+    ],
+    "genpkey-config-syntax": [
+      "stderr"
+    ],
+    "genpkey-config-twice": [
+      "stderr"
+    ],
     "genpkey-dh-cipher-unknown": [
       "stderr"
     ],
@@ -2578,6 +2752,51 @@
     "genpkey-pass-before-algorithm-error": [
       "stderr"
     ],
+    "genpkey-properties-before-bogus": [
+      "stderr"
+    ],
+    "genpkey-properties-case": [
+      "stderr"
+    ],
+    "genpkey-properties-dh": [
+      "stderr"
+    ],
+    "genpkey-properties-ec": [
+      "stderr"
+    ],
+    "genpkey-properties-ed25519": [
+      "stderr"
+    ],
+    "genpkey-properties-ed448": [
+      "stderr"
+    ],
+    "genpkey-properties-fips-yes": [
+      "stderr"
+    ],
+    "genpkey-properties-last-unmatched": [
+      "stderr"
+    ],
+    "genpkey-properties-ml-kem": [
+      "stderr"
+    ],
+    "genpkey-properties-paramfile": [
+      "stderr"
+    ],
+    "genpkey-properties-rsa": [
+      "stderr"
+    ],
+    "genpkey-properties-slh-dsa": [
+      "stderr"
+    ],
+    "genpkey-properties-x": [
+      "stderr"
+    ],
+    "genpkey-propquery-paramfile": [
+      "stderr"
+    ],
+    "genpkey-propquery-paramfile-x": [
+      "stderr"
+    ],
     "genpkey-providers-base": [
       "stderr"
     ],
@@ -2588,6 +2807,15 @@
       "stderr"
     ],
     "genpkey-providers-propquery-x": [
+      "stderr"
+    ],
+    "genpkey-rand-before-algorithm": [
+      "stderr"
+    ],
+    "genpkey-rand-before-paramfile": [
+      "stderr"
+    ],
+    "genpkey-rand-provider-base": [
       "stderr"
     ],
     "genpkey-rsa-bits-0": [
@@ -2699,6 +2927,9 @@
       "stderr"
     ],
     "genpkey-unknown-pkeyopt": [
+      "stderr"
+    ],
+    "genpkey-writerand-unwritable": [
       "stderr"
     ],
     "genpkey-x25519-seed": [
@@ -3970,6 +4201,12 @@
     "pkcs8-plain-no-nocrypt": [
       "stderr"
     ],
+    "pkcs8-propquery-topk8": [
+      "stderr"
+    ],
+    "pkcs8-propquery-topk8-x": [
+      "stderr"
+    ],
     "pkcs8-read-pbes2-des3-wrap-wrong-pass": [
       "stderr"
     ],
@@ -4255,7 +4492,25 @@
     "pkey-prompt-wrong": [
       "stderr"
     ],
+    "pkey-propquery-after-in": [
+      "stderr"
+    ],
+    "pkey-propquery-der": [
+      "stderr"
+    ],
+    "pkey-propquery-missing": [
+      "stderr"
+    ],
+    "pkey-propquery-pubin": [
+      "stderr"
+    ],
     "pkey-providers-bogus": [
+      "stderr"
+    ],
+    "pkey-providers-propquery-fips-no": [
+      "stderr"
+    ],
+    "pkey-providers-propquery-x": [
       "stderr"
     ],
     "pkey-public-key-as-private": [
@@ -4348,6 +4603,12 @@
     "pkeyparam-missing-out-dir": [
       "stderr"
     ],
+    "pkeyparam-propquery-fips-no": [
+      "stderr"
+    ],
+    "pkeyparam-propquery-x": [
+      "stderr"
+    ],
     "pkeyparam-provider-base": [
       "stderr"
     ],
@@ -4394,6 +4655,15 @@
       "stderr"
     ],
     "pkeyutl-certin-then-pubin": [
+      "stderr"
+    ],
+    "pkeyutl-config-before-unknown": [
+      "stderr"
+    ],
+    "pkeyutl-config-missing": [
+      "stderr"
+    ],
+    "pkeyutl-config-syntax": [
       "stderr"
     ],
     "pkeyutl-context-too-long": [
@@ -4804,7 +5074,49 @@
     "pkeyutl-pkeyopt-passin-unknown-name": [
       "stderr"
     ],
+    "pkeyutl-propquery-certin": [
+      "stderr"
+    ],
+    "pkeyutl-propquery-certin-fips-yes": [
+      "stderr"
+    ],
+    "pkeyutl-propquery-decrypt": [
+      "stderr"
+    ],
+    "pkeyutl-propquery-decrypt-fips-yes": [
+      "stderr"
+    ],
+    "pkeyutl-propquery-derive": [
+      "stderr"
+    ],
+    "pkeyutl-propquery-derive-fips-yes": [
+      "stderr"
+    ],
+    "pkeyutl-propquery-encrypt-fips-yes": [
+      "stderr"
+    ],
+    "pkeyutl-propquery-kdf-fips-yes": [
+      "stderr"
+    ],
+    "pkeyutl-propquery-verify-pubin": [
+      "stderr"
+    ],
+    "pkeyutl-propquery-verify-pubin-fips-yes": [
+      "stderr"
+    ],
     "pkeyutl-providers-bogus": [
+      "stderr"
+    ],
+    "pkeyutl-providers-propquery-fips-no": [
+      "stderr"
+    ],
+    "pkeyutl-providers-propquery-fips-yes": [
+      "stderr"
+    ],
+    "pkeyutl-providers-propquery-x": [
+      "stderr"
+    ],
+    "pkeyutl-rand-before-usage": [
       "stderr"
     ],
     "pkeyutl-rev-ecdsa-verify": [
@@ -5362,6 +5674,9 @@
     "pkeyutl-verifyrecover-x931-sha224": [
       "stderr"
     ],
+    "pkeyutl-writerand-unwritable": [
+      "stderr"
+    ],
     "pkeyutl-x25519-derive-kdf-type": [
       "stderr"
     ],
@@ -5753,6 +6068,12 @@
     "req-prompt-1022": [
       "stderr"
     ],
+    "req-propquery-key": [
+      "stderr"
+    ],
+    "req-propquery-verify": [
+      "stderr"
+    ],
     "req-provider-bogus": [
       "stderr"
     ],
@@ -5919,6 +6240,15 @@
       "stderr"
     ],
     "rsa-msblob-in-pem": [
+      "stderr"
+    ],
+    "rsa-propquery-fips-no": [
+      "stderr"
+    ],
+    "rsa-propquery-pubin": [
+      "stderr"
+    ],
+    "rsa-propquery-x": [
       "stderr"
     ],
     "rsa-pvk-default": [
@@ -6377,7 +6707,25 @@
     "smime-pk7out-pem-cms-label": [
       "stderr"
     ],
+    "smime-propquery-chain": [
+      "stderr"
+    ],
+    "smime-propquery-opaque": [
+      "stderr"
+    ],
+    "smime-propquery-opaque-fips-yes": [
+      "stderr"
+    ],
     "smime-providers-bogus": [
+      "stderr"
+    ],
+    "smime-providers-propquery-fips-no": [
+      "stderr"
+    ],
+    "smime-providers-propquery-fips-yes": [
+      "stderr"
+    ],
+    "smime-providers-propquery-x": [
       "stderr"
     ],
     "smime-sign-ed25519-refused": [
@@ -6470,7 +6818,25 @@
     "verify-policy-print-after-stop": [
       "stderr"
     ],
+    "verify-propquery": [
+      "stderr"
+    ],
+    "verify-propquery-after-untrusted": [
+      "stderr"
+    ],
+    "verify-propquery-crlfile": [
+      "stderr"
+    ],
+    "verify-propquery-trusted": [
+      "stderr"
+    ],
     "verify-providers-bogus": [
+      "stderr"
+    ],
+    "verify-providers-propquery-fips-yes": [
+      "stderr"
+    ],
+    "verify-providers-propquery-x": [
       "stderr"
     ],
     "verify-target-without-certificate": [
@@ -7175,10 +7541,28 @@
     "x509-print-subject-hash-old": [
       "stdout"
     ],
+    "x509-propquery-after-in": [
+      "stderr"
+    ],
+    "x509-propquery-der": [
+      "stderr"
+    ],
+    "x509-propquery-missing": [
+      "stderr"
+    ],
+    "x509-propquery-signkey": [
+      "stderr"
+    ],
     "x509-providers-base": [
       "stderr"
     ],
     "x509-providers-bogus": [
+      "stderr"
+    ],
+    "x509-providers-propquery-fips-no": [
+      "stderr"
+    ],
+    "x509-providers-propquery-x": [
       "stderr"
     ],
     "x509-req-bad-signature": [
@@ -16288,6 +16672,213 @@
     "smime-verify-pk7out-conflict",
     "smime-encrypt-unknown-sign-conflict",
     "smime-encrypt-encrypt",
-    "cms-sign-encrypt-last-wins"
+    "cms-sign-encrypt-last-wins",
+    "genpkey-help",
+    "pkeyutl-help",
+    "help-genpkey",
+    "help-pkeyutl",
+    "genpkey-config",
+    "genpkey-config-missing",
+    "genpkey-config-syntax",
+    "genpkey-config-before-unknowns",
+    "genpkey-config-after-unknowns",
+    "genpkey-config-after-algorithm",
+    "genpkey-config-twice",
+    "genpkey-rand",
+    "genpkey-rand-after-extra",
+    "genpkey-rand-before-algorithm",
+    "genpkey-rand-before-paramfile",
+    "genpkey-rand-provider-base",
+    "genpkey-writerand-unwritable",
+    "pkeyutl-config",
+    "pkeyutl-config-missing",
+    "pkeyutl-config-syntax",
+    "pkeyutl-config-before-unknown",
+    "pkeyutl-config-after-unknown",
+    "pkeyutl-config-before-usage",
+    "pkeyutl-rand",
+    "pkeyutl-rand-after-extra",
+    "pkeyutl-rand-before-usage",
+    "pkeyutl-writerand-unwritable",
+    "dgst-mac-cmac",
+    "dgst-mac-cmac-file",
+    "dgst-mac-cmac-two-files",
+    "dgst-mac-cmac-coreutils",
+    "dgst-mac-cmac-colons",
+    "dgst-mac-cmac-binary",
+    "dgst-mac-cmac-out",
+    "dgst-mac-cmac-missing-file",
+    "dgst-mac-cmac-digest",
+    "dgst-mac-cmac-digest-stdin",
+    "dgst-mac-cmac-lowercase",
+    "dgst-mac-cmac-mixed-case",
+    "dgst-mac-cmac-no-cipher",
+    "dgst-mac-cmac-no-key",
+    "dgst-mac-cmac-short-key",
+    "dgst-mac-cmac-unknown-cipher",
+    "dgst-mac-cmac-legacy-cipher",
+    "dgst-mac-cmac-not-a-stitched-cipher",
+    "dgst-mac-cmac-gcm",
+    "dgst-mac-cmac-ecb",
+    "dgst-mac-cmac-ctr",
+    "dgst-mac-cmac-xts",
+    "dgst-mac-cmac-wrap",
+    "dgst-mac-cmac-chacha20",
+    "dgst-mac-cmac-cts",
+    "dgst-mac-cmac-oid",
+    "dgst-mac-cmac-alias",
+    "dgst-mac-cmac-aes-256",
+    "dgst-mac-cmac-des-ede3",
+    "dgst-mac-cmac-des3-short-key",
+    "dgst-mac-cmac-des-ede",
+    "dgst-mac-cmac-aria",
+    "dgst-mac-cmac-camellia",
+    "dgst-mac-cmac-camellia-cts",
+    "dgst-mac-cmac-stitched",
+    "dgst-mac-cmac-key-first",
+    "dgst-mac-cmac-cipher-case",
+    "dgst-mac-cmac-key-case",
+    "dgst-mac-cmac-text-key",
+    "dgst-mac-cmac-empty-key",
+    "dgst-mac-cmac-empty-cipher",
+    "dgst-mac-cmac-bad-hex",
+    "dgst-mac-cmac-unknown-opt",
+    "dgst-mac-cmac-unknown-cipher-first",
+    "dgst-mac-cmac-opt-no-colon",
+    "dgst-mac-cmac-digest-opt",
+    "dgst-mac-cmac-last-cipher",
+    "dgst-mac-cmac-last-cipher-fits",
+    "dgst-mac-cmac-last-key",
+    "dgst-mac-cmac-keyfile",
+    "dgst-mac-cmac-keyfile-wrong-length",
+    "dgst-mac-cmac-keyenv-missing",
+    "dgst-mac-cmac-xoflen",
+    "dgst-mac-cmac-xoflen-no-key",
+    "dgst-mac-cmac-xoflen-ecb",
+    "dgst-mac-cmac-shake",
+    "dgst-mac-cmac-shake-xoflen",
+    "dgst-mac-cmac-null",
+    "dgst-mac-cmac-ml-dsa-mu",
+    "dgst-mac-cmac-hmac",
+    "dgst-mac-cmac-sign",
+    "dgst-mac-siphash-file",
+    "dgst-mac-siphash-stdin",
+    "dgst-mac-siphash-lowercase",
+    "dgst-mac-siphash-short-key",
+    "dgst-mac-siphash-no-key",
+    "dgst-mac-siphash-size",
+    "dgst-mac-siphash-cipher",
+    "dgst-mac-siphash-binary",
+    "dgst-mac-siphash-digest",
+    "dgst-mac-siphash-shake",
+    "dgst-mac-poly1305-file",
+    "dgst-mac-poly1305-stdin",
+    "dgst-mac-poly1305-short-key",
+    "dgst-mac-poly1305-no-key",
+    "dgst-mac-poly1305-digest-opt",
+    "dgst-mac-poly1305-sha3",
+    "dgst-mac-hmac-lowercase-no-key",
+    "dgst-mac-switch",
+    "dgst-mac-switch-back",
+    "mac-cmac-cts",
+    "mac-cmac-camellia-cts",
+    "verify-propquery",
+    "s-client-option-provparam",
+    "s-server-option-provparam",
+    "verify-providers-propquery-x",
+    "verify-providers-propquery-fips-yes",
+    "pkey-providers-propquery-x",
+    "pkeyutl-providers-propquery-x",
+    "pkeyutl-providers-propquery-fips-yes",
+    "cms-providers-propquery-x",
+    "cms-providers-propquery-fips-yes",
+    "smime-providers-propquery-x",
+    "smime-providers-propquery-fips-yes",
+    "req-providers-propquery-x",
+    "req-providers-propquery-fips-yes",
+    "x509-providers-propquery-x",
+    "verify-propquery-after-untrusted",
+    "verify-propquery-trusted",
+    "verify-propquery-crlfile",
+    "verify-propquery-crlfile-fips-yes",
+    "verify-propquery-anchor-alone",
+    "verify-propquery-no-issuer",
+    "verify-propquery-last-wins",
+    "verify-propquery-optional",
+    "x509-providers-propquery-fips-no",
+    "x509-propquery-der",
+    "x509-propquery-missing",
+    "x509-propquery-after-in",
+    "x509-propquery-pubkey-fips-yes",
+    "x509-propquery-signkey",
+    "pkey-providers-propquery-fips-no",
+    "pkey-propquery-pubin",
+    "pkey-propquery-missing",
+    "pkey-propquery-der",
+    "pkey-propquery-after-in",
+    "pkey-propquery-pubout-fips-yes",
+    "pkeyutl-providers-propquery-fips-no",
+    "pkeyutl-propquery-verify-pubin",
+    "pkeyutl-propquery-verify-pubin-fips-yes",
+    "pkeyutl-propquery-certin",
+    "pkeyutl-propquery-certin-fips-yes",
+    "pkeyutl-propquery-derive",
+    "pkeyutl-propquery-derive-fips-yes",
+    "pkeyutl-propquery-kdf",
+    "pkeyutl-propquery-kdf-fips-yes",
+    "pkeyutl-propquery-decrypt",
+    "pkeyutl-propquery-decrypt-fips-yes",
+    "pkeyutl-propquery-encrypt-fips-yes",
+    "rsa-propquery-x",
+    "rsa-propquery-fips-no",
+    "rsa-propquery-pubin",
+    "ec-propquery-x",
+    "ec-propquery-fips-no",
+    "pkcs8-propquery-topk8",
+    "pkcs8-propquery-topk8-x",
+    "pkeyparam-propquery-x",
+    "pkeyparam-propquery-fips-no",
+    "ecparam-propquery-in",
+    "ecparam-propquery-in-x",
+    "genpkey-propquery-paramfile",
+    "genpkey-propquery-paramfile-x",
+    "crl-propquery-x",
+    "crl-propquery-fips-no",
+    "crl-propquery-fips-yes",
+    "dgst-propquery-sign",
+    "dgst-propquery-sign-fips-yes",
+    "dgst-propquery-verify",
+    "dgst-propquery-verify-fips-yes",
+    "req-propquery-verify",
+    "req-propquery-verify-fips-no",
+    "req-propquery-text",
+    "req-propquery-key",
+    "cms-providers-propquery-fips-no",
+    "cms-propquery-noverify",
+    "cms-propquery-detached",
+    "cms-propquery-cmsout",
+    "smime-providers-propquery-fips-no",
+    "smime-propquery-opaque",
+    "smime-propquery-opaque-fips-yes",
+    "smime-propquery-chain",
+    "genpkey-properties",
+    "genpkey-properties-fips-no",
+    "genpkey-properties-empty",
+    "genpkey-properties-x",
+    "genpkey-properties-fips-yes",
+    "genpkey-properties-last-wins",
+    "genpkey-properties-last-unmatched",
+    "genpkey-properties-case",
+    "genpkey-properties-before-bogus",
+    "genpkey-properties-ed25519",
+    "genpkey-properties-ed448",
+    "genpkey-properties-ml-kem",
+    "genpkey-properties-slh-dsa",
+    "genpkey-properties-rsa",
+    "genpkey-properties-ec",
+    "genpkey-properties-dh",
+    "genpkey-properties-paramfile",
+    "genpkey-properties-genparam-ed25519",
+    "genpkey-properties-genparam-x25519"
   ]
 }

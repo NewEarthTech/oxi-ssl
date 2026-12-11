@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["genpkey", "-propquery", "fips=no", "-paramfile", "keys/P-256.ecparams.pem"]
+status.code = 1
+fs.sandbox = true

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-propquery", "x", "-in", "x509/leaf.csr", "-noout", "-subject"]
+status.code = 0
+fs.sandbox = true

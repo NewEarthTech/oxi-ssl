@@ -1,0 +1,3 @@
+Using configuration from bad.cnf
+pkeyutl: Error on line 1 of config file "bad.cnf"
+[..]
