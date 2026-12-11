@@ -10,10 +10,18 @@ use oxi_ssl_cli::net::session::Session;
 
 use super::{Outcome, combine, round_trip};
 
+/// The clock, in seconds since 1970, the input is read at, and the later
+/// one what it wrote is read at, so a start time the first write drops
+/// shows as the second clock's. Neither is 0: a session read at 1970 with
+/// no start time of its own has one of 0, which both oracles keep as none
+/// and write not at all.
+const FIRST_READ: u64 = 1;
+const SECOND_READ: u64 = 2;
+
 pub(crate) fn run(input: &[u8]) -> Outcome {
     combine([
-        written_back(Session::from_der(input, 0)),
-        written_back(Session::from_pem(input, 0)),
+        written_back(Session::from_der(input, FIRST_READ)),
+        written_back(Session::from_pem(input, FIRST_READ)),
     ])
 }
 
@@ -27,11 +35,11 @@ fn written_back(read: Option<Session>) -> Outcome {
     };
     let _ = (session.text(), session.nss(), session.peer());
     let written = session.to_der();
-    let der = match Session::from_der(&written, 1) {
+    let der = match Session::from_der(&written, SECOND_READ) {
         Some(again) => round_trip("Session", &written, &again.to_der()),
         None => Outcome::Mismatch("Session wrote DER it refuses".into()),
     };
-    let pem = match Session::from_pem(session.to_pem().as_bytes(), 1) {
+    let pem = match Session::from_pem(session.to_pem().as_bytes(), SECOND_READ) {
         Some(again) => round_trip("Session PEM", &written, &again.to_der()),
         None => Outcome::Mismatch("Session wrote PEM it refuses".into()),
     };
