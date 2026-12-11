@@ -9412,3 +9412,31 @@
 {"name": "s_server-propquery-key", "args": ["s_server", "-propquery", "x", "-cert", "verify/leaf.pem", "-key", "keys/ED25519.pem"]}
 {"name": "s_server-propquery-dkey", "args": ["s_server", "-propquery", "x", "-nocert", "-dcert", "verify/leaf.pem", "-dkey", "keys/ED25519.pem"]}
 {"name": "s_server-propquery-crl", "args": ["s_server", "-propquery", "x", "-nocert", "-CRL", "verify/crl/int.crl.der"]}
+{"name": "cms-sign-signer-missing-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-key-missing-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-wrong-key-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.pem"]}
+{"name": "cms-propquery-sign-out", "args": ["cms", "-propquery", "x", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-out", "o.pem"]}
+{"name": "cms-sign-stream-signer-missing-out", "args": ["cms", "-sign", "-stream", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-nodetach-signer-missing-out", "args": ["cms", "-sign", "-nodetach", "-outform", "DER", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-digest-signer-missing-out", "args": ["cms", "-sign", "-digest", "0000000000000000000000000000000000000000000000000000000000000000", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-digest-wrong-key-out", "args": ["cms", "-sign", "-digest", "0000000000000000000000000000000000000000000000000000000000000000", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.pem"]}
+{"name": "cms-sign-keyopt-bogus-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "bogus:1", "-out", "o.pem"]}
+{"name": "cms-sign-out-folder-signer-missing", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-out", "keys"]}
+{"name": "cms-sign-certfile-missing-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-certfile", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-in-missing-out", "args": ["cms", "-sign", "-in", "nosuch.txt", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-resign-signer-missing-out", "args": ["cms", "-resign", "-in", "cms/signed.eml", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-receipt-no-request-out", "args": ["cms", "-sign_receipt", "-in", "cms/sign/ED25519/attached.der", "-inform", "DER", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.pem"]}
+{"name": "cms-sign-receipt-key-missing-out", "args": ["cms", "-sign_receipt", "-in", "cms/receipt/all.der", "-inform", "DER", "-signer", "cms/certs/RSA.pem", "-inkey", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-propquery-digest-create-out", "args": ["cms", "-propquery", "fips=yes", "-digest_create", "-in", "cms/msg.txt", "-out", "o.pem"]}
+{"name": "cms-encrypteddata-encrypt-no-key-out", "args": ["cms", "-EncryptedData_encrypt", "-in", "cms/msg.txt", "-aes128", "-out", "o.pem"]}
+{"name": "cms-compress-out", "args": ["cms", "-compress", "-in", "cms/msg.txt", "-out", "o.pem"]}
+{"name": "cms-digest-verify-signed-out", "args": ["cms", "-digest_verify", "-in", "cms/opaque.eml", "-out", "o.pem"]}
+{"name": "cms-encrypteddata-decrypt-signed-out", "args": ["cms", "-EncryptedData_decrypt", "-in", "cms/opaque.eml", "-secretkey", "00112233445566778899aabbccddeeff", "-out", "o.pem"]}
+{"name": "cms-data-out-signed-out", "args": ["cms", "-data_out", "-in", "cms/opaque.eml", "-out", "o.pem"]}
+{"name": "cms-verify-cafile-missing-out", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-verify-content-missing-out", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-content", "nosuch", "-out", "o.pem"]}
+{"name": "cms-verify-receipt-cafile-missing-out", "args": ["cms", "-verify_receipt", "cms/receipt/to.der", "-rctform", "DER", "-in", "cms/receipt/first.der", "-inform", "DER", "-CAfile", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-verify-receipt-missing-out", "args": ["cms", "-verify_receipt", "nosuch.der", "-rctform", "DER", "-in", "cms/receipt/first.der", "-inform", "DER", "-noverify", "-out", "o.pem"]}
+{"name": "smime-sign-signer-missing-out", "args": ["smime", "-sign", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-inkey", "cms/keys/ED25519.pem", "-out", "o.pem"]}
+{"name": "smime-sign-wrong-key-out", "args": ["smime", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.pem"]}
+{"name": "smime-verify-cafile-missing-out", "args": ["smime", "-verify", "-in", "cms/smime-signed.eml", "-CAfile", "nosuch.pem", "-out", "o.pem"]}
