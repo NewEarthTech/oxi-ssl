@@ -17,7 +17,7 @@ use crate::Io;
 use crate::keys::file::{Access, Output, create_output};
 use crate::opts::{self, Entry, ParseError, Spec, Token, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "rand",
     usage: "[options] num[K|M|G|T]",
     entries: &[

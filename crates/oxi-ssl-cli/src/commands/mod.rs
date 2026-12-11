@@ -58,6 +58,8 @@ pub struct Command {
     pub name: &'static str,
     /// Runs the command on the arguments after its name and returns the exit code.
     pub run: fn(&[Vec<u8>], &mut Io<'_>) -> u8,
+    /// The command's option table, which `-help` and `list -options` print.
+    pub spec: &'static Spec,
 }
 
 /// Every standard command, in the order `help` lists them.
@@ -65,156 +67,198 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "asn1parse",
         run: asn1parse::run,
+        spec: &asn1parse::SPEC,
     },
     Command {
         name: "ciphers",
         run: ciphers::run,
+        spec: &ciphers::SPEC,
     },
     Command {
         name: "cms",
         run: cms::run,
+        spec: &cms::CMS,
     },
     Command {
         name: "crl",
         run: crl::run,
+        spec: &crl::SPEC,
     },
     Command {
         name: "crl2pkcs7",
         run: crl2pkcs7::run,
+        spec: &crl2pkcs7::SPEC,
     },
     Command {
         name: "dgst",
         run: dgst::run,
+        spec: &dgst::SPEC,
     },
     Command {
         name: "dhparam",
         run: dhparam::run,
+        spec: &dhparam::SPEC,
     },
     Command {
         name: "ec",
         run: ec::run,
+        spec: &ec::SPEC,
     },
     Command {
         name: "ecparam",
         run: ecparam::run,
+        spec: &ecparam::SPEC,
     },
     Command {
         name: "enc",
         run: enc::run,
+        spec: &enc::SPEC,
     },
     Command {
         name: "genpkey",
         run: genpkey::run,
+        spec: &genpkey::SPEC,
     },
     Command {
         name: "genrsa",
         run: genrsa::run,
+        spec: &genrsa::SPEC,
     },
     Command {
         name: "help",
         run: help::run,
+        spec: &help::SPEC,
     },
     Command {
         name: "kdf",
         run: kdf::run,
+        spec: &kdf::SPEC,
     },
     Command {
         name: "list",
         run: list::run,
+        spec: &list::SPEC,
     },
     Command {
         name: "mac",
         run: mac::run,
+        spec: &mac::SPEC,
     },
     Command {
         name: "ocsp",
         run: ocsp::run,
+        spec: &ocsp::SPEC,
     },
     Command {
         name: "passwd",
         run: passwd::run,
+        spec: &passwd::SPEC,
     },
     Command {
         name: "pkcs12",
         run: pkcs12::run,
+        spec: &pkcs12::SPEC,
     },
     Command {
         name: "pkcs7",
         run: pkcs7::run,
+        spec: &pkcs7::SPEC,
     },
     Command {
         name: "pkcs8",
         run: pkcs8::run,
+        spec: &pkcs8::SPEC,
     },
     Command {
         name: "pkey",
         run: pkey::run,
+        spec: &pkey::SPEC,
     },
     Command {
         name: "pkeyparam",
         run: pkeyparam::run,
+        spec: &pkeyparam::SPEC,
     },
     Command {
         name: "pkeyutl",
         run: pkeyutl::run,
+        spec: &pkeyutl::SPEC,
     },
     Command {
         name: "prime",
         run: prime::run,
+        spec: &prime::SPEC,
     },
     Command {
         name: "rand",
         run: rand::run,
+        spec: &rand::SPEC,
     },
     Command {
         name: "rehash",
         run: rehash::run,
+        spec: &rehash::SPEC,
     },
     Command {
         name: "req",
         run: req::run,
+        spec: &req::SPEC,
     },
     Command {
         name: "rsa",
         run: rsa::run,
+        spec: &rsa::SPEC,
     },
     Command {
         name: "s_client",
         run: s_client::run,
+        spec: &s_client::SPEC,
     },
     Command {
         name: "s_server",
         run: s_server::run,
+        spec: &s_server::SPEC,
     },
     Command {
         name: "sess_id",
         run: sess_id::run,
+        spec: &sess_id::SPEC,
     },
     Command {
         name: "smime",
         run: smime::run,
+        spec: &cms::SMIME,
     },
     Command {
         name: "verify",
         run: verify::run,
+        spec: &verify::SPEC,
     },
     Command {
         name: "version",
         run: version::run,
+        spec: &version::SPEC,
     },
     Command {
         name: "x509",
         run: x509::run,
+        spec: &x509::SPEC,
     },
 ];
 
 /// The cipher commands `help` shows, in the oracle's order.
 pub const CIPHER_COMMANDS: &[&str] = enc::COMMANDS;
 
-/// The digest commands `help` and `list -digest-commands` show, in the
-/// oracle's order. Each runs `dgst` with its digest chosen; so does every
-/// other name `MessageDigest::from_name` accepts, as with the oracle.
+/// The digest commands `help` and `list -digest-commands` show: the
+/// oracle's, in its order, for the digests oxi-ssl has. Left out are MD4
+/// and MDC2, the legacy provider's (tier 4), and SM3 (tier 4). Each runs
+/// `dgst` with its digest chosen; so does every other name
+/// `MessageDigest::from_name` accepts, as with the oracle.
 pub const DIGEST_COMMANDS: &[&str] = &[
+    "blake2b512",
+    "blake2s256",
+    "md5",
+    "rmd160",
     "sha1",
     "sha224",
     "sha256",

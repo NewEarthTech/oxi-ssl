@@ -16,7 +16,7 @@ use crate::net::session::{self, Session};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 use crate::verification::now;
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "sess_id",
     usage: "[options]",
     entries: &[

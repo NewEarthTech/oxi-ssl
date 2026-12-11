@@ -42,7 +42,7 @@ use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, Input, create_output, open_input};
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "mac",
     usage: "[options] mac_name",
     entries: &[
@@ -172,6 +172,12 @@ impl MacKind {
 
 /// The most bytes a MAC may print, as the oracle limits KMAC's `size`.
 const MAX_OUTPUT: i128 = 8192;
+
+/// The parameters the MAC `name` takes, by any name the oracle lists for
+/// it, as `list -verbose` shows them.
+pub(super) fn settable(name: &[u8]) -> Option<&'static [Settable]> {
+    MacKind::find(name).map(MacKind::settable)
+}
 
 /// Runs `mac`.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {

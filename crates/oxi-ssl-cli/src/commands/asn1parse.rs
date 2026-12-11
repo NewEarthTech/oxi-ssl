@@ -43,7 +43,7 @@ use crate::config::{Config, ConfigError};
 use crate::keys::file::{Access, Input, create_output, open_input, read_input};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "asn1parse",
     usage: "[options]",
     entries: &[

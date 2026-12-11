@@ -65,7 +65,7 @@ use crate::verification::{
     read_file, store_path,
 };
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "s_server",
     usage: "[options]",
     entries: &ENTRIES,

@@ -43,6 +43,8 @@ mod stream;
 mod symmetric;
 mod write;
 
+pub(super) use self::spec::{CMS, SMIME};
+
 use oxi_ssl::asn1::{DateTime, ObjectIdentifier};
 use oxi_ssl::cms::{
     AgreementKdf, CertificateIdentifier, Content, ContentCipher, ContentFailure, ContentInfo,

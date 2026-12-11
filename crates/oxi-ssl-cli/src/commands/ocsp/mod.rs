@@ -54,7 +54,7 @@ use crate::keys::pass;
 use crate::opts::{self, Entry, ParseError, Spec, Token, Value};
 use crate::verification::{self, Stop, StoreError, Trust, VALIDATION, Validation, join};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "ocsp",
     usage: "[options]",
     entries: &ENTRIES,

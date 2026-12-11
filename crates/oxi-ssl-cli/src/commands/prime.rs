@@ -38,7 +38,7 @@ use super::usage_error;
 use crate::Io;
 use crate::opts::{self, Entry, ParseError, Spec, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "prime",
     usage: "[options] [number...]",
     entries: &[

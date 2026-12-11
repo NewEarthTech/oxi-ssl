@@ -30,7 +30,7 @@ use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "ciphers",
     usage: "[options] [cipher]",
     entries: &[

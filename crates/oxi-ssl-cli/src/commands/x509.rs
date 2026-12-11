@@ -35,7 +35,7 @@ use crate::x509v3::{self, Build, ExtError, Signer};
 
 mod spec;
 
-use spec::SPEC;
+pub(super) use spec::SPEC;
 
 /// A printing option, printed in the order each was last given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

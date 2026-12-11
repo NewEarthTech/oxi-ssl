@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-options", "ciphers"]
+status.code = 0
+fs.sandbox = true

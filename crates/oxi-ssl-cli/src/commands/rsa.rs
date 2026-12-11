@@ -37,7 +37,7 @@ use crate::keys::text;
 use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "rsa",
     usage: "[options]",
     entries: &[

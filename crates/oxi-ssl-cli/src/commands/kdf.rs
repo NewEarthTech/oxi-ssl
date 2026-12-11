@@ -39,7 +39,7 @@ use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, create_output};
 use crate::opts::{Entry, ParseError, Spec, Token, Value, integer};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "kdf",
     usage: "[options] kdf_name",
     entries: &[
@@ -322,6 +322,12 @@ impl KdfKind {
             _ => &[],
         }
     }
+}
+
+/// The parameters the KDF `name` takes, by any name the oracle lists for
+/// it, as `list -verbose` shows them.
+pub(super) fn settable(name: &[u8]) -> Option<&'static [Settable]> {
+    KdfKind::find(name).map(KdfKind::settable)
 }
 
 /// Runs `kdf`.
