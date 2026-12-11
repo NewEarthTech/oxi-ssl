@@ -1,0 +1,4 @@
+Certificate request self-signature ok
+subject=C=US, O=oxi-ssl, CN=leaf, emailAddress=leaf@x.example
+CA certificate and CA private key do not match
+[..]

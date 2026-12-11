@@ -9440,3 +9440,41 @@
 {"name": "smime-sign-signer-missing-out", "args": ["smime", "-sign", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-inkey", "cms/keys/ED25519.pem", "-out", "o.pem"]}
 {"name": "smime-sign-wrong-key-out", "args": ["smime", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.pem"]}
 {"name": "smime-verify-cafile-missing-out", "args": ["smime", "-verify", "-in", "cms/smime-signed.eml", "-CAfile", "nosuch.pem", "-out", "o.pem"]}
+{"name": "x509-ca-input-issued", "args": ["x509", "-in", "verify/int.pem", "-CA", "verify/root.pem", "-noout"]}
+{"name": "x509-ca-input-issued-other-key", "args": ["x509", "-in", "verify/int.pem", "-CA", "verify/root.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-under-int", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "verify/int.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-self-signed", "args": ["x509", "-in", "verify/self.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-root", "args": ["x509", "-in", "verify/root.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-self-signed-expired", "args": ["x509", "-in", "verify/root-old.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-expired", "args": ["x509", "-in", "verify/leaf-old.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-critical", "args": ["x509", "-in", "verify/leaf-crit.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-itself", "args": ["x509", "-in", "x509/ca.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-no-cakey", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-noout"]}
+{"name": "x509-ca-cakey-missing", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "nosuch.pem", "-noout"]}
+{"name": "x509-ca-cakey-garbage", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "verify/garbage.pem", "-noout"]}
+{"name": "x509-ca-cakey-mismatch", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout"]}
+{"name": "x509-ca-cakey-mismatch-out", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-subject", "-out", "o.pem"]}
+{"name": "x509-req-ca-cakey-mismatch", "args": ["x509", "-req", "-in", "x509/leaf.csr", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout"]}
+{"name": "x509-new-ca-cakey-mismatch", "args": ["x509", "-new", "-subj", "/CN=a", "-force_pubkey", "keys/ED25519.pub", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout"]}
+{"name": "x509-ca-cakey-mismatch-bad-date", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout", "-not_before", "bogus"]}
+{"name": "x509-ca-cakey-missing-bad-date", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "nosuch.pem", "-noout", "-not_before", "bogus"]}
+{"name": "x509-req-ca-cakey-missing-bad-date", "args": ["x509", "-req", "-in", "x509/leaf.csr", "-CA", "x509/ca.pem", "-CAkey", "nosuch.pem", "-noout", "-not_before", "bogus"]}
+{"name": "x509-ca-caserial-folder-bad-date", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-CAserial", "keys", "-not_before", "bogus"]}
+{"name": "x509-ca-cakey-mismatch-caserial", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout", "-CAserial", "s.srl"], "files": {"s.srl": "05\n"}}
+{"name": "x509-ca-cakey-missing-caserial", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "nosuch.pem", "-noout", "-CAserial", "s.srl"], "files": {"s.srl": "05\n"}}
+{"name": "x509-ca-bad-date-caserial", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-CAserial", "s.srl", "-not_before", "bogus"], "files": {"s.srl": "05\n"}}
+{"name": "x509-ca-cakey-mismatch-sigopt", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout", "-sigopt", "bogus:1"]}
+{"name": "x509-ca-cakey-mismatch-serial-negative", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout", "-set_serial", "-1"]}
+{"name": "x509-digest-extra", "args": ["x509", "-in", "verify/leaf.pem", "-noout", "-fingerprint", "-sha256", "extra"]}
+{"name": "x509-digest-first-extra", "args": ["x509", "-sha256", "-in", "verify/leaf.pem", "-noout", "extra"]}
+{"name": "x509-unknown-extra", "args": ["x509", "-bogus", "-in", "verify/leaf.pem", "-noout", "extra"]}
+{"name": "req-digest-extra", "args": ["req", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-sha256", "extra"]}
+{"name": "req-unknown-extra", "args": ["req", "-bogus", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "extra"]}
+{"name": "req-unknown-twice", "args": ["req", "-bogus", "-bogus2", "-new"]}
+{"name": "req-unknown-days-zero", "args": ["req", "-bogus", "-days", "0", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout"]}
+{"name": "req-unknown-config-missing", "args": ["req", "-bogus", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-config", "nosuch.cnf"]}
+{"name": "req-unknown-passin-missing", "args": ["req", "-bogus", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-passin", "file:nosuch"]}
+{"name": "req-unknown-not-before-warning", "args": ["req", "-bogus", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-not_before", "x"]}
+{"name": "req-propquery-digest-passin-missing", "args": ["req", "-propquery", "fips=yes", "-sha256", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-passin", "file:nosuch"]}
+{"name": "crl-digest-extra", "args": ["crl", "-in", "verify/crl/int.crl.der", "-inform", "DER", "-noout", "-fingerprint", "-sha256", "extra"]}
+{"name": "crl-unknown-extra", "args": ["crl", "-bogus", "-in", "verify/crl/int.crl.der", "-inform", "DER", "-noout", "extra"]}

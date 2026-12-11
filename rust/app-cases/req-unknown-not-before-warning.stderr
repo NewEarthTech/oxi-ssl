@@ -1,0 +1,4 @@
+Warning: Ignoring -not_before without -x509; not generating a certificate
+req: Unknown option or message digest: bogus
+req: Use -help for summary.
+[..]

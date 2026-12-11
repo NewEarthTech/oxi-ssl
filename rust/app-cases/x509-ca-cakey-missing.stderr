@@ -1,0 +1,8 @@
+subject=C=US, O=oxi-ssl, CN=leaf
+Error with certificate - error 20 at depth 0
+unable to get local issuer certificate
+subject=C=US, O=oxi-ssl, CN=leaf
+Error with certificate - error 21 at depth 0
+unable to verify the first certificate
+Could not open file or uri for loading CA private key from nosuch.pem: No such file or directory
+[..]

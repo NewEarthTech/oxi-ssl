@@ -177,7 +177,17 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         .or_else(|| from_config(b"output_password"));
     let passin = passin.as_deref().map(Vec::as_slice);
     let passout = passout.as_deref().map(Vec::as_slice);
+    // The digest named on the command line is fetched once the
+    // configuration is read, under the last -propquery.
     let digest = match request.digest {
+        Some(name) if request.no_algorithms || matches!(Chosen::named(name), Chosen::Unknown) => {
+            return Err(Stop(usage_error(
+                "req",
+                &SPEC,
+                &ParseError::UnknownDigest(name.to_vec()),
+                io,
+            )));
+        }
         Some(name) => Chosen::named(name),
         None => match config_value(&settings, b"default_md") {
             Some(name) if name != b"default" => Chosen::named(name),
@@ -472,13 +482,6 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
                     let error = ParseError::MultipleDigests(first.to_vec(), name.to_vec());
                     return Err(usage(&error, io));
                 }
-                if std::str::from_utf8(name)
-                    .ok()
-                    .and_then(Digest::from_name)
-                    .is_none()
-                {
-                    return Err(usage(&ParseError::UnknownDigest(name.to_vec()), io));
-                }
                 unlisted = Some(name);
                 continue;
             }
@@ -487,14 +490,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         option(&mut request, name, value, io)?;
     }
     if let Some(extra) = parser.params().first() {
-        return Err(usage(&ParseError::Extra(extra.to_vec()), io));
-    }
-    // The digest is fetched once the options are read, under the last
-    // -propquery.
-    if let Some(name) = unlisted
-        && request.no_algorithms
-    {
-        return Err(usage(&ParseError::UnknownDigest(name.to_vec()), io));
+        let error = match unlisted {
+            Some(digest) => ParseError::ExtraUnknown(digest.to_vec(), extra.to_vec()),
+            None => ParseError::Extra(extra.to_vec()),
+        };
+        return Err(usage(&error, io));
     }
     request.digest = unlisted;
     Ok(request)

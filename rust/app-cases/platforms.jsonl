@@ -301,3 +301,4 @@
 {"name": "dgst-sign-ed25519-pagemap", "only": "linux", "why": "it reads /proc/self/pagemap, a file of length 0 that never ends, which only Linux has"}
 {"name": "req-propquery-newkey-param-fips-yes", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "cms-sign-out-folder-signer-missing", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "x509-ca-caserial-folder-bad-date", "only": "unix", "why": "Windows cannot open a folder as a file"}

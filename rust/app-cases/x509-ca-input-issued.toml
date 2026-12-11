@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["x509", "-in", "verify/int.pem", "-CA", "verify/root.pem", "-noout"]
+status.code = 1
+fs.sandbox = true
