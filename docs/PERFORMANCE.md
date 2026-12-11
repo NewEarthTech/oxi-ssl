@@ -104,7 +104,7 @@ Wall time, minimum of seven alternating runs, at load 26 to 30. A command's slow
 
 The three `dgst` rows are from a later run, after work items 7 and 10, at load 12 to 20, minimum of ten runs; OpenSSL's own times there are half of this table's, so compare each row with its own OpenSSL column. Before those items, at the table's load, `dgst -sha256` of 64 MiB took 6.40 times OpenSSL's time.
 
-`oxi-ssl dgst -sha256 -sign` with a P-256 key fails ("Error setting context") where OpenSSL signs, so that row uses `pkeyutl -sign -rawin -digest sha256`. That is a CLI bug, not a speed gap.
+`oxi-ssl dgst -sha256 -sign` with a P-256 key failed ("Error setting context") when these rows were measured, so the P-256 row uses `pkeyutl -sign -rawin -digest sha256`. The command signs now: at a385772e it exits 0, and OpenSSL 4.1.1's `dgst -sha256 -verify` takes its signature.
 
 ### DH parameter generation
 
