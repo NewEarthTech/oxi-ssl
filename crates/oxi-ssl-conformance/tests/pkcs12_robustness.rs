@@ -24,7 +24,7 @@ use oxi_ssl::pkcs::pkcs12::{
 };
 use oxi_ssl::pkcs::{EncryptOptions, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf, PrivateKey};
 use oxi_ssl::pkey::ed25519::SigningKey;
-use oxi_ssl::rand::SystemRng;
+use oxi_ssl::rand::{Rng, SystemRng};
 use oxi_ssl_conformance::hex;
 use oxi_ssl_conformance::kat::vectors_dir;
 
@@ -233,8 +233,23 @@ fn read_all(der: &[u8], limits: &Limits) -> Result<usize, Error> {
     Ok(Pfx::from_der(der, limits)?.decrypt_with(Some(b"pw"))?.len())
 }
 
+/// Draws a SEQUENCE's first byte and then zeros, every time: salts and IVs
+/// that are the same in every run and begin as DER does, which
+/// [`with_integer`] must keep as they are.
+struct DerShaped;
+
+impl Rng for DerShaped {
+    fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl::rand::Error> {
+        dest.fill(0);
+        if let Some(first) = dest.first_mut() {
+            *first = 0x30;
+        }
+        Ok(())
+    }
+}
+
 /// A file whose MAC (`mac_only`) or, with no MAC, safe and key ask for
-/// `iterations`.
+/// `iterations`, with its salts and IVs from [`DerShaped`].
 fn asking(iterations: u32, mac_only: bool) -> Vec<u8> {
     let key = PrivateKey::from(SigningKey::from_seed(&[1; 32]));
     let mut export = Export::default();
@@ -256,18 +271,23 @@ fn asking(iterations: u32, mac_only: bool) -> Vec<u8> {
         salt_len: 8,
     });
     export
-        .to_der(Some(b"pw"), &options, &mut SystemRng)
+        .to_der(Some(b"pw"), &options, &mut DerShaped)
         .expect("writes")
 }
 
 /// `der` with every INTEGER that holds `from` holding `to`, inside OCTET
 /// STRINGs that hold one SEQUENCE too, so that a file can ask for more
 /// iterations than writing it would be worth running. What the MAC covers
-/// changes too, so only a file without one keeps a valid MAC.
+/// changes too, so only a file without one keeps a valid MAC. Bytes that do
+/// not read whole as DER, such as an IV that begins as a SEQUENCE does, are
+/// kept as they are.
 fn with_integer(der: &[u8], from: u64, to: u64) -> Vec<u8> {
     let mut reader = Reader::new(der);
     let mut writer = Writer::new();
-    while let Ok(element) = reader.read_element() {
+    while !reader.is_empty() {
+        let Ok(element) = reader.read_element() else {
+            return der.to_vec();
+        };
         let (tag, contents) = (element.tag(), element.contents());
         if tag == Tag::INTEGER
             && Reader::new(&encode_u64(from))
