@@ -1479,6 +1479,21 @@ mod tests {
         }
     }
 
+    /// The letters for the kinds of value no recorded case shows: `ocsp`'s
+    /// listing differs from 4.1.1's by the options it leaves out.
+    #[test]
+    fn options_show_ocsps_unsigned_long() {
+        let (_, out, _) = run(&["list", "-options", "ocsp"], b"");
+        for line in [
+            "validity_period u\n",
+            "CApath /\n",
+            "CAstore :\n",
+            "port N\n",
+        ] {
+            assert!(out.contains(line), "{line}{out}");
+        }
+    }
+
     #[test]
     fn options_print_as_they_are_read_before_a_later_error() {
         let (code, out, err) = run(&["list", "-options", "help", "-bogus"], b"");
@@ -1551,10 +1566,15 @@ mod tests {
             .collect();
         assert_eq!(listed, runs);
         let (_, out, _) = run(&["list", "-tls-signature-algorithms", "-select", "x"], b"");
-        assert!(
-            out.starts_with("ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:")
-                && out.ends_with(":slhdsa_shake_256f\n"),
-            "{out}"
+        assert_eq!(
+            out,
+            "ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:\
+             rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:\
+             rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:\
+             rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512:mldsa44:mldsa65:mldsa87:\
+             slhdsa_sha2_128s:slhdsa_sha2_128f:slhdsa_sha2_192s:slhdsa_sha2_192f:\
+             slhdsa_sha2_256s:slhdsa_sha2_256f:slhdsa_shake_128s:slhdsa_shake_128f:\
+             slhdsa_shake_192s:slhdsa_shake_192f:slhdsa_shake_256s:slhdsa_shake_256f\n"
         );
     }
 
