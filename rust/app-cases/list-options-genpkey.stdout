@@ -1,0 +1,22 @@
+help -
+paramfile <
+algorithm s
+verbose -
+quiet -
+pkeyopt s
+config <
+out >
+outpubkey >
+outform F
+encopt s
+pass s
+genparam -
+text -
+provider-path s
+provider s
+provparam s
+propquery s
+rand s
+writerand >
+- -
+[..]

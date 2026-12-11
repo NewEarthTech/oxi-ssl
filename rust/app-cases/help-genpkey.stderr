@@ -1,0 +1,32 @@
+Usage: genpkey [options]
+
+General options:
+ -help               Display this summary
+ -paramfile infile   Parameters file
+ -algorithm val      The public key algorithm
+ -verbose            Output status while generating keys
+ -quiet              Do not output status while generating keys
+ -pkeyopt val        Set the public key algorithm option as opt:value
+ -config infile      Load a configuration file (this may load modules)
+
+Output options:
+ -out outfile        Output (private key) file
+ -outpubkey outfile  Output public key file
+ -outform PEM|DER    output format (DER or PEM)
+ -encopt val         Private key encoder parameter
+ -pass val           Output file pass phrase source
+ -genparam           Generate parameters, not key
+ -text               Print the private key in text
+ -*                  Cipher to use to encrypt the key
+
+Provider options:
+ -provider-path val  Provider load path (must be before 'provider' argument if required)
+ -provider val       Provider to load (can be specified multiple times)
+ -provparam val      Set a provider key-value parameter
+ -propquery val      Property query used when fetching algorithms
+
+Random state options:
+ -rand val           Load the given file(s) into the random number generator
+ -writerand outfile  Write random data to the specified file
+Order of options may be important!  See the documentation.
+[..]

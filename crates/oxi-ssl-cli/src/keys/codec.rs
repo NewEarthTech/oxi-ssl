@@ -73,9 +73,26 @@ pub struct KeyCodecs {
     /// families and win over `retain_seed`.
     encopt_formats: Option<Vec<MlKeyFormat>>,
     encopt_error: Option<EncoptError>,
+    /// Whether the last `-propquery` matches no decoder, so that no key
+    /// file reads.
+    undecodable: bool,
 }
 
 impl KeyCodecs {
+    /// Applies `-propquery QUERY`, under which the oracle fetches the
+    /// decoders and the file store that read every key file: when it
+    /// matches none of them, a key file read later does not open.
+    pub fn propquery(&mut self, query: &[u8]) {
+        self.undecodable =
+            !crate::commands::params::matches(query, crate::commands::params::CODECS);
+    }
+
+    /// Whether key files read: no `-propquery` keeps the decoders from
+    /// being fetched.
+    pub fn decodable(&self) -> bool {
+        !self.undecodable
+    }
+
     /// Applies one `-provparam` value, `[provider:]name=value`.
     ///
     /// # Errors

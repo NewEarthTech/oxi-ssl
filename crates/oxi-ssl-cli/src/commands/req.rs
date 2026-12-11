@@ -50,6 +50,11 @@ struct Stop(u8);
 /// A command line, read.
 #[derive(Default)]
 struct Request<'a> {
+    /// Whether the last `-propquery` matches none of the default
+    /// provider's algorithms, so that no signature is checked.
+    no_algorithms: bool,
+    /// How key files read: the last `-propquery` may match no decoder.
+    codecs: KeyCodecs,
     cipher: Option<&'a [u8]>,
     input: Option<&'a [u8]>,
     inform: Option<FileFormat>,
@@ -179,7 +184,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             _ => Chosen::Default,
         },
     };
-    let codecs = KeyCodecs::default();
+    let codecs = request.codecs.clone();
     let mut key = match request.key {
         Some(path) => Some(load_private(
             path,
@@ -323,6 +328,11 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             (Some(csr), None) => verify(csr, key.as_ref()),
             (Some(csr), Some(_)) if !request.makes_request() => verify(csr, key.as_ref()),
             _ => Verified::Error,
+        };
+        // Without the default provider's algorithms no signature checks.
+        let verified = match verified {
+            Verified::Ok if request.no_algorithms => Verified::Failed,
+            verified => verified,
         };
         match verified {
             Verified::Ok => say!(io.stdout, "Certificate request self-signature verify OK"),
@@ -496,10 +506,12 @@ fn option<'a>(
         say!(io.stderr, "req: Use -help for summary.");
         Stop(1)
     };
-    if Providers::default()
-        .take("req", name, value, io)
-        .map_err(Stop)?
-    {
+    let mut providers = Providers::default();
+    if providers.take("req", name, value, io).map_err(Stop)? {
+        if name == "propquery" {
+            request.no_algorithms = !providers.query_matches();
+            request.codecs.propquery(value);
+        }
         return Ok(());
     }
     match name {
@@ -871,7 +883,14 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
         );
         return Ok(csr);
     }
-    match csr.verify_self_signature() {
+    // Without the default provider's algorithms the signature checks as
+    // one that does not match.
+    let checked = if request.no_algorithms {
+        Err(oxi_ssl::x509::Error::InvalidSignature)
+    } else {
+        csr.verify_self_signature()
+    };
+    match checked {
         Ok(()) => {}
         Err(oxi_ssl::x509::Error::InvalidSignature) => say!(
             io.stderr,

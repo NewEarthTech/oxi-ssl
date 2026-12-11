@@ -69,6 +69,9 @@ struct Stop(u8);
 /// A command line, read.
 #[derive(Default)]
 struct Request<'a> {
+    /// How key and certificate files read: the last `-propquery` may
+    /// match no decoder.
+    codecs: KeyCodecs,
     input: Option<&'a [u8]>,
     passin: Option<&'a [u8]>,
     new: bool,
@@ -177,19 +180,19 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         Some(text) => Some(name_option(text, "issuer", io)?),
         None => None,
     };
-    let codecs = KeyCodecs::default();
+    let codecs = &request.codecs;
     let signing_key = match request.key {
         Some(path) => Some(load_private(
             path,
             request.keyform,
             passphrase.as_deref().map(Vec::as_slice),
-            &codecs,
+            codecs,
             io,
         )?),
         None => None,
     };
     let force_pubkey = match request.force_pubkey {
-        Some(path) => Some(load_public(path, request.keyform, &codecs, io)?),
+        Some(path) => Some(load_public(path, request.keyform, codecs, io)?),
         None => None,
     };
     let mut loaded: Vec<Loaded> = Vec::new();
@@ -198,12 +201,13 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         csr = Some(load_request(&request, io)?);
     } else if !request.new {
         if request.multi {
-            loaded = load_all(request.input, request.inform, io)?;
+            loaded = load_all(request.input, request.inform, codecs, io)?;
         } else {
             loaded.push(load_certificate(
                 request.input,
                 request.inform,
                 "certificate",
+                codecs,
                 io,
             )?);
         }
@@ -257,9 +261,11 @@ fn finish(
     io: &mut Io<'_>,
 ) -> Result<u8, Stop> {
     let mut loaded = loading.loaded;
-    let codecs = KeyCodecs::default();
+    let codecs = &request.codecs;
     let ca = match request.ca {
-        Some(path) => Some(load_certificate(Some(path), None, "CA certificate", io)?.certificate),
+        Some(path) => {
+            Some(load_certificate(Some(path), None, "CA certificate", codecs, io)?.certificate)
+        }
         None => None,
     };
     let ca_key = match request.ca {
@@ -267,7 +273,7 @@ fn finish(
             request.ca_key.unwrap_or(ca_path),
             request.ca_keyform,
             loading.passphrase,
-            &codecs,
+            codecs,
             io,
         )?),
         None => None,
@@ -430,6 +436,9 @@ fn option<'a>(
         .take("x509", name, value, io)
         .map_err(Stop)?
     {
+        if name == "propquery" {
+            request.codecs.propquery(value);
+        }
         return Ok(());
     }
     match name {
@@ -745,7 +754,20 @@ fn load_public(
 /// Each is read up to 16 MiB: a longer file does not open, `File too
 /// large`, and longer input on stdin is input that holds nothing, where
 /// the oracle reads `/dev/zero` for as long as it lasts.
-fn read_input(path: Option<&[u8]>, what: &str, io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
+///
+/// Under a `-propquery` that matches no decoder, a certificate file does not
+/// open, as the oracle's store does not open it.
+fn read_input(
+    path: Option<&[u8]>,
+    what: &str,
+    codecs: &KeyCodecs,
+    io: &mut Io<'_>,
+) -> Result<Vec<u8>, Stop> {
+    if !codecs.decodable() {
+        let crate::verification::Stop(code) =
+            crate::verification::unfetched(path.unwrap_or(b"<stdin>"), what, io);
+        return Err(Stop(code));
+    }
     match path {
         None | Some(b"-") => Ok(file::read_capped(&mut io.stdin, 0).unwrap_or_default()),
         Some(name) => crate::verification::read_file(&opts::path(name), name, what, io)
@@ -812,9 +834,10 @@ fn load_certificate(
     path: Option<&[u8]>,
     format: Option<FileFormat>,
     what: &str,
+    codecs: &KeyCodecs,
     io: &mut Io<'_>,
 ) -> Result<Loaded, Stop> {
-    let bytes = read_input(path, what, io)?;
+    let bytes = read_input(path, what, codecs, io)?;
     match certificates_in(&bytes, format).into_iter().next() {
         Some(found) => Ok(found),
         None => {
@@ -828,9 +851,10 @@ fn load_certificate(
 fn load_all(
     path: Option<&[u8]>,
     format: Option<FileFormat>,
+    codecs: &KeyCodecs,
     io: &mut Io<'_>,
 ) -> Result<Vec<Loaded>, Stop> {
-    let bytes = read_input(path, "certificate", io)?;
+    let bytes = read_input(path, "certificate", codecs, io)?;
     let found = certificates_in(&bytes, format);
     if found.is_empty() {
         let name = path.unwrap_or(b"<stdin>");
@@ -867,7 +891,7 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
                 return Err(Stop(1));
             }
         },
-        _ => read_input(None, "certificate request input", io)?,
+        _ => read_input(None, "certificate request input", &KeyCodecs::default(), io)?,
     };
     let pem = bytes.windows(11).any(|window| window == b"-----BEGIN ");
     let parsed = if format != Some(FileFormat::Der) && pem {

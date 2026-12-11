@@ -49,7 +49,7 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-req-cipher-des3-wrap", DES3_WRAP),
     ("pending-req-cipher-sm4", SM4),
     ("pending-req-providers-base", PROVIDERS),
-    ("pending-req-providers-propquery-*", PROVIDERS),
+    ("pending-req-propquery-new-fips-yes", PROPQUERY_SIGN),
     ("pending-req-challenge-*", CHALLENGE),
     ("pending-req-x509-precert-der", POISON),
     ("pending-req-precert-text", POISON),
@@ -67,7 +67,8 @@ const EMPTY_ISSUER: &str = "RFC 5280 section 4.1.2.4: the issuer is not empty, a
 const CIPHERS: &str = "the new key is random and written under a random salt and IV, so the key file and the request differ each run";
 const DES3_WRAP: &str = "4.1.1 aborts with heap corruption after it writes the key under PBES2 with the Triple DES key wrap, before the request; oxi-ssl writes both";
 const SM4: &str = "SM4 is tier 4 (ADR 0008): 4.1.1 writes the key under PBES2 with SM4, oxi-ssl leaves -keyout empty as for every cipher PBES2 does not run";
-const PROVIDERS: &str = "ADR 0012: oxi-ssl has one fixed set of algorithms, those of the default provider, so -provider base and a -propquery change nothing here, where 4.1.1 cannot fetch the request's signature algorithm and warns";
+const PROVIDERS: &str = "ADR 0012: oxi-ssl has one fixed set of algorithms, those of the default provider, so -provider base changes nothing here, where 4.1.1, with its base provider alone, cannot fetch the request's signature algorithm and warns";
+const PROPQUERY_SIGN: &str = "ADR 0012's amendment places it in 1.0, not done yet: under a -propquery that matches no algorithm 4.1.1 cannot fetch the signature algorithm and stops, where oxi-ssl signs";
 const CHALLENGE: &str = "RFC 2985 section 5.4.1: challengePassword is a DirectoryString that SHOULD be a PrintableString and else a UTF8String, where the oracle writes an IA5String, no DirectoryString; under nombstr, which allows no UTF8String, oxi-ssl refuses the value";
 const CRAFTED: &str = "the request breaks a rule of RFC 2985, RFC 2986, RFC 5280, RFC 8410 or X.690's DER, the one its pending line names, and the X.509 library refuses to read it";
 const PURE: &str = "RFC 8410 section 1, RFC 9881 section 3 and RFC 9909 section 1 sign certificates and requests with pure EdDSA, ML-DSA and SLH-DSA and the empty context, so oxi-ssl refuses a -sigopt that asks for another signature";

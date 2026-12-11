@@ -1,6 +1,6 @@
 # 0013: Where the pending lines no ADR places go
 
-Status: Accepted (2026-12-09)
+Status: Accepted (2026-12-09), amended (2026-12-11)
 
 ## Context
 
@@ -73,7 +73,6 @@ oxi-ssl's behavior is chosen and stays. Each reason already gives its ground and
 - What the TLS library does: ChaCha20-Poly1305 first among the default TLS 1.3 suites (`ciphers-default`, `-default-s`, `-default-v`), no security levels (`ciphers-s-all`), and TLS1-PRF, HKDF, and SCRYPT as KDFs rather than key exchanges (`list-key-exchange-algorithms`).
 - Files 4.1.1 writes that no reader takes: an RSA-PSS key under `RSA-PSS PRIVATE KEY` (`rsa-pss-key-traditional`), and AES-128-WRAP-PAD keyed from a salt read past its IV (`ec-cipher-wrap-pad-write`).
 - `pkey-prompt-key-and-answer-on-stdin`: oxi-ssl reads a key from stdin to its end.
-- `dgst-mac-cmac`: oxi-ssl runs CMAC through `mac`, where 4.1.1's `dgst -mac` refuses it.
 
 ### Lines no decision places
 
@@ -88,3 +87,24 @@ oxi-ssl's behavior is chosen and stays. Each reason already gives its ground and
 - The items placed in 1.0 join `docs/ROADMAP.md`'s punch list: the stitched cipher names (row 24), `-crl_download` in `s_client` and `s_server` (row 25), PBES2 under the other modes and the key wraps (row 26), and CMS ARIA content (row 27).
 - `-security_debug`, `-security_debug_verbose`, `-bind`, `-ext_cache`, and `asn1parse -item`'s other types stay refused, with this ADR as their reason.
 - As with ADR 0008 and ADR 0012, moving an item needs a new ADR.
+
+## Amendment, 2026-12-11
+
+The release audit of 2026-12-10, at eb9ad333, checked this list against what both oracles do.
+
+### Removed
+
+- `dgst-mac-cmac`. Its sides were reversed: 4.1.1's `dgst -mac` computes CMAC, SipHash, and Poly1305, and oxi-ssl refused them. `dgst -mac` computes all three now, and the line is a recorded case.
+
+### Ratified
+
+Twenty lines added since this ADR extend its deliberate list. Each takes a reason naming this ADR.
+
+- **DH parameters a key would be weak or meaningless on**, which `genpkey` refuses where 4.1.1 makes a key or spends minutes making parameters (8 lines, `docs/research/genpkey-params.md`): a generator `g` of 0, 1, or p−1 (`genpkey-paramfile-dh-g0`, `-g1`, `-gpm1`), `g` at or above `p` (`genpkey-paramfile-dh-g-above-p`), a negative private length (`genpkey-paramfile-dh-privlen-neg`), an invalid DHX `j` (`genpkey-paramfile-dhx-bad-j`), a `qbits` past 32 bits, which 4.1.1 cuts to its low 32 (`genpkey-genparam-dhx-qbits-4294967456`), and a `pbits` past 10,000, the largest prime a key is made on (`genpkey-genparam-dhx-pbits-10000`).
+- **The read bound** (2 lines, `docs/research/cli-cms.md`): a stream that is not a regular file is read to 16 MiB and refused past it, where 4.1.1 reads `/dev/zero` as text, stops at its first zero byte, and goes on with no content (`cms-data-create-in-dev-zero`, `cms-verify-content-dev-zero`).
+- **A recipient RFC 3211's block wrap cannot open** (`cms-encrypt-aria-cfb-pwri`): 4.1.1 writes a password recipient under ARIA in CFB, OFB, or CTR mode that it cannot unwrap itself; oxi-ssl refuses to write one.
+- **Files 4.1.1 writes that no reader takes, and no plaintext after a failed check** (9 lines): AES content in CFB1 and CFB8 mode under identifiers that name 128-bit segments (`cms-encrypt-aes-cfb1`, `cms-encrypt-aes-cfb8`); a password recipient under AES or Camellia in CFB, OFB, or CTR mode (`cms-encrypt-aes-cfb-pwri`); content under the AES key wraps with an initial value written nowhere (`cms-encrypt-aes-wrap-pad`, `smime-encrypt-aes-wrap-pad`, `cms-encrypt-aes-wrap-whole-blocks`); content under RFC 3217's Triple-DES wrap that 4.1.1 writes as several wraps or reads as none (`cms-decrypt-des3-wrap-8192`, `cms-decrypt-des3-wrap-4080`); and a wrapped message whose checksum fails, which 4.1.1 decrypts to nothing and exit 0 (`cms-decrypt-des3-wrap-bad-checksum`).
+
+### Added
+
+- **The DSTU object identifiers in `list -objects`**: 4.1.1 prints the identifiers of `dstu4145be` and the ten DSTU curves, `uacurve0` to `uacurve9`, without their last arc, ending in a dot (`1.2.804.2.1.1.1.1.3.1.1.1.` and `1.2.804.2.1.1.1.1.3.1.1.2.`); oxi-ssl prints them whole. Deliberate: 4.1.1's identifiers are truncated, and oxi-ssl's are the full ones.

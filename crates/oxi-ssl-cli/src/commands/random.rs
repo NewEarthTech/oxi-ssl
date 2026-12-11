@@ -1,5 +1,6 @@
-//! The random-state options `-rand` and `-writerand`, which `dgst` and `rand`
-//! share (openssl(1), "Random State Options").
+//! The random-state options `-rand` and `-writerand`, which `dgst`, `rand`,
+//! `genpkey`, `pkeyutl` and others share (openssl(1), "Random State
+//! Options").
 //!
 //! oxi-ssl reads the operating system's generator for every request (ADR
 //! 0007), so there is no pool for `-rand` to seed: it checks that each file
@@ -55,20 +56,21 @@ impl RandomState {
     ///
     /// # Errors
     ///
-    /// The exit code 1 for the first file that does not open, after saying
-    /// so on stderr.
+    /// The exit code 1 when any file does not open, after saying so on
+    /// stderr for each one, as the oracle does.
     pub fn load(&self, io: &mut Io<'_>) -> Result<(), u8> {
         self.load_into(true, io)
     }
 
     /// As [`RandomState::load`], with or without a `generator` to load
     /// into: the oracle has none without its default provider, and then
-    /// fails at the first file, whether or not it opens.
+    /// fails at every file, whether or not it opens.
     ///
     /// # Errors
     ///
     /// As [`RandomState::load`].
     pub fn load_into(&self, generator: bool, io: &mut Io<'_>) -> Result<(), u8> {
+        let mut loaded = true;
         for files in &self.load {
             for file in std::env::split_paths(&opts::os_str(files)) {
                 if !generator || std::fs::File::open(&file).is_err() {
@@ -78,11 +80,11 @@ impl RandomState {
                         file.as_os_str().as_encoded_bytes(),
                         " into RNG"
                     );
-                    return Err(1);
+                    loaded = false;
                 }
             }
         }
-        Ok(())
+        if loaded { Ok(()) } else { Err(1) }
     }
 
     /// Writes the `-writerand` file, if one was asked for, and returns the
@@ -120,4 +122,33 @@ fn owner_only(path: &[u8]) -> std::io::Result<std::fs::File> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(opts::path(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::testing::run;
+
+    /// Every `-rand` file that does not open is named, as the oracle names
+    /// each, and the command fails after the last.
+    #[test]
+    fn every_file_that_does_not_load_is_named() {
+        let (code, out, err) = run(
+            &[
+                "rand",
+                "-rand",
+                "missing-a.bin",
+                "-rand",
+                "missing-b.bin",
+                "-hex",
+                "1",
+            ],
+            b"",
+        );
+        assert_eq!(code, 1);
+        assert_eq!(out, "");
+        assert_eq!(
+            err,
+            "Can't load missing-a.bin into RNG\nCan't load missing-b.bin into RNG\n"
+        );
+    }
 }

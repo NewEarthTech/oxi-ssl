@@ -1,6 +1,6 @@
 # 0012: Where the commands and options outside the tiers go
 
-Status: accepted (2026-12-07)
+Status: accepted (2026-12-07), amended (2026-12-11)
 
 ## Context
 
@@ -80,3 +80,24 @@ Three tests place an item:
 - `ciphers`, `list`, `ecparam -list_curves`, and `help` list what oxi-ssl has, so their output differs from 4.1.1's by design.
 - An option that is "accepted and changes nothing" must leave the recorded output identical to 4.1.1's. If it does not, it gets a pending line with its reason.
 - As with the tiers (ADR 0008), moving an item needs a new ADR.
+
+## Amendment, 2026-12-11
+
+The release audit of 2026-12-10, at eb9ad333, found that the providers bullet of item 6 had been read another way since the second leftovers bundle (decision row 342 in `docs/audit/decisions.tsv`), and that 13 recorded lines differed from 4.1.1 under either reading. This amendment states the reading. It supersedes the line of item 6 that refuses `-provparam` and every `-propquery` but the empty query.
+
+### Providers
+
+- `-provider default`, `-provider base`, and `-provider-path` are accepted. `-provider base` changes nothing, since oxi-ssl's one fixed set of algorithms is the default provider's. Named without `-provider default`, it still fails a command where 4.1.1, with its base provider alone, finds no algorithm to fetch, as `enc`, `genpkey`, `mac`, and `kdf` have since the second leftovers bundle.
+- Any other provider is refused.
+- A valid `-provparam` is accepted. One without `=`, or one that names a provider other than `default`, is refused with 4.1.1's line.
+- A `-propquery` is read by property(7)'s grammar against the default provider's properties. Its algorithms carry `provider=default`; its decoders, encoders, and file store carry `fips=yes` beside it, as `list -decoders -verbose` shows. A command refuses the query exactly where 4.1.1 fails its fetch, with 4.1.1's lines and exit code, and accepts it where 4.1.1 goes on, warnings included:
+  - a query that matches no decoder keeps the key, certificate, and CRL files a command reads through its store from opening, with 4.1.1's `Could not open file or uri` line and no reason after it;
+  - a query that matches no algorithm keeps a digest, cipher, MAC, KDF, signature, or key exchange from starting, so `verify` fails the first signature of a chain with error 7, `cms -verify` and `smime -verify` fail, and `req` warns that a request's self-signature does not match and goes on;
+  - a `properties` key or MAC parameter is read the same way.
+- Lists show what oxi-ssl has.
+- Still refused: `enc`'s opaque-key options (`-skeyopt`, `-skeymgmt`, `-skeyuri`) and `-storepass`, with `skeyutl`.
+
+### `list`
+
+- **Out:** `-decoders`, `-encoders`, `-key-managers`, `-providers`, `-random-instances`, `-random-generators`, `-skey-managers`, `-store-loaders`, `-public-key-methods`, and `-disabled`. They describe OpenSSL's provider machinery and build configuration, which oxi-ssl does not have.
+- **In 1.0:** `-objects`, `-cipher-commands`, `-tls-signature-algorithms`, `-verbose`, `-all-algorithms`, `-asymcipher-algorithms`, and `-options`, as lists of what oxi-ssl has.

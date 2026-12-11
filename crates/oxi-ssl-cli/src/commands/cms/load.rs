@@ -8,10 +8,9 @@ use oxi_ssl::cms::{ContentInfo, Limits};
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::x509::Certificate;
 
-use super::{Flavor, Request, Stop};
+use super::{Request, Stop};
 use crate::Io;
 use crate::commands::strerror;
-use crate::config::{Config, ConfigError};
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{KeySource, Reported, read_capped, read_mapped};
 use crate::keys::pass;
@@ -346,37 +345,6 @@ fn element_length(bytes: &[u8]) -> Option<usize> {
         }
     }
     walk(bytes, 0)
-}
-
-/// Loads `-config`, saying so as the oracle does; its settings change
-/// nothing here.
-pub fn config(flavor: Flavor, file: &[u8], io: &mut Io<'_>) -> Result<(), Stop> {
-    say!(io.stderr, "Using configuration from ", file);
-    match Config::load(&opts::path(file)) {
-        Ok(_) => Ok(()),
-        Err(ConfigError::Open(error)) => {
-            say!(
-                io.stderr,
-                "Can't open \"",
-                file,
-                "\" for reading, ",
-                strerror(&error)
-            );
-            Err(Stop(1))
-        }
-        Err(ConfigError::Syntax { line, .. }) => {
-            say!(
-                io.stderr,
-                flavor.name(),
-                ": Error on line ",
-                line.to_string(),
-                " of config file \"",
-                file,
-                "\""
-            );
-            Err(Stop(1))
-        }
-    }
 }
 
 #[cfg(test)]

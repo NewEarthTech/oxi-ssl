@@ -255,7 +255,10 @@ fn parse<'a>(
             "scrypt_r" => request.scrypt.1 = scrypt_value(value, io)?,
             "scrypt_p" => request.scrypt.2 = scrypt_value(value, io)?,
             "provider" => request.providers.load("pkcs8", value, io)?,
-            "propquery" => request.providers.query(value),
+            "propquery" => {
+                request.providers.query(value);
+                request.codecs.propquery(value);
+            }
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
                     say!(io.stderr, "pkcs8: ", line);

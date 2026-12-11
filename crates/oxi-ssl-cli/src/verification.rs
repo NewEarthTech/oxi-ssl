@@ -394,6 +394,20 @@ pub fn read_file(path: &Path, name: &[u8], what: &str, io: &mut Io<'_>) -> Resul
     read_file_or_empty(path).map_err(|error| unopened(&error, name, what, io))
 }
 
+/// Says the oracle's message for the file `name`, holding `what`, when
+/// its file store cannot be fetched under the `-propquery`: the file is not
+/// opened, so no reason follows.
+pub fn unfetched(name: &[u8], what: &str, io: &mut Io<'_>) -> Stop {
+    say!(
+        io.stderr,
+        "Could not open file or uri for loading ",
+        what,
+        " from ",
+        name
+    );
+    Stop(1)
+}
+
 /// Says the oracle's message for the file `name`, holding `what`, that
 /// did not open with `error`: a reason after the name, except for a file
 /// it may not read.
@@ -1206,7 +1220,7 @@ mod tests {
                 Entry::Section(title) => (*title).to_string(),
                 Entry::Opt(opt) => opt.name.to_string(),
                 Entry::Param(name, _) => (*name).to_string(),
-                Entry::Note(text) => (*text).to_string(),
+                Entry::Note(text) | Entry::Text(text) => (*text).to_string(),
             })
             .collect();
         assert_eq!(names.first().map(String::as_str), Some("General options"));

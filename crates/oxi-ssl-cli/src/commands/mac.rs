@@ -385,11 +385,13 @@ struct Cipher {
 
 impl Cipher {
     /// The CBC cipher CMAC takes, by any name `enc` knows for it or a
-    /// stitched name.
+    /// stitched name. A CBC-CTS name stands for its CBC cipher, as the
+    /// oracle's CMAC runs only the block cipher.
     fn cbc(name: &[u8]) -> Option<Self> {
         match unstitched(name) {
             Lookup::Cipher(cipher)
-                if cipher.mode == Mode::Cbc && cipher.family != Family::ChaCha20 =>
+                if matches!(cipher.mode, Mode::Cbc | Mode::Cts)
+                    && cipher.family != Family::ChaCha20 =>
             {
                 Some(Self {
                     family: cipher.family,
@@ -669,8 +671,32 @@ impl Setup {
     }
 }
 
+/// CMAC over the CBC cipher `cipher` names under `key`, as `dgst -mac`
+/// runs it; `None` for a cipher CMAC cannot run over or a key not of its
+/// length.
+pub(super) fn cmac(cipher: &[u8], key: &[u8]) -> Option<Box<dyn Running>> {
+    let cipher = Cipher::cbc(cipher)?;
+    if key.len() != cipher.key_len {
+        return None;
+    }
+    cipher.cmac(key)
+}
+
+/// SipHash-2-4 with its 16-byte tag, as `dgst -mac` runs it; `None` for a
+/// key that is not 16 bytes.
+pub(super) fn siphash(key: &[u8]) -> Option<Box<dyn Running>> {
+    Some(Box::new(SipHash::new(key, 16, 0, 0).ok()?))
+}
+
+/// Poly1305, as `dgst -mac` runs it; `None` for a key that is not 32
+/// bytes.
+pub(super) fn poly1305(key: &[u8]) -> Option<Box<dyn Running>> {
+    let key: &[u8; 32] = key.try_into().ok()?;
+    Some(Box::new(Some(Poly1305::new(key))))
+}
+
 /// A MAC under way.
-trait Running {
+pub(super) trait Running {
     fn update(&mut self, data: &[u8]);
     /// The tag of everything absorbed.
     fn finish(&mut self) -> Zeroizing<Vec<u8>>;

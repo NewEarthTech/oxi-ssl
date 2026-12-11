@@ -385,7 +385,7 @@ const HEAD: [Entry; 112] = [
     Entry::Section("Validation options"),
 ];
 
-const TAIL: [Entry; 9] = [
+const TAIL: [Entry; 10] = [
     Entry::opt("CRL", Value::InFile, "CRL file to use"),
     Entry::opt(
         "CRLform",
@@ -409,6 +409,11 @@ const TAIL: [Entry; 9] = [
         "Provider to load (can be specified multiple times)",
     ),
     Entry::opt(
+        "provparam",
+        Value::Str,
+        "Set a provider key-value parameter",
+    ),
+    Entry::opt(
         "propquery",
         Value::Str,
         "Property query used when fetching algorithms",
@@ -416,7 +421,7 @@ const TAIL: [Entry; 9] = [
     Entry::Param("host:port", "Where to connect; same as -connect option"),
 ];
 
-const ENTRIES: [Entry; 164] = join(&[&HEAD, &chains::CLIENT_ENTRIES, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 165] = join(&[&HEAD, &chains::CLIENT_ENTRIES, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -734,6 +739,12 @@ fn option<'a>(
             .load("s_client", value, io)
             .map_err(Stop)?,
         "propquery" => request.providers.query(value),
+        "provparam" => {
+            request
+                .providers
+                .take("s_client", "provparam", value, io)
+                .map_err(Stop)?;
+        }
         "cert" => request.cert = Some(value),
         "cert_chain" => request.cert_chain = Some(value),
         "key" => request.key = Some(value),

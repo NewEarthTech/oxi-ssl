@@ -9079,6 +9079,213 @@
 {"name": "smime-encrypt-unknown-sign-conflict", "args": ["smime", "-encrypt", "-foo", "-sign", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
 {"name": "smime-encrypt-encrypt", "args": ["smime", "-encrypt", "-encrypt", "-noout", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
 {"name": "cms-sign-encrypt-last-wins", "args": ["cms", "-sign", "-encrypt", "-noout", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "genpkey-help", "args": ["genpkey", "-help"]}
+{"name": "pkeyutl-help", "args": ["pkeyutl", "-help"]}
+{"name": "help-genpkey", "args": ["help", "genpkey"]}
+{"name": "help-pkeyutl", "args": ["help", "pkeyutl"]}
+{"name": "genpkey-config", "args": ["genpkey", "-config", "c.cnf", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"], "files": {"c.cnf": "x = 1\n[s]\ny = 2\n"}}
+{"name": "genpkey-config-missing", "args": ["genpkey", "-config", "missing.cnf", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-config-syntax", "args": ["genpkey", "-config", "bad.cnf", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"], "files": {"bad.cnf": "[ a\nx = 1\n"}}
+{"name": "genpkey-config-before-unknowns", "args": ["genpkey", "-config", "missing.cnf", "-bogus", "-bogus2"]}
+{"name": "genpkey-config-after-unknowns", "args": ["genpkey", "-bogus", "-bogus2", "-config", "missing.cnf"]}
+{"name": "genpkey-config-after-algorithm", "args": ["genpkey", "-algorithm", "FOO", "-config", "missing.cnf"]}
+{"name": "genpkey-config-twice", "args": ["genpkey", "-config", "c.cnf", "-config", "bad.cnf", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"], "files": {"c.cnf": "x = 1\n[s]\ny = 2\n", "bad.cnf": "[ a\nx = 1\n"}}
+{"name": "genpkey-rand", "args": ["genpkey", "-rand", "keys/msg.txt", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-rand-after-extra", "args": ["genpkey", "-rand", "missing.bin", "extra"]}
+{"name": "genpkey-rand-before-algorithm", "args": ["genpkey", "-rand", "missing.bin"]}
+{"name": "genpkey-rand-before-paramfile", "args": ["genpkey", "-rand", "missing.bin", "-paramfile", "missing.pem"]}
+{"name": "genpkey-rand-provider-base", "args": ["genpkey", "-provider", "base", "-rand", "keys/msg.txt", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-writerand-unwritable", "args": ["genpkey", "-writerand", "nodir/seed.bin", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "pkeyutl-config", "args": ["pkeyutl", "-config", "c.cnf", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"], "files": {"c.cnf": "x = 1\n[s]\ny = 2\n"}}
+{"name": "pkeyutl-config-missing", "args": ["pkeyutl", "-config", "missing.cnf", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-config-syntax", "args": ["pkeyutl", "-config", "bad.cnf", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"], "files": {"bad.cnf": "[ a\nx = 1\n"}}
+{"name": "pkeyutl-config-before-unknown", "args": ["pkeyutl", "-config", "missing.cnf", "-bogus"]}
+{"name": "pkeyutl-config-after-unknown", "args": ["pkeyutl", "-bogus", "-config", "missing.cnf"]}
+{"name": "pkeyutl-config-before-usage", "args": ["pkeyutl", "-config", "c.cnf"], "files": {"c.cnf": "x = 1\n[s]\ny = 2\n"}}
+{"name": "pkeyutl-rand", "args": ["pkeyutl", "-rand", "keys/msg.txt", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-rand-after-extra", "args": ["pkeyutl", "-rand", "missing.bin", "extra"]}
+{"name": "pkeyutl-rand-before-usage", "args": ["pkeyutl", "-rand", "missing.bin"]}
+{"name": "pkeyutl-writerand-unwritable", "args": ["pkeyutl", "-writerand", "nodir/seed.bin", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "dgst-mac-cmac", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f"]}
+{"name": "dgst-mac-cmac-file", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-two-files", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt", "in2.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-coreutils", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-r", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-colons", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-c", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-binary", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-binary", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-out", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-out", "o.txt", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-missing-file", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "missing.txt", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-digest", "args": ["dgst", "-sha256", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-digest-stdin", "args": ["dgst", "-sha256", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-lowercase", "args": ["dgst", "-mac", "cmac", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-mixed-case", "args": ["dgst", "-mac", "Cmac", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-no-cipher", "args": ["dgst", "-mac", "CMAC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-no-key", "args": ["dgst", "-mac", "cmac", "-macopt", "cipher:AES-128-CBC", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-short-key", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:0001", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-unknown-cipher", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:FOO", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-legacy-cipher", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:DES-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-not-a-stitched-cipher", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC-HMAC-SHA384", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-gcm", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-GCM", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-ecb", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-ECB", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-ctr", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:ARIA-128-CTR", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-xts", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-XTS", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-wrap", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:id-aes128-wrap", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-chacha20", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:ChaCha20", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-cts", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC-CTS", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-oid", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:2.16.840.1.101.3.4.1.2", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-alias", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:aes128", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-aes-256", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:aes-256-cbc", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-des-ede3", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:DES-EDE3-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f1011121314151617", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-des3-short-key", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:des3", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-des-ede", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:DES-EDE-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-aria", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:ARIA-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-camellia", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:CAMELLIA-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-camellia-cts", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:CAMELLIA-128-CBC-CTS", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-stitched", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC-HMAC-SHA1", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-key-first", "args": ["dgst", "-mac", "CMAC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-macopt", "cipher:AES-128-CBC", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-cipher-case", "args": ["dgst", "-mac", "CMAC", "-macopt", "Cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-key-case", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "HEXKEY:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-text-key", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "KEY:0123456789abcdef", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-empty-key", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "key:", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-empty-cipher", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-bad-hex", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:0g", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-unknown-opt", "args": ["dgst", "-mac", "CMAC", "-macopt", "foo:bar", "-macopt", "cipher:FOO", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-unknown-cipher-first", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:FOO", "-macopt", "foo:bar", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-opt-no-colon", "args": ["dgst", "-mac", "CMAC", "-macopt", "x", "-macopt", "cipher:AES-128-CBC", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-digest-opt", "args": ["dgst", "-mac", "CMAC", "-macopt", "digest:SHA256", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-last-cipher", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "cipher:AES-256-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-last-cipher-fits", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-256-CBC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-last-key", "args": ["dgst", "-mac", "CMAC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-macopt", "key:0123456789abcdef", "-macopt", "cipher:AES-128-CBC", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-keyfile", "args": ["dgst", "-mac", "CMAC", "-macopt", "keyfile:key.bin", "-macopt", "cipher:AES-128-CBC", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world", "key.bin": "0123456789abcdef"}}
+{"name": "dgst-mac-cmac-keyfile-wrong-length", "args": ["dgst", "-mac", "CMAC", "-macopt", "keyfile:keys/msg.txt", "-macopt", "cipher:AES-128-CBC", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-keyenv-missing", "args": ["dgst", "-mac", "Poly1305", "-macopt", "keyenvhex:OXI_SSL_NO_SUCH_KEY", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-xoflen", "args": ["dgst", "-xoflen", "8", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-xoflen-no-key", "args": ["dgst", "-xoflen", "8", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-xoflen-ecb", "args": ["dgst", "-xoflen", "8", "-mac", "CMAC", "-macopt", "cipher:AES-128-ECB", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-shake", "args": ["dgst", "-shake128", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-shake-xoflen", "args": ["dgst", "-shake128", "-xoflen", "8", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-null", "args": ["dgst", "-null", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-ml-dsa-mu", "args": ["dgst", "-ml-dsa-mu", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-hmac", "args": ["dgst", "-hmac", "k", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-cmac-sign", "args": ["dgst", "-sign", "keys/ED25519.pem", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-file", "args": ["dgst", "-mac", "SipHash", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-stdin", "args": ["dgst", "-mac", "SipHash", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-lowercase", "args": ["dgst", "-mac", "siphash", "-macopt", "HexKey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-short-key", "args": ["dgst", "-mac", "SipHash", "-macopt", "hexkey:0001", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-no-key", "args": ["dgst", "-mac", "siphash", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-size", "args": ["dgst", "-mac", "SipHash", "-macopt", "size:8", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-cipher", "args": ["dgst", "-mac", "SipHash", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-macopt", "cipher:AES-128-CBC", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-binary", "args": ["dgst", "-mac", "SipHash", "-macopt", "key:0123456789abcdef", "-binary", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-digest", "args": ["dgst", "-sha512", "-mac", "SipHash", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-siphash-shake", "args": ["dgst", "-shake128", "-mac", "SipHash", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-poly1305-file", "args": ["dgst", "-mac", "Poly1305", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-poly1305-stdin", "args": ["dgst", "-mac", "poly1305", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-poly1305-short-key", "args": ["dgst", "-mac", "Poly1305", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-poly1305-no-key", "args": ["dgst", "-mac", "Poly1305", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-poly1305-digest-opt", "args": ["dgst", "-mac", "Poly1305", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-macopt", "digest:SHA256", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-poly1305-sha3", "args": ["dgst", "-sha3-256", "-mac", "Poly1305", "-macopt", "HEXKEY:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-hmac-lowercase-no-key", "args": ["dgst", "-mac", "hmac", "-sha256", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-switch", "args": ["dgst", "-mac", "SipHash", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "dgst-mac-switch-back", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-mac", "SipHash", "in.txt"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "mac-cmac-cts", "args": ["mac", "-cipher", "AES-128-CBC-CTS", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-in", "in.txt", "CMAC"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "mac-cmac-camellia-cts", "args": ["mac", "-cipher", "CAMELLIA-128-CBC-CTS", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-in", "in.txt", "CMAC"], "files": {"in.txt": "hello", "in2.txt": "world"}}
+{"name": "verify-propquery", "args": ["verify", "-propquery", "fips=no", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "s_client-option-provparam", "args": ["s_client", "-provparam", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-option-provparam", "args": ["s_server", "-provparam", "x", "-nocert"]}
+{"name": "verify-providers-propquery-x", "args": ["verify", "-propquery", "x", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-providers-propquery-fips-yes", "args": ["verify", "-propquery", "fips=yes", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "pkey-providers-propquery-x", "args": ["pkey", "-propquery", "x", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkeyutl-providers-propquery-x", "args": ["pkeyutl", "-propquery", "x", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-providers-propquery-fips-yes", "args": ["pkeyutl", "-propquery", "fips=yes", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "cms-providers-propquery-x", "args": ["cms", "-propquery", "x", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-providers-propquery-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "smime-providers-propquery-x", "args": ["smime", "-propquery", "x", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-providers-propquery-fips-yes", "args": ["smime", "-propquery", "fips=yes", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "req-providers-propquery-x", "args": ["req", "-propquery", "x", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "req-providers-propquery-fips-yes", "args": ["req", "-propquery", "fips=yes", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "x509-providers-propquery-x", "args": ["x509", "-propquery", "x", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "verify-propquery-after-untrusted", "args": ["verify", "-untrusted", "verify/int.pem", "-propquery", "fips=no", "-CAfile", "verify/root.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-propquery-trusted", "args": ["verify", "-propquery", "fips=no", "-trusted", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-propquery-crlfile", "args": ["verify", "-propquery", "fips=no", "-CAfile", "verify/root.pem", "-CRLfile", "verify/crl/int.crl.der", "-crl_check", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-propquery-crlfile-fips-yes", "args": ["verify", "-propquery", "fips=yes", "-CAfile", "verify/root.pem", "-CRLfile", "verify/crl/int.crl.der", "-crl_check", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-propquery-anchor-alone", "args": ["verify", "-propquery", "fips=yes", "-CAfile", "verify/root.pem", "-attime", "1780272000", "verify/root.pem"]}
+{"name": "verify-propquery-no-issuer", "args": ["verify", "-propquery", "fips=yes", "-CAfile", "verify/root.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-propquery-last-wins", "args": ["verify", "-propquery", "fips=no", "-propquery", "provider=default", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "verify-propquery-optional", "args": ["verify", "-propquery", "?fips=no", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "x509-providers-propquery-fips-no", "args": ["x509", "-propquery", "fips=no", "-in", "verify/leaf.pem", "-noout", "-subject"]}
+{"name": "x509-propquery-der", "args": ["x509", "-propquery", "fips=no", "-in", "verify/leaf.der", "-inform", "DER", "-noout", "-subject"]}
+{"name": "x509-propquery-missing", "args": ["x509", "-propquery", "x", "-in", "missing.pem", "-noout"]}
+{"name": "x509-propquery-after-in", "args": ["x509", "-in", "verify/leaf.pem", "-propquery", "fips=no", "-noout"]}
+{"name": "x509-propquery-pubkey-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-in", "verify/leaf.pem", "-noout", "-pubkey"]}
+{"name": "x509-propquery-signkey", "args": ["x509", "-propquery", "fips=no", "-in", "verify/leaf.pem", "-signkey", "keys/ED25519.pem", "-noout", "-subject"]}
+{"name": "pkey-providers-propquery-fips-no", "args": ["pkey", "-propquery", "fips=no", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkey-propquery-pubin", "args": ["pkey", "-propquery", "x", "-pubin", "-in", "keys/ED25519.pub", "-noout"]}
+{"name": "pkey-propquery-missing", "args": ["pkey", "-propquery", "x", "-in", "missing.pem", "-noout"]}
+{"name": "pkey-propquery-der", "args": ["pkey", "-propquery", "fips=no", "-in", "keys/P-256.der", "-inform", "DER", "-noout"]}
+{"name": "pkey-propquery-after-in", "args": ["pkey", "-in", "keys/ED25519.pem", "-propquery", "fips=no", "-noout"]}
+{"name": "pkey-propquery-pubout-fips-yes", "args": ["pkey", "-propquery", "fips=yes", "-in", "keys/ED25519.pem", "-pubout"]}
+{"name": "pkeyutl-providers-propquery-fips-no", "args": ["pkeyutl", "-propquery", "fips=no", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "pkeyutl-propquery-verify-pubin", "args": ["pkeyutl", "-propquery", "fips=no", "-verify", "-pubin", "-inkey", "keys/ED25519.pub", "-rawin", "-in", "keys/msg.txt", "-sigfile", "keys/ED25519.sig"]}
+{"name": "pkeyutl-propquery-verify-pubin-fips-yes", "args": ["pkeyutl", "-propquery", "fips=yes", "-verify", "-pubin", "-inkey", "keys/ED25519.pub", "-rawin", "-in", "keys/msg.txt", "-sigfile", "keys/ED25519.sig"]}
+{"name": "pkeyutl-propquery-certin", "args": ["pkeyutl", "-propquery", "fips=no", "-verify", "-certin", "-inkey", "verify/leaf.pem", "-rawin", "-in", "keys/msg.txt", "-sigfile", "keys/ED25519.sig"]}
+{"name": "pkeyutl-propquery-certin-fips-yes", "args": ["pkeyutl", "-propquery", "fips=yes", "-verify", "-certin", "-inkey", "verify/leaf.pem", "-rawin", "-in", "keys/msg.txt", "-sigfile", "keys/ED25519.sig"]}
+{"name": "pkeyutl-propquery-derive", "args": ["pkeyutl", "-propquery", "x", "-derive", "-inkey", "keys/X25519.pem", "-peerkey", "keys/X25519-peer.pub", "-out", "s.bin"]}
+{"name": "pkeyutl-propquery-derive-fips-yes", "args": ["pkeyutl", "-propquery", "fips=yes", "-derive", "-inkey", "keys/X25519.pem", "-peerkey", "keys/X25519-peer.pub", "-out", "s.bin"]}
+{"name": "pkeyutl-propquery-kdf", "args": ["pkeyutl", "-propquery", "fips=no", "-kdf", "HKDF", "-kdflen", "8", "-pkeyopt", "md:SHA256", "-pkeyopt", "key:k"]}
+{"name": "pkeyutl-propquery-kdf-fips-yes", "args": ["pkeyutl", "-propquery", "fips=yes", "-kdf", "HKDF", "-kdflen", "8", "-pkeyopt", "md:SHA256", "-pkeyopt", "key:k"]}
+{"name": "pkeyutl-propquery-decrypt", "args": ["pkeyutl", "-propquery", "fips=no", "-decrypt", "-inkey", "keys/RSA.pem", "-in", "keys/RSA.pkcs1.ct", "-out", "p.bin"]}
+{"name": "pkeyutl-propquery-decrypt-fips-yes", "args": ["pkeyutl", "-propquery", "fips=yes", "-decrypt", "-inkey", "keys/RSA.pem", "-in", "keys/RSA.pkcs1.ct", "-out", "p.bin"]}
+{"name": "pkeyutl-propquery-encrypt-fips-yes", "args": ["pkeyutl", "-propquery", "fips=yes", "-encrypt", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/msg.txt", "-out", "c.bin"]}
+{"name": "rsa-propquery-x", "args": ["rsa", "-in", "keys/RSA.pem", "-noout", "-modulus", "-propquery", "x"]}
+{"name": "rsa-propquery-fips-no", "args": ["rsa", "-propquery", "fips=no", "-in", "keys/RSA.pem", "-noout"]}
+{"name": "rsa-propquery-pubin", "args": ["rsa", "-propquery", "fips=no", "-pubin", "-in", "keys/RSA.pub", "-noout"]}
+{"name": "ec-propquery-x", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-propquery", "x"]}
+{"name": "ec-propquery-fips-no", "args": ["ec", "-propquery", "fips=no", "-in", "keys/P-256.pem", "-noout"]}
+{"name": "pkcs8-propquery-topk8", "args": ["pkcs8", "-propquery", "fips=no", "-in", "keys/P-256.pem", "-topk8", "-nocrypt", "-out", "o.pem"]}
+{"name": "pkcs8-propquery-topk8-x", "args": ["pkcs8", "-propquery", "x", "-in", "keys/P-256.pem", "-topk8", "-nocrypt"]}
+{"name": "pkeyparam-propquery-x", "args": ["pkeyparam", "-in", "keys/P-256.ecparams.pem", "-noout", "-text", "-propquery", "x"]}
+{"name": "pkeyparam-propquery-fips-no", "args": ["pkeyparam", "-propquery", "fips=no", "-in", "keys/P-256.ecparams.pem", "-noout"]}
+{"name": "ecparam-propquery-in", "args": ["ecparam", "-propquery", "fips=no", "-in", "keys/P-256.ecparams.pem", "-noout"]}
+{"name": "ecparam-propquery-in-x", "args": ["ecparam", "-propquery", "x", "-in", "keys/P-256.ecparams.pem", "-noout"]}
+{"name": "genpkey-propquery-paramfile", "args": ["genpkey", "-propquery", "fips=no", "-paramfile", "keys/P-256.ecparams.pem"]}
+{"name": "genpkey-propquery-paramfile-x", "args": ["genpkey", "-propquery", "x", "-paramfile", "keys/P-256.ecparams.pem"]}
+{"name": "crl-propquery-x", "args": ["crl", "-propquery", "x", "-in", "verify/crl/int.crl.der", "-noout"]}
+{"name": "crl-propquery-fips-no", "args": ["crl", "-propquery", "fips=no", "-in", "verify/crl/int.crl.der", "-noout", "-CAfile", "verify/int.pem"]}
+{"name": "crl-propquery-fips-yes", "args": ["crl", "-propquery", "fips=yes", "-in", "verify/crl/int.crl.der", "-noout", "-issuer"]}
+{"name": "dgst-propquery-sign", "args": ["dgst", "-propquery", "fips=no", "-sign", "keys/ED25519.pem", "-out", "s.bin", "keys/msg.txt"]}
+{"name": "dgst-propquery-sign-fips-yes", "args": ["dgst", "-propquery", "fips=yes", "-sign", "keys/ED25519.pem", "-out", "s.bin", "keys/msg.txt"]}
+{"name": "dgst-propquery-verify", "args": ["dgst", "-propquery", "x", "-verify", "keys/ED25519.pub", "-signature", "keys/ED25519.sig", "keys/msg.txt"]}
+{"name": "dgst-propquery-verify-fips-yes", "args": ["dgst", "-propquery", "fips=yes", "-verify", "keys/ED25519.pub", "-signature", "keys/ED25519.sig", "keys/msg.txt"]}
+{"name": "req-propquery-verify", "args": ["req", "-propquery", "x", "-in", "x509/leaf.csr", "-noout", "-verify"]}
+{"name": "req-propquery-verify-fips-no", "args": ["req", "-propquery", "fips=no", "-in", "x509/leaf.csr", "-noout", "-verify"]}
+{"name": "req-propquery-text", "args": ["req", "-propquery", "fips=yes", "-in", "x509/leaf.csr", "-noout", "-text"]}
+{"name": "req-propquery-key", "args": ["req", "-propquery", "fips=no", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-subject"]}
+{"name": "cms-providers-propquery-fips-no", "args": ["cms", "-propquery", "fips=no", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-propquery-noverify", "args": ["cms", "-propquery", "fips=no", "-verify", "-in", "cms/opaque.eml", "-noverify", "-out", "o.txt"]}
+{"name": "cms-propquery-detached", "args": ["cms", "-propquery", "fips=yes", "-verify", "-in", "cms/signed.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "cms-propquery-cmsout", "args": ["cms", "-propquery", "x", "-cmsout", "-in", "cms/opaque.eml", "-noout"]}
+{"name": "smime-providers-propquery-fips-no", "args": ["smime", "-propquery", "fips=no", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-propquery-opaque", "args": ["smime", "-propquery", "fips=no", "-verify", "-in", "cms/smime-opaque.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-propquery-opaque-fips-yes", "args": ["smime", "-propquery", "fips=yes", "-verify", "-in", "cms/smime-opaque.eml", "-noverify", "-out", "o.txt"]}
+{"name": "smime-propquery-chain", "args": ["smime", "-propquery", "fips=no", "-verify", "-in", "cms/smime-signed.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "genpkey-properties", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "properties:provider=default", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-properties-fips-no", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "properties:fips=no", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-properties-empty", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "properties:", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-properties-x", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "properties:x", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-properties-fips-yes", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "properties:fips=yes", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-properties-last-wins", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "properties:x", "-pkeyopt", "properties:provider=default", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-properties-last-unmatched", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "properties:provider=default", "-pkeyopt", "properties:x", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-properties-case", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "PROPERTIES:x", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-properties-before-bogus", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "properties:x", "-pkeyopt", "bogus:1"]}
+{"name": "genpkey-properties-ed25519", "args": ["genpkey", "-algorithm", "ED25519", "-pkeyopt", "properties:x"]}
+{"name": "genpkey-properties-ed448", "args": ["genpkey", "-algorithm", "ED448", "-pkeyopt", "properties:fips!=1"]}
+{"name": "genpkey-properties-ml-kem", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "properties:x"]}
+{"name": "genpkey-properties-slh-dsa", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-128f", "-pkeyopt", "properties:x"]}
+{"name": "genpkey-properties-rsa", "args": ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:512", "-pkeyopt", "properties:x"]}
+{"name": "genpkey-properties-ec", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-pkeyopt", "properties:provider=default"]}
+{"name": "genpkey-properties-dh", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "properties:provider=default", "-pkeyopt", "group:ffdhe2048"]}
+{"name": "genpkey-properties-paramfile", "args": ["genpkey", "-paramfile", "keys/P-256.ecparams.pem", "-pkeyopt", "properties:x"]}
+{"name": "genpkey-properties-genparam-ed25519", "args": ["genpkey", "-genparam", "-algorithm", "ED25519", "-pkeyopt", "properties:x"]}
+{"name": "genpkey-properties-genparam-x25519", "args": ["genpkey", "-genparam", "-algorithm", "X25519", "-pkeyopt", "properties:x"]}
 {"name": "list-options-asn1parse", "args": ["list", "-options", "asn1parse"]}
 {"name": "list-options-ciphers", "args": ["list", "-options", "ciphers"]}
 {"name": "list-options-cms", "args": ["list", "-options", "cms"]}
@@ -9124,3 +9331,5 @@
 {"name": "list-asymcipher-algorithms-select-bogus", "args": ["list", "-asymcipher-algorithms", "-select", "bogus"]}
 {"name": "list-verbose-alone", "args": ["list", "-verbose"]}
 {"name": "list-verbose-asymcipher-select-bogus", "args": ["list", "-verbose", "-asymcipher-algorithms", "-select", "bogus"]}
+{"name": "list-options-genpkey", "args": ["list", "-options", "genpkey"]}
+{"name": "list-options-pkeyutl", "args": ["list", "-options", "pkeyutl"]}

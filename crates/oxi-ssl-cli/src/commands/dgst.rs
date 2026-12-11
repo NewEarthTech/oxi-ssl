@@ -12,6 +12,13 @@
 //! `-sign`, `-verify`, and `-prverify` sign or verify one input with an
 //! ML-DSA or SLH-DSA key instead; see [`sign`].
 //!
+//! `-hmac` and its kin key an HMAC over the digest, SHA-256 by default.
+//! `-mac` names HMAC, CMAC, SipHash or Poly1305, keyed by its `-macopt`s
+//! as the oracle keys its legacy MAC keys: `key` and `hexkey` in any case,
+//! and CMAC's `cipher`, a CBC cipher. `-mac` runs over no digest unless one
+//! is named, and only HMAC uses it; the others print its name after
+//! theirs.
+//!
 //! `-passin` decrypts an encrypted signing key; without a key it is read
 //! and not used, as the oracle reads it.
 //!
@@ -36,9 +43,12 @@ use zeroize::Zeroizing;
 
 mod sign;
 
+use super::enc::cipher::Lookup;
+use super::mac::Running;
 use super::params::{self, KEY_FILE_MAX, Providers};
 use super::random::{self, RandomState};
 use super::{hex_pair, strerror, usage_error};
+use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, Output, create_output, read_secret_capped};
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -183,6 +193,8 @@ struct Options<'a> {
     sigopts: Vec<&'a [u8]>,
     files: Vec<&'a [u8]>,
     providers: Providers,
+    /// How a signing key reads: a `-propquery` may match no decoder.
+    codecs: KeyCodecs,
 }
 
 /// Runs `dgst`.
@@ -245,29 +257,41 @@ fn digest(
         );
     }
     let mut output = create_output(options.out, Access::Public, None, io).map_err(|_| 1u8)?;
-    let key = mac_key(
-        command,
-        options.hmac,
-        options.mac,
-        &options.macopts,
-        algorithm,
-        io,
-    )?;
-    let label = algorithm.map_or("SHA256", MessageDigest::name);
-    let algorithm = algorithm.unwrap_or(MessageDigest::Hash(Algorithm::Sha256));
+    let key = mac_key(command, options.hmac, options.mac, &options.macopts, io)?;
+    // A digest or `-hmac` runs over SHA-256 unless a digest is named, and
+    // `-mac` over the digest named or none.
+    let digest_label = match options.mac {
+        Some(_) => algorithm.map(MessageDigest::name),
+        None => Some(algorithm.map_or("SHA256", MessageDigest::name)),
+    };
+    let default = MessageDigest::Hash(Algorithm::Sha256);
+    let given = algorithm.or(options.mac.is_none().then_some(default));
+    let algorithm = algorithm.unwrap_or(default);
     let function = match &key {
-        Some(key) => match hmac(algorithm) {
+        None => Function::Digest(algorithm),
+        Some(MacKey {
+            mac: KeyedMac::Hmac,
+            key,
+            ..
+        }) => match given.and_then(hmac) {
             Some(new) => Function::Hmac(new, key.as_slice()),
             None => return Err(fail(io, "Error setting context")),
         },
-        None => Function::Digest(algorithm),
+        Some(MacKey { mac, key, cipher }) => Function::Mac(*mac, *cipher, key.as_slice()),
     };
+    if function.start().is_none() {
+        return Err(fail(io, "Error setting context"));
+    }
+    if options.xoflen.is_some() && matches!(function, Function::Mac(..)) && algorithm.is_xof() {
+        return Err(fail(io, "Signing key cannot be specified for XOF"));
+    }
     if options.xoflen.is_some() && !algorithm.is_xof() {
         return Err(fail(io, "Length can only be specified for XOF"));
     }
     let job = Job {
         function,
-        label,
+        mac_label: key.as_ref().map(|key| key.mac.label()),
+        digest_label,
         format: options.format,
         xoflen: options.xoflen,
     };
@@ -317,6 +341,9 @@ fn parse<'a>(
                 .providers
                 .take(command, name, value.unwrap_or_default(), io)?
         {
+            if name == "propquery" {
+                options.codecs.propquery(value.unwrap_or_default());
+            }
             continue;
         }
         match (name, value) {
@@ -386,66 +413,134 @@ fn list(io: &mut Io<'_>) -> u8 {
     }
 }
 
-/// The HMAC key: the one `-hmac` and its kin gave, or the one the
-/// `-macopt`s of `-mac HMAC` give, checked in the oracle's order.
-fn mac_key(
+/// The MACs `-mac` computes, as the oracle computes them through its
+/// legacy MAC keys, by any case of their names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyedMac {
+    Hmac,
+    Cmac,
+    SipHash,
+    Poly1305,
+}
+
+impl KeyedMac {
+    const ALL: [(&'static str, Self); 4] = [
+        ("HMAC", Self::Hmac),
+        ("CMAC", Self::Cmac),
+        ("SIPHASH", Self::SipHash),
+        ("POLY1305", Self::Poly1305),
+    ];
+
+    fn find(name: &[u8]) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .find(|(known, _)| known.as_bytes().eq_ignore_ascii_case(name))
+            .map(|&(_, mac)| mac)
+    }
+
+    /// The name that heads its output lines.
+    fn label(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|&&(_, mac)| mac == self)
+            .map_or("", |&(name, _)| name)
+    }
+}
+
+/// The MAC `-mac` and its `-macopt`s set: its key, and CMAC's cipher by
+/// name; or HMAC under the key of `-hmac` and its kin.
+struct MacKey<'a> {
+    mac: KeyedMac,
+    key: Zeroizing<Vec<u8>>,
+    cipher: Option<&'a [u8]>,
+}
+
+/// One `-macopt`, read for the MAC it sets.
+enum MacOpt<'a> {
+    Key(Zeroizing<Vec<u8>>),
+    Cipher(&'a [u8]),
+}
+
+/// The MAC and its key, checked in the oracle's order: `-hmac` and `-mac`
+/// together, the MAC's name, each `-macopt` in turn, and a key among them.
+fn mac_key<'a>(
     command: &str,
     hmac: Option<Zeroizing<Vec<u8>>>,
     mac: Option<&[u8]>,
-    macopts: &[&[u8]],
-    algorithm: Option<MessageDigest>,
+    macopts: &[&'a [u8]],
     io: &mut Io<'_>,
-) -> Result<Option<Zeroizing<Vec<u8>>>, u8> {
-    let Some(mac) = mac else {
-        return Ok(hmac);
+) -> Result<Option<MacKey<'a>>, u8> {
+    let Some(name) = mac else {
+        return Ok(hmac.map(|key| MacKey {
+            mac: KeyedMac::Hmac,
+            key,
+            cipher: None,
+        }));
     };
     if hmac.is_some() {
         return Err(fail(io, "MAC and signing key cannot both be specified"));
     }
-    if !mac.eq_ignore_ascii_case(b"HMAC") {
+    let Some(kind) = KeyedMac::find(name) else {
         return Err(fail(
             io,
-            [b"Error initializing ", mac, b" context"].concat(),
+            [b"Error initializing ", name, b" context"].concat(),
         ));
-    }
+    };
     let mut key = None;
+    let mut cipher = None;
     for opt in macopts {
-        key = Some(macopt(opt, io).map_err(|line| fail(io, line))?);
+        match macopt(kind, opt, io).map_err(|line| fail(io, line))? {
+            MacOpt::Key(value) => key = Some(value),
+            MacOpt::Cipher(name) => cipher = Some(name),
+        }
     }
     let Some(key) = key else {
-        return Err(fail(io, format!("{command}: Error generating HMAC key")));
+        return Err(fail(
+            io,
+            [command.as_bytes(), b": Error generating ", name, b" key"].concat(),
+        ));
     };
-    if algorithm.is_none() {
-        return Err(fail(io, "Error setting context"));
-    }
-    Ok(Some(key))
+    Ok(Some(MacKey {
+        mac: kind,
+        key,
+        cipher,
+    }))
 }
 
-/// The key one `-macopt` gives, or the line that says why not.
+/// What one `-macopt` sets for `mac`, or the line that says why not.
 ///
 /// `keystdin`, `keyfile:`, `keyenv:` and `keyenvhex:` are spelled exactly;
 /// the last two pass the variable on as `key:` and `hexkey:`, whose names
-/// ignore case.
-fn macopt(opt: &[u8], io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
+/// ignore case. CMAC's `cipher:` is spelled exactly and names a cipher the
+/// oracle knows, whatever its mode.
+fn macopt<'a>(mac: KeyedMac, opt: &'a [u8], io: &mut Io<'_>) -> Result<MacOpt<'a>, Vec<u8>> {
     if opt == b"keystdin" {
-        return read_key_line(&mut io.stdin).map_err(|line| line.as_bytes().to_vec());
+        return read_key_line(&mut io.stdin)
+            .map(MacOpt::Key)
+            .map_err(|line| line.as_bytes().to_vec());
     }
     if let Some(path) = opt.strip_prefix(b"keyfile:") {
-        return key_file(path);
+        return key_file(path).map(MacOpt::Key);
     }
     if let Some(name) = opt.strip_prefix(b"keyenv:") {
-        return mac_param(b"key", &env(name)?);
+        return mac_param(b"key", &env(name)?).map(MacOpt::Key);
     }
     if let Some(name) = opt.strip_prefix(b"keyenvhex:") {
-        return mac_param(b"hexkey", &env(name)?);
+        return mac_param(b"hexkey", &env(name)?).map(MacOpt::Key);
+    }
+    if mac == KeyedMac::Cmac
+        && let Some(name) = opt.strip_prefix(b"cipher:")
+        && !matches!(super::mac::unstitched(name), Lookup::Unknown)
+    {
+        return Ok(MacOpt::Cipher(name));
     }
     match opt.iter().position(|&byte| byte == b':') {
-        Some(colon) => mac_param(&opt[..colon], &opt[colon + 1..]),
+        Some(colon) => mac_param(&opt[..colon], &opt[colon + 1..]).map(MacOpt::Key),
         None => Err([b"MAC parameter error \"", opt, b"\""].concat()),
     }
 }
 
-/// The key the HMAC parameter `name:value` sets: `key:` takes the bytes,
+/// The key the parameter `name:value` sets: `key:` takes the bytes,
 /// `hexkey:` takes hex digits in pairs, either all run together or all
 /// separated by colons.
 fn mac_param(name: &[u8], value: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
@@ -604,14 +699,38 @@ fn hmac(digest: MessageDigest) -> Option<NewHmac> {
 enum Function<'k> {
     Digest(MessageDigest),
     Hmac(NewHmac, &'k [u8]),
+    /// CMAC over the cipher named, SipHash, or Poly1305, under its key.
+    Mac(KeyedMac, Option<&'k [u8]>, &'k [u8]),
 }
 
 impl Function<'_> {
-    fn start(self) -> Box<dyn State> {
-        match self {
-            Self::Digest(digest) => start(digest),
-            Self::Hmac(new, key) => new(key),
-        }
+    /// A fresh state; `None` for a MAC with no cipher, or one CMAC cannot
+    /// run over, or a key not of the length the MAC takes, where the
+    /// oracle fails to set its context.
+    fn start(self) -> Option<Box<dyn State>> {
+        let running = match self {
+            Self::Digest(digest) => return Some(start(digest)),
+            Self::Hmac(new, key) => return Some(new(key)),
+            Self::Mac(KeyedMac::Cmac, cipher, key) => super::mac::cmac(cipher?, key),
+            Self::Mac(KeyedMac::SipHash, _, key) => super::mac::siphash(key),
+            Self::Mac(KeyedMac::Poly1305, _, key) => super::mac::poly1305(key),
+            Self::Mac(KeyedMac::Hmac, ..) => None,
+        };
+        Some(Box::new(Tag(running?)))
+    }
+}
+
+/// CMAC, SipHash or Poly1305 under way.
+struct Tag(Box<dyn Running>);
+
+impl State for Tag {
+    fn update(&mut self, data: &[u8]) -> Result<(), Refused> {
+        self.0.update(data);
+        Ok(())
+    }
+
+    fn finish(&mut self, _: Option<usize>) -> Option<Finished<'_>> {
+        Some(Finished::Fixed(self.0.finish().to_vec()))
     }
 }
 
@@ -755,8 +874,11 @@ impl Finished<'_> {
 /// One run of `dgst` over its inputs.
 struct Job<'k> {
     function: Function<'k>,
-    /// The digest's name in output lines.
-    label: &'static str,
+    /// The MAC's name, which heads the output line of a file.
+    mac_label: Option<&'static str>,
+    /// The digest's name, which heads every output line, after the MAC's
+    /// for a file.
+    digest_label: Option<&'static str>,
     format: Format,
     xoflen: Option<usize>,
 }
@@ -805,7 +927,10 @@ impl Job<'_> {
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> std::io::Result<u8> {
-        let mut state = self.function.start();
+        let Some(mut state) = self.function.start() else {
+            say!(err, "Error setting context");
+            return Ok(1);
+        };
         let mut buf = vec![0u8; CHUNK];
         loop {
             let read = match input.read(&mut buf) {
@@ -826,16 +951,25 @@ impl Job<'_> {
         let Some(output) = state.finish(self.xoflen) else {
             return Ok(1);
         };
-        let hmac_file = is_file && matches!(self.function, Function::Hmac(..));
-        self.print(output, hmac_file, name, out).map(|()| 0)
+        self.print(output, is_file, name, out).map(|()| 0)
     }
 
-    /// Prints one output line, or the raw bytes for `-binary`. An HMAC of
-    /// a file is labelled `HMAC-` and the digest; of stdin, the digest alone.
+    /// The head of an output line: for a file, the MAC's name and the
+    /// digest's, joined by `-`, or whichever there is; for stdin, the
+    /// digest's alone, or nothing.
+    fn label(&self, is_file: bool) -> String {
+        match (self.mac_label.filter(|_| is_file), self.digest_label) {
+            (Some(mac), Some(digest)) => format!("{mac}-{digest}"),
+            (Some(label), None) | (None, Some(label)) => label.to_string(),
+            (None, None) => String::new(),
+        }
+    }
+
+    /// Prints one output line, or the raw bytes for `-binary`.
     fn print(
         &self,
         output: Finished<'_>,
-        hmac_file: bool,
+        is_file: bool,
         name: &[u8],
         out: &mut dyn Write,
     ) -> std::io::Result<()> {
@@ -847,8 +981,7 @@ impl Job<'_> {
         if style == Style::Coreutils {
             out.write_all(escape)?;
         } else {
-            let prefix = if hmac_file { "HMAC-" } else { "" };
-            write!(out, "{prefix}{}(", self.label)?;
+            write!(out, "{}(", self.label(is_file))?;
             out.write_all(name)?;
             out.write_all(b")= ")?;
         }

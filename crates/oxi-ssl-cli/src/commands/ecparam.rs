@@ -284,8 +284,10 @@ fn read(request: &EcparamRequest<'_>, io: &mut Io<'_>) -> Result<Curve, u8> {
         }),
         None => read_input(&mut io.stdin, 0),
     };
+    // Under a -propquery that matches no decoder no parameters read.
     let parameters = read
         .ok()
+        .filter(|_| request.providers.decode())
         .map(|bytes| {
             if request.der_in {
                 EcParameters::from_der(&bytes)

@@ -31,9 +31,17 @@
 //! The provider options are read as ADR 0012 places them
 //! ([`Providers::take`]): with the default provider unloaded
 //! (`-provider base` alone) or a `-propquery` that names no property of
-//! it, an `-algorithm` fails to start, as the oracle's does.
+//! it, an `-algorithm` fails to start, as the oracle's does. The
+//! `properties` key parameter is a query too: Ed25519, Ed448, ML-KEM,
+//! ML-DSA and SLH-DSA keys are not made under one that matches no
+//! algorithm, and X25519, X448, RSA-PSS and DHX keys take it and change
+//! nothing.
 //!
-//! Not here: explicit EC parameters, and the random-state options.
+//! `-rand` checks its files and `-writerand` writes fresh random bytes as
+//! the command ends ([`RandomState`]), and `-config` is read for its syntax
+//! where it comes on the line ([`super::load_config`]).
+//!
+//! Not here: explicit EC parameters.
 
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{
@@ -49,6 +57,7 @@ use zeroize::Zeroizing;
 use super::key_cipher::{self, KeyCipher};
 use super::params::{self, Providers};
 use super::pkeyparam::{self, Parameters};
+use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::{EncoptError, KeyCodecs};
@@ -74,6 +83,11 @@ pub(super) const SPEC: Spec = Spec {
             Value::Str,
             "Set the public key algorithm option as opt:value",
         ),
+        Entry::opt(
+            "config",
+            Value::InFile,
+            "Load a configuration file (this may load modules)",
+        ),
         Entry::Section("Output options"),
         Entry::opt("out", Value::OutFile, "Output (private key) file"),
         Entry::opt("outpubkey", Value::OutFile, "Output public key file"),
@@ -88,6 +102,10 @@ pub(super) const SPEC: Spec = Spec {
         params::PROVIDER,
         params::PROVPARAM,
         params::PROPQUERY,
+        Entry::Section("Random state options"),
+        random::RAND,
+        random::WRITERAND,
+        Entry::Text("Order of options may be important!  See the documentation."),
     ],
 };
 
@@ -113,6 +131,7 @@ struct GenpkeyRequest<'a> {
     paramfiles: Vec<&'a [u8]>,
     genparam: bool,
     providers: Providers,
+    random: RandomState,
 }
 
 /// The longest SLH-DSA seed the oracle takes when it is set: the three
@@ -125,6 +144,9 @@ pub(super) struct KeygenParams {
     /// The FIPS keygen seed of an ML-KEM, ML-DSA, or SLH-DSA key, wiped on
     /// drop. Empty asks for a random key, except for ML-KEM.
     seed: Option<Zeroizing<Vec<u8>>>,
+    /// The last `properties` set matches none of the default provider's
+    /// algorithms, so the key is not made.
+    unmatched_properties: bool,
     /// The curve of an EC key. A name the oracle does not know is taken
     /// when set and fails when the key is made, like no curve at all.
     curve: Option<ec::Curve>,
@@ -189,15 +211,24 @@ enum ParamgenKind {
     Group,
 }
 
-/// Runs `genpkey`.
+/// Runs `genpkey`. `-writerand` is written as it ends, however it ends.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    match parse(args, io).and_then(|request| generate(&request, io)) {
+    let mut request = GenpkeyRequest::default();
+    let code = match parse(args, &mut request, io).and_then(|()| generate(&request, io)) {
         Ok(code) | Err(code) => code,
-    }
+    };
+    request
+        .random
+        .finish_from(request.providers.has_default(), code, io)
 }
 
-fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>, u8> {
-    let mut request = GenpkeyRequest::default();
+/// Reads the command line into `request`, loading `-config` where it
+/// comes, as the oracle does, and the `-rand` files once the line is read.
+fn parse<'a>(
+    args: &'a [Vec<u8>],
+    request: &mut GenpkeyRequest<'a>,
+    io: &mut Io<'_>,
+) -> Result<(), u8> {
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (opt, value) = match token {
@@ -214,8 +245,12 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>,
             },
             Err(error) => return Err(fail(&error, io)),
         };
+        if request.random.take(opt, value) {
+            continue;
+        }
         let value = value.unwrap_or_default();
         match opt {
+            "config" => super::load_config(SPEC.command, value, io)?,
             "algorithm" => request.algorithm = Some(value),
             // The oracle refuses a parameters file once -genparam is set.
             "paramfile" if request.genparam => return Err(fail(&ParseError::Incomplete, io)),
@@ -249,7 +284,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>,
         };
         return Err(fail(&error, io));
     }
-    Ok(request)
+    request
+        .random
+        .load_into(request.providers.has_default(), io)
 }
 
 fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
@@ -419,7 +456,10 @@ fn read_paramfiles(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<Opti
             say!(io.stderr, "Can't open parameter file ", path);
             return Err(1);
         };
-        let read = read_input(file, 0).ok();
+        // Under a -propquery that matches no decoder no parameters read.
+        let read = read_input(file, 0)
+            .ok()
+            .filter(|_| request.providers.decode());
         let Some(parameters) = read.and_then(|bytes| decode_paramfile(&bytes)) else {
             say!(io.stderr, "Error reading parameter file ", path);
             return Err(1);
@@ -943,7 +983,17 @@ fn context_params<'a>(
             b"pcounter" if dhx => {
                 int_value(value).ok_or(opt)?;
             }
-            b"properties" if dhx => {}
+            // These match the query against the default provider's
+            // algorithms when the key is made, the last one set counting.
+            b"properties"
+                if seeded || matches!(algorithm, KeyAlgorithm::Ed25519 | KeyAlgorithm::Ed448) =>
+            {
+                params.unmatched_properties = !super::params::matches_default(value);
+            }
+            // These take a query and change nothing.
+            b"properties"
+                if dhx || matches!(algorithm, KeyAlgorithm::X25519 | KeyAlgorithm::X448) || pss => {
+            }
             _ => return Err(opt),
         }
     }
@@ -1040,6 +1090,9 @@ fn new_dh(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> 
 /// encoding or point format oxi-ssl does not make, or the system's
 /// generator fails.
 pub(super) fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> {
+    if params.unmatched_properties {
+        return None;
+    }
     let seed = params
         .seed
         .as_ref()

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["mac", "-cipher", "CAMELLIA-128-CBC-CTS", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f", "-in", "in.txt", "CMAC"]
+status.code = 0
+fs.sandbox = true
+fs.base = "mac-cmac-camellia-cts.in"

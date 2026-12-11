@@ -1,0 +1,4 @@
+Using configuration from c.cnf
+Using configuration from bad.cnf
+genpkey: Error on line 1 of config file "bad.cnf"
+[..]

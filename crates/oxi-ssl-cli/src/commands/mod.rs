@@ -19,7 +19,7 @@ mod list;
 mod mac;
 mod objects;
 pub mod ocsp;
-mod params;
+pub(crate) mod params;
 mod passwd;
 mod pkcs12;
 mod pkcs7;
@@ -340,6 +340,44 @@ pub fn usage_error(command: &str, spec: &Spec, error: &ParseError, io: &mut Io<'
     }
     let _ = writeln!(io.stderr, "{command}: Use -help for summary.");
     1
+}
+
+/// `-config FILE` of `cms`, `smime`, `genpkey` and `pkeyutl`: says which
+/// file it reads, then reads it, as the oracle does, for the syntax alone.
+/// A folder reads as empty. oxi-ssl loads no modules, the providers the
+/// oracle's file may name among them (ADR 0012).
+///
+/// # Errors
+///
+/// The exit code 1, once the oracle's line for a file that does not open
+/// or a line it refuses is said.
+pub fn load_config(command: &str, file: &[u8], io: &mut Io<'_>) -> Result<(), u8> {
+    say!(io.stderr, "Using configuration from ", file);
+    match crate::config::Config::load(&crate::opts::path(file)) {
+        Ok(_) => Ok(()),
+        Err(crate::config::ConfigError::Open(error)) => {
+            say!(
+                io.stderr,
+                "Can't open \"",
+                file,
+                "\" for reading, ",
+                strerror(&error)
+            );
+            Err(1)
+        }
+        Err(crate::config::ConfigError::Syntax { line, .. }) => {
+            say!(
+                io.stderr,
+                command,
+                ": Error on line ",
+                line.to_string(),
+                " of config file \"",
+                file,
+                "\""
+            );
+            Err(1)
+        }
+    }
 }
 
 /// Names laid out as the oracle's `help` and `list` print them: four to a
