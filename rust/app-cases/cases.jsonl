@@ -9393,7 +9393,7 @@
 {"name": "pkcs12-propquery-export-stdin", "args": ["pkcs12", "-propquery", "x", "-export", "-nokeys", "-certpbe", "NONE", "-nomac", "-passout", "pass:", "-out", "o.p12"]}
 {"name": "pkcs12-propquery-export-nokeys-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "NONE", "-nomac", "-passout", "pass:", "-out", "o.p12"]}
 {"name": "pkcs12-propquery-export-nocerts-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nocerts", "-inkey", "pkcs12/keys/ED25519/key.pem", "-keypbe", "NONE", "-nomac", "-passout", "pass:", "-out", "o.p12"]}
-{"name": "pkcs12-propquery-export-certpbe-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "AES-256-CBC", "-nomac", "-passout", "pass:x", "-out", "o.p12"]}
+{"name": "pkcs12-propquery-export-certpbe-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-nomac", "-certpbe", "AES-256-CBC", "-passout", "pass:x", "-out", "o.p12"]}
 {"name": "pkcs12-propquery-export-keypbe-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nocerts", "-inkey", "pkcs12/keys/ED25519/key.pem", "-nomac", "-passout", "pass:x", "-out", "o.p12"]}
 {"name": "pkcs12-propquery-export-mac-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "NONE", "-passout", "pass:x", "-out", "o.p12"]}
 {"name": "pkcs12-propquery-export-pbmac1-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "NONE", "-passout", "pass:x", "-out", "o.p12", "-pbmac1_pbkdf2"]}
