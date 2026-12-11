@@ -123,3 +123,32 @@ fn owner_only(path: &[u8]) -> std::io::Result<std::fs::File> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(opts::path(path))
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::testing::run;
+
+    /// Every `-rand` file that does not open is named, as the oracle names
+    /// each, and the command fails after the last.
+    #[test]
+    fn every_file_that_does_not_load_is_named() {
+        let (code, out, err) = run(
+            &[
+                "rand",
+                "-rand",
+                "missing-a.bin",
+                "-rand",
+                "missing-b.bin",
+                "-hex",
+                "1",
+            ],
+            b"",
+        );
+        assert_eq!(code, 1);
+        assert_eq!(out, "");
+        assert_eq!(
+            err,
+            "Can't load missing-a.bin into RNG\nCan't load missing-b.bin into RNG\n"
+        );
+    }
+}
