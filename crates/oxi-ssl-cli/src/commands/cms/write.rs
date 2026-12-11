@@ -8,7 +8,7 @@ use oxi_ssl::cms::{ContentInfo, Error as CmsError};
 
 use super::load::{Input, READ};
 use super::sink::Sink;
-use super::{Request, Stop, envelope, open_output, smime_type};
+use super::{Request, Stop, envelope, smime_type};
 use crate::Io;
 use crate::commands::strerror;
 use crate::keys::file::Output;
@@ -31,19 +31,8 @@ pub struct MessageOut<'a> {
 }
 
 impl<'a> MessageOut<'a> {
-    /// Opens the output for a message of `smime_type` in `-outform`.
+    /// Starts a message of `smime_type` in `-outform` on `output`.
     pub fn open(
-        request: &Request<'a>,
-        smime_type: Option<&str>,
-        stdout: &mut dyn Write,
-        stderr: &mut dyn Write,
-    ) -> Result<Self, Stop> {
-        let output = Self::output(request, stderr)?;
-        Self::open_on(output, request, smime_type, stdout, stderr)
-    }
-
-    /// As [`MessageOut::open`], on `output`, opened already.
-    pub fn open_on(
         output: Output<'a>,
         request: &Request<'a>,
         smime_type: Option<&str>,
@@ -74,25 +63,14 @@ impl<'a> MessageOut<'a> {
         Ok(out)
     }
 
-    /// Opens the output for text written as it is.
-    pub fn text(request: &Request<'a>, stderr: &mut dyn Write) -> Result<Self, Stop> {
-        Ok(Self {
-            sink: Sink::new(Self::output(request, stderr)?),
+    /// Text written as it is, on `output`.
+    pub fn text(output: Output<'a>, request: &Request<'a>) -> Self {
+        Self {
+            sink: Sink::new(output),
             encoded: false,
             tail: Vec::new(),
             quiet: request.noout,
-        })
-    }
-
-    /// Opens `-out`, or standard output.
-    fn output(request: &Request<'a>, stderr: &mut dyn Write) -> Result<Output<'a>, Stop> {
-        let mut empty: &[u8] = &[];
-        let mut io = Io {
-            stdin: crate::Stdin::new(&mut empty),
-            stdout: &mut std::io::sink(),
-            stderr,
-        };
-        open_output(request, &mut io)
+        }
     }
 
     /// Writes bytes of the message, in base64 for PEM and S/MIME.
@@ -195,10 +173,11 @@ impl<'a> MessageOut<'a> {
     }
 }
 
-/// Writes the DER message `der` whole, in the output format, or in the
-/// form `-stream` writes when `stream`.
-pub fn write_der(
-    request: &Request<'_>,
+/// Writes the DER message `der` whole to `output`, in the output format,
+/// or in the form `-stream` writes when `stream`.
+pub fn write_der<'a>(
+    output: Output<'a>,
+    request: &Request<'a>,
     der: &[u8],
     smime_type: Option<&str>,
     stream: bool,
@@ -209,7 +188,7 @@ pub fn write_der(
     } else {
         Cow::Borrowed(der)
     };
-    let mut out = MessageOut::open(request, smime_type, io.stdout, io.stderr)?;
+    let mut out = MessageOut::open(output, request, smime_type, io.stdout, io.stderr)?;
     out.write(request, &bytes, io.stdout, io.stderr)?;
     out.close(request, io.stdout, io.stderr)
 }
@@ -225,7 +204,7 @@ pub fn write_framed<'a>(
     io: &mut Io<'_>,
 ) -> Result<(), Stop> {
     let frame = super::stream::attached(message.to_ber(), body.len()).ok_or(Stop(3))?;
-    let mut out = MessageOut::open_on(output, request, smime_type(message), io.stdout, io.stderr)?;
+    let mut out = MessageOut::open(output, request, smime_type(message), io.stdout, io.stderr)?;
     out.write(request, &frame.head, io.stdout, io.stderr)?;
     out.write(request, body, io.stdout, io.stderr)?;
     out.write(request, &frame.tail, io.stdout, io.stderr)?;

@@ -624,6 +624,67 @@ fn a_malformed_request_after_an_answer_says_so() {
 }
 
 #[test]
+fn the_server_opens_out_afresh_for_each_request_read_whole() {
+    let file = scratch("server-out.txt");
+    let _ = std::fs::remove_file(&file);
+    let path = file.to_str().expect("a path");
+    let server = Server::start(&["-ignore_err", "-nrequest", "3", "-resp_text", "-out", path]);
+    let reply = server.exchange(b"hello\r\n\r\n");
+    assert!(reply.starts_with(b"HTTP/1.0 400 Bad Request\r\n"));
+    assert!(!file.exists(), "a malformed request opens no output");
+    for _ in 0..2 {
+        let reply = server.exchange(&post(&request()));
+        assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
+    }
+    let (code, _, err) = server.finish();
+    assert_eq!(code, 0, "{err}");
+    let written = std::fs::read_to_string(&file).expect("the output");
+    let _ = std::fs::remove_file(&file);
+    assert!(written.starts_with("OCSP Response Data:"), "{written:?}");
+    assert_eq!(
+        written.matches("OCSP Response Data:").count(),
+        1,
+        "{written}"
+    );
+}
+
+#[test]
+fn a_server_out_that_does_not_open_ends_it_at_the_first_request() {
+    let folder = std::env::temp_dir();
+    let server = Server::start(&["-out", folder.to_str().expect("a path")]);
+    let reply = server.exchange(&post(&request()));
+    assert!(reply.is_empty(), "{reply:?}");
+    let (code, _, err) = server.finish();
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("ocsp: waiting for OCSP client connections...\n"),
+        "{err}"
+    );
+    assert!(err.contains("\" for writing, "), "{err}");
+}
+
+#[test]
+fn a_server_key_not_the_signers_fails_at_the_first_request() {
+    let file = scratch("server-wrong-key.txt");
+    let _ = std::fs::remove_file(&file);
+    let path = file.to_str().expect("a path");
+    let rkey = keys("resp-RSA");
+    let server = Server::start(&["-rkey", &rkey, "-out", path]);
+    let reply = server.exchange(&post(&request()));
+    assert!(reply.is_empty(), "{reply:?}");
+    let (code, out, err) = server.finish();
+    let written = std::fs::read(&file);
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(code, 1);
+    assert!(!out.contains("Responder Error"), "{out}");
+    assert!(
+        err.contains("ocsp: received request, 1st line: POST / HTTP/1.0\n"),
+        "{err}"
+    );
+    assert_eq!(written.expect("the output, created").len(), 0);
+}
+
+#[test]
 fn ignore_err_keeps_the_server_going() {
     let server = Server::start(&["-ignore_err", "-nrequest", "3"]);
     let long = [b"POST /".as_slice(), &[b'a'; 3000], b" HTTP/1.0\r\n\r\n"].concat();

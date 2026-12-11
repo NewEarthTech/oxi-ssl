@@ -1120,6 +1120,7 @@ fn unsupported(request: &Request<'_>, operation: Operation, io: &mut Io<'_>) -> 
     match operation {
         Operation::Compress => {
             let _ = load::read_input(request.input, io)?;
+            let _output = open_output(request, io)?;
             say!(io.stderr, "Error creating CMS structure");
             reason(io, "CMS", "unsupported compression algorithm", "");
             Err(Stop(3))
@@ -1168,8 +1169,9 @@ fn smime_type(message: &ContentInfo) -> Option<&'static str> {
 
 /// Writes `message`, read or made, in the output format: DER again, or
 /// with `stream` OpenSSL's indefinite-length form.
-fn write_message(
-    request: &Request<'_>,
+fn write_message<'a>(
+    output: Output<'a>,
+    request: &Request<'a>,
     message: &ContentInfo,
     stream: bool,
     io: &mut Io<'_>,
@@ -1178,12 +1180,16 @@ fn write_message(
         cms_reason(io, &error);
         Stop(3)
     })?;
-    write::write_der(request, &der, smime_type(message), stream, io)
+    write::write_der(output, request, &der, smime_type(message), stream, io)
 }
 
-/// Opens the output and writes `bytes` to it.
-fn emit(request: &Request<'_>, bytes: &[u8], io: &mut Io<'_>) -> Result<(), Stop> {
-    let mut output = open_output(request, io)?;
+/// Writes `bytes` to `output`.
+fn emit(
+    mut output: Output<'_>,
+    request: &Request<'_>,
+    bytes: &[u8],
+    io: &mut Io<'_>,
+) -> Result<(), Stop> {
     write_to(request, &mut output, bytes, io)
 }
 
@@ -1435,12 +1441,14 @@ fn needs_no_generator(key: &PrivateKey, options: &SignerOptions) -> bool {
 
 fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), Stop> {
     let flavor = request.flavor;
-    // The input is opened, or read whole, first, as the oracle does.
+    // The input is opened, or read whole, first, then the output, before
+    // the signers load, as the oracle does.
     let (raw, input) = if request.stream {
         (Vec::new(), Some(load::open_input(request.input, io)?))
     } else {
         (load::read_input(request.input, io)?, None)
     };
+    let output = open_output(request, io)?;
     let loaded = load_signers(request, io)?;
     let attached = request.nodetach || (request.stream && request.outform != MailFormat::Smime);
     let time = signing_time()?;
@@ -1503,7 +1511,7 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
             &micalg(&unsigned),
             &boundary()?,
         );
-        let mut out = write::MessageOut::text(request, io.stderr)?;
+        let mut out = write::MessageOut::text(output, request);
         out.raw(request, &head, io.stdout, io.stderr)?;
         out.flush_headers(request, io.stdout, io.stderr)?;
         say!(io.stderr, "Error writing output");
@@ -1514,21 +1522,28 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
         stream.update(&content);
         let message = signed(stream, deterministic, finalizing, io)?;
         return if multipart {
-            write_multipart(request, &micalg(&message), io, |out, io| {
+            write_multipart(output, request, &micalg(&message), io, |out, io| {
                 out.raw(request, &content, io.stdout, io.stderr)?;
                 Ok(message)
             })
         } else if attached {
-            write::write_framed(open_output(request, io)?, request, &message, &content, io)
+            write::write_framed(output, request, &message, &content, io)
         } else {
-            write::write_der(request, message.to_ber(), smime_type(&message), false, io)
+            write::write_der(
+                output,
+                request,
+                message.to_ber(),
+                smime_type(&message),
+                false,
+                io,
+            )
         };
     };
     let unsigned = stream
         .unsigned()
         .map_err(|error| write::creation_failed(&error, io))?;
     if multipart {
-        return write_multipart(request, &micalg(&unsigned), io, |out, io| {
+        return write_multipart(output, request, &micalg(&unsigned), io, |out, io| {
             let stdout = &mut *io.stdout;
             write::content_pieces(request, input, &mut io.stdin, io.stderr, |piece, stderr| {
                 stream.update(piece);
@@ -1543,7 +1558,7 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
     } else {
         "signed-data"
     };
-    let mut out = write::MessageOut::open(request, Some(kind), io.stdout, io.stderr)?;
+    let mut out = write::MessageOut::open(output, request, Some(kind), io.stdout, io.stderr)?;
     out.write(request, &before.head, io.stdout, io.stderr)?;
     let stdout = &mut *io.stdout;
     write::content_pieces(request, input, &mut io.stdin, io.stderr, |piece, stderr| {
@@ -1588,6 +1603,7 @@ fn sign_digest(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Resul
     let Some(digest) = &inputs.digest else {
         return Err(Stop(3));
     };
+    let output = open_output(request, io)?;
     let loaded = load_signers(request, io)?;
     let time = signing_time()?;
     let receipt_request = request.receipts.request()?;
@@ -1627,7 +1643,14 @@ fn sign_digest(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Resul
         builder.sign(&mut SystemRng)
     }
     .map_err(|error| signing_failed(true, &error, io))?;
-    write::write_der(request, message.to_ber(), smime_type(&message), false, io)
+    write::write_der(
+        output,
+        request,
+        message.to_ber(),
+        smime_type(&message),
+        false,
+        io,
+    )
 }
 
 /// `-resign`: the signers are added to the message read, each copying the
@@ -1641,6 +1664,7 @@ fn resign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(),
         Some(file) => Some(load::content_file(file, io)?),
         None => mime_content,
     };
+    let output = open_output(request, io)?;
     let loaded = load_signers(request, io)?;
     let time = signing_time()?;
     let mut certificates = inputs.extra.clone();
@@ -1695,7 +1719,8 @@ fn resign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(),
         .iter()
         .any(|signer| !signer.keyopts.is_empty());
     if keyopts || request.stream {
-        let out = write::MessageOut::open(request, smime_type(&current), io.stdout, io.stderr)?;
+        let out =
+            write::MessageOut::open(output, request, smime_type(&current), io.stdout, io.stderr)?;
         out.flush_headers(request, io.stdout, io.stderr)?;
         say!(io.stderr, "Error writing CMS output");
         if keyopts {
@@ -1710,12 +1735,12 @@ fn resign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(),
             } else {
                 mime::canonical(&content, false)
             };
-            write_multipart(request, &micalg(&current), io, |out, io| {
+            write_multipart(output, request, &micalg(&current), io, |out, io| {
                 out.raw(request, &canonical, io.stdout, io.stderr)?;
                 Ok(current)
             })
         }
-        _ => write_message(request, &current, false, io),
+        _ => write_message(output, request, &current, false, io),
     }
 }
 
@@ -1726,6 +1751,7 @@ fn sign_receipt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Resu
         return Err(Stop(3));
     };
     let (message, _) = read_message(request, io)?;
+    let output = open_output(request, io)?;
     // Without the default provider's algorithms the receipt's digests do
     // not start, and the oracle prints only its error stack.
     if request.no_algorithms {
@@ -1777,7 +1803,7 @@ fn sign_receipt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Resu
         cms_reason(io, &error);
         Stop(3)
     })?;
-    write_message(request, &signed_receipt, false, io)
+    write_message(output, request, &signed_receipt, false, io)
 }
 
 /// `-verify_receipt`: the message read is the one the receipt answers; the
@@ -1800,8 +1826,8 @@ fn verify_receipt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Re
         }
         Stop(2)
     })?;
-    let store = trust_store(request, io)?;
     let _output = open_output(request, io)?;
+    let store = trust_store(request, io)?;
     let failed = |io: &mut Io<'_>, error: &CmsError| {
         say!(io.stderr, "Verification failure");
         cms_reason(io, error);
@@ -1863,8 +1889,9 @@ fn signed(
 
 /// Writes a `multipart/signed` message: its headers, the content `sign`
 /// writes and the detached signature it makes, and the rest.
-fn write_multipart(
-    request: &Request<'_>,
+fn write_multipart<'a>(
+    output: Output<'a>,
+    request: &Request<'a>,
     micalg: &str,
     io: &mut Io<'_>,
     sign: impl FnOnce(&mut write::MessageOut<'_>, &mut Io<'_>) -> Result<ContentInfo, Stop>,
@@ -1875,7 +1902,7 @@ fn write_multipart(
         micalg,
         &boundary()?,
     );
-    let mut out = write::MessageOut::text(request, io.stderr)?;
+    let mut out = write::MessageOut::text(output, request);
     out.raw(request, &head, io.stdout, io.stderr)?;
     let message = sign(&mut out, io)?;
     out.raw(request, &middle, io.stdout, io.stderr)?;
@@ -2102,7 +2129,7 @@ impl Refusal {
             (Flavor::Cms, true) => "authEnveloped-data",
             _ => "enveloped-data",
         };
-        let out = write::MessageOut::open_on(output, request, Some(kind), io.stdout, io.stderr)?;
+        let out = write::MessageOut::open(output, request, Some(kind), io.stdout, io.stderr)?;
         self.fail_writing(out, request, io)
     }
 
@@ -2322,7 +2349,7 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
         .map_err(|error| write::creation_failed(&error, io))?;
     let frame = stream::streamed(before.to_ber()).ok_or(Stop(3))?;
     let mut out =
-        write::MessageOut::open_on(output, request, smime_type(&before), io.stdout, io.stderr)?;
+        write::MessageOut::open(output, request, smime_type(&before), io.stdout, io.stderr)?;
     // The message's head goes out with its first ciphertext, so a cipher
     // that refuses the content at its end, as RFC 3217's wrap does, leaves
     // the headers alone written, as the oracle does.
@@ -2380,6 +2407,7 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
 /// `-data_create`, `-digest_create` and `-EncryptedData_encrypt`.
 fn create(request: &Request<'_>, operation: Operation, io: &mut Io<'_>) -> Result<(), Stop> {
     let raw = load::read_input(request.input, io)?;
+    let output = open_output(request, io)?;
     let content = write::content(request, &raw);
     let content_type = request
         .econtent_type
@@ -2404,6 +2432,7 @@ fn create(request: &Request<'_>, operation: Operation, io: &mut Io<'_>) -> Resul
     let message = created.map_err(|error| write::creation_failed(&error, io))?;
     // A message made here is DER already.
     write::write_der(
+        output,
         request,
         message.to_ber(),
         smime_type(&message),
@@ -2503,10 +2532,14 @@ fn read_message_and(
             return Err(Stop(5));
         }
     }
+    // The output opens once the message is read, before the operation
+    // loads anything of its own, as the oracle does.
+    let output = open_output(request, io)?;
     match operation {
-        Operation::Verify => verify(request, &message, detached.as_deref(), inputs, io),
+        Operation::Verify => verify(output, request, &message, detached.as_deref(), inputs, io),
         // Only the content is needed to decrypt, so the input goes first.
         Operation::Decrypt => decrypt(
+            output,
             request,
             &message.into_content(),
             detached.as_deref(),
@@ -2529,7 +2562,7 @@ fn read_message_and(
                 Stop(4)
             })?;
             say!(io.stderr, "Verification successful");
-            write_content(request, content, io)
+            write_content(output, request, content, io)
         }
         Operation::EncryptedDataDecrypt => {
             let content = symmetric::decrypt(
@@ -2541,42 +2574,50 @@ fn read_message_and(
                 reason(io, "CMS", why, "");
                 Stop(4)
             })?;
-            write_content(request, &content, io)
+            write_content(output, request, &content, io)
         }
         Operation::DataOut => {
             let Content::Data(content) = message.content() else {
                 reason(io, "CMS", "type not data", "");
                 return Err(Stop(4));
             };
-            write_content(request, content, io)
+            write_content(output, request, content, io)
         }
         Operation::Pk7out => {
             let der = message.to_der().map_err(|_| Stop(3))?;
             let pem = oxi_ssl::pem::encode(oxi_ssl::cms::PKCS7_PEM_LABEL, &der);
-            emit(request, pem.as_bytes(), io)
+            emit(output, request, pem.as_bytes(), io)
         }
-        _ => cmsout(request, &message, io),
+        _ => cmsout(output, request, &message, io),
     }
 }
 
-fn cmsout(request: &Request<'_>, message: &ContentInfo, io: &mut Io<'_>) -> Result<(), Stop> {
+fn cmsout<'a>(
+    output: Output<'a>,
+    request: &Request<'a>,
+    message: &ContentInfo,
+    io: &mut Io<'_>,
+) -> Result<(), Stop> {
     if request.print {
         let text = message
             .print_with(request.names.flags())
             .map_err(|_| Stop(3))?;
-        return emit(request, &text, io);
+        return emit(output, request, &text, io);
     }
     if request.noout {
-        let _ = open_output(request, io)?;
         return Ok(());
     }
-    write_message(request, message, request.stream, io)
+    write_message(output, request, message, request.stream, io)
 }
 
 /// Writes verified or decrypted content, without its text headers under
 /// `-text`.
-fn write_content(request: &Request<'_>, content: &[u8], io: &mut Io<'_>) -> Result<(), Stop> {
-    let mut output = open_output(request, io)?;
+fn write_content(
+    mut output: Output<'_>,
+    request: &Request<'_>,
+    content: &[u8],
+    io: &mut Io<'_>,
+) -> Result<(), Stop> {
     let body = if request.text {
         match mime::strip_text_headers(content) {
             Ok(body) => body,
@@ -2625,6 +2666,7 @@ fn signed_content<'c>(
 }
 
 fn verify(
+    mut output: Output<'_>,
     request: &Request<'_>,
     message: &ContentInfo,
     detached: Option<&[u8]>,
@@ -2639,7 +2681,6 @@ fn verify(
         flavor.verification()
     };
     let store = trust_store(request, io)?;
-    let mut output = open_output(request, io)?;
     let failed = |io: &mut Io<'_>, error: &CmsError| {
         say!(io.stderr, verification, " failure");
         match (flavor, error) {
@@ -2927,13 +2968,13 @@ fn recipient_failure(error: &CmsError) -> bool {
 }
 
 fn decrypt(
+    mut output: Output<'_>,
     request: &Request<'_>,
     message: &Content,
     detached: Option<&[u8]>,
     inputs: &Inputs,
     io: &mut Io<'_>,
 ) -> Result<(), Stop> {
-    let mut output = open_output(request, io)?;
     if request.flavor == Flavor::Smime && matches!(message, Content::AuthEnvelopedData(_)) {
         // PKCS #7 has no AuthEnvelopedData.
         decrypt_failed(request.flavor, None, io);

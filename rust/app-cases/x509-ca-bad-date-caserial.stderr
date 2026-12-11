@@ -1,0 +1,8 @@
+subject=C=US, O=oxi-ssl, CN=leaf
+Error with certificate - error 20 at depth 0
+unable to get local issuer certificate
+subject=C=US, O=oxi-ssl, CN=leaf
+Error with certificate - error 21 at depth 0
+unable to verify the first certificate
+start date is invalid, it should be "today" or have format [CC]YYMMDDHHMMSSZ
+[..]

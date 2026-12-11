@@ -152,6 +152,8 @@ struct Signing<'r> {
     input: Option<&'r Certificate>,
     key: &'r PrivateKey,
     ca: Option<&'r Certificate>,
+    /// The serial number from `-CAserial`, taken before the CA's key.
+    serial: Option<SerialNumber>,
     force_pubkey: Option<&'r PublicKey>,
     digest: Option<Digest>,
     /// `-subj`, read before anything was loaded.
@@ -190,6 +192,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             path,
             request.keyform,
             passphrase.as_deref().map(Vec::as_slice),
+            None,
             codecs,
             io,
         )?),
@@ -272,15 +275,33 @@ fn finish(
         }
         None => None,
     };
-    let ca_key = match request.ca {
-        Some(ca_path) => Some(load_private(
-            request.ca_key.unwrap_or(ca_path),
-            request.ca_keyform,
-            loading.passphrase,
-            codecs,
-            io,
-        )?),
-        None => None,
+    // The oracle takes the serial number, checks the input and the dates,
+    // then loads the CA's key and refuses one that is not the CA's.
+    let mut serial = None;
+    let ca_key = match (request.ca, ca.as_ref()) {
+        (Some(ca_path), Some(ca)) => {
+            if request.set_serial.is_none() {
+                serial = Some(ca_serial(request, io)?);
+            }
+            if let (None, Some(input)) = (loading.csr, loaded.first()) {
+                report_input(&input.certificate, name_flags(request), io);
+            }
+            check_dates(request, io)?;
+            let key = load_private(
+                request.ca_key.unwrap_or(ca_path),
+                request.ca_keyform,
+                loading.passphrase,
+                Some("CA private key"),
+                codecs,
+                io,
+            )?;
+            if ca.public_key().ok() != Some(key.public_key()) {
+                say!(io.stderr, "CA certificate and CA private key do not match");
+                return Err(Stop(1));
+            }
+            Some(key)
+        }
+        _ => None,
     };
     let key = loading.signing_key.or(ca_key.as_ref());
     if let (Some(key), true) = (key, request.x509toreq) {
@@ -292,6 +313,7 @@ fn finish(
                 input: Some(&entry.certificate),
                 key,
                 ca: None,
+                serial: None,
                 force_pubkey: loading.force_pubkey,
                 digest: loading.digest,
                 subject: loading.subject.clone(),
@@ -307,6 +329,7 @@ fn finish(
             input: loaded.first().map(|loaded| &loaded.certificate),
             key,
             ca: ca.as_ref(),
+            serial,
             force_pubkey: loading.force_pubkey,
             digest: loading.digest,
             subject: loading.subject,
@@ -407,7 +430,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         option(&mut request, name, value, io)?;
     }
     if let Some(extra) = parser.params().first() {
-        return Err(usage(&ParseError::Extra(extra.to_vec()), io));
+        let error = match unlisted {
+            Some(digest) => ParseError::ExtraUnknown(digest.to_vec(), extra.to_vec()),
+            None => ParseError::Extra(extra.to_vec()),
+        };
+        return Err(usage(&error, io));
     }
     // The digest is fetched once the options are read, under the last
     // -propquery.
@@ -729,13 +756,14 @@ fn load_private(
     path: &[u8],
     format: Option<FileFormat>,
     passphrase: Option<&[u8]>,
+    description: Option<&'static str>,
     codecs: &KeyCodecs,
     io: &mut Io<'_>,
 ) -> Result<PrivateKey, Stop> {
     let source = KeySource {
         path: Some(path),
         format,
-        description: None,
+        description,
         passphrase,
     };
     source.private_key(codecs, io).map_err(|_| Stop(1))
@@ -1360,13 +1388,8 @@ fn readied(
     Certificate::from_der(&writer.into_vec()).map_err(|_| Stop(1))
 }
 
-/// Everything a signature by `-key` or `-CA` covers, from the options and
-/// what was loaded.
-fn prepare(
-    request: &Request<'_>,
-    signing: &Signing<'_>,
-    io: &mut Io<'_>,
-) -> Result<CertificateBuilder, Stop> {
+/// Refuses a `-not_before` or `-not_after` that is not a time.
+fn check_dates(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     for (value, which) in [(request.not_before, "start"), (request.not_after, "end")] {
         if let Some(value) = value
             && parse_time(value).is_none()
@@ -1379,6 +1402,17 @@ fn prepare(
             return Err(Stop(1));
         }
     }
+    Ok(())
+}
+
+/// Everything a signature by `-key` or `-CA` covers, from the options and
+/// what was loaded.
+fn prepare(
+    request: &Request<'_>,
+    signing: &Signing<'_>,
+    io: &mut Io<'_>,
+) -> Result<CertificateBuilder, Stop> {
+    check_dates(request, io)?;
     let mut subject = match (signing.subject.clone(), signing.csr, signing.input) {
         (Some(name), _, _) => name,
         (None, Some(csr), _) => csr.subject().clone(),
@@ -1397,15 +1431,12 @@ fn prepare(
             "Warning: Signature key and public key of cert do not match"
         );
     }
-    if let (Some(ca), None, Some(input)) = (signing.ca, signing.csr, signing.input) {
-        report_input(input, ca, name_flags(request), io);
-    }
     let issuer_name = match (signing.issuer.clone(), signing.ca) {
         (Some(name), _) => name,
         (None, Some(ca)) => ca.subject().clone(),
         (None, None) => subject.clone(),
     };
-    let serial = match (request.set_serial, signing.ca, signing.input) {
+    let serial = match (request.set_serial, signing.serial.clone(), signing.input) {
         (Some(text), _, _) => {
             // RFC 5280 section 4.1.2.2: a serial number is positive and at
             // most 20 octets. The oracle writes zero, negative and longer
@@ -1426,7 +1457,7 @@ fn prepare(
             };
             serial
         }
-        (None, Some(_), _) => ca_serial(request, io)?,
+        (None, Some(serial), _) => serial,
         (None, None, Some(input)) => input.serial_number().clone(),
         (None, None, None) => SerialNumber::generate(&mut SystemRng).map_err(|_| Stop(1))?,
     };
@@ -1553,25 +1584,28 @@ fn to_request(
 }
 
 /// What the oracle prints before re-signing a certificate with `-CA`: the
-/// input verified against the CA alone, each failure with its subject.
-fn report_input(
-    input: &Certificate,
-    ca: &Certificate,
-    flags: oxi_ssl::x509::NameFlags,
-    io: &mut Io<'_>,
-) {
-    use oxi_ssl::x509::{Continuation, TrustStore, VerifyEvent, VerifyOptions};
-    let mut store = TrustStore::new();
-    let _ = store.add_ca_file_contents(ca.to_pem().as_bytes());
+/// input verified alone, against no trust anchor and not even the CA, each
+/// failure with its subject, but that a certificate signs itself.
+fn report_input(input: &Certificate, flags: oxi_ssl::x509::NameFlags, io: &mut Io<'_>) {
+    use oxi_ssl::x509::{Continuation, TrustStore, VerifyErrorKind, VerifyEvent, VerifyOptions};
     let Ok(time) = date_time_from_unix(now()) else {
         return;
     };
     let options = VerifyOptions::new(time);
-    let report = oxi_ssl::x509::verify_report(input, &[], &store, &options, Continuation::Always);
+    let report = oxi_ssl::x509::verify_report(
+        input,
+        &[],
+        &TrustStore::new(),
+        &options,
+        Continuation::Always,
+    );
     for event in report.events() {
         let VerifyEvent::Failed(error) = event else {
             continue;
         };
+        if error.kind() == VerifyErrorKind::DepthZeroSelfSignedCert {
+            continue;
+        }
         if let Some(certificate) = report.certificate(event) {
             say!(
                 io.stderr,

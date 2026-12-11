@@ -53,6 +53,7 @@ const AGREES: &[(&str, &str)] = &[
     ("req-in-key", STACK_FIRST),
     ("req-subj-toolong", STACK_FIRST),
     ("ocsp-index-missing", STACK_FIRST),
+    ("ocsp-index-missing-out", STACK_FIRST),
     ("req-addext-config-error", STACK_INLINE),
     ("req-addext-config-variable", STACK_INLINE),
     ("genpkey-rand-missing", STACK_BETWEEN),
@@ -61,6 +62,7 @@ const AGREES: &[(&str, &str)] = &[
     ("pkeyutl-writerand-provider-bogus", STACK_BETWEEN),
     ("dgst-rand-two-missing", STACK_BETWEEN),
     ("verify-propquery-two-targets*", STACK_BETWEEN),
+    ("ocsp-propquery-rsigner", STACK_BETWEEN),
 ];
 
 const STACK_FIRST: &str = "the oracle prints its error stack before its own line, which the corpus normalizers cannot take apart; with the stack dropped, as this test drops it, both print the same line";

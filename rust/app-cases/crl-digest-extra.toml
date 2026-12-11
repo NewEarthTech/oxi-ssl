@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["crl", "-in", "verify/crl/int.crl.der", "-inform", "DER", "-noout", "-fingerprint", "-sha256", "extra"]
+status.code = 1
+fs.sandbox = true

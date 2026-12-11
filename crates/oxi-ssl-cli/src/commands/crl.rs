@@ -261,7 +261,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<CrlRequest<'a>, u8>
         }
     }
     if let Some(extra) = parser.params().first() {
-        return Err(fail(&ParseError::Extra(extra.to_vec()), io));
+        let error = match unlisted {
+            Some(digest) => ParseError::ExtraUnknown(digest.to_vec(), extra.to_vec()),
+            None => ParseError::Extra(extra.to_vec()),
+        };
+        return Err(fail(&error, io));
     }
     if let Some(name) = unlisted {
         let digest = std::str::from_utf8(name).ok().and_then(Digest::from_name);

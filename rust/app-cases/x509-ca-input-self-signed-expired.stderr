@@ -1,0 +1,4 @@
+subject=C=US, O=oxi-ssl, CN=root
+Error with certificate - error 10 at depth 0
+certificate has expired
+[..]

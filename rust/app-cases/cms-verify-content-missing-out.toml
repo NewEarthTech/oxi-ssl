@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify", "-in", "cms/opaque.eml", "-content", "nosuch", "-out", "o.pem"]
+status.code = 2
+fs.sandbox = true

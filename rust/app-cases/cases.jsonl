@@ -9412,3 +9412,103 @@
 {"name": "s_server-propquery-key", "args": ["s_server", "-propquery", "x", "-cert", "verify/leaf.pem", "-key", "keys/ED25519.pem"]}
 {"name": "s_server-propquery-dkey", "args": ["s_server", "-propquery", "x", "-nocert", "-dcert", "verify/leaf.pem", "-dkey", "keys/ED25519.pem"]}
 {"name": "s_server-propquery-crl", "args": ["s_server", "-propquery", "x", "-nocert", "-CRL", "verify/crl/int.crl.der"]}
+{"name": "cms-sign-signer-missing-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-key-missing-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-wrong-key-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.pem"]}
+{"name": "cms-propquery-sign-out", "args": ["cms", "-propquery", "x", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-out", "o.pem"]}
+{"name": "cms-sign-stream-signer-missing-out", "args": ["cms", "-sign", "-stream", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-nodetach-signer-missing-out", "args": ["cms", "-sign", "-nodetach", "-outform", "DER", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-digest-signer-missing-out", "args": ["cms", "-sign", "-digest", "0000000000000000000000000000000000000000000000000000000000000000", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-digest-wrong-key-out", "args": ["cms", "-sign", "-digest", "0000000000000000000000000000000000000000000000000000000000000000", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.pem"]}
+{"name": "cms-sign-keyopt-bogus-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-keyopt", "bogus:1", "-out", "o.pem"]}
+{"name": "cms-sign-out-folder-signer-missing", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-out", "keys"]}
+{"name": "cms-sign-certfile-missing-out", "args": ["cms", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-certfile", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-in-missing-out", "args": ["cms", "-sign", "-in", "nosuch.txt", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-resign-signer-missing-out", "args": ["cms", "-resign", "-in", "cms/signed.eml", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-sign-receipt-no-request-out", "args": ["cms", "-sign_receipt", "-in", "cms/sign/ED25519/attached.der", "-inform", "DER", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.pem"]}
+{"name": "cms-sign-receipt-key-missing-out", "args": ["cms", "-sign_receipt", "-in", "cms/receipt/all.der", "-inform", "DER", "-signer", "cms/certs/RSA.pem", "-inkey", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-propquery-digest-create-out", "args": ["cms", "-propquery", "fips=yes", "-digest_create", "-in", "cms/msg.txt", "-out", "o.pem"]}
+{"name": "cms-encrypteddata-encrypt-no-key-out", "args": ["cms", "-EncryptedData_encrypt", "-in", "cms/msg.txt", "-aes128", "-out", "o.pem"]}
+{"name": "cms-compress-out", "args": ["cms", "-compress", "-in", "cms/msg.txt", "-out", "o.pem"]}
+{"name": "cms-digest-verify-signed-out", "args": ["cms", "-digest_verify", "-in", "cms/opaque.eml", "-out", "o.pem"]}
+{"name": "cms-encrypteddata-decrypt-signed-out", "args": ["cms", "-EncryptedData_decrypt", "-in", "cms/opaque.eml", "-secretkey", "00112233445566778899aabbccddeeff", "-out", "o.pem"]}
+{"name": "cms-data-out-signed-out", "args": ["cms", "-data_out", "-in", "cms/opaque.eml", "-out", "o.pem"]}
+{"name": "cms-verify-cafile-missing-out", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-verify-content-missing-out", "args": ["cms", "-verify", "-in", "cms/opaque.eml", "-content", "nosuch", "-out", "o.pem"]}
+{"name": "cms-verify-receipt-cafile-missing-out", "args": ["cms", "-verify_receipt", "cms/receipt/to.der", "-rctform", "DER", "-in", "cms/receipt/first.der", "-inform", "DER", "-CAfile", "nosuch.pem", "-out", "o.pem"]}
+{"name": "cms-verify-receipt-missing-out", "args": ["cms", "-verify_receipt", "nosuch.der", "-rctform", "DER", "-in", "cms/receipt/first.der", "-inform", "DER", "-noverify", "-out", "o.pem"]}
+{"name": "smime-sign-signer-missing-out", "args": ["smime", "-sign", "-in", "cms/msg.txt", "-signer", "nosuch.pem", "-inkey", "cms/keys/ED25519.pem", "-out", "o.pem"]}
+{"name": "smime-sign-wrong-key-out", "args": ["smime", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.pem"]}
+{"name": "smime-verify-cafile-missing-out", "args": ["smime", "-verify", "-in", "cms/smime-signed.eml", "-CAfile", "nosuch.pem", "-out", "o.pem"]}
+{"name": "x509-ca-input-issued", "args": ["x509", "-in", "verify/int.pem", "-CA", "verify/root.pem", "-noout"]}
+{"name": "x509-ca-input-issued-other-key", "args": ["x509", "-in", "verify/int.pem", "-CA", "verify/root.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-under-int", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "verify/int.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-self-signed", "args": ["x509", "-in", "verify/self.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-root", "args": ["x509", "-in", "verify/root.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-self-signed-expired", "args": ["x509", "-in", "verify/root-old.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-expired", "args": ["x509", "-in", "verify/leaf-old.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-critical", "args": ["x509", "-in", "verify/leaf-crit.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-input-itself", "args": ["x509", "-in", "x509/ca.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-set_serial", "5"]}
+{"name": "x509-ca-no-cakey", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-noout"]}
+{"name": "x509-ca-cakey-missing", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "nosuch.pem", "-noout"]}
+{"name": "x509-ca-cakey-garbage", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "verify/garbage.pem", "-noout"]}
+{"name": "x509-ca-cakey-mismatch", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout"]}
+{"name": "x509-ca-cakey-mismatch-out", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-subject", "-out", "o.pem"]}
+{"name": "x509-req-ca-cakey-mismatch", "args": ["x509", "-req", "-in", "x509/leaf.csr", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout"]}
+{"name": "x509-new-ca-cakey-mismatch", "args": ["x509", "-new", "-subj", "/CN=a", "-force_pubkey", "keys/ED25519.pub", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout"]}
+{"name": "x509-ca-cakey-mismatch-bad-date", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout", "-not_before", "bogus"]}
+{"name": "x509-ca-cakey-missing-bad-date", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "nosuch.pem", "-noout", "-not_before", "bogus"]}
+{"name": "x509-req-ca-cakey-missing-bad-date", "args": ["x509", "-req", "-in", "x509/leaf.csr", "-CA", "x509/ca.pem", "-CAkey", "nosuch.pem", "-noout", "-not_before", "bogus"]}
+{"name": "x509-ca-caserial-folder-bad-date", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-CAserial", "keys", "-not_before", "bogus"]}
+{"name": "x509-ca-cakey-mismatch-caserial", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout", "-CAserial", "s.srl"], "files": {"s.srl": "05\n"}}
+{"name": "x509-ca-cakey-missing-caserial", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "nosuch.pem", "-noout", "-CAserial", "s.srl"], "files": {"s.srl": "05\n"}}
+{"name": "x509-ca-bad-date-caserial", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-noout", "-CAserial", "s.srl", "-not_before", "bogus"], "files": {"s.srl": "05\n"}}
+{"name": "x509-ca-cakey-mismatch-sigopt", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout", "-sigopt", "bogus:1"]}
+{"name": "x509-ca-cakey-mismatch-serial-negative", "args": ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED448.pem", "-noout", "-set_serial", "-1"]}
+{"name": "ocsp-digest-after-serial", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-sha256", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-digest-after-cert", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-sha256", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-digest-between-serials", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-sha256", "-serial", "17", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-digest-after-digest-serial", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-sha256", "-serial", "16", "-sha384", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-digest-no-certid", "args": ["ocsp", "-sha256", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-digest-issuer-only", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-sha256", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-digest-twice", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-sha256", "-sha384", "-serial", "17", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-digest-then-unknown", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-sha256", "-bogus", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-digest-used-then-unknown", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-sha256", "-serial", "16", "-bogus", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-digest-double-dash", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "--SHA256", "--bogus"]}
+{"name": "ocsp-digest-md5-after-serial", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-md5", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-digest-extra", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-SHA256", "a", "b"]}
+{"name": "ocsp-digest-used-extra", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-sha256", "-serial", "16", "extra"]}
+{"name": "ocsp-digest-twice-extra", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-sha256", "-sha384", "a"]}
+{"name": "ocsp-digest-then-propquery", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-sha256", "-propquery", "fips=yes", "-reqout", "r.der"]}
+{"name": "ocsp-digest-then-rmd-bogus", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-sha256", "-rmd", "bogus", "-reqout", "r.der"]}
+{"name": "ocsp-rmd-bogus-then-unknown", "args": ["ocsp", "-rmd", "bogus", "-bogusopt"]}
+{"name": "ocsp-rmd-bogus-then-issuer-missing", "args": ["ocsp", "-rmd", "bogus", "-issuer", "nosuch.pem"]}
+{"name": "ocsp-rmd-bogus-extra", "args": ["ocsp", "-rmd", "bogus", "a"]}
+{"name": "ocsp-rmd-bogus-then-header", "args": ["ocsp", "-rmd", "bogus", "-header", "nokey"]}
+{"name": "ocsp-rmd-bogus-then-url", "args": ["ocsp", "-rmd", "bogus", "-url", "bad::url"]}
+{"name": "ocsp-rmd-bogus-then-sha256", "args": ["ocsp", "-rmd", "bogus", "-rmd", "sha256", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-rmd-sha256-then-bogus", "args": ["ocsp", "-rmd", "sha256", "-rmd", "bogus", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-signkey-missing-out", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-signer", "ocsp/certs/resp-ED25519.pem", "-signkey", "nosuch.pem", "-reqout", "r.der", "-out", "o.pem"]}
+{"name": "ocsp-signkey-wrong-out", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-signer", "ocsp/certs/resp-ED25519.pem", "-signkey", "ocsp/keys/resp-RSA.pem", "-reqout", "r.der", "-out", "o.pem"]}
+{"name": "ocsp-signkey-missing-out-folder", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-out", "keys", "-signkey", "nosuch.pem", "-signer", "ocsp/certs/resp-ED25519.pem"]}
+{"name": "ocsp-signer-missing-out", "args": ["ocsp", "-reqin", "ocsp/requests/plain.der", "-signer", "nosuch.pem", "-out", "o.pem"]}
+{"name": "ocsp-reqin-garbage-out", "args": ["ocsp", "-reqin", "keys/garbage.pem", "-reqout", "r.der", "-out", "o.pem"]}
+{"name": "ocsp-reqin-out", "args": ["ocsp", "-reqin", "ocsp/requests/plain.der", "-out", "o.pem"]}
+{"name": "ocsp-reqin-req-text-reqout-folder-out", "args": ["ocsp", "-reqin", "ocsp/requests/plain.der", "-req_text", "-reqout", "keys", "-out", "o.pem"]}
+{"name": "ocsp-respin-garbage-out", "args": ["ocsp", "-respin", "keys/garbage.pem", "-out", "o.pem"]}
+{"name": "ocsp-index-rkey-missing-out", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "nosuch.pem", "-reqin", "ocsp/requests/plain.der", "-respout", "r.der", "-out", "o.pem"]}
+{"name": "ocsp-index-rother-missing-out", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-rother", "nosuch.pem", "-reqin", "ocsp/requests/plain.der", "-out", "o.pem"]}
+{"name": "ocsp-index-wrong-key-out", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/resp-RSA.pem", "-reqin", "ocsp/requests/plain.der", "-req_text", "-reqout", "q.der", "-respout", "r.der", "-out", "o.pem"]}
+{"name": "x509-digest-extra", "args": ["x509", "-in", "verify/leaf.pem", "-noout", "-fingerprint", "-sha256", "extra"]}
+{"name": "x509-digest-first-extra", "args": ["x509", "-sha256", "-in", "verify/leaf.pem", "-noout", "extra"]}
+{"name": "x509-unknown-extra", "args": ["x509", "-bogus", "-in", "verify/leaf.pem", "-noout", "extra"]}
+{"name": "req-digest-extra", "args": ["req", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-sha256", "extra"]}
+{"name": "req-unknown-extra", "args": ["req", "-bogus", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "extra"]}
+{"name": "req-unknown-twice", "args": ["req", "-bogus", "-bogus2", "-new"]}
+{"name": "req-unknown-days-zero", "args": ["req", "-bogus", "-days", "0", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout"]}
+{"name": "req-unknown-config-missing", "args": ["req", "-bogus", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-config", "nosuch.cnf"]}
+{"name": "req-unknown-passin-missing", "args": ["req", "-bogus", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-passin", "file:nosuch"]}
+{"name": "req-unknown-not-before-warning", "args": ["req", "-bogus", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-not_before", "x"]}
+{"name": "req-propquery-digest-passin-missing", "args": ["req", "-propquery", "fips=yes", "-sha256", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-passin", "file:nosuch"]}
+{"name": "crl-digest-extra", "args": ["crl", "-in", "verify/crl/int.crl.der", "-inform", "DER", "-noout", "-fingerprint", "-sha256", "extra"]}
+{"name": "crl-unknown-extra", "args": ["crl", "-bogus", "-in", "verify/crl/int.crl.der", "-inform", "DER", "-noout", "extra"]}
