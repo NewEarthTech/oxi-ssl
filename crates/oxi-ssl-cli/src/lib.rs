@@ -30,6 +30,8 @@ pub mod mime;
 pub mod net;
 pub mod opts;
 pub mod stream;
+#[cfg(test)]
+mod timing;
 pub mod verification;
 pub mod x509v3;
 

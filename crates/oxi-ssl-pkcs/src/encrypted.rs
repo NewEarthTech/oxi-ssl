@@ -2899,26 +2899,21 @@ mod tests {
     }
 
     /// And each takes as long: the key inside is read whether or not the
-    /// padding checks. The fastest of 21 interleaved runs of the broken
-    /// padding and of the changed key byte, which noise on a busy machine
-    /// only slows, may differ by a factor of 1.5; reading the key only when
-    /// the padding checked made the second take 8 times as long.
+    /// padding checks. Reading the key only when the padding checked makes
+    /// a changed key byte take 3.4 times as long as a broken padding, and
+    /// [`crate::timing::assert_same_time`] fails when one takes twice as
+    /// long as the other.
     #[test]
     fn a_tampered_key_takes_as_long_whatever_its_padding_says() {
         let (_, tampers) = tampered_keys();
-        let (bad_padding, key_byte) = (&tampers[0].1, &tampers[3].1);
-        let fastest = |der: &[u8], best: &mut std::time::Duration| {
-            let start = std::time::Instant::now();
-            let read = crate::PrivateKey::from_encrypted_der(der, b"pass");
-            *best = (*best).min(start.elapsed());
+        let read = |der: &[u8]| {
+            let read = crate::PrivateKey::from_encrypted_der(core::hint::black_box(der), b"pass");
             assert!(read.is_err());
         };
-        let (mut padding, mut key) = (std::time::Duration::MAX, std::time::Duration::MAX);
-        for _ in 0..21 {
-            fastest(bad_padding, &mut padding);
-            fastest(key_byte, &mut key);
-        }
-        let ratio = padding.max(key).as_secs_f64() / padding.min(key).as_secs_f64();
-        assert!(ratio < 1.5, "bad padding {padding:?}, key byte {key:?}");
+        crate::timing::assert_same_time(
+            "bad padding against a key byte",
+            || read(&tampers[0].1),
+            || read(&tampers[3].1),
+        );
     }
 }

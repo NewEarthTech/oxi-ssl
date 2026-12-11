@@ -22,5 +22,7 @@ mod reveal;
 pub mod rsa;
 pub mod slh_dsa;
 mod stack;
+#[cfg(test)]
+mod timing;
 pub mod x25519;
 pub mod x448;
