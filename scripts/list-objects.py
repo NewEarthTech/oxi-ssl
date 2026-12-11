@@ -38,7 +38,7 @@ def main():
         out.write('use super::Listed::{self, Bare, Oid};\n\n')
         out.write('/// Each object the oracle lists, in its order.\n')
         out.write('#[rustfmt::skip]\n')
-        out.write('pub(super) const OBJECTS: [Listed; %d] = [\n' % len(rows))
+        out.write('pub(super) static OBJECTS: [Listed; %d] = [\n' % len(rows))
         for kind, short in rows:
             out.write('    %s("%s"),\n' % (kind, short.replace('\\', '\\\\').replace('"', '\\"')))
         out.write('];\n')

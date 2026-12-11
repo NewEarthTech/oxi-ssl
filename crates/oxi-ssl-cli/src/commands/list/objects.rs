@@ -5,7 +5,7 @@ use super::Listed::{self, Bare, Oid};
 
 /// Each object the oracle lists, in its order.
 #[rustfmt::skip]
-pub(super) const OBJECTS: [Listed; 1494] = [
+pub(super) static OBJECTS: [Listed; 1494] = [
     Oid("rsadsi"),
     Oid("pkcs"),
     Oid("MD2"),

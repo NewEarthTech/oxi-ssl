@@ -873,7 +873,7 @@ fn all_algorithms(select: Option<&str>, verbose: bool) -> String {
 /// `identified-organization` is for 1.3 (`ORG`), prints alone.
 fn object_lines() -> String {
     let mut out = String::new();
-    for listed in objects::OBJECTS {
+    for &listed in &objects::OBJECTS {
         match listed {
             Listed::Oid(name) => {
                 let Some(oid) = object_by_name(name) else {
