@@ -524,9 +524,9 @@ fn scheme(request: &Pkcs8Request<'_>) -> Result<EncryptionScheme, Failure> {
             p: u32::try_from(p).map_err(|_| Failure::Setup)?,
         };
         // scrypt's parameters, and the memory and work they ask for, are
-        // checked when the oracle sets the scheme up; a key the cipher does
-        // not take fails later, as the encryption.
-        scrypt::check(&params, &scrypt::Limits::default(), cipher.key_len())
+        // checked when the oracle sets the scheme up, against its 32 MiB; a
+        // key the cipher does not take fails later, as the encryption.
+        scrypt::check(&params, &ScryptParameters::limits(), cipher.key_len())
             .map_err(|_| Failure::Setup)?;
         return Ok(EncryptionScheme::Scrypt(ScryptParameters {
             salt: random_bytes(request.salt_len.unwrap_or(PBES2_SALT_LEN)),

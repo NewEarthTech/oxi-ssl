@@ -11,7 +11,7 @@ use core::fmt;
 use core::num::NonZeroU32;
 
 use oxi_ssl_asn1::{ObjectIdentifier, OctetString, Reader, Writer};
-use oxi_ssl_hash::{Algorithm, scrypt};
+use oxi_ssl_hash::Algorithm;
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{DesEde3, cbc_decrypt_in_place, cbc_encrypt_in_place};
 use zeroize::{Zeroize, Zeroizing};
@@ -281,9 +281,10 @@ impl EncryptionScheme {
 
     /// Refuses what [`EncryptionScheme::decrypt`] cannot decrypt, before
     /// anything is derived or allocated: more than `max_iterations`
-    /// iterations, or of scrypt's N r p, scrypt's cost over OpenSSL's
-    /// default limits, and a ciphertext that is not a whole, nonzero number
-    /// of the cipher's blocks, which a wrong password cannot give.
+    /// iterations, or of scrypt's N r p, scrypt's cost over
+    /// [`ScryptParameters::limits`], and a ciphertext that is not a whole,
+    /// nonzero number of the cipher's blocks, which a wrong password cannot
+    /// give.
     pub(crate) fn check(&self, ciphertext: &[u8], max_iterations: u32) -> Result<(), Error> {
         if self.work() > u64::from(max_iterations) {
             return Err(Error::TooManyIterations);
@@ -291,7 +292,7 @@ impl EncryptionScheme {
         match self {
             Self::Pbes2(parameters) => Ok(parameters.check(ciphertext, max_iterations)?),
             Self::Scrypt(parameters) => {
-                Ok(parameters.check(ciphertext, &scrypt::Limits::default())?)
+                Ok(parameters.check(ciphertext, &ScryptParameters::limits())?)
             }
             Self::Pkcs12Pbe(_)
                 if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(DES_BLOCK) =>
@@ -319,7 +320,7 @@ impl EncryptionScheme {
             Self::Scrypt(parameters) => parameters.decrypt(
                 ciphertext,
                 password.unwrap_or_default(),
-                &scrypt::Limits::default(),
+                &ScryptParameters::limits(),
             ),
             Self::Pkcs12Pbe(parameters) => {
                 let decrypted = parameters.decrypt(ciphertext, password);

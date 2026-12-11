@@ -1413,6 +1413,19 @@ pub struct ScryptParameters {
 }
 
 impl ScryptParameters {
+    /// The limits scrypt runs under in PBES2, reading and writing: 32 MiB
+    /// of memory, `128 r (N + p + 2)` bytes, as OpenSSL 4.1.1 and 3.5.10
+    /// hold scrypt to in a password-based scheme, writing a key at 2^25
+    /// bytes and refusing one at 2^25 + 128 ("memory limit exceeded",
+    /// `docs/research/key-formats.md`); and scrypt's default work. The KDF
+    /// itself, and OpenSSL's `kdf` command, default to 1025 MiB.
+    pub fn limits() -> scrypt::Limits {
+        scrypt::Limits {
+            max_memory: 32 << 20,
+            ..scrypt::Limits::default()
+        }
+    }
+
     /// The parameters of a PBES2 identifier whose key derivation is
     /// scrypt, each nested element one level below `depth`.
     pub(crate) fn decode(
@@ -1546,16 +1559,16 @@ impl ScryptParameters {
 
     /// The encryption of `plaintext` with `passphrase`, as
     /// [`Pbes2Parameters::encrypt`] runs it with scrypt's key, under
-    /// OpenSSL's default limits.
+    /// [`ScryptParameters::limits`].
     ///
     /// # Errors
     ///
     /// [`Error::InvalidParameters`] for scrypt parameters RFC 7914 refuses,
     /// an IV not of the cipher's IV length, or a plaintext AES's key wrap
     /// without padding does not take, and [`Error::TooManyIterations`] for a
-    /// cost over the default limits.
+    /// cost over those limits.
     pub(crate) fn encrypt(&self, plaintext: &[u8], passphrase: &[u8]) -> Result<Vec<u8>, Error> {
-        let limits = scrypt::Limits::default();
+        let limits = Self::limits();
         self.check_cost(&limits)?;
         if self.iv.len() != self.cipher.iv_len()
             || !self.cipher.mode().takes_plaintext(plaintext.len())
@@ -1940,7 +1953,7 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// they cannot encrypt: an iteration count above 2^31 − 1, scrypt
     /// parameters RFC 7914 refuses, an IV not of the cipher's IV length, or
     /// a key a key wrap does not take; [`Error::TooManyIterations`] for
-    /// scrypt's cost over OpenSSL's default limits.
+    /// scrypt's cost over [`ScryptParameters::limits`].
     pub fn encrypt_with_scheme(
         private_key_info: &[u8],
         passphrase: &[u8],
@@ -2311,6 +2324,39 @@ mod tests {
         assert!(bool::from(padding.ends_at(8)));
         assert_eq!(opened.as_slice(), [1; 8]);
         assert_eq!(scrypt.encrypt(&[1; 8], b"p"), Err(Error::InvalidParameters));
+    }
+
+    /// scrypt in PBES2 takes 32 MiB at most, reading and writing, as
+    /// OpenSSL does: N 4, r 32,768, p 2, exactly 2^25 bytes, encrypts and
+    /// passes the check, and N 2, r 52,429, p 1, 2^25 + 128 bytes, the next
+    /// size scrypt can ask for, is refused both ways before anything is
+    /// allocated, though its work is within the limits.
+    #[test]
+    fn scrypt_in_pbes2_takes_32_mib_at_most() {
+        let at = ScryptParameters {
+            salt: vec![1; 16],
+            params: oxi_ssl_hash::scrypt::Params {
+                n: 4,
+                r: 32_768,
+                p: 2,
+            },
+            cipher: Pbes2Cipher::Aes128Cbc,
+            iv: vec![2; 16],
+        };
+        assert_eq!(at.params.memory(), 1 << 25);
+        let sealed = at.encrypt(&[1; 16], b"p").expect("at the limit");
+        let limits = ScryptParameters::limits();
+        assert_eq!(at.check(&sealed, &limits), Ok(()));
+        let mut over = at.clone();
+        over.params = oxi_ssl_hash::scrypt::Params {
+            n: 2,
+            r: 52_429,
+            p: 1,
+        };
+        assert_eq!(over.params.memory(), (1 << 25) + 128);
+        assert!(over.params.work() < u128::from(limits.max_work));
+        assert_eq!(over.encrypt(&[1; 16], b"p"), Err(Error::TooManyIterations));
+        assert_eq!(over.check(&sealed, &limits), Err(Error::TooManyIterations));
     }
 
     /// The Triple DES unwrap's padding checks exactly when the key's

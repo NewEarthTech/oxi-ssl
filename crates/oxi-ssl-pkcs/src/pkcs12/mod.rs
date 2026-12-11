@@ -185,7 +185,8 @@ pub enum Error {
     DecryptionFailed,
     /// A key derivation asks for more iterations, or of scrypt's N r p,
     /// than [`Limits::max_iterations`], or for scrypt's memory or work past
-    /// OpenSSL's default limits, refused before anything is derived.
+    /// [`ScryptParameters::limits`](crate::ScryptParameters::limits), 32 MiB
+    /// as in OpenSSL, refused before anything is derived.
     TooManyIterations,
     /// The file's key derivations together ask for more iterations, scrypt's
     /// counted as N r p, than [`Limits::max_total_iterations`].

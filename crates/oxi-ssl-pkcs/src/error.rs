@@ -64,8 +64,10 @@ pub enum Error {
     /// The encrypted key asks for more PBKDF2 iterations, or of scrypt's
     /// N r p, than
     /// [`DecodeOptions::max_iterations`](crate::DecodeOptions::max_iterations)
-    /// allows, or for scrypt's memory or work past OpenSSL's default limits
-    /// (`oxi_ssl_hash::scrypt::Limits`). It is refused before any key is
+    /// allows, or for scrypt's memory or work past the limits of a
+    /// password-based scheme
+    /// ([`ScryptParameters::limits`](crate::ScryptParameters::limits)): 32
+    /// MiB, as OpenSSL allows. It is refused before any key is
     /// derived, since the cost, which the file sets, decides how long
     /// reading it takes.
     TooManyIterations,

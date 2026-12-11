@@ -800,13 +800,13 @@ fn safes_under(scheme: &EncryptionScheme, count: usize) -> Vec<u8> {
 }
 
 /// `der`, written under scrypt with N 16, r 5, and p 7, asking instead for
-/// scrypt's ceiling: N 2^20, r 8, and p 2, the 2^24 of N r p that
-/// `scrypt::Limits` lets run, in 1 GiB and 4 KiB of memory, under OpenSSL's
-/// 1025 MiB.
+/// scrypt's ceiling: N 16,384, r 8, and p 128, the 2^24 of N r p that
+/// `scrypt::Limits` lets run, in 16 MiB, within the 32 MiB a password-based
+/// scheme allows.
 fn at_the_ceiling(der: &[u8]) -> Vec<u8> {
-    let der = with_integer(der, 16, 1 << 20);
+    let der = with_integer(der, 16, 16_384);
     let der = with_integer(&der, 5, 8);
-    with_integer(&der, 7, 2)
+    with_integer(&der, 7, 128)
 }
 
 /// scrypt's work, N r p, counts against both iteration budgets as PBKDF2's
@@ -892,14 +892,14 @@ fn scrypt_work_counts_against_both_budgets() {
 }
 
 /// What scrypt costs a reader, in files written at the cost they ask for
-/// so that every safe decrypts: at its ceiling, N 2^20, r 8, and p 2; at
+/// so that every safe decrypts: at its ceiling, N 16,384, r 8, and p 128; at
 /// OpenSSL's `pkcs8 -scrypt` cost, N 16,384, r 8, and p 1; and at its
 /// least, N 2, r 1, and p 1, in as many safes as the bag limit allows;
 /// each under the default limits and with the iteration limits off, and a
 /// PKCS #8 key at the ceiling under three limits
 /// (`pkcs12_robustness scrypt_cost -- --ignored --nocapture`).
 #[test]
-#[ignore = "a measurement of about a minute, each derivation at the ceiling in 1 GiB"]
+#[ignore = "a measurement of about a minute"]
 fn scrypt_cost_against_the_limits() {
     let defaults = Limits::default();
     let mut off = Limits::default();
@@ -907,8 +907,8 @@ fn scrypt_cost_against_the_limits() {
     off.max_total_iterations = u64::MAX;
     let files = [
         (
-            "3 safes at N 2^20, r 8, p 2",
-            safes_under(&scrypt_scheme(1 << 20, 8, 2), 3),
+            "3 safes at N 16,384, r 8, p 128",
+            safes_under(&scrypt_scheme(16_384, 8, 128), 3),
         ),
         (
             "100 safes at N 16,384, r 8, p 1",
@@ -929,7 +929,7 @@ fn scrypt_cost_against_the_limits() {
     let pkcs8 = EncryptedPrivateKeyInfo::encrypt_with_scheme(
         &key.to_der(),
         b"pw",
-        &scrypt_scheme(1 << 20, 8, 2),
+        &scrypt_scheme(16_384, 8, 128),
     )
     .expect("encrypts");
     for max_iterations in [1, DecodeOptions::default().max_iterations, u32::MAX] {
@@ -939,7 +939,7 @@ fn scrypt_cost_against_the_limits() {
             PrivateKey::from_encrypted_der_with(&pkcs8, b"pw", &options, &mut SystemRng).map(|_| ())
         });
         eprintln!(
-            "scrypt | a PKCS #8 key at N 2^20, r 8, p 2 | max_iterations {max_iterations} | {result:?} | {took:?}"
+            "scrypt | a PKCS #8 key at N 16,384, r 8, p 128 | max_iterations {max_iterations} | {result:?} | {took:?}"
         );
     }
 }
@@ -949,13 +949,13 @@ fn scrypt_cost_against_the_limits() {
 /// key, and a safe under scrypt, and in PKCS #8 keys, all written by
 /// oxi-ssl: N 16,384, r 8, p 1, OpenSSL's `pkcs8 -scrypt` cost; r 15, the
 /// most work at p 1 within the 32 MiB both oracles allow scrypt in a
-/// password-based scheme; r 8, p 4, more work than one derivation may ask
-/// for in 16 MiB; r 16, p 1, just past the oracles' 32 MiB; and N 2^20,
-/// r 8, p 1, `openssl kdf`'s default. The files stay in
+/// password-based scheme; N 4, r 32,768, p 2, exactly 32 MiB; and N
+/// 16,384, r 8, p 4, more work than one derivation may ask for in 16 MiB;
+/// then the 32 MiB key asking for r 32,769, 1 KiB more. The files stay in
 /// `CARGO_TARGET_TMPDIR` (`pkcs12_robustness scrypt_files -- --ignored
 /// --nocapture`).
 #[test]
-#[ignore = "runs both oracles, at up to 1 GiB a derivation"]
+#[ignore = "runs both oracles"]
 fn scrypt_files_the_oracles_read() {
     let found = oxi_ssl_conformance::oracles();
     if found.is_empty() {
@@ -970,12 +970,37 @@ fn scrypt_files_the_oracles_read() {
     let mac = MacOptions::default()
         .generate(&mut SystemRng)
         .expect("salt");
+    let oracles_read = |command: &str, der: &[u8], name: &str, what: &str| {
+        let path = dir.join(name);
+        fs::write(&path, der).expect("writes");
+        let mut args = vec![OsStr::new(command), OsStr::new("-in"), path.as_os_str()];
+        args.extend(["-passin", "pass:pw"].map(OsStr::new));
+        args.extend(match command {
+            "pkcs8" => ["-inform", "DER"].map(OsStr::new).to_vec(),
+            _ => vec![OsStr::new("-nodes")],
+        });
+        for oracle in &found {
+            let (out, took) = timed(|| {
+                oracle
+                    .command()
+                    .args(&args)
+                    .env("OPENSSL_CONF", "/dev/null")
+                    .output_within(Duration::from_secs(300))
+                    .expect("runs")
+            });
+            eprintln!(
+                "scrypt | {command}, {what} | {} | exit {:?} | {took:?}",
+                oracle.version,
+                out.status.code()
+            );
+        }
+    };
+    let mut over = Vec::new();
     for (n, r, p) in [
         (16_384u64, 8u32, 1u32),
         (16_384, 15, 1),
+        (4, 32_768, 2),
         (16_384, 8, 4),
-        (16_384, 16, 1),
-        (1 << 20, 8, 1),
     ] {
         let scheme = scrypt_scheme(n, r, p);
         let shrouded = ShroudedKeyBag::encrypt(&KeyBag::from_key(&key), Some(b"pw"), &scheme)
@@ -993,6 +1018,9 @@ fn scrypt_files_the_oracles_read() {
         let p12 = pkcs12::write(&safes, Some(&mac), Some(b"pw")).expect("writes");
         let p8 = EncryptedPrivateKeyInfo::encrypt_with_scheme(&key.to_der(), b"pw", &scheme)
             .expect("encrypts");
+        if r == 32_768 {
+            over = with_integer(&p8, 32_768, 32_769);
+        }
         let what = format!("N {n}, r {r}, p {p}");
         let (result, took) = timed(|| {
             let pfx = Pfx::from_der(&p12, &Limits::default())?;
@@ -1001,29 +1029,85 @@ fn scrypt_files_the_oracles_read() {
         eprintln!("scrypt | PKCS #12, {what} | oxi-ssl library | {result:?} | {took:?}");
         let (result, took) = timed(|| PrivateKey::from_encrypted_der(&p8, b"pw").map(|_| ()));
         eprintln!("scrypt | PKCS #8, {what} | oxi-ssl library | {result:?} | {took:?}");
-        for (command, der, inform) in [("pkcs12", &p12, "-nodes"), ("pkcs8", &p8, "-inform")] {
-            let path = dir.join(format!("scrypt-{n}-{r}-{p}.{command}"));
-            fs::write(&path, der).expect("writes");
-            let mut args = vec![OsStr::new(command), OsStr::new("-in"), path.as_os_str()];
-            args.extend(["-passin", "pass:pw", inform].map(OsStr::new));
-            if command == "pkcs8" {
-                args.push(OsStr::new("DER"));
-            }
-            for oracle in &found {
-                let (out, took) = timed(|| {
-                    oracle
-                        .command()
-                        .args(&args)
-                        .env("OPENSSL_CONF", "/dev/null")
-                        .output_within(Duration::from_secs(300))
-                        .expect("runs")
-                });
-                eprintln!(
-                    "scrypt | {command}, {what} | {} | exit {:?} | {took:?}",
-                    oracle.version,
-                    out.status.code()
-                );
-            }
+        for (command, der) in [("pkcs12", &p12), ("pkcs8", &p8)] {
+            oracles_read(
+                command,
+                der,
+                &format!("scrypt-{n}-{r}-{p}.{command}"),
+                &what,
+            );
         }
     }
+    let what = "N 4, r 32769, p 2";
+    let (result, took) = timed(|| PrivateKey::from_encrypted_der(&over, b"pw").map(|_| ()));
+    eprintln!("scrypt | PKCS #8, {what} | oxi-ssl library | {result:?} | {took:?}");
+    oracles_read("pkcs8", &over, "scrypt-4-32769-2.pkcs8", what);
+}
+
+/// scrypt in a password-based scheme takes 32 MiB at most, reading and
+/// writing, whatever the iteration limits, as both oracles allow: a PKCS #8
+/// key and a PKCS #12 file at N 4, r 32,768, p 2, exactly 2^25 bytes, read,
+/// and asking for r 32,769 instead, 1 KiB more, they are refused before
+/// anything is derived, the file at its shrouded key and at its safe; no
+/// key, shrouded key, or safe needing more is written.
+#[test]
+fn scrypt_memory_stops_at_32_mib() {
+    let mut off = Limits::default();
+    off.max_iterations = u32::MAX;
+    off.max_total_iterations = u64::MAX;
+    let mut options = DecodeOptions::default();
+    options.max_iterations = u32::MAX;
+    let key = PrivateKey::from(SigningKey::from_seed(&[1; 32]));
+    let (at, over) = (scrypt_scheme(4, 32_768, 2), scrypt_scheme(4, 32_769, 2));
+    let more = |der: &[u8]| with_integer(der, 32_768, 32_769);
+
+    let pkcs8 = EncryptedPrivateKeyInfo::encrypt_with_scheme(&key.to_der(), b"pw", &at)
+        .expect("at the limit");
+    let read = |der: &[u8]| {
+        PrivateKey::from_encrypted_der_with(der, b"pw", &options, &mut SystemRng).map(|_| ())
+    };
+    assert_eq!(read(&pkcs8), Ok(()));
+    assert_eq!(
+        read(&more(&pkcs8)),
+        Err(oxi_ssl::pkcs::Error::TooManyIterations)
+    );
+    assert_eq!(
+        EncryptedPrivateKeyInfo::encrypt_with_scheme(&key.to_der(), b"pw", &over).err(),
+        Some(oxi_ssl::pkcs::Error::TooManyIterations)
+    );
+
+    let shrouded =
+        ShroudedKeyBag::encrypt(&KeyBag::from_key(&key), Some(b"pw"), &at).expect("at the limit");
+    let key_safe = SafeContents {
+        encryption: None,
+        bags: vec![SafeBag::new(BagValue::ShroudedKey(shrouded))],
+    };
+    let encrypted_safe = SafeContents {
+        encryption: Some(at),
+        bags: other_bags(1),
+    };
+    for (what, safes, bags) in [
+        ("a shrouded key", vec![key_safe], 1),
+        ("a safe", vec![encrypted_safe], 1),
+    ] {
+        let file = pkcs12::write(&safes, None, Some(b"pw")).expect("at the limit");
+        assert_eq!(read_all(&file, &off), Ok(bags), "{what}");
+        assert_eq!(
+            read_all(&more(&file), &off),
+            Err(Error::TooManyIterations),
+            "{what}"
+        );
+    }
+    assert_eq!(
+        ShroudedKeyBag::encrypt(&KeyBag::from_key(&key), Some(b"pw"), &over).err(),
+        Some(Error::TooManyIterations)
+    );
+    let safes = [SafeContents {
+        encryption: Some(over),
+        bags: other_bags(1),
+    }];
+    assert_eq!(
+        pkcs12::write(&safes, None, Some(b"pw")).err(),
+        Some(Error::TooManyIterations)
+    );
 }

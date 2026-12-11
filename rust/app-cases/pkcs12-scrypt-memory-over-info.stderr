@@ -1,0 +1,5 @@
+MAC: sha256, Iteration 2048
+MAC length: 32, salt length: 16
+PKCS7 Encrypted data: PBES2, scrypt, AES-256-CBC, Salt length: 16, Cost(N): 2, Block size(r): 52429, Parallelism(p): 1
+Error outputting keys and certificates
+[..]

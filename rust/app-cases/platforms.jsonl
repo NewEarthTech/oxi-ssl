@@ -300,3 +300,5 @@
 {"name": "s-server-cafile-dev-zero-names", "only": "unix", "why": "it reads /dev/zero, which Windows lacks"}
 {"name": "dgst-sign-ed25519-pagemap", "only": "linux", "why": "it reads /proc/self/pagemap, a file of length 0 that never ends, which only Linux has"}
 {"name": "req-propquery-newkey-param-fips-yes", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-memory-at-limit", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-memory-over-limit", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
