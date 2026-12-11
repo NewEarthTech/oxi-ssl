@@ -1070,15 +1070,26 @@ impl Drop for Process {
 const PORTS_FROM: u16 = 20_000;
 const PORTS_COUNT: u16 = 12_000;
 
+/// A loopback port for one run, and the lock that keeps it this run's
+/// until it is dropped.
+struct Port {
+    number: u16,
+    _lock: fs::File,
+}
+
 /// A loopback port no socket holds, for a server to bind. A port the
 /// system hands out for port 0 could go to another test's server, or
 /// another program's, between its choice and this one's bind, and this
 /// one's client then talks to that server; so the port comes from outside
 /// those ranges, where only a program that names its port binds. This
-/// process takes them in turn, from a place drawn for each process, so
-/// that two runs of the matrix side by side seldom meet, and passes over
-/// one some socket holds.
-fn free_port() -> u16 {
+/// process takes them in turn, from a place drawn for each process, and
+/// passes over one some socket holds, or whose file in the shared temporary
+/// folder another run of these tests has locked: two runs side by side, in
+/// two worktrees, could otherwise take one port, and the client of one
+/// then use up the other's `-naccept`.
+fn free_port() -> Port {
+    let locks = std::env::temp_dir().join("oxi-ssl-cli_s_client_server-ports");
+    fs::create_dir_all(&locks).unwrap_or_else(|err| panic!("{}: {err}", locks.display()));
     static NEXT: AtomicU32 = AtomicU32::new(u32::MAX);
     let start = {
         let nanos = std::time::SystemTime::now()
@@ -1096,8 +1107,19 @@ fn free_port() -> u16 {
         let turn = NEXT.fetch_add(1, Ordering::Relaxed);
         let offset = u16::try_from(turn % u32::from(PORTS_COUNT)).unwrap_or(0);
         let port = PORTS_FROM + offset;
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            return port;
+        let Ok(lock) = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(locks.join(port.to_string()))
+        else {
+            continue;
+        };
+        if lock.try_lock().is_ok() && TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return Port {
+                number: port,
+                _lock: lock,
+            };
         }
     }
     panic!("no free loopback port from {PORTS_FROM} on");
@@ -1354,7 +1376,8 @@ fn run_on_a_port(
     dir: &Path,
     tag: &str,
 ) -> (Run, bool) {
-    let port = if case.listening { free_port() } else { 1 };
+    let held = case.listening.then(free_port);
+    let port = held.as_ref().map_or(1, |held| held.number);
     // The names are the same in every run, as the `-www` page shows them.
     let server_log = dir.join(format!("{}.server.keylog", case.name.replace('/', "_")));
     let client_log = dir.join(format!("{}.client.keylog", case.name.replace('/', "_")));
@@ -3582,7 +3605,8 @@ fn not_tls(case: &Case, role: Role, binary: &Path, peer: Peer, dir: &Path) -> Ru
     let mut result = Run::default();
     match role {
         Role::Server => {
-            let port = free_port();
+            let held = free_port();
+            let port = held.number;
             let mut command = command(binary);
             command
                 .current_dir(dir)
@@ -6640,7 +6664,8 @@ fn www_and_http_serve_their_folder_alone() {
         for mode in ["-WWW", "-HTTP"] {
             let mut answers = Vec::new();
             for binary in [oracle.path.as_path(), ours] {
-                let port = free_port();
+                let held = free_port();
+                let port = held.number;
                 let mut server = command(binary);
                 server
                     .current_dir(&folder)
@@ -6793,7 +6818,8 @@ fn an_end_without_close_notify() {
             // handshake.
             let mut servers = Vec::new();
             for binary in [oracle.path.as_path(), ours] {
-                let port = free_port();
+                let held = free_port();
+                let port = held.number;
                 let mut server = command(binary);
                 server
                     .args([
