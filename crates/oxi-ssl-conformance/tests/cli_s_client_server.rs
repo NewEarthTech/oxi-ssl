@@ -47,7 +47,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -867,8 +867,84 @@ struct Process {
     /// A server's stdin, held open while it runs, as the oracle's server
     /// treats the end of stdin as the end of the connection.
     held: Option<std::process::ChildStdin>,
-    stdout: Option<thread::JoinHandle<Vec<u8>>>,
+    printed: Arc<Printed>,
+    stdout: Option<thread::JoinHandle<()>>,
     stderr: Option<thread::JoinHandle<Vec<u8>>>,
+}
+
+/// A process's stdout so far, and a signal at each piece that arrives.
+#[derive(Default)]
+struct Printed {
+    bytes: Mutex<Vec<u8>>,
+    more: Condvar,
+}
+
+/// The line that opens each ticket a client prints in its full output.
+const TICKET_START: &str = "Post-Handshake New Session Ticket arrived:";
+
+/// What a client's stdin stays open for, up to [`START`]: its session
+/// file, and, for a client that prints its tickets, every one of them.
+struct Hold {
+    file: PathBuf,
+    tickets: Option<Tickets>,
+}
+
+/// The sign that a client printing its tickets has them all.
+enum Tickets {
+    /// oxi-ssl's client writes its stdout as it prints: it shows this many
+    /// tickets after a full handshake, and one after a resumption, all
+    /// that both oracles' servers send then (SSL_CTX_set_num_tickets(3)).
+    Shown(usize),
+    /// The oracle's client keeps its stdout until it exits, so the sign is
+    /// the server's: its stdout shows, past `from`, the `data` the client
+    /// sent, which a TLS 1.3 server reads only once it has sent its
+    /// tickets; the client reads those before the end of its stdin.
+    Sent {
+        server: Arc<Printed>,
+        from: usize,
+        data: String,
+    },
+}
+
+impl Hold {
+    /// Returns once the file exists and the tickets are in, or at the
+    /// deadline. Each piece of the watched stdout wakes this at once; the
+    /// file, of which nothing signals, is looked at again every 20 ms.
+    fn wait(&self, printed: &Printed) {
+        let start = Instant::now();
+        let watched = match &self.tickets {
+            Some(Tickets::Sent { server, .. }) => server,
+            _ => printed,
+        };
+        let Ok(mut bytes) = watched.bytes.lock() else {
+            return;
+        };
+        loop {
+            let all_in = match &self.tickets {
+                None => true,
+                Some(Tickets::Shown(tickets)) => {
+                    let text = String::from_utf8_lossy(&bytes);
+                    let reused = text.lines().any(|line| line.starts_with("Reused, "));
+                    let owed = if reused { (*tickets).min(1) } else { *tickets };
+                    text.matches(TICKET_START).count() >= owed
+                }
+                Some(Tickets::Sent { from, data, .. }) => bytes
+                    .get(*from..)
+                    .is_some_and(|new| String::from_utf8_lossy(new).contains(data.as_str())),
+            };
+            let left = START.saturating_sub(start.elapsed());
+            if (all_in && self.file.exists()) || left.is_zero() {
+                return;
+            }
+            match watched
+                .more
+                .wait_timeout(bytes, left.min(Duration::from_millis(20)))
+            {
+                Ok((guard, _)) => bytes = guard,
+                Err(_) => return,
+            }
+        }
+    }
 }
 
 impl Process {
@@ -879,19 +955,17 @@ impl Process {
         process
     }
 
-    /// A client, fed `stdin` and then its end.
-    fn client(command: &mut Command, stdin: Vec<u8>, hold_until: Option<PathBuf>) -> Self {
-        let Some(path) = hold_until else {
+    /// A client, fed `stdin` and then its end, which `hold` puts off.
+    fn client(command: &mut Command, stdin: Vec<u8>, hold: Option<Hold>) -> Self {
+        let Some(hold) = hold else {
             return Self::spawn(command, Some(stdin));
         };
         let mut process = Self::spawn(command.stdin(Stdio::piped()), None);
+        let printed = Arc::clone(&process.printed);
         if let Some(mut input) = process.child.stdin.take() {
             thread::spawn(move || {
                 let _ = input.write_all(&stdin);
-                let start = Instant::now();
-                while !path.exists() && start.elapsed() < START {
-                    thread::sleep(Duration::from_millis(20));
-                }
+                hold.wait(&printed);
             });
         }
         process
@@ -912,13 +986,27 @@ impl Process {
         }
         let mut out = child.stdout.take().expect("stdout");
         let mut err = child.stderr.take().expect("stderr");
+        let printed = Arc::new(Printed::default());
+        let sink = Arc::clone(&printed);
         Self {
             child,
             held: None,
+            printed,
             stdout: Some(thread::spawn(move || {
-                let mut bytes = Vec::new();
-                let _ = out.read_to_end(&mut bytes);
-                bytes
+                let mut chunk = [0u8; 4096];
+                loop {
+                    match out.read(&mut chunk) {
+                        Ok(0) => return,
+                        Ok(read) => {
+                            if let Ok(mut bytes) = sink.bytes.lock() {
+                                bytes.extend_from_slice(&chunk[..read]);
+                            }
+                            sink.more.notify_all();
+                        }
+                        Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(_) => return,
+                    }
+                }
             })),
             stderr: Some(thread::spawn(move || {
                 let mut bytes = Vec::new();
@@ -949,10 +1037,14 @@ impl Process {
             }
             thread::sleep(Duration::from_millis(10));
         };
+        if let Some(reader) = self.stdout.take() {
+            let _ = reader.join();
+        }
         let out = self
-            .stdout
-            .take()
-            .and_then(|h| h.join().ok())
+            .printed
+            .bytes
+            .lock()
+            .map(|mut bytes| std::mem::take(&mut *bytes))
             .unwrap_or_default();
         let err = self
             .stderr
@@ -978,15 +1070,26 @@ impl Drop for Process {
 const PORTS_FROM: u16 = 20_000;
 const PORTS_COUNT: u16 = 12_000;
 
+/// A loopback port for one run, and the lock that keeps it this run's
+/// until it is dropped.
+struct Port {
+    number: u16,
+    _lock: fs::File,
+}
+
 /// A loopback port no socket holds, for a server to bind. A port the
 /// system hands out for port 0 could go to another test's server, or
 /// another program's, between its choice and this one's bind, and this
 /// one's client then talks to that server; so the port comes from outside
 /// those ranges, where only a program that names its port binds. This
-/// process takes them in turn, from a place drawn for each process, so
-/// that two runs of the matrix side by side seldom meet, and passes over
-/// one some socket holds.
-fn free_port() -> u16 {
+/// process takes them in turn, from a place drawn for each process, and
+/// passes over one some socket holds, or whose file in the shared temporary
+/// folder another run of these tests has locked: two runs side by side, in
+/// two worktrees, could otherwise take one port, and the client of one
+/// then use up the other's `-naccept`.
+fn free_port() -> Port {
+    let locks = std::env::temp_dir().join("oxi-ssl-cli_s_client_server-ports");
+    fs::create_dir_all(&locks).unwrap_or_else(|err| panic!("{}: {err}", locks.display()));
     static NEXT: AtomicU32 = AtomicU32::new(u32::MAX);
     let start = {
         let nanos = std::time::SystemTime::now()
@@ -1004,8 +1107,19 @@ fn free_port() -> u16 {
         let turn = NEXT.fetch_add(1, Ordering::Relaxed);
         let offset = u16::try_from(turn % u32::from(PORTS_COUNT)).unwrap_or(0);
         let port = PORTS_FROM + offset;
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            return port;
+        let Ok(lock) = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(locks.join(port.to_string()))
+        else {
+            continue;
+        };
+        if lock.try_lock().is_ok() && TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return Port {
+                number: port,
+                _lock: lock,
+            };
         }
     }
     panic!("no free loopback port from {PORTS_FROM} on");
@@ -1013,14 +1127,15 @@ fn free_port() -> u16 {
 
 /// One client run of a case: its options, its stdin, a file whose
 /// appearance in the case's folder ends its stdin, for a client that must
-/// stay connected until it has saved its session, and whether the oracle
-/// plays this client in every run, so that a session file one binary
-/// writes is read by the other.
+/// stay connected until it has saved its session, how many tickets it
+/// prints before then, and whether the oracle plays this client in every
+/// run, so that a session file one binary writes is read by the other.
 #[derive(Clone, Debug)]
 struct Client {
     args: Vec<String>,
     stdin: Vec<u8>,
     hold_until: Option<&'static str>,
+    tickets: usize,
     swapped: bool,
     /// A session file made, as the client starts, from one an earlier
     /// client wrote.
@@ -1033,9 +1148,19 @@ impl Client {
             args,
             stdin: PING.to_vec(),
             hold_until,
+            tickets: 0,
             swapped: false,
             edit: None,
         }
+    }
+
+    /// The client stays, too, until it has the `tickets` tickets its
+    /// server sends after a full handshake, which its full output prints:
+    /// a TLS 1.3 server sends them one after another, and the session file
+    /// is written at the first.
+    fn printing(mut self, tickets: usize) -> Self {
+        self.tickets = tickets;
+        self
     }
 }
 
@@ -1050,11 +1175,11 @@ struct Edit {
 }
 
 impl Edit {
-    /// Writes `to` in `dir`, the fields in their tags' order.
-    fn apply(self, dir: &Path) {
+    /// Writes `to` in `dir`, the fields in their tags' order, or says why
+    /// `from` could not be read.
+    fn apply(self, dir: &Path) -> std::io::Result<()> {
         use oxi_ssl::asn1::{Class, Reader, Writer};
-        let pem =
-            fs::read(dir.join(self.from)).unwrap_or_else(|err| panic!("{}: {err}", self.from));
+        let pem = fs::read(dir.join(self.from))?;
         let block = oxi_ssl::pem::decode(&pem).expect("PEM");
         let mut outer = Reader::new(block.contents());
         let mut fields = outer.read_sequence().expect("a session");
@@ -1084,6 +1209,7 @@ impl Edit {
         let pem = oxi_ssl::pem::encode("SSL SESSION PARAMETERS", &w.into_vec());
         fs::write(dir.join(self.to), pem.as_bytes())
             .unwrap_or_else(|err| panic!("{}: {err}", self.to));
+        Ok(())
     }
 }
 
@@ -1110,6 +1236,7 @@ impl Case {
                 args: client,
                 stdin: stdin.to_vec(),
                 hold_until: None,
+                tickets: 0,
                 swapped: false,
                 edit: None,
             }],
@@ -1249,7 +1376,8 @@ fn run_on_a_port(
     dir: &Path,
     tag: &str,
 ) -> (Run, bool) {
-    let port = if case.listening { free_port() } else { 1 };
+    let held = case.listening.then(free_port);
+    let port = held.as_ref().map_or(1, |held| held.number);
     // The names are the same in every run, as the `-www` page shows them.
     let server_log = dir.join(format!("{}.server.keylog", case.name.replace('/', "_")));
     let client_log = dir.join(format!("{}.client.keylog", case.name.replace('/', "_")));
@@ -1282,6 +1410,7 @@ fn run_on_a_port(
         }
     }
     let mut result = Run::default();
+    let mut unedited = None;
     for client_run in &case.clients {
         let (args, stdin) = (&client_run.args, &client_run.stdin);
         let sess_out = args
@@ -1295,8 +1424,16 @@ fn run_on_a_port(
         {
             let _ = fs::remove_file(dir.join(file));
         }
-        if let Some(edit) = client_run.edit {
-            edit.apply(dir);
+        if let Some(edit) = client_run.edit
+            && let Err(err) = edit.apply(dir)
+        {
+            // The client before wrote no session, as one does whose server
+            // found the port taken and ended: that run moves to another
+            // port below. Any other run fails.
+            let ended = server_process.as_mut().is_some_and(Process::exited);
+            assert!(ended, "{}: {err}", edit.from);
+            unedited = Some(format!("{}: {err}", edit.from));
+            break;
         }
         let client = if client_run.swapped { oracle } else { client };
         let start = Instant::now();
@@ -1308,7 +1445,21 @@ fn run_on_a_port(
                 .arg("-keylogfile")
                 .arg(&client_log)
                 .args(args);
-            let hold = client_run.hold_until.map(|file| dir.join(file));
+            let hold = client_run.hold_until.map(|file| Hold {
+                file: dir.join(file),
+                tickets: (client_run.tickets > 0).then(|| match server_process.as_ref() {
+                    Some(server) if client == oracle => Tickets::Sent {
+                        server: Arc::clone(&server.printed),
+                        from: server.printed.bytes.lock().map_or(0, |bytes| bytes.len()),
+                        data: String::from_utf8_lossy(stdin)
+                            .lines()
+                            .next()
+                            .unwrap_or_default()
+                            .to_string(),
+                    },
+                    _ => Tickets::Shown(client_run.tickets),
+                }),
+            });
             let (code, out, err) = Process::client(&mut command, stdin.clone(), hold).finish();
             // Any errno: ECONNREFUSED is 111 on Linux, 61 on macOS, 10061 on Windows.
             let refused = String::from_utf8_lossy(&err).contains("connect:errno=");
@@ -1341,6 +1492,9 @@ fn run_on_a_port(
         result.server_code = code;
         result.server_out = out;
         result.server_err = readable(err.as_bytes());
+    }
+    if let Some(err) = unedited {
+        assert!(taken, "{err}");
     }
     result.client_keylog = keylog(&client_log);
     result.server_keylog = keylog(&server_log);
@@ -1453,7 +1607,6 @@ fn split_suite(text: &str) -> (String, String) {
 /// only its fields.
 fn split_stdout(bytes: &[u8]) -> (String, String, String, String) {
     const PAGE_START: &str = "HTTP/1.0 200 ok";
-    const TICKET_START: &str = "Post-Handshake New Session Ticket arrived:";
     let (text, _) = split_msg(bytes);
     let (mut own, mut count, mut page) = (Vec::new(), String::new(), String::new());
     let mut tickets = Vec::new();
@@ -2703,11 +2856,13 @@ fn resumption_psk_and_early_data() {
             Client::new(first, Some("early-session.pem")),
             Client::new(resumed("early-session-2.pem"), Some("early-session-2.pem")),
         ];
+        // The replay gets a full handshake, and so the server's two
+        // tickets.
         if replay {
-            clients.push(Client::new(
-                resumed("early-session-3.pem"),
-                Some("early-session-3.pem"),
-            ));
+            clients.push(
+                Client::new(resumed("early-session-3.pem"), Some("early-session-3.pem"))
+                    .printing(2),
+            );
         }
         cases.push(Case {
             name: name.to_string(),
@@ -3450,7 +3605,8 @@ fn not_tls(case: &Case, role: Role, binary: &Path, peer: Peer, dir: &Path) -> Ru
     let mut result = Run::default();
     match role {
         Role::Server => {
-            let port = free_port();
+            let held = free_port();
+            let port = held.number;
             let mut command = command(binary);
             command
                 .current_dir(dir)
@@ -3485,7 +3641,10 @@ fn not_tls(case: &Case, role: Role, binary: &Path, peer: Peer, dir: &Path) -> Ru
             let port = listener.local_addr().expect("address").port();
             let done = dir.join(format!("peer-done-{port}"));
             let _ = fs::remove_file(&done);
-            let hold = matches!(peer, Peer::AfterHandshake(..)).then(|| done.clone());
+            let hold = matches!(peer, Peer::AfterHandshake(..)).then(|| Hold {
+                file: done.clone(),
+                tickets: None,
+            });
             let peer = thread::spawn(move || {
                 listener.set_nonblocking(true).expect("non-blocking");
                 let start = Instant::now();
@@ -6505,7 +6664,8 @@ fn www_and_http_serve_their_folder_alone() {
         for mode in ["-WWW", "-HTTP"] {
             let mut answers = Vec::new();
             for binary in [oracle.path.as_path(), ours] {
-                let port = free_port();
+                let held = free_port();
+                let port = held.number;
                 let mut server = command(binary);
                 server
                     .current_dir(&folder)
@@ -6658,7 +6818,8 @@ fn an_end_without_close_notify() {
             // handshake.
             let mut servers = Vec::new();
             for binary in [oracle.path.as_path(), ours] {
-                let port = free_port();
+                let held = free_port();
+                let port = held.number;
                 let mut server = command(binary);
                 server
                     .args([
@@ -8304,7 +8465,8 @@ fn with_arg(args: &[String], arg: &str) -> Vec<String> {
 }
 
 /// A client that writes its last session to `file` and stays until it
-/// has, so that it prints the tickets that arrive.
+/// has. In TLS 1.3 that is at the first ticket; [`Client::printing`] makes
+/// it stay for the rest.
 fn saving(mut args: Vec<String>, file: &'static str) -> Client {
     args.extend(strings(&["-sess_out", file]));
     Client::new(args, Some(file))
@@ -8348,11 +8510,13 @@ fn sessions_tickets_and_the_server_cache() {
                 "-tls1_3" => saving(again.clone(), file),
                 _ => Client::new(again.clone(), None),
             };
+            // The first client prints a TLS 1.3 server's two tickets.
+            let tickets = if version == "-tls1_3" { 2 } else { 0 };
             cases.push(Case {
                 name: format!("cache/{name}{version}"),
                 server,
                 clients: vec![
-                    saving(client(&[], pin), "cache-session.pem"),
+                    saving(client(&[], pin), "cache-session.pem").printing(tickets),
                     later("cache-session-2.pem"),
                     later("cache-session-3.pem"),
                 ],
@@ -8378,7 +8542,7 @@ fn sessions_tickets_and_the_server_cache() {
         // the client stays for them; 4.1.1's sends none, and the client
         // waits its start-up time in vain.
         let one = match version {
-            "-tls1_3" => saving(client(client_extra, pin), "cache-off-session.pem"),
+            "-tls1_3" => saving(client(client_extra, pin), "cache-off-session.pem").printing(2),
             _ => Client::new(client(client_extra, pin), None),
         };
         cases.push(Case {
@@ -8504,9 +8668,14 @@ fn sessions_tickets_and_the_server_cache() {
             true => Client::new(with_arg(&resumed, "-ign_eof"), None),
             false => saving(resumed.clone(), "early-session-2.pem"),
         };
-        let mut clients = vec![saving(client(&[], &pin13), "early-session.pem"), second];
+        // The first client, and a third whose replayed stateful ticket
+        // gets a full handshake, print the server's two tickets.
+        let mut clients = vec![
+            saving(client(&[], &pin13), "early-session.pem").printing(2),
+            second,
+        ];
         if replay {
-            clients.push(saving(resumed, "early-session-3.pem"));
+            clients.push(saving(resumed, "early-session-3.pem").printing(2));
         }
         cases.push(Case {
             name: format!("recv-early/{name}"),
@@ -8628,10 +8797,16 @@ fn sessions_tickets_and_the_server_cache() {
             offering(&psk13),
         ),
     ] {
+        // A brief client prints no tickets.
+        let tickets = if client.iter().any(|arg| arg == "-brief") {
+            0
+        } else {
+            2
+        };
         cases.push(Case {
             name: format!("psk-session/{name}"),
             server,
-            clients: vec![saving(client, "psk-session-out.pem")],
+            clients: vec![saving(client, "psk-session-out.pem").printing(tickets)],
             both: true,
             listening: true,
         });
@@ -8823,7 +8998,7 @@ fn sessions_review_fixes() {
         name: "early-full/other-name".to_string(),
         server,
         clients: vec![
-            saving(full(&["-servername", "foo.example"]), "sni-full.pem"),
+            saving(full(&["-servername", "foo.example"]), "sni-full.pem").printing(2),
             Client::new(
                 full(&[
                     "-servername",
@@ -8846,7 +9021,7 @@ fn sessions_review_fixes() {
             &["-early_data", "-max_early_data", "200"],
         ),
         clients: vec![
-            saving(full(&[]), "over-full.pem"),
+            saving(full(&[]), "over-full.pem").printing(2),
             Client::new(
                 full(&["-sess_in", "over-full.pem", "-early_data", &over]),
                 None,
@@ -8971,10 +9146,17 @@ fn sessions_review_fixes() {
                 tag,
                 value,
             });
+            // The first client prints a TLS 1.3 server's two tickets,
+            // and stays until it has; TLS 1.2's session comes in the
+            // handshake.
+            let tickets = if version == "-tls1_3" { 2 } else { 0 };
             cases.push(Case {
                 name: format!("sess-in/{name}{version}"),
                 server,
-                clients: vec![saving(client(&[]), "edge-session.pem"), edited],
+                clients: vec![
+                    saving(client(&[]), "edge-session.pem").printing(tickets),
+                    edited,
+                ],
                 both: true,
                 listening: true,
             });

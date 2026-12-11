@@ -17,7 +17,7 @@ So: same behavior, same formats, same wire protocol, same CLI flags. None of the
 
 Target: **OpenSSL 4.1**, the newest release line. Parity means behavior — interoperates on the wire, reads and writes the same files, `oxi-ssl` takes the same flags as `openssl(1)`. It does NOT mean a mirrored C API. You will not find `EVP_PKEY_CTX_new_from_pkey` here and you should thank us for that.
 
-Crate versions are our own semver (starting 0.x); the OpenSSL line each release replaces is declared in [docs/PARITY.md](docs/PARITY.md), and in code as `oxi_ssl::PARITY_TARGET`. Measured three ways: known-answer vectors (ACVP, CAVP, Wycheproof, C2SP, RFCs), differential tests against real `openssl` 4.1 and 3.5 binaries, and 9,335 command lines recorded from `openssl` 4.1.1 that `oxi-ssl` replays byte for byte.
+Crate versions are our own semver (starting 0.x); the OpenSSL line each release replaces is declared in [docs/PARITY.md](docs/PARITY.md), and in code as `oxi_ssl::PARITY_TARGET`. Measured three ways: known-answer vectors (ACVP, CAVP, Wycheproof, C2SP, RFCs), differential tests against real `openssl` 4.1 and 3.5 binaries, and 9,414 command lines recorded from `openssl` 4.1.1 that `oxi-ssl` replays byte for byte.
 
 ## Layout
 
@@ -32,4 +32,4 @@ Crate versions are our own semver (starting 0.x); the OpenSSL line each release 
 
 Pre-release, 0.1.0-alpha.2, with the facade, the twelve libraries, and the command line on crates.io. The guarantees are enforced and the crypto is written, checked against known-answer vectors and real `openssl` binaries: ML-KEM, ML-DSA, and SLH-DSA; RSA with two or more primes, finite-field Diffie-Hellman, the NIST curves, X25519, X448, Ed25519, and Ed448; AES and its modes, ChaCha20-Poly1305, Triple DES, Camellia, and ARIA; the digests, MACs, and KDFs; X.509, PKCS #8, PKCS #12, CMS, and OCSP; TLS 1.3 with the hybrid ML-KEM groups, and TLS 1.2; and the `oxi-ssl` command line.
 
-1.0 still needs property queries to match 4.1.1 in the commands that sign, encrypt, and build: `x509`, `req`, `cms`, `pkcs12`, and `ocsp`. Then the release commit needs a clean CI run, every fuzz target's CPU hour, the long correctness tests CI skips, and a performance run on a quiet machine. [docs/ROADMAP.md](docs/ROADMAP.md) tracks each item. The API will change before 0.1.0. It is not ready for production use yet.
+1.0 still needs three small differences from 4.1.1 recorded or fixed, in `cms -sign`, `x509 -CA`, and the order of `ocsp`'s options. Then the release commit needs a clean CI run, every fuzz target's CPU hour, the long correctness tests CI skips, and a performance run on a quiet machine. [docs/ROADMAP.md](docs/ROADMAP.md) tracks each item. The API will change before 0.1.0. It is not ready for production use yet.

@@ -97,7 +97,7 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("limbo/872#*", EXPLICIT_EC),
     ("limbo/873#*", EXPLICIT_EC),
     ("limbo/881#*", DSA),
-    ("limbo/882#*", DSA),
+    ("limbo/882#text", DSA),
     ("limbo/884#*", DSA),
     ("general-name#purpose/dp/edi-refused-*", EDI_PARTY),
     ("general-name#purpose/issuer/edi-refused-*", EDI_PARTY),
