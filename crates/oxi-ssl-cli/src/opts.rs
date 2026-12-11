@@ -102,6 +102,8 @@ pub enum Entry {
     /// A line of help under no option, in the description column, as
     /// `mac` points at the parameter names; an empty one is a blank line.
     Note(&'static str),
+    /// A line of help at the margin, as `genpkey` ends its table.
+    Text(&'static str),
 }
 
 impl Entry {
@@ -503,7 +505,7 @@ impl Spec {
                 // The oracle sizes a parameter as if it were an option with
                 // a one-letter hint: `errstr` aligns at 11 for `errnum`.
                 Entry::Param(name, _) => name.len() + 3,
-                Entry::Section(_) | Entry::Note(_) => 0,
+                Entry::Section(_) | Entry::Note(_) | Entry::Text(_) => 0,
             })
             .max()
             .unwrap_or(0)
@@ -518,6 +520,7 @@ impl Spec {
                 }
                 Entry::Note("") => out.push('\n'),
                 Entry::Note(text) => out.push_str(&format!("{:<width$}{text}\n", "")),
+                Entry::Text(text) => out.push_str(&format!("{text}\n")),
                 Entry::Param(name, help) => {
                     if !params_started {
                         out.push_str("\nParameters:\n");

@@ -33,7 +33,11 @@
 //! (`-provider base` alone) or a `-propquery` that names no property of
 //! it, an `-algorithm` fails to start, as the oracle's does.
 //!
-//! Not here: explicit EC parameters, and the random-state options.
+//! `-rand` checks its files and `-writerand` writes fresh random bytes as
+//! the command ends ([`RandomState`]), and `-config` is read for its syntax
+//! where it comes on the line ([`super::load_config`]).
+//!
+//! Not here: explicit EC parameters.
 
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{
@@ -49,6 +53,7 @@ use zeroize::Zeroizing;
 use super::key_cipher::{self, KeyCipher};
 use super::params::{self, Providers};
 use super::pkeyparam::{self, Parameters};
+use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::{EncoptError, KeyCodecs};
@@ -74,6 +79,11 @@ const SPEC: Spec = Spec {
             Value::Str,
             "Set the public key algorithm option as opt:value",
         ),
+        Entry::opt(
+            "config",
+            Value::InFile,
+            "Load a configuration file (this may load modules)",
+        ),
         Entry::Section("Output options"),
         Entry::opt("out", Value::OutFile, "Output (private key) file"),
         Entry::opt("outpubkey", Value::OutFile, "Output public key file"),
@@ -88,6 +98,10 @@ const SPEC: Spec = Spec {
         params::PROVIDER,
         params::PROVPARAM,
         params::PROPQUERY,
+        Entry::Section("Random state options"),
+        random::RAND,
+        random::WRITERAND,
+        Entry::Text("Order of options may be important!  See the documentation."),
     ],
 };
 
@@ -113,6 +127,7 @@ struct GenpkeyRequest<'a> {
     paramfiles: Vec<&'a [u8]>,
     genparam: bool,
     providers: Providers,
+    random: RandomState,
 }
 
 /// The longest SLH-DSA seed the oracle takes when it is set: the three
@@ -189,15 +204,24 @@ enum ParamgenKind {
     Group,
 }
 
-/// Runs `genpkey`.
+/// Runs `genpkey`. `-writerand` is written as it ends, however it ends.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    match parse(args, io).and_then(|request| generate(&request, io)) {
+    let mut request = GenpkeyRequest::default();
+    let code = match parse(args, &mut request, io).and_then(|()| generate(&request, io)) {
         Ok(code) | Err(code) => code,
-    }
+    };
+    request
+        .random
+        .finish_from(request.providers.has_default(), code, io)
 }
 
-fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>, u8> {
-    let mut request = GenpkeyRequest::default();
+/// Reads the command line into `request`, loading `-config` where it
+/// comes, as the oracle does, and the `-rand` files once the line is read.
+fn parse<'a>(
+    args: &'a [Vec<u8>],
+    request: &mut GenpkeyRequest<'a>,
+    io: &mut Io<'_>,
+) -> Result<(), u8> {
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (opt, value) = match token {
@@ -214,8 +238,12 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>,
             },
             Err(error) => return Err(fail(&error, io)),
         };
+        if request.random.take(opt, value) {
+            continue;
+        }
         let value = value.unwrap_or_default();
         match opt {
+            "config" => super::load_config(SPEC.command, value, io)?,
             "algorithm" => request.algorithm = Some(value),
             // The oracle refuses a parameters file once -genparam is set.
             "paramfile" if request.genparam => return Err(fail(&ParseError::Incomplete, io)),
@@ -249,7 +277,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>,
         };
         return Err(fail(&error, io));
     }
-    Ok(request)
+    request
+        .random
+        .load_into(request.providers.has_default(), io)
 }
 
 fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {

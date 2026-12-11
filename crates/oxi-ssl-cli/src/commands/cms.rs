@@ -925,7 +925,7 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     };
     request.random.load(io).map_err(Stop)?;
     if let Some(config) = request.config {
-        load::config(flavor, config, io)?;
+        super::load_config(flavor.name(), config, io).map_err(Stop)?;
     }
     let mut inputs = Inputs::default();
     if operation == Operation::SignReceipt {

@@ -30,7 +30,11 @@
 //! ([`Providers::take`]); `-provider base` and `-propquery` change
 //! nothing.
 //!
-//! Not here: DHKEM and ECDH's KDFs, and the random-state options.
+//! `-rand` checks its files and `-writerand` writes fresh random bytes as
+//! the command ends ([`RandomState`]), and `-config` is read for its syntax
+//! where it comes on the line ([`super::load_config`]).
+//!
+//! Not here: DHKEM and ECDH's KDFs.
 
 mod kdf;
 mod rsa;
@@ -43,6 +47,7 @@ use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
 use super::params::{self, Providers};
+use super::random::{self, RandomState};
 use super::{hexdump, strerror, usage_error};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
@@ -72,6 +77,11 @@ const SPEC: Spec = Spec {
         ),
         Entry::flag("decap", "Decapsulate shared secret"),
         Entry::flag("encap", "Encapsulate shared secret"),
+        Entry::opt(
+            "config",
+            Value::InFile,
+            "Load a configuration file (this may load modules)",
+        ),
         Entry::Section("Input options"),
         Entry::opt("in", Value::InFile, "Input file - default stdin"),
         Entry::opt("inkey", Value::Str, "Input key, by default private key"),
@@ -130,6 +140,9 @@ const SPEC: Spec = Spec {
             Value::Str,
             "KEM operation specific to the key algorithm",
         ),
+        Entry::Section("Random state options"),
+        random::RAND,
+        random::WRITERAND,
         Entry::Section("Provider options"),
         params::PROVIDER_PATH,
         params::PROVIDER,
@@ -188,6 +201,8 @@ struct PkeyutlRequest<'a> {
     kdflen: Option<usize>,
     kemop: Option<&'a [u8]>,
     codecs: KeyCodecs,
+    providers: Providers,
+    random: RandomState,
 }
 
 /// The key the operation runs with.
@@ -269,19 +284,29 @@ const KDF_FAILED: &str = "Key derivation failed";
 const INIT_FAILED: &str = "pkeyutl: Error initializing context";
 
 /// Runs `pkeyutl`.
+/// Runs `pkeyutl`. `-writerand` is written as it ends, however it ends.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    match parse(args, io).and_then(|request| operate(&request, io)) {
+    let mut request = PkeyutlRequest::default();
+    let code = match parse(args, &mut request, io).and_then(|()| operate(&request, io)) {
         Ok(code) | Err(code) => code,
-    }
+    };
+    request
+        .random
+        .finish_from(request.providers.has_default(), code, io)
 }
 
 fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
     usage_error("pkeyutl", &SPEC, error, io)
 }
 
-fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, u8> {
-    let mut request = PkeyutlRequest::default();
-    let mut providers = Providers::default();
+/// Reads the command line into `request`, loading `-config` where it
+/// comes, as the oracle does, and the `-rand` files once the line is read,
+/// before the options are checked against each other.
+fn parse<'a>(
+    args: &'a [Vec<u8>],
+    request: &mut PkeyutlRequest<'a>,
+    io: &mut Io<'_>,
+) -> Result<(), u8> {
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (opt, value) = match token {
@@ -291,8 +316,12 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>,
             }
             Err(error) => return Err(fail(&error, io)),
         };
+        if request.random.take(opt, value) {
+            continue;
+        }
         let value = value.unwrap_or_default();
         match opt {
+            "config" => super::load_config(SPEC.command, value, io)?,
             "sign" => request.op = Op::Sign,
             "verify" => request.op = Op::Verify,
             "verifyrecover" => request.op = Op::VerifyRecover,
@@ -330,7 +359,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>,
             }
             "kemop" => request.kemop = Some(value),
             "provider" | "propquery" | "provider-path" => {
-                providers.take(SPEC.command, opt, value, io)?;
+                request.providers.take(SPEC.command, opt, value, io)?;
             }
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
@@ -344,6 +373,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>,
     if let Some(param) = parser.params().into_iter().next() {
         return Err(fail(&ParseError::Extra(param.to_vec()), io));
     }
+    request
+        .random
+        .load_into(request.providers.has_default(), io)?;
     let usage = if request.kdf.is_some() && request.kdflen.is_none() {
         Some("no KDF length given (-kdflen parameter).")
     } else if request.kdf.is_none() && request.inkey.is_none() {
@@ -362,7 +394,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>,
     if let Some(line) = usage {
         return Err(fail(&ParseError::Usage(line), io));
     }
-    Ok(request)
+    Ok(())
 }
 
 fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
