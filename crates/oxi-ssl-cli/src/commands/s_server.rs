@@ -1030,6 +1030,7 @@ fn identity(
     prefix: &str,
     keyform: Option<FileFormat>,
     passphrase: Option<&[u8]>,
+    codecs: &KeyCodecs,
     io: &mut Io<'_>,
 ) -> Result<Given, Stop> {
     let source = KeySource {
@@ -1039,7 +1040,7 @@ fn identity(
         passphrase,
     };
     let private = source
-        .private_key_as(key_name, &KeyCodecs::default(), io)
+        .private_key_as(key_name, codecs, io)
         .map_err(|_| Stop(1))?;
     let bytes = read_file(&store_path(cert), cert, prefix, io)?;
     let Some(leaf) = certificates(&bytes).into_iter().next() else {
@@ -1131,6 +1132,7 @@ fn prepare(
         None => None,
     };
     let passphrase_bytes = passphrase.as_deref().map(Vec::as_slice);
+    let codecs = request.providers.codecs();
     let extended = request.chains.load_extended(io)?;
     let build = request.chains.build;
     let mut main = None;
@@ -1144,6 +1146,7 @@ fn prepare(
             "server certificate",
             request.keyform,
             passphrase_bytes,
+            &codecs,
             io,
         )?);
     }
@@ -1157,6 +1160,7 @@ fn prepare(
             "second server certificate",
             request.dkeyform,
             dpassphrase.as_deref().map(Vec::as_slice),
+            &codecs,
             io,
         )?);
     }
@@ -1173,12 +1177,14 @@ fn prepare(
             "second server certificate",
             request.keyform,
             passphrase_bytes,
+            &codecs,
             io,
         )?);
     }
     drop(passphrase);
     let mut crls = Vec::new();
     for name in &request.crls {
+        request.providers.store_opens(name, "CRL", io)?;
         crls.push(load_crls(name, "CRL", io)?);
     }
     // The oracle makes its TLS context here, which fails with no line of

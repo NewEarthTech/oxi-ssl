@@ -424,6 +424,36 @@ impl Providers {
             .is_none_or(|query| matches(query, CODECS))
     }
 
+    /// Key codecs that read key files under the query, as
+    /// [`KeyCodecs::propquery`](crate::keys::codec::KeyCodecs::propquery)
+    /// applies it.
+    pub fn codecs(&self) -> crate::keys::codec::KeyCodecs {
+        let mut codecs = crate::keys::codec::KeyCodecs::default();
+        if let Some(query) = &self.query {
+            codecs.propquery(query);
+        }
+        codecs
+    }
+
+    /// Whether the store opens the certificate or CRL file `name`, holding
+    /// `what`: under a query that matches no decoder it does not, and the
+    /// oracle's message says so with no reason.
+    ///
+    /// # Errors
+    ///
+    /// The exit code, 1, once the message is said.
+    pub fn store_opens(
+        &self,
+        name: &[u8],
+        what: &str,
+        io: &mut crate::Io<'_>,
+    ) -> Result<(), crate::verification::Stop> {
+        if self.decode() {
+            return Ok(());
+        }
+        Err(crate::verification::unfetched(name, what, io))
+    }
+
     /// Takes `opt` if it is a provider option (ADR 0012): `-provider` as
     /// [`Providers::load`] takes it, `-propquery` as [`Providers::query`],
     /// and `-provparam`, whose value the oracle checks for its form and
