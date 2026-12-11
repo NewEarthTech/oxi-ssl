@@ -720,9 +720,12 @@ fn decryptions_replay_through_the_command() {
                                 .map(|byte| format!("{byte:02x}"))
                                 .collect();
                             // Garbage: the oracle's random content key passed the
-                            // padding check, one time in 256, where oxi-ssl's failed.
+                            // padding check, one time in 256. oxi-ssl's random key
+                            // fails it, or passes it too and writes other garbage,
+                            // but never the content.
                             let garbage = fields.get(4) != Some(&CONTENT_SHA256)
-                                && ran.stderr.contains("Error decrypting CMS structure");
+                                && (ran.stderr.contains("Error decrypting CMS structure")
+                                    || ran.status == Some(0) && digest != CONTENT_SHA256);
                             ran.status == Some(0) && fields.get(4) == Some(&digest.as_str())
                                 || garbage
                         } else {
