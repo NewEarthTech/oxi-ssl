@@ -1654,10 +1654,6 @@ fn name_constraints(bytes: &[u8], width: usize) -> Option<Shape> {
         }
     }
     fields.finish().ok()?;
-    if out.is_empty() {
-        indent(&mut out, width);
-        push_str(&mut out, "<EMPTY>\n");
-    }
     Some(Shape::Raw(out))
 }
 
@@ -2287,5 +2283,6 @@ mod tests {
             raw(name_constraints(&tlv(0x30, &trees), 4)),
             "    Permitted:\n      othername:UPN:u@x\n      email:a.b"
         );
+        assert_eq!(raw(name_constraints(&tlv(0x30, &[]), 4)), "");
     }
 }
