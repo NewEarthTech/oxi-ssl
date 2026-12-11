@@ -24,6 +24,7 @@ done
 step policy;    ./scripts/policy-gates.sh
 step reads;     ./scripts/capped-reads.py
 step waits;     ./scripts/test-waits.py
+step copies;    ./scripts/identical-copies.py
 step ct;        ./scripts/ct-check.sh
 step docs;      RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps -q
 echo "check: OK"
