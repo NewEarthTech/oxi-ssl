@@ -1,6 +1,12 @@
 //! Reading what `cms` and `smime` take: certificates, keys, the input, a
 //! detached content file, and the configuration file, each with the
 //! oracle's message when it does not read.
+//!
+//! The oracle reads certificate and key files through its file store and
+//! decoders, which a `-propquery` that matches none of them keeps from
+//! being fetched: such a file does not open, and its message gives no
+//! reason ([`KeyCodecs::decodable`]). The input, the content and the
+//! configuration are read as bytes, whatever the query.
 
 use std::io::Read as _;
 
@@ -51,8 +57,24 @@ fn certificates_in(bytes: &[u8]) -> Vec<Certificate> {
     }
 }
 
+/// Says the oracle's message for a certificate file `name` that does not
+/// open because no decoder can be fetched, as [`KeyCodecs`] says.
+fn undecodable(codecs: &KeyCodecs, name: &[u8], what: &str, io: &mut Io<'_>) -> Result<(), Loaded> {
+    if codecs.decodable() {
+        return Ok(());
+    }
+    crate::verification::unfetched(name, what, io);
+    Err(Loaded)
+}
+
 /// Every certificate in `file`, named `what` in the messages.
-pub fn certificates(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Certificate>, Loaded> {
+pub fn certificates(
+    file: &[u8],
+    what: &str,
+    codecs: &KeyCodecs,
+    io: &mut Io<'_>,
+) -> Result<Vec<Certificate>, Loaded> {
+    undecodable(codecs, file, what, io)?;
     let bytes = read_file(&opts::path(file), file, what, io).map_err(|_| Loaded)?;
     let found = certificates_in(&bytes);
     if found.is_empty() {
@@ -66,7 +88,12 @@ pub fn certificates(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Cert
 /// reads a certificate file it was given no name for: up to
 /// [`MAX_INPUT`](crate::stream::MAX_INPUT) bytes, which no certificate comes
 /// near.
-pub fn stdin_certificate(what: &str, io: &mut Io<'_>) -> Result<Certificate, Loaded> {
+pub fn stdin_certificate(
+    what: &str,
+    codecs: &KeyCodecs,
+    io: &mut Io<'_>,
+) -> Result<Certificate, Loaded> {
+    undecodable(codecs, b"<stdin>", what, io)?;
     let bytes = crate::keys::file::read_input(&mut io.stdin, 0).unwrap_or_default();
     let mut found = certificates_in(&bytes);
     if found.is_empty() {
@@ -84,8 +111,13 @@ pub fn stdin_certificate(what: &str, io: &mut Io<'_>) -> Result<Certificate, Loa
 /// Every certificate `-certfile` gives, as the oracle reads that file:
 /// each PEM block on its own, a block that does not decode skipped, and
 /// the file refused only when no certificate decodes.
-pub fn extra_certificates(file: &[u8], io: &mut Io<'_>) -> Result<Vec<Certificate>, Loaded> {
+pub fn extra_certificates(
+    file: &[u8],
+    codecs: &KeyCodecs,
+    io: &mut Io<'_>,
+) -> Result<Vec<Certificate>, Loaded> {
     let what = "extra certificates";
+    undecodable(codecs, file, what, io)?;
     let bytes = read_file(&opts::path(file), file, what, io).map_err(|_| Loaded)?;
     let found = if is_pem(&bytes) {
         let starts: Vec<usize> = bytes
@@ -114,8 +146,13 @@ pub fn extra_certificates(file: &[u8], io: &mut Io<'_>) -> Result<Vec<Certificat
 const BEGIN: &[u8] = b"-----BEGIN ";
 
 /// The first certificate in `file`, named `what` in the messages.
-pub fn certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certificate, Loaded> {
-    certificates(file, what, io).map(|mut found| found.swap_remove(0))
+pub fn certificate(
+    file: &[u8],
+    what: &str,
+    codecs: &KeyCodecs,
+    io: &mut Io<'_>,
+) -> Result<Certificate, Loaded> {
+    certificates(file, what, codecs, io).map(|mut found| found.swap_remove(0))
 }
 
 /// The `-passin` passphrase, if any, or the exit code after the oracle's
@@ -147,7 +184,7 @@ pub fn private_key(
         passphrase: passphrase.as_deref().map(Vec::as_slice),
     };
     source
-        .private_key(&KeyCodecs::default(), io)
+        .private_key(&request.codecs, io)
         .map_err(|Reported| Stop(2))
 }
 

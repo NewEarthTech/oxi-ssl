@@ -28,9 +28,12 @@
 //! with the reason the oracle gives, so scripts that look for it find it.
 //!
 //! The provider options are read as ADR 0012 places them
-//! ([`Providers::take`]); `-provider base` changes nothing. A
-//! `-propquery` that matches none of the default provider's algorithms or
-//! decoders fails a verification, as the oracle's does.
+//! ([`Providers::take`]); `-provider base` changes nothing. Under a
+//! `-propquery` that matches none of the default provider's decoders, no
+//! certificate or key file opens; under one that matches none of its
+//! algorithms, no digest, cipher, signature, key transport or key
+//! agreement starts, so signing, encrypting, decrypting, making a digest
+//! and verifying fail where the oracle's do.
 //!
 //! Not here (`docs/research/cli-cms.md`): compression (4.1.1 has none
 //! either), the ciphers the CMS library does not encrypt with (refused
@@ -65,6 +68,7 @@ use super::params::Providers;
 use super::random::RandomState;
 use super::usage_error;
 use crate::Io;
+use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, Output, create_output};
 use crate::keys::{hex_bytes, split_pkeyopt};
 use crate::mime::{self, Envelope, Types};
@@ -229,6 +233,11 @@ struct Request<'a> {
     wrap: Option<KeyWrap>,
     debug_decrypt: bool,
     digest: Option<Digest>,
+    /// The names `-md`, `-wrap` (or the wrap flag) and `-kekcipher` gave,
+    /// which the oracle fetches once the options are read.
+    md_name: Option<&'a [u8]>,
+    wrap_name: Option<&'a [u8]>,
+    kek_cipher_name: Option<&'a [u8]>,
     certfiles: Vec<&'a [u8]>,
     cades: bool,
     nodetach: bool,
@@ -245,9 +254,11 @@ struct Request<'a> {
     nochain: bool,
     verify_retcode: bool,
     /// Whether the last `-propquery` matches none of the default
-    /// provider's algorithms, or none of its decoders.
+    /// provider's algorithms.
     no_algorithms: bool,
-    no_decoders: bool,
+    /// How certificate and key files read: the last `-propquery` may match
+    /// no decoder.
+    codecs: KeyCodecs,
     trust: Trust<'a>,
     validation: Validation,
     keyid: bool,
@@ -272,6 +283,14 @@ struct Request<'a> {
     receipt_request_print: bool,
     originator: Option<&'a [u8]>,
     verify_partial: bool,
+}
+
+impl<'a> Request<'a> {
+    /// A wrap flag: `-aes128-wrap` and the like, `name` without its dash.
+    fn wrap_flag(&mut self, wrap: KeyWrap, name: &'static [u8]) {
+        self.wrap = Some(wrap);
+        self.wrap_name = Some(name);
+    }
 }
 
 /// `-receipt_request_all`, `-receipt_request_first`,
@@ -438,6 +457,9 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         wrap: None,
         debug_decrypt: false,
         digest: None,
+        md_name: None,
+        wrap_name: None,
+        kek_cipher_name: None,
         certfiles: Vec::new(),
         cades: false,
         nodetach: false,
@@ -454,7 +476,7 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         nochain: false,
         verify_retcode: false,
         no_algorithms: false,
-        no_decoders: false,
+        codecs: KeyCodecs::default(),
         trust: Trust::default(),
         validation: Validation::new()?,
         keyid: false,
@@ -498,26 +520,47 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         }
         option(&mut request, name, value.unwrap_or_default(), io)?;
     }
+    // The digest and the ciphers are fetched once the options are read,
+    // under the last -propquery, in this order: under one that matches no
+    // algorithm, each name is unknown.
+    if request.no_algorithms
+        && let Some(name) = request.md_name
+    {
+        return Err(unknown_algorithm(flavor, "message digest", name, io));
+    }
     // The cipher is looked up once the options are read, as the oracle
     // looks it up: an option it does not know is a second cipher first.
     if let Some(name) = unlisted {
-        let Some(cipher) = cipher_named(name) else {
-            say!(
-                io.stderr,
-                flavor.name(),
-                ": Unknown option or cipher: ",
-                name
-            );
-            if flavor == Flavor::Smime {
-                say!(io.stderr, flavor.name(), ": Use -help for summary.");
-            }
-            return Err(Stop(flavor.usage_code()));
+        let Some(cipher) = cipher_named(name).filter(|_| !request.no_algorithms) else {
+            return Err(unknown_algorithm(flavor, "cipher", name, io));
         };
         request.cipher = Some(cipher);
+    }
+    if request.no_algorithms
+        && let Some(name) = request.wrap_name.or(request.kek_cipher_name)
+    {
+        return Err(unknown_algorithm(flavor, "cipher", name, io));
     }
     request.params = parser.params();
     finish_parse(&mut request, io)?;
     Ok(request)
+}
+
+/// The oracle's lines for a digest or cipher, `kind`, it cannot fetch by
+/// `name`, and the exit code.
+fn unknown_algorithm(flavor: Flavor, kind: &str, name: &[u8], io: &mut Io<'_>) -> Stop {
+    say!(
+        io.stderr,
+        flavor.name(),
+        ": Unknown option or ",
+        kind,
+        ": ",
+        name
+    );
+    if flavor == Flavor::Smime {
+        say!(io.stderr, flavor.name(), ": Use -help for summary.");
+    }
+    Stop(flavor.usage_code())
 }
 
 /// An option the table does not list: a cipher, for every operation, or a
@@ -642,7 +685,7 @@ fn option<'a>(
     {
         if name == "propquery" {
             request.no_algorithms = !providers.query_matches();
-            request.no_decoders = !providers.decode();
+            request.codecs.propquery(value);
         }
         return Ok(());
     }
@@ -712,8 +755,9 @@ fn option<'a>(
         }
         "recip" => {
             if request.operation == Some(Operation::Encrypt) {
-                let certificate = load::certificate(value, "recipient certificate file", io)
-                    .map_err(|_| Stop(1))?;
+                let certificate =
+                    load::certificate(value, "recipient certificate file", &request.codecs, io)
+                        .map_err(|_| Stop(1))?;
                 request.recipients.push(RecipientSpec {
                     certificate,
                     keyopts: Vec::new(),
@@ -739,6 +783,7 @@ fn option<'a>(
             // crashes on it.
             Some(ContentCipherChoice::Cms(cipher)) if cipher != ContentCipher::DesEde3Wrap => {
                 request.kek_cipher = Some(cipher);
+                request.kek_cipher_name = Some(value);
             }
             _ => {
                 say!(
@@ -761,24 +806,20 @@ fn option<'a>(
                 return Err(Stop(1));
             };
             request.wrap = Some(wrap);
+            request.wrap_name = Some(value);
         }
-        "aes128-wrap" => request.wrap = Some(KeyWrap::Aes128),
-        "aes192-wrap" => request.wrap = Some(KeyWrap::Aes192),
-        "aes256-wrap" => request.wrap = Some(KeyWrap::Aes256),
-        "des3-wrap" => request.wrap = Some(KeyWrap::DesEde3),
+        "aes128-wrap" => request.wrap_flag(KeyWrap::Aes128, b"aes128-wrap"),
+        "aes192-wrap" => request.wrap_flag(KeyWrap::Aes192, b"aes192-wrap"),
+        "aes256-wrap" => request.wrap_flag(KeyWrap::Aes256, b"aes256-wrap"),
+        "des3-wrap" => request.wrap_flag(KeyWrap::DesEde3, b"des3-wrap"),
         "debug_decrypt" => request.debug_decrypt = true,
         "md" => {
             let digest = std::str::from_utf8(value).ok().and_then(Digest::from_name);
             let Some(digest) = digest else {
-                say!(
-                    io.stderr,
-                    flavor.name(),
-                    ": Unknown option or message digest: ",
-                    value
-                );
-                return Err(Stop(flavor.usage_code()));
+                return Err(unknown_algorithm(flavor, "message digest", value, io));
             };
             request.digest = Some(digest);
+            request.md_name = Some(value);
         }
         // The last -certfile is the one read.
         "certfile" => request.certfiles = vec![value],
@@ -956,23 +997,26 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
         for param in &request.params {
             inputs
                 .recipients
-                .push(load::certificate(param, what, io).map_err(|_| Stop(2))?);
+                .push(load::certificate(param, what, &request.codecs, io).map_err(|_| Stop(2))?);
         }
     }
     for file in &request.certfiles {
         inputs
             .extra
-            .extend(load::extra_certificates(file, io).map_err(|_| Stop(2))?);
+            .extend(load::extra_certificates(file, &request.codecs, io).map_err(|_| Stop(2))?);
     }
     if operation == Operation::Decrypt
         && let Some(file) = request.recip_file
     {
-        inputs.recip =
-            Some(load::certificate(file, "recipient certificate file", io).map_err(|_| Stop(2))?);
+        inputs.recip = Some(
+            load::certificate(file, "recipient certificate file", &request.codecs, io)
+                .map_err(|_| Stop(2))?,
+        );
     }
     if let Some(file) = request.originator {
         let originator =
-            load::certificate(file, "originator certificate file", io).map_err(|_| Stop(2))?;
+            load::certificate(file, "originator certificate file", &request.codecs, io)
+                .map_err(|_| Stop(2))?;
         // An originator certificate is not allowed for encryption: the
         // oracle stops there, saying nothing.
         if operation == Operation::Encrypt {
@@ -1016,8 +1060,8 @@ fn receipt_signer(
     let files = request.signers.first();
     let certificate_file = files.and_then(|files| files.certificate);
     let certificate = match certificate_file {
-        Some(file) => load::certificate(file, WHAT, io),
-        None => load::stdin_certificate(WHAT, io),
+        Some(file) => load::certificate(file, WHAT, &request.codecs, io),
+        None => load::stdin_certificate(WHAT, &request.codecs, io),
     }
     .map_err(|_| Stop(2))?;
     let key_file = files
@@ -1265,9 +1309,20 @@ fn load_signers<'a>(request: &Request<'a>, io: &mut Io<'_>) -> Result<Vec<Loaded
             Flavor::Smime => Stop(3),
         };
         let certificate =
-            load::certificate(certificate_file, "signer certificate", io).map_err(|_| failed)?;
+            load::certificate(certificate_file, "signer certificate", &request.codecs, io)
+                .map_err(|_| failed)?;
         let key_file = files.key.unwrap_or(certificate_file);
         let key = load::signing_key(request, key_file, io).map_err(|_| failed)?;
+        // cms fetches the signer's digest as it adds the signer; smime
+        // fetches it as it starts to write ([`sign`]).
+        if request.no_algorithms && flavor == Flavor::Cms {
+            say!(
+                io.stderr,
+                "Error adding SignerInfo with key from ",
+                key_file
+            );
+            return Err(Stop(3));
+        }
         if Signer::new(&certificate, &key).is_err() {
             if flavor == Flavor::Cms {
                 say!(
@@ -1433,6 +1488,27 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
         .stream()
         .map_err(|error| signing_failed(finalizing, &error, io))?;
     let multipart = request.outform == MailFormat::Smime && !attached;
+    if request.no_algorithms {
+        // smime fetches the signers' digests as it starts the content, so
+        // a detached message stops after its headers and first boundary.
+        if !multipart {
+            return Err(Stop(3));
+        }
+        let unsigned = stream
+            .unsigned()
+            .map_err(|error| write::creation_failed(&error, io))?;
+        let [head, ..] = mime::signed_parts(
+            &envelope(request),
+            flavor.types(),
+            &micalg(&unsigned),
+            &boundary()?,
+        );
+        let mut out = write::MessageOut::text(request, io.stderr)?;
+        out.raw(request, &head, io.stdout, io.stderr)?;
+        out.flush_headers(request, io.stdout, io.stderr)?;
+        say!(io.stderr, "Error writing output");
+        return Err(Stop(3));
+    }
     let Some(input) = input else {
         let content = write::content(request, &raw);
         stream.update(&content);
@@ -1650,6 +1726,11 @@ fn sign_receipt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Resu
         return Err(Stop(3));
     };
     let (message, _) = read_message(request, io)?;
+    // Without the default provider's algorithms the receipt's digests do
+    // not start, and the oracle prints only its error stack.
+    if request.no_algorithms {
+        return Err(Stop(3));
+    }
     let Some(signed) = message.signed_data() else {
         reason(io, "CMS", CmsError::WrongContentType.reason(), "");
         return Err(Stop(3));
@@ -2065,6 +2146,14 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
     // Then the output, before the message is made: one the oracle cannot
     // make leaves it empty.
     let output = open_output(request, io)?;
+    // Without the default provider's algorithms the content cipher does
+    // not start.
+    if request.no_algorithms {
+        if flavor == Flavor::Smime {
+            say!(io.stderr, "Error creating PKCS#7 structure");
+        }
+        return Err(Stop(3));
+    }
     let refusal = Refusal::of(flavor, request.cipher);
     if let Some(refusal) =
         refusal.filter(|refusal| flavor == Flavor::Smime && refusal.smime == Stage::Cipher)
@@ -2298,6 +2387,7 @@ fn create(request: &Request<'_>, operation: Operation, io: &mut Io<'_>) -> Resul
         .unwrap_or(ObjectIdentifier::from_dotted("1.2.840.113549.1.7.1"));
     let created = match operation {
         Operation::DataCreate => Ok(ContentInfo::data(&content)),
+        Operation::DigestCreate if request.no_algorithms => Err(CmsError::UnsupportedAlgorithm),
         // -econtent_type does not reach DigestedData.
         Operation::DigestCreate => DigestedData::build(
             ObjectIdentifier::from_dotted("1.2.840.113549.1.7.1"),
@@ -2429,6 +2519,10 @@ fn read_message_and(
                 reason(io, "CMS", "type not digested data", "");
                 return Err(Stop(4));
             };
+            if request.no_algorithms {
+                say!(io.stderr, "Verification failure");
+                return Err(Stop(4));
+            }
             let content = digested.verify(detached.as_deref()).map_err(|error| {
                 say!(io.stderr, "Verification failure");
                 cms_reason(io, &error);
@@ -2572,7 +2666,7 @@ fn verify(
     // The oracle writes the content as it digests it, so a content that
     // fails its check has been written already.
     let written_anyway = detached.or(signed.encapsulated_content().content());
-    if request.no_algorithms || request.no_decoders {
+    if request.no_algorithms || !request.codecs.decodable() {
         // The oracle can read no signer's key without the decoders, and
         // check no signature without the algorithms. smime under
         // -noverify writes the content as it digests it, when it can.
@@ -2875,6 +2969,22 @@ fn decrypt(
         decrypt_failed(request.flavor, None, io);
         return Err(Stop(4));
     };
+    if request.no_algorithms {
+        // No key transport, key agreement, key unwrap or password
+        // derivation starts. Against Bleichenbacher's attack the oracle
+        // goes on from a failed RSA key transport, without -debug_decrypt,
+        // under a random key, and fails on the content; it writes what
+        // the blocks before the last decrypt to, which oxi-ssl does not
+        // (ADR 0013).
+        let transport = matches!(
+            &key,
+            DecryptionKey::PrivateKey { key, .. }
+                if matches!(key.algorithm(), KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss)
+        );
+        let using = (!transport || request.debug_decrypt).then_some(using);
+        decrypt_failed(request.flavor, using, io);
+        return Err(Stop(4));
+    }
     let content = message
         .decrypt(&key, &options, &mut SystemRng)
         .map_err(|error| {
@@ -3020,6 +3130,53 @@ mod tests {
         assert!(salt(KeyAlgorithm::RsaPss, &[b"rsa_mgf1_md:bogus"]).is_err());
         assert_eq!(pss_salt(b"-4"), Some(PssSalt::AutoDigestMax));
         assert_eq!(pss_salt(b"-5"), None);
+    }
+
+    /// Under a `-propquery` that matches no algorithm an RSA key transport
+    /// does not start. Without `-debug_decrypt` the oracle goes on under a
+    /// random content key and writes what its blocks decrypt to, which no
+    /// recording can hold (`cms-propquery-decrypt-fips-yes`, pending);
+    /// oxi-ssl fails with the oracle's line and exit code and writes
+    /// nothing. Under `-debug_decrypt` it names the private key.
+    #[test]
+    fn an_unfetched_key_transport_fails_and_writes_nothing() {
+        use crate::commands::testing::run;
+
+        let cms = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("rust")
+            .join("app-cases")
+            .join("files")
+            .join("cms");
+        let message = cms.join("enc.eml");
+        let key = cms.join("keys").join("RSA.pem");
+        let (message, key) = (message.to_string_lossy(), key.to_string_lossy());
+        let decrypt = |debug: &[&str]| {
+            let mut args = vec!["cms", "-propquery", "fips=yes", "-decrypt"];
+            args.extend(["-in", &message, "-inkey", &key]);
+            args.extend(debug);
+            run(&args, b"")
+        };
+        assert_eq!(
+            decrypt(&[]),
+            (
+                4,
+                String::new(),
+                "Error decrypting CMS structure\n".to_string()
+            )
+        );
+        assert_eq!(
+            decrypt(&["-debug_decrypt"]),
+            (
+                4,
+                String::new(),
+                "Error decrypting CMS using private key\n".to_string()
+            )
+        );
+        // Without the query the same message decrypts.
+        let (code, out, _) = run(&["cms", "-decrypt", "-in", &message, "-inkey", &key], b"");
+        assert_eq!((code, out.contains("A message signed")), (0, true));
     }
 
     #[test]
