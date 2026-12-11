@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "NONE", "-passout", "pass:x", "-out", "o.p12"]
+status.code = 1
+fs.sandbox = true

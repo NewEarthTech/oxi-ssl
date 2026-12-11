@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["req", "-propquery", "fips=yes", "-new", "-newkey", "ED25519", "-subj", "/CN=a", "-noout", "-nodes", "-verbose"]
+env.add.OPENSSL_CONF = "empty.cnf"
+status.code = 1
+fs.sandbox = true
+fs.base = "req-propquery-newkey-fips-yes.in"

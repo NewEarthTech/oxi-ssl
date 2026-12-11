@@ -529,10 +529,94 @@
     "cms-out-unwritable": [
       "stderr"
     ],
+    "cms-propquery-certfile": [
+      "stderr"
+    ],
+    "cms-propquery-cipher-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-decrypt": [
+      "stderr"
+    ],
+    "cms-propquery-decrypt-debug-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-decrypt-kek-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-decrypt-kem-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-decrypt-key": [
+      "stderr"
+    ],
+    "cms-propquery-decrypt-pwri-fips-yes": [
+      "stderr"
+    ],
     "cms-propquery-detached": [
       "stderr"
     ],
+    "cms-propquery-digest-create-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-digest-verify-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-encrypt": [
+      "stderr"
+    ],
+    "cms-propquery-encrypt-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-encrypt-pwri-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-encrypt-recip": [
+      "stderr"
+    ],
+    "cms-propquery-kekcipher-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-keyopt-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-md-before-cipher-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-md-fips-yes": [
+      "stderr"
+    ],
     "cms-propquery-noverify": [
+      "stderr"
+    ],
+    "cms-propquery-originator": [
+      "stderr"
+    ],
+    "cms-propquery-resign-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-sign": [
+      "stderr"
+    ],
+    "cms-propquery-sign-digest-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-sign-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-sign-receipt": [
+      "stderr"
+    ],
+    "cms-propquery-sign-receipt-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-sign-receipt-stdin": [
+      "stderr"
+    ],
+    "cms-propquery-wrap-fips-yes": [
+      "stderr"
+    ],
+    "cms-propquery-wrap-option-fips-yes": [
       "stderr"
     ],
     "cms-providers-bogus": [
@@ -3790,6 +3874,30 @@
     "ocsp-issuer-pkcs12-password": [
       "stderr"
     ],
+    "ocsp-propquery-digest-fips-yes": [
+      "stderr"
+    ],
+    "ocsp-propquery-issuer": [
+      "stderr"
+    ],
+    "ocsp-propquery-rcid-fips-yes": [
+      "stderr"
+    ],
+    "ocsp-propquery-responder-fips-yes": [
+      "stderr"
+    ],
+    "ocsp-propquery-rmd-fips-yes": [
+      "stderr"
+    ],
+    "ocsp-propquery-signer-fips-yes": [
+      "stderr"
+    ],
+    "ocsp-propquery-verify": [
+      "stderr"
+    ],
+    "ocsp-propquery-verify-other": [
+      "stderr"
+    ],
     "ocsp-providers-bogus": [
       "stderr"
     ],
@@ -4052,6 +4160,30 @@
       "stderr"
     ],
     "pkcs12-print-cipher-xts": [
+      "stderr"
+    ],
+    "pkcs12-propquery-export": [
+      "stderr"
+    ],
+    "pkcs12-propquery-export-certpbe-fips-yes": [
+      "stderr"
+    ],
+    "pkcs12-propquery-export-fips-yes": [
+      "stderr"
+    ],
+    "pkcs12-propquery-export-keypbe-fips-yes": [
+      "stderr"
+    ],
+    "pkcs12-propquery-export-mac-fips-yes": [
+      "stderr"
+    ],
+    "pkcs12-propquery-export-nokeys": [
+      "stderr"
+    ],
+    "pkcs12-propquery-export-pbmac1-fips-yes": [
+      "stderr"
+    ],
+    "pkcs12-propquery-export-stdin": [
       "stderr"
     ],
     "pkcs12-propquery-other-nomacver": [
@@ -6074,7 +6206,22 @@
     "req-propquery-key": [
       "stderr"
     ],
+    "req-propquery-new-fips-yes": [
+      "stderr"
+    ],
+    "req-propquery-newkey-fips-yes": [
+      "stderr"
+    ],
+    "req-propquery-newkey-param-fips-yes": [
+      "stderr"
+    ],
+    "req-propquery-sigopt-fips-yes": [
+      "stderr"
+    ],
     "req-propquery-verify": [
+      "stderr"
+    ],
+    "req-propquery-x509-fips-yes": [
       "stderr"
     ],
     "req-provider-bogus": [
@@ -6485,6 +6632,15 @@
     "s-client-policy-bad": [
       "stderr"
     ],
+    "s-client-propquery-cert-chain": [
+      "stderr"
+    ],
+    "s-client-propquery-crl": [
+      "stderr"
+    ],
+    "s-client-propquery-key": [
+      "stderr"
+    ],
     "s-client-requestcafile-before-alpn": [
       "stderr"
     ],
@@ -6602,6 +6758,15 @@
     "s-server-option-xkeyform": [
       "stderr"
     ],
+    "s-server-propquery-crl": [
+      "stderr"
+    ],
+    "s-server-propquery-dkey": [
+      "stderr"
+    ],
+    "s-server-propquery-key": [
+      "stderr"
+    ],
     "sess-id-context-too-long-after-missing-in": [
       "stderr"
     ],
@@ -6713,10 +6878,31 @@
     "smime-propquery-chain": [
       "stderr"
     ],
+    "smime-propquery-decrypt": [
+      "stderr"
+    ],
+    "smime-propquery-decrypt-fips-yes": [
+      "stderr"
+    ],
+    "smime-propquery-encrypt": [
+      "stderr"
+    ],
+    "smime-propquery-encrypt-fips-yes": [
+      "stderr"
+    ],
     "smime-propquery-opaque": [
       "stderr"
     ],
     "smime-propquery-opaque-fips-yes": [
+      "stderr"
+    ],
+    "smime-propquery-sign": [
+      "stderr"
+    ],
+    "smime-propquery-sign-fips-yes": [
+      "stderr"
+    ],
+    "smime-propquery-sign-nodetach-fips-yes": [
       "stderr"
     ],
     "smime-providers-bogus": [
@@ -7550,10 +7736,34 @@
     "x509-propquery-der": [
       "stderr"
     ],
+    "x509-propquery-fingerprint-fips-yes": [
+      "stderr"
+    ],
     "x509-propquery-missing": [
       "stderr"
     ],
+    "x509-propquery-new-fips-yes": [
+      "stderr"
+    ],
+    "x509-propquery-new-out-fips-yes": [
+      "stderr"
+    ],
+    "x509-propquery-ocspid-fips-yes": [
+      "stderr"
+    ],
+    "x509-propquery-req-signkey-fips-yes": [
+      "stderr"
+    ],
     "x509-propquery-signkey": [
+      "stderr"
+    ],
+    "x509-propquery-signkey-fips-yes": [
+      "stderr"
+    ],
+    "x509-propquery-sigopt-fips-yes": [
+      "stderr"
+    ],
+    "x509-propquery-x509toreq-fips-yes": [
       "stderr"
     ],
     "x509-providers-base": [
@@ -16929,6 +17139,85 @@
     "list-verbose-alone",
     "list-verbose-asymcipher-select-bogus",
     "list-options-genpkey",
-    "list-options-pkeyutl"
+    "list-options-pkeyutl",
+    "x509-propquery-req-signkey-fips-yes",
+    "x509-propquery-signkey-fips-yes",
+    "x509-propquery-new-fips-yes",
+    "req-propquery-new-fips-yes",
+    "cms-propquery-sign",
+    "cms-propquery-sign-fips-yes",
+    "cms-propquery-encrypt",
+    "cms-propquery-encrypt-fips-yes",
+    "cms-propquery-decrypt",
+    "pkcs12-propquery-export",
+    "pkcs12-propquery-export-fips-yes",
+    "ocsp-propquery-verify",
+    "x509-propquery-new-out-fips-yes",
+    "x509-propquery-x509toreq-fips-yes",
+    "x509-propquery-sigopt-fips-yes",
+    "x509-propquery-fingerprint-fips-yes",
+    "x509-propquery-ocspid-fips-yes",
+    "x509-propquery-digest-fips-yes",
+    "req-propquery-x509-fips-yes",
+    "req-propquery-sigopt-fips-yes",
+    "req-propquery-newkey-fips-yes",
+    "req-propquery-newkey-param-fips-yes",
+    "req-propquery-digest-fips-yes",
+    "cms-propquery-decrypt-key",
+    "cms-propquery-certfile",
+    "cms-propquery-encrypt-recip",
+    "cms-propquery-originator",
+    "cms-propquery-sign-receipt",
+    "cms-propquery-sign-receipt-stdin",
+    "cms-propquery-decrypt-debug-fips-yes",
+    "cms-propquery-decrypt-pwri-fips-yes",
+    "cms-propquery-decrypt-kek-fips-yes",
+    "cms-propquery-decrypt-kem-fips-yes",
+    "cms-propquery-encrypt-pwri-fips-yes",
+    "cms-propquery-md-fips-yes",
+    "cms-propquery-cipher-fips-yes",
+    "cms-propquery-wrap-fips-yes",
+    "cms-propquery-wrap-option-fips-yes",
+    "cms-propquery-kekcipher-fips-yes",
+    "cms-propquery-md-before-cipher-fips-yes",
+    "cms-propquery-keyopt-fips-yes",
+    "cms-propquery-resign-fips-yes",
+    "cms-propquery-sign-digest-fips-yes",
+    "cms-propquery-sign-receipt-fips-yes",
+    "cms-propquery-digest-create-fips-yes",
+    "cms-propquery-digest-verify-fips-yes",
+    "smime-propquery-sign",
+    "smime-propquery-sign-fips-yes",
+    "smime-propquery-sign-nodetach-fips-yes",
+    "smime-propquery-encrypt",
+    "smime-propquery-encrypt-fips-yes",
+    "smime-propquery-decrypt",
+    "smime-propquery-decrypt-fips-yes",
+    "smime-propquery-md-fips-yes",
+    "smime-propquery-cipher-fips-yes",
+    "smime-sign-md-unknown",
+    "pkcs12-propquery-export-nokeys",
+    "pkcs12-propquery-export-stdin",
+    "pkcs12-propquery-export-nokeys-fips-yes",
+    "pkcs12-propquery-export-nocerts-fips-yes",
+    "pkcs12-propquery-export-certpbe-fips-yes",
+    "pkcs12-propquery-export-keypbe-fips-yes",
+    "pkcs12-propquery-export-mac-fips-yes",
+    "pkcs12-propquery-export-pbmac1-fips-yes",
+    "pkcs12-propquery-export-macalg-fips-yes",
+    "ocsp-propquery-verify-no-cert-verify",
+    "ocsp-propquery-issuer",
+    "ocsp-propquery-verify-other",
+    "ocsp-propquery-responder-fips-yes",
+    "ocsp-propquery-signer-fips-yes",
+    "ocsp-propquery-digest-fips-yes",
+    "ocsp-propquery-rcid-fips-yes",
+    "ocsp-propquery-rmd-fips-yes",
+    "s-client-propquery-key",
+    "s-client-propquery-cert-chain",
+    "s-client-propquery-crl",
+    "s-server-propquery-key",
+    "s-server-propquery-dkey",
+    "s-server-propquery-crl"
   ]
 }

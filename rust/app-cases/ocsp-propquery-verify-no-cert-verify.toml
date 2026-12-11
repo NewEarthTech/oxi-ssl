@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-propquery", "fips=no", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem", "-no_cert_verify"]
+status.code = 0
+fs.sandbox = true

@@ -39,7 +39,6 @@ use super::params::Providers;
 use super::random::{self, RandomState};
 use super::usage_error;
 use crate::Io;
-use crate::keys::codec::KeyCodecs;
 use crate::keys::file::KeySource;
 use crate::keys::file::read_secret_capped;
 use crate::keys::pass;
@@ -948,7 +947,11 @@ fn prepare(
             };
             Some(
                 source
-                    .private_key_as("client certificate private key", &KeyCodecs::default(), io)
+                    .private_key_as(
+                        "client certificate private key",
+                        &request.providers.codecs(),
+                        io,
+                    )
                     .map_err(|_| Stop(1))?,
             )
         }
@@ -960,15 +963,16 @@ fn prepare(
         None => None,
     };
     let given_chain = match request.cert_chain {
-        Some(name) => Some(load_certificates(
-            name,
-            "certificates of client certificate chain",
-            io,
-        )?),
+        Some(name) => {
+            const WHAT: &str = "certificates of client certificate chain";
+            request.providers.store_opens(name, WHAT, io)?;
+            Some(load_certificates(name, WHAT, io)?)
+        }
         None => None,
     };
     let mut trust_crls = Vec::new();
     for name in &request.crls {
+        request.providers.store_opens(name, "CRL", io)?;
         trust_crls.push(load_crls(name, "CRL", io)?);
     }
     let extended = request.chains.load_extended(io)?;

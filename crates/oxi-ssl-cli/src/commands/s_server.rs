@@ -1017,6 +1017,20 @@ impl AntiReplay for NoAntiReplay {
     }
 }
 
+/// The key file `path`, in `format`, under `passphrase`.
+fn key_source<'a>(
+    path: &'a [u8],
+    format: Option<FileFormat>,
+    passphrase: Option<&'a [u8]>,
+) -> KeySource<'a> {
+    KeySource {
+        path: Some(path),
+        format,
+        description: None,
+        passphrase,
+    }
+}
+
 /// A key file and a certificate file, named in the messages with
 /// `prefix`: "server certificate" or "second server certificate", and the
 /// key `prefix` and "private key", but for `-dcert`'s, which the oracle
@@ -1024,22 +1038,15 @@ impl AntiReplay for NoAntiReplay {
 /// into the private key, which wipes it, and from there into the certified
 /// key once the chain is set ([`Given::finish`]).
 fn identity(
-    (key, key_name): (&[u8], &str),
+    (source, key_name): (KeySource<'_>, &str),
     cert: &[u8],
     chain_file: Option<&[u8]>,
     prefix: &str,
-    keyform: Option<FileFormat>,
-    passphrase: Option<&[u8]>,
+    codecs: &KeyCodecs,
     io: &mut Io<'_>,
 ) -> Result<Given, Stop> {
-    let source = KeySource {
-        path: Some(key),
-        format: keyform,
-        description: None,
-        passphrase,
-    };
     let private = source
-        .private_key_as(key_name, &KeyCodecs::default(), io)
+        .private_key_as(key_name, codecs, io)
         .map_err(|_| Stop(1))?;
     let bytes = read_file(&store_path(cert), cert, prefix, io)?;
     let Some(leaf) = certificates(&bytes).into_iter().next() else {
@@ -1131,6 +1138,7 @@ fn prepare(
         None => None,
     };
     let passphrase_bytes = passphrase.as_deref().map(Vec::as_slice);
+    let codecs = request.providers.codecs();
     let extended = request.chains.load_extended(io)?;
     let build = request.chains.build;
     let mut main = None;
@@ -1138,12 +1146,14 @@ fn prepare(
         let cert = request.cert.unwrap_or(b"server.pem");
         let key = request.key.unwrap_or(cert);
         main = Some(identity(
-            (key, "server certificate private key"),
+            (
+                key_source(key, request.keyform, passphrase_bytes),
+                "server certificate private key",
+            ),
             cert,
             request.cert_chain,
             "server certificate",
-            request.keyform,
-            passphrase_bytes,
+            &codecs,
             io,
         )?);
     }
@@ -1151,12 +1161,18 @@ fn prepare(
     if let Some(cert) = request.dcert {
         let key = request.dkey.unwrap_or(cert);
         dcert = Some(identity(
-            (key, "second certificate private key"),
+            (
+                key_source(
+                    key,
+                    request.dkeyform,
+                    dpassphrase.as_deref().map(Vec::as_slice),
+                ),
+                "second certificate private key",
+            ),
             cert,
             request.dcert_chain,
             "second server certificate",
-            request.dkeyform,
-            dpassphrase.as_deref().map(Vec::as_slice),
+            &codecs,
             io,
         )?);
     }
@@ -1167,18 +1183,21 @@ fn prepare(
         let cert = request.cert2.unwrap_or(b"server2.pem");
         let key = request.key2.unwrap_or(cert);
         second = Some(identity(
-            (key, "second server certificate private key"),
+            (
+                key_source(key, request.keyform, passphrase_bytes),
+                "second server certificate private key",
+            ),
             cert,
             None,
             "second server certificate",
-            request.keyform,
-            passphrase_bytes,
+            &codecs,
             io,
         )?);
     }
     drop(passphrase);
     let mut crls = Vec::new();
     for name in &request.crls {
+        request.providers.store_opens(name, "CRL", io)?;
         crls.push(load_crls(name, "CRL", io)?);
     }
     // The oracle makes its TLS context here, which fails with no line of

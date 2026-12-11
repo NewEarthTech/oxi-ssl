@@ -73,7 +73,7 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
     let mut others = if request.nocerts {
         Vec::new()
     } else {
-        input_certificates(request.input, io)?
+        input_certificates(request, io)?
     };
     let mut own = None;
     if let Some(key) = &key
@@ -97,7 +97,7 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
         }
     }
     let untrusted = match request.untrusted {
-        Some(name) => load(name, "untrusted certificates", io)?,
+        Some(name) => load(request, name, "untrusted certificates", io)?,
         None => Vec::new(),
     };
     let built = match own.as_ref().or(others.first()) {
@@ -119,11 +119,32 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
         None => Vec::new(),
     };
     let (mac_password, password) = file_passwords(request, passwords.output, io)?;
+    let out_name = request.out.unwrap_or(b"(null)");
+    let structure_failed = |io: &mut Io<'_>| {
+        say!(io.stderr, "Error creating PKCS12 structure for ", out_name);
+        Failed(1)
+    };
+    // Without the default provider's algorithms nothing is digested or
+    // encrypted: the structure fails when a key and its certificate share
+    // a localKeyId, the SHA-1 of the certificate, or when a part present
+    // is encrypted; the MAC's digest is fetched after it, by name.
+    let no_algorithms = !request.providers.query_matches();
+    if no_algorithms {
+        let certificates = own.is_some() || !others.is_empty() || !extra.is_empty();
+        let encrypted = encryption(request, key.is_some(), certificates).is_none_or(|options| {
+            key.is_some() && options.key_encryption.is_some()
+                || certificates && options.cert_encryption.is_some()
+        });
+        if key.is_some() && own.is_some() || encrypted {
+            return Err(structure_failed(io));
+        }
+    }
     let digest = match request.macalg {
         Some(name) => {
             let Some(digest) = std::str::from_utf8(name)
                 .ok()
                 .and_then(Algorithm::from_name)
+                .filter(|_| !no_algorithms)
             else {
                 let error = ParseError::UnknownDigest(name.to_vec());
                 return Err(Failed(fail(&error, io)));
@@ -149,11 +170,6 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
         .and_then(object)
         .into_iter()
         .collect();
-    let out_name = request.out.unwrap_or(b"(null)");
-    let structure_failed = |io: &mut Io<'_>| {
-        say!(io.stderr, "Error creating PKCS12 structure for ", out_name);
-        Failed(1)
-    };
     contents.name = match request.name.map(std::str::from_utf8) {
         Some(Ok(name)) => Some(name.to_string()),
         Some(Err(_)) => return Err(structure_failed(io)),
@@ -174,8 +190,12 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
         .map_err(|_| structure_failed(io))?;
     let mac = match mac_options(request, digest) {
         Ok(None) => None,
-        Ok(Some(mac)) => Some(mac.generate(&mut SystemRng).map_err(|_| mac_failed(io))?),
-        Err(()) => {
+        // Without the default provider's algorithms no MAC is made.
+        Ok(Some(MacOptions::Hmac { .. })) if no_algorithms => return Err(mac_failed(io)),
+        Ok(Some(mac)) if !no_algorithms => {
+            Some(mac.generate(&mut SystemRng).map_err(|_| mac_failed(io))?)
+        }
+        Ok(Some(_)) | Err(()) => {
             say!(io.stderr, "Error creating PBMAC1");
             return Err(Failed(1));
         }
@@ -210,8 +230,18 @@ fn mac_failed(io: &mut Io<'_>) -> Failed {
     Failed(1)
 }
 
-/// A file of certificates, as [`load_certificates`] reads one.
-fn load(name: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Certificate>, Failed> {
+/// A file of certificates, as [`load_certificates`] reads one, through the
+/// oracle's file store, which does not open it under a `-propquery` that
+/// matches no decoder.
+fn load(
+    request: &Request<'_>,
+    name: &[u8],
+    what: &str,
+    io: &mut Io<'_>,
+) -> Result<Vec<Certificate>, Failed> {
+    if !request.codecs.decodable() {
+        return Err(Failed(verification::unfetched(name, what, io).0));
+    }
     load_certificates(name, what, io).map_err(|stop| Failed(stop.0))
 }
 
@@ -259,10 +289,22 @@ fn load_key(
 }
 
 /// The certificates of `-in`, or of what stdin still holds.
-fn input_certificates(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<Certificate>, Failed> {
+fn input_certificates(request: &Request<'_>, io: &mut Io<'_>) -> Result<Vec<Certificate>, Failed> {
     const WHAT: &str = "certificates from -in file";
-    if let Some(path) = path {
-        return load(path, WHAT, io);
+    let Some(path) = request.input else {
+        return stdin_certificates(request, WHAT, io);
+    };
+    load(request, path, WHAT, io)
+}
+
+/// The certificates of what stdin still holds, named `what`.
+fn stdin_certificates(
+    request: &Request<'_>,
+    what: &str,
+    io: &mut Io<'_>,
+) -> Result<Vec<Certificate>, Failed> {
+    if !request.codecs.decodable() {
+        return Err(Failed(verification::unfetched(b"<stdin>", what, io).0));
     }
     // Stdin past 16 MiB holds nothing the oracle looks for, which reads
     // a flood of zeros without end.
@@ -276,7 +318,7 @@ fn input_certificates(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<Certif
         say!(
             io.stderr,
             "Could not find or decode ",
-            WHAT,
+            what,
             " from <stdin>"
         );
         return Err(Failed(1));

@@ -1,0 +1,3 @@
+Warning: -chain option ignored with -nocerts
+Error creating PKCS12 structure for o.p12
+[..]

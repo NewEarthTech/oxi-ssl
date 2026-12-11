@@ -9333,3 +9333,82 @@
 {"name": "list-verbose-asymcipher-select-bogus", "args": ["list", "-verbose", "-asymcipher-algorithms", "-select", "bogus"]}
 {"name": "list-options-genpkey", "args": ["list", "-options", "genpkey"]}
 {"name": "list-options-pkeyutl", "args": ["list", "-options", "pkeyutl"]}
+{"name": "x509-propquery-req-signkey-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-req", "-in", "x509/leaf.csr", "-signkey", "keys/ED25519.pem", "-noout", "-subject"]}
+{"name": "x509-propquery-signkey-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-in", "verify/leaf.pem", "-signkey", "keys/ED25519.pem", "-noout", "-subject"]}
+{"name": "x509-propquery-new-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-new", "-subj", "/CN=a", "-key", "keys/ED25519.pem", "-noout", "-subject"]}
+{"name": "req-propquery-new-fips-yes", "args": ["req", "-propquery", "fips=yes", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-subject"]}
+{"name": "cms-propquery-sign", "args": ["cms", "-propquery", "x", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-noout"]}
+{"name": "cms-propquery-sign-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-noout"]}
+{"name": "cms-propquery-encrypt", "args": ["cms", "-propquery", "x", "-encrypt", "-in", "cms/msg.txt", "-noout", "cms/certs/RSA.pem"]}
+{"name": "cms-propquery-encrypt-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-encrypt", "-in", "cms/msg.txt", "-noout", "cms/certs/RSA.pem"]}
+{"name": "cms-propquery-decrypt", "args": ["cms", "-propquery", "x", "-decrypt", "-in", "cms/enc.eml", "-inkey", "cms/keys/RSA.pem", "-recip", "cms/certs/RSA.pem"]}
+{"name": "pkcs12-propquery-export", "args": ["pkcs12", "-propquery", "x", "-export", "-inkey", "pkcs12/keys/ED25519/key.pem", "-in", "pkcs12/keys/ED25519/cert.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:", "-out", "o.p12"]}
+{"name": "pkcs12-propquery-export-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-inkey", "pkcs12/keys/ED25519/key.pem", "-in", "pkcs12/keys/ED25519/cert.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:", "-out", "o.p12"]}
+{"name": "ocsp-propquery-verify", "args": ["ocsp", "-propquery", "fips=no", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem", "-resp_text"]}
+{"name": "x509-propquery-new-out-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-new", "-subj", "/CN=a", "-key", "keys/ED25519.pem", "-out", "o.pem"]}
+{"name": "x509-propquery-x509toreq-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-in", "verify/leaf.pem", "-x509toreq", "-signkey", "keys/ED25519.pem", "-noout"]}
+{"name": "x509-propquery-sigopt-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-new", "-subj", "/CN=a", "-key", "keys/ED25519.pem", "-sigopt", "x:y", "-noout"]}
+{"name": "x509-propquery-fingerprint-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-in", "verify/leaf.pem", "-noout", "-subject", "-fingerprint", "-issuer"]}
+{"name": "x509-propquery-ocspid-fips-yes", "args": ["x509", "-propquery", "fips=yes", "-in", "verify/leaf.pem", "-noout", "-subject", "-ocspid", "-issuer"]}
+{"name": "x509-propquery-digest-fips-yes", "args": ["x509", "-in", "verify/leaf.pem", "-noout", "-fingerprint", "-sha256", "-propquery", "fips=yes"]}
+{"name": "req-propquery-x509-fips-yes", "args": ["req", "-propquery", "fips=yes", "-new", "-x509", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-subject"]}
+{"name": "req-propquery-sigopt-fips-yes", "args": ["req", "-propquery", "fips=yes", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-sigopt", "x:y"]}
+{"name": "req-propquery-newkey-fips-yes", "args": ["req", "-propquery", "fips=yes", "-new", "-newkey", "ED25519", "-subj", "/CN=a", "-noout", "-nodes", "-verbose"], "env": {"OPENSSL_CONF": "empty.cnf"}, "files": {"empty.cnf": ""}}
+{"name": "req-propquery-newkey-param-fips-yes", "args": ["req", "-propquery", "fips=yes", "-new", "-newkey", "param:keys/P-256.ecparams.pem", "-subj", "/CN=a", "-noout", "-nodes", "-keyout", "/dev/null"]}
+{"name": "req-propquery-digest-fips-yes", "args": ["req", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-sha256", "-propquery", "fips=yes"]}
+{"name": "cms-propquery-decrypt-key", "args": ["cms", "-propquery", "x", "-decrypt", "-in", "cms/enc.eml", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "cms-propquery-certfile", "args": ["cms", "-propquery", "x", "-verify", "-in", "cms/opaque.eml", "-noverify", "-certfile", "cms/certs/int.pem", "-out", "o.txt"]}
+{"name": "cms-propquery-encrypt-recip", "args": ["cms", "-propquery", "x", "-encrypt", "-in", "cms/msg.txt", "-noout", "-recip", "cms/certs/RSA.pem"]}
+{"name": "cms-propquery-originator", "args": ["cms", "-propquery", "x", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/kari.der", "-inkey", "cms/keys/ecdh.pem", "-originator", "cms/certs/ecdh.pem"]}
+{"name": "cms-propquery-sign-receipt", "args": ["cms", "-propquery", "x", "-sign_receipt", "-in", "cms/receipt/all.der", "-inform", "DER", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-noout"]}
+{"name": "cms-propquery-sign-receipt-stdin", "args": ["cms", "-propquery", "x", "-sign_receipt", "-in", "cms/receipt/all.der", "-inform", "DER", "-noout"]}
+{"name": "cms-propquery-decrypt-debug-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-decrypt", "-in", "cms/enc.eml", "-inkey", "cms/keys/RSA.pem", "-recip", "cms/certs/RSA.pem", "-debug_decrypt"]}
+{"name": "cms-propquery-decrypt-pwri-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/pwri.der", "-pwri_password", "fixture"]}
+{"name": "cms-propquery-decrypt-kek-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-128-cbc/kek.der", "-secretkey", "000102030405060708090a0b0c0d0e0f", "-secretkeyid", "0102"]}
+{"name": "cms-propquery-decrypt-kem-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-decrypt", "-in", "cms/enc-kem.eml", "-inkey", "cms/keys/kem.pem"]}
+{"name": "cms-propquery-encrypt-pwri-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-encrypt", "-in", "cms/msg.txt", "-noout", "-pwri_password", "abc"]}
+{"name": "cms-propquery-md-fips-yes", "args": ["cms", "-sign", "-md", "sha256", "-propquery", "fips=yes", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-noout"]}
+{"name": "cms-propquery-cipher-fips-yes", "args": ["cms", "-encrypt", "-aes256", "-propquery", "fips=yes", "-in", "cms/msg.txt", "-noout", "cms/certs/RSA.pem"]}
+{"name": "cms-propquery-wrap-fips-yes", "args": ["cms", "-encrypt", "-aes128-wrap", "-propquery", "fips=yes", "-in", "cms/msg.txt", "-noout", "cms/certs/ecdh.pem"]}
+{"name": "cms-propquery-wrap-option-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-encrypt", "-in", "cms/msg.txt", "-noout", "-wrap", "aes128-wrap", "cms/certs/ecdh.pem"]}
+{"name": "cms-propquery-kekcipher-fips-yes", "args": ["cms", "-encrypt", "-pwri_password", "abc", "-kekcipher", "aes-128-cbc", "-propquery", "fips=yes", "-in", "cms/msg.txt", "-noout"]}
+{"name": "cms-propquery-md-before-cipher-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-encrypt", "-aes128", "-md", "sha256", "-in", "cms/msg.txt", "-noout", "cms/certs/RSA.pem"]}
+{"name": "cms-propquery-keyopt-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-keyopt", "x:y", "-noout"]}
+{"name": "cms-propquery-resign-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-resign", "-in", "cms/opaque.eml", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-noout"]}
+{"name": "cms-propquery-sign-digest-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-sign", "-digest", "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-noout"]}
+{"name": "cms-propquery-sign-receipt-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-sign_receipt", "-in", "cms/receipt/all.der", "-inform", "DER", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-noout"]}
+{"name": "cms-propquery-digest-create-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-digest_create", "-in", "cms/msg.txt", "-noout"]}
+{"name": "cms-propquery-digest-verify-fips-yes", "args": ["cms", "-propquery", "fips=yes", "-digest_verify", "-inform", "DER", "-in", "cms/other/digested.der"]}
+{"name": "smime-propquery-sign", "args": ["smime", "-propquery", "x", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-propquery-sign-fips-yes", "args": ["smime", "-propquery", "fips=yes", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-propquery-sign-nodetach-fips-yes", "args": ["smime", "-propquery", "fips=yes", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-nodetach"]}
+{"name": "smime-propquery-encrypt", "args": ["smime", "-propquery", "x", "-encrypt", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "smime-propquery-encrypt-fips-yes", "args": ["smime", "-propquery", "fips=yes", "-encrypt", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "smime-propquery-decrypt", "args": ["smime", "-propquery", "x", "-decrypt", "-in", "cms/smime-enc.eml", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-propquery-decrypt-fips-yes", "args": ["smime", "-propquery", "fips=yes", "-decrypt", "-in", "cms/smime-enc.eml", "-inkey", "cms/keys/RSA.pem", "-recip", "cms/certs/RSA.pem"]}
+{"name": "smime-propquery-md-fips-yes", "args": ["smime", "-propquery", "fips=yes", "-sign", "-md", "sha256", "-in", "cms/msg.txt", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "smime-propquery-cipher-fips-yes", "args": ["smime", "-encrypt", "-aes256", "-propquery", "fips=yes", "-in", "cms/msg.txt", "cms/certs/RSA.pem"]}
+{"name": "smime-sign-md-unknown", "args": ["smime", "-sign", "-md", "bogus", "-in", "cms/msg.txt", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem"]}
+{"name": "pkcs12-propquery-export-nokeys", "args": ["pkcs12", "-propquery", "x", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "NONE", "-nomac", "-passout", "pass:", "-out", "o.p12"]}
+{"name": "pkcs12-propquery-export-stdin", "args": ["pkcs12", "-propquery", "x", "-export", "-nokeys", "-certpbe", "NONE", "-nomac", "-passout", "pass:", "-out", "o.p12"]}
+{"name": "pkcs12-propquery-export-nokeys-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "NONE", "-nomac", "-passout", "pass:", "-out", "o.p12"]}
+{"name": "pkcs12-propquery-export-nocerts-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nocerts", "-inkey", "pkcs12/keys/ED25519/key.pem", "-keypbe", "NONE", "-nomac", "-passout", "pass:", "-out", "o.p12"]}
+{"name": "pkcs12-propquery-export-certpbe-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-nomac", "-certpbe", "AES-256-CBC", "-passout", "pass:x", "-out", "o.p12"]}
+{"name": "pkcs12-propquery-export-keypbe-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nocerts", "-inkey", "pkcs12/keys/ED25519/key.pem", "-nomac", "-passout", "pass:x", "-out", "o.p12"]}
+{"name": "pkcs12-propquery-export-mac-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "NONE", "-passout", "pass:x", "-out", "o.p12"]}
+{"name": "pkcs12-propquery-export-pbmac1-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "NONE", "-passout", "pass:x", "-out", "o.p12", "-pbmac1_pbkdf2"]}
+{"name": "pkcs12-propquery-export-macalg-fips-yes", "args": ["pkcs12", "-propquery", "fips=yes", "-export", "-nokeys", "-in", "pkcs12/keys/ED25519/cert.pem", "-certpbe", "NONE", "-passout", "pass:x", "-out", "o.p12", "-macalg", "sha256"]}
+{"name": "ocsp-propquery-verify-no-cert-verify", "args": ["ocsp", "-propquery", "fips=no", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem", "-no_cert_verify"]}
+{"name": "ocsp-propquery-issuer", "args": ["ocsp", "-propquery", "x", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-propquery-verify-other", "args": ["ocsp", "-propquery", "x", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem", "-verify_other", "ocsp/certs/int.pem"]}
+{"name": "ocsp-propquery-responder-fips-yes", "args": ["ocsp", "-propquery", "fips=yes", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-reqin", "ocsp/requests/plain.der", "-respout", "r.der"]}
+{"name": "ocsp-propquery-signer-fips-yes", "args": ["ocsp", "-propquery", "fips=yes", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-signer", "ocsp/certs/resp-ED25519.pem", "-signkey", "ocsp/keys/resp-ED25519.pem", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-propquery-digest-fips-yes", "args": ["ocsp", "-propquery", "fips=yes", "-issuer", "ocsp/certs/ca.pem", "-sha256", "-serial", "16", "-reqout", "r.der", "-no_nonce"]}
+{"name": "ocsp-propquery-rcid-fips-yes", "args": ["ocsp", "-propquery", "fips=yes", "-rcid", "sha256", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-reqin", "ocsp/requests/plain.der", "-respout", "r.der"]}
+{"name": "ocsp-propquery-rmd-fips-yes", "args": ["ocsp", "-rmd", "sha256", "-propquery", "fips=yes", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-reqin", "ocsp/requests/plain.der", "-respout", "r.der"]}
+{"name": "s_client-propquery-key", "args": ["s_client", "-propquery", "x", "-cert", "verify/leaf.pem", "-key", "keys/ED25519.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-propquery-cert-chain", "args": ["s_client", "-propquery", "x", "-cert_chain", "verify/int.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-propquery-crl", "args": ["s_client", "-propquery", "x", "-CRL", "verify/crl/int.crl.der", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-propquery-key", "args": ["s_server", "-propquery", "x", "-cert", "verify/leaf.pem", "-key", "keys/ED25519.pem"]}
+{"name": "s_server-propquery-dkey", "args": ["s_server", "-propquery", "x", "-nocert", "-dcert", "verify/leaf.pem", "-dkey", "keys/ED25519.pem"]}
+{"name": "s_server-propquery-crl", "args": ["s_server", "-propquery", "x", "-nocert", "-CRL", "verify/crl/int.crl.der"]}
