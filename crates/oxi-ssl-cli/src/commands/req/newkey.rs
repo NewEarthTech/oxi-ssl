@@ -98,6 +98,12 @@ pub(super) fn generate(
         if let Some(curve) = parameters.curve {
             pkeyopts.push([&b"ec_paramgen_curve:"[..], curve.as_bytes()].concat());
         }
+    } else if request.no_algorithms {
+        // A key made from parameters takes their algorithm; one made by
+        // name is fetched under the -propquery, and without the default
+        // provider's algorithms there is none.
+        say!(io.stderr, "Error allocating keygen context");
+        return Err(Stop(1));
     }
     if matches!(algorithm, KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss) {
         pkeyopts.push([&b"rsa_keygen_bits:"[..], &bits].concat());

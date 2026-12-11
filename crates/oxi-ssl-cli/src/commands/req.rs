@@ -489,6 +489,13 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
     if let Some(extra) = parser.params().first() {
         return Err(usage(&ParseError::Extra(extra.to_vec()), io));
     }
+    // The digest is fetched once the options are read, under the last
+    // -propquery.
+    if let Some(name) = unlisted
+        && request.no_algorithms
+    {
+        return Err(usage(&ParseError::UnknownDigest(name.to_vec()), io));
+    }
     request.digest = unlisted;
     Ok(request)
 }
@@ -1057,7 +1064,7 @@ fn make_request(
             Stop(1)
         })?;
     }
-    let (algorithm, deterministic) = signing_algorithm(key, digest, &request.sigopts, io)?;
+    let (algorithm, deterministic) = signing_algorithm(request, key, digest, io)?;
     let signed = if deterministic {
         builder.sign_deterministic(key, algorithm)
     } else {
@@ -1078,12 +1085,17 @@ fn make_request(
 /// The signature algorithm, or the oracle's message for a `-sigopt` it
 /// refuses.
 fn signing_algorithm(
+    request: &Request<'_>,
     key: &PrivateKey,
     digest: Chosen,
-    sigopts: &[&[u8]],
     io: &mut Io<'_>,
 ) -> Result<(oxi_ssl::x509::SignatureAlgorithm, bool), Stop> {
     use oxi_ssl::pkcs::KeyAlgorithm;
+    // Without the default provider's algorithms no signature starts, and
+    // the oracle prints only its error stack.
+    if request.no_algorithms {
+        return Err(Stop(1));
+    }
     let hashless = matches!(
         key.algorithm(),
         KeyAlgorithm::Ed25519
@@ -1097,7 +1109,7 @@ fn signing_algorithm(
         Chosen::Unknown if hashless => None,
         Chosen::Unknown => return Err(Stop(1)),
     };
-    shared::signature_algorithm(key, digest, sigopts).map_err(|unsigned| {
+    shared::signature_algorithm(key, digest, &request.sigopts).map_err(|unsigned| {
         if let shared::Unsigned::Parameter(sigopt) = unsigned {
             say!(io.stderr, "parameter error \"", sigopt, "\"");
         }
@@ -1262,7 +1274,7 @@ fn issue(
         .map_err(|_| Stop(1))?;
         builder = builder.extension(poison);
     }
-    let (algorithm, deterministic) = signing_algorithm(signer, issue.digest, &request.sigopts, io)?;
+    let (algorithm, deterministic) = signing_algorithm(request, signer, issue.digest, io)?;
     let signed = if deterministic {
         builder.sign_deterministic(signer, algorithm)
     } else {

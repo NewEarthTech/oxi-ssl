@@ -72,6 +72,10 @@ struct Request<'a> {
     /// How key and certificate files read: the last `-propquery` may
     /// match no decoder.
     codecs: KeyCodecs,
+    /// Whether the last `-propquery` matches none of the default
+    /// provider's algorithms, so that nothing is signed, checked or
+    /// digested.
+    no_algorithms: bool,
     input: Option<&'a [u8]>,
     passin: Option<&'a [u8]>,
     new: bool,
@@ -405,11 +409,14 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
     if let Some(extra) = parser.params().first() {
         return Err(usage(&ParseError::Extra(extra.to_vec()), io));
     }
+    // The digest is fetched once the options are read, under the last
+    // -propquery.
     if let Some(name) = unlisted {
-        if std::str::from_utf8(name)
-            .ok()
-            .and_then(Digest::from_name)
-            .is_none()
+        if request.no_algorithms
+            || std::str::from_utf8(name)
+                .ok()
+                .and_then(Digest::from_name)
+                .is_none()
         {
             return Err(usage(&ParseError::UnknownDigest(name.to_vec()), io));
         }
@@ -432,11 +439,10 @@ fn option<'a>(
 ) -> Result<(), Stop> {
     let text = std::str::from_utf8(value).ok();
     let format = || FileFormat::parse(value).ok();
-    if Providers::default()
-        .take("x509", name, value, io)
-        .map_err(Stop)?
-    {
+    let mut providers = Providers::default();
+    if providers.take("x509", name, value, io).map_err(Stop)? {
         if name == "propquery" {
+            request.no_algorithms = !providers.query_matches();
             request.codecs.propquery(value);
         }
         return Ok(());
@@ -928,7 +934,9 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
         );
         return Err(Stop(1));
     }
-    if csr.verify_self_signature().is_err() {
+    // Without the default provider's algorithms the signature checks as
+    // one that does not match.
+    if request.no_algorithms || csr.verify_self_signature().is_err() {
         say!(
             io.stderr,
             "Warning: CSR self-signature does not match the contents"
@@ -1294,6 +1302,11 @@ fn issue(
     io: &mut Io<'_>,
 ) -> Result<Certificate, Stop> {
     let builder = prepare(request, &signing, io)?;
+    // Without the default provider's algorithms no signature starts, and
+    // the oracle prints only its error stack.
+    if request.no_algorithms {
+        return Err(Stop(1));
+    }
     let (algorithm, deterministic) =
         match signature_algorithm(signing.key, signing.digest, &request.sigopts) {
             Ok(found) => found,
@@ -1526,6 +1539,9 @@ fn to_request(
     if !extensions.is_empty() {
         builder = builder.extensions(extensions).map_err(|_| Stop(1))?;
     }
+    if request.no_algorithms {
+        return Err(Stop(1));
+    }
     let (algorithm, deterministic) =
         signature_algorithm(key, digest, &request.sigopts).map_err(|_| Stop(1))?;
     let signed = if deterministic {
@@ -1614,6 +1630,16 @@ fn print(
                     aux,
                 };
                 out.extend(certtext::certificate(certificate, &options));
+            }
+            // Without the default provider's algorithms no digest starts:
+            // the oracle stops at the fingerprint, and leaves the OCSP
+            // hashes after their label.
+            Print::Fingerprint if request.no_algorithms => {
+                say!(io.stderr, "Unknown digest");
+                return Err(Stop(1));
+            }
+            Print::OcspId if request.no_algorithms => {
+                out.extend_from_slice(OCSP_SUBJECT_LABEL);
             }
             Print::Fingerprint => {
                 let hash = hash(digest.unwrap_or(Digest::Sha1), certificate.to_der());
@@ -1828,6 +1854,9 @@ fn print_ext(request: &Request<'_>, certificate: &Certificate, out: &mut Vec<u8>
     }
 }
 
+/// What `-ocspid` prints before the subject's hash.
+const OCSP_SUBJECT_LABEL: &[u8] = b"        Subject OCSP hash: ";
+
 fn ocsp_id(certificate: &Certificate, out: &mut Vec<u8>) {
     let subject = hash(Digest::Sha1, &certificate.subject().to_der());
     let key = Reader::new(certificate.subject_public_key_info())
@@ -1838,7 +1867,7 @@ fn ocsp_id(certificate: &Certificate, out: &mut Vec<u8>) {
         })
         .map(|bits| hash(Digest::Sha1, bits.contents().get(1..).unwrap_or_default()))
         .unwrap_or_default();
-    out.extend_from_slice(b"        Subject OCSP hash: ");
+    out.extend_from_slice(OCSP_SUBJECT_LABEL);
     out.extend(upper_hex(&subject, ""));
     out.extend_from_slice(b"\n        Public key OCSP hash: ");
     out.extend(upper_hex(&key, ""));
