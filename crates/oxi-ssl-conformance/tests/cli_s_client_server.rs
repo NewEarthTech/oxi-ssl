@@ -1050,11 +1050,11 @@ struct Edit {
 }
 
 impl Edit {
-    /// Writes `to` in `dir`, the fields in their tags' order.
-    fn apply(self, dir: &Path) {
+    /// Writes `to` in `dir`, the fields in their tags' order, or says why
+    /// `from` could not be read.
+    fn apply(self, dir: &Path) -> std::io::Result<()> {
         use oxi_ssl::asn1::{Class, Reader, Writer};
-        let pem =
-            fs::read(dir.join(self.from)).unwrap_or_else(|err| panic!("{}: {err}", self.from));
+        let pem = fs::read(dir.join(self.from))?;
         let block = oxi_ssl::pem::decode(&pem).expect("PEM");
         let mut outer = Reader::new(block.contents());
         let mut fields = outer.read_sequence().expect("a session");
@@ -1084,6 +1084,7 @@ impl Edit {
         let pem = oxi_ssl::pem::encode("SSL SESSION PARAMETERS", &w.into_vec());
         fs::write(dir.join(self.to), pem.as_bytes())
             .unwrap_or_else(|err| panic!("{}: {err}", self.to));
+        Ok(())
     }
 }
 
@@ -1282,6 +1283,7 @@ fn run_on_a_port(
         }
     }
     let mut result = Run::default();
+    let mut unedited = None;
     for client_run in &case.clients {
         let (args, stdin) = (&client_run.args, &client_run.stdin);
         let sess_out = args
@@ -1295,8 +1297,16 @@ fn run_on_a_port(
         {
             let _ = fs::remove_file(dir.join(file));
         }
-        if let Some(edit) = client_run.edit {
-            edit.apply(dir);
+        if let Some(edit) = client_run.edit
+            && let Err(err) = edit.apply(dir)
+        {
+            // The client before wrote no session, as one does whose server
+            // found the port taken and ended: that run moves to another
+            // port below. Any other run fails.
+            let ended = server_process.as_mut().is_some_and(Process::exited);
+            assert!(ended, "{}: {err}", edit.from);
+            unedited = Some(format!("{}: {err}", edit.from));
+            break;
         }
         let client = if client_run.swapped { oracle } else { client };
         let start = Instant::now();
@@ -1341,6 +1351,9 @@ fn run_on_a_port(
         result.server_code = code;
         result.server_out = out;
         result.server_err = readable(err.as_bytes());
+    }
+    if let Some(err) = unedited {
+        assert!(taken, "{err}");
     }
     result.client_keylog = keylog(&client_log);
     result.server_keylog = keylog(&server_log);
