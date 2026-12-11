@@ -16,7 +16,11 @@
 //!
 //! Every behavior below that no document names comes from running both
 //! oracles (docs/research/cli-ocsp.md). The provider options are read as
-//! ADR 0012 places them (`Providers::take`). An `https` responder is
+//! ADR 0012 places them (`Providers::take`). Under a `-propquery` that
+//! matches none of the default provider's decoders, no certificate or key
+//! file opens and the CA files trust nothing, so a response's signer does
+//! not chain; under one that matches none of its algorithms, no digest
+//! option is known and nothing is signed. An `https` responder is
 //! reached over TLS, through a proxy in a `CONNECT` tunnel. Not here: the
 //! PKCS #12 forms of the certificate options; and `-x509_strict`, the
 //! Suite B modes and `-allow_proxy_certs`, which `verify` lacks too.
@@ -332,6 +336,14 @@ struct Settings<'a> {
     ndays: Option<u64>,
     nrequest: Option<u64>,
     multi: Option<u64>,
+    /// How certificate and key files read: the last `-propquery` may match
+    /// no decoder.
+    codecs: KeyCodecs,
+    /// Whether the last `-propquery` matches none of the default
+    /// provider's algorithms, and the `-rmd` given, which the oracle
+    /// fetches once the options are read.
+    no_algorithms: bool,
+    rmd_name: Option<&'a [u8]>,
 }
 
 /// The verification flags, each as its option names it.
@@ -472,9 +484,14 @@ fn client_checks(
     out: &mut Output<'_>,
     io: &mut Io<'_>,
 ) -> Result<u8, Stop> {
-    let (store, anchors) = settings.trust_store(io)?;
+    let (mut store, mut anchors) = settings.trust_store(io)?;
+    if !settings.codecs.decodable() {
+        // The CA files load, and their certificates, whose keys no decoder
+        // reads, anchor nothing.
+        (store, anchors) = (TrustStore::new(), Vec::new());
+    }
     let others = match settings.verify_other {
-        Some(file) => super::pkcs12::store::certificates(file, "validator certificates", io)?,
+        Some(file) => settings.certificates(file, "validator certificates", io)?,
         None => Vec::new(),
     };
     let now = verification::now();
@@ -581,11 +598,13 @@ impl<'a> Settings<'a> {
         let Some(file) = self.signer else {
             return Ok(None);
         };
-        let certificate = first_certificate(file, "signer certificate", io).inspect_err(|_| {
-            say!(io.stderr, "Error loading signer certificate");
-        })?;
+        let certificate = self
+            .first_certificate(file, "signer certificate", io)
+            .inspect_err(|_| {
+                say!(io.stderr, "Error loading signer certificate");
+            })?;
         let others = match self.sign_other {
-            Some(file) => super::pkcs12::store::certificates(file, "signer certificates", io)?,
+            Some(file) => self.certificates(file, "signer certificates", io)?,
             None => Vec::new(),
         };
         let key = self.private_key(self.signkey.unwrap_or(file), "signer private key", io)?;
@@ -606,7 +625,7 @@ impl<'a> Settings<'a> {
             passphrase: passphrases.input.as_deref().map(Vec::as_slice),
         };
         source
-            .private_key_as(what, &KeyCodecs::default(), io)
+            .private_key_as(what, &self.codecs, io)
             .map_err(|Reported| Stop(1))
     }
 
@@ -656,7 +675,14 @@ impl<'a> Settings<'a> {
                     certificates.push(signer.certificate.clone());
                     certificates.extend(signer.others.iter().cloned());
                 }
-                default_signature_algorithm(&signer.key, None).and_then(|algorithm| {
+                // Without the default provider's algorithms the signature
+                // does not start.
+                let algorithm = if self.no_algorithms {
+                    Err(OcspError::UnsupportedAlgorithm)
+                } else {
+                    default_signature_algorithm(&signer.key, None)
+                };
+                algorithm.and_then(|algorithm| {
                     builder.sign(
                         &signer.certificate,
                         &signer.key,
@@ -843,13 +869,13 @@ impl ResponderFiles {
                 io,
             )));
         };
-        let signer = first_certificate(rsigner, "responder certificate", io).inspect_err(|_| {
-            say!(io.stderr, "Error loading responder certificate");
-        })?;
+        let signer = settings
+            .first_certificate(rsigner, "responder certificate", io)
+            .inspect_err(|_| {
+                say!(io.stderr, "Error loading responder certificate");
+            })?;
         let others = match settings.rother {
-            Some(file) => {
-                super::pkcs12::store::certificates(file, "responder other certificates", io)?
-            }
+            Some(file) => settings.certificates(file, "responder other certificates", io)?,
             None => Vec::new(),
         };
         let key = settings.private_key(
@@ -864,7 +890,7 @@ impl ResponderFiles {
             );
             return Err(Stop(1));
         };
-        let cas = super::pkcs12::store::certificates(ca, "CA certificates", io)?;
+        let cas = settings.certificates(ca, "CA certificates", io)?;
         let index = load_index(index_file, io)?;
         let algorithm = settings.signature_algorithm(&key);
         // The oracle fails to sign with a key that is not the signer's,
@@ -904,6 +930,11 @@ impl ResponderFiles {
         let Ok(mut responder) = Responder::new(&self.cas, &self.signer, &self.key) else {
             return internal();
         };
+        // Without the default provider's algorithms the signature does not
+        // start, and every answer is an internal error.
+        if settings.no_algorithms {
+            return internal();
+        }
         let (algorithm, deterministic) = match &self.algorithm {
             Signing::Ready(algorithm, deterministic) => (algorithm.clone(), *deterministic),
             Signing::Unusable => return internal(),
@@ -1028,9 +1059,42 @@ fn load_index(file: &[u8], io: &mut Io<'_>) -> Result<Index, Stop> {
     })
 }
 
-/// The first certificate of `file`, named `what` in the messages.
-fn first_certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certificate, Stop> {
-    super::pkcs12::store::certificates(file, what, io).map(|mut found| found.swap_remove(0))
+impl Settings<'_> {
+    /// The certificates of `file`, named `what` in the messages, read as
+    /// the oracle's file store reads them: not at all under a `-propquery`
+    /// that matches no decoder.
+    fn certificates(
+        &self,
+        file: &[u8],
+        what: &str,
+        io: &mut Io<'_>,
+    ) -> Result<Vec<Certificate>, Stop> {
+        if !self.codecs.decodable() {
+            return Err(Stop(verification::unfetched(file, what, io).0));
+        }
+        super::pkcs12::store::certificates(file, what, io)
+    }
+
+    /// The first certificate of `file`, as [`Settings::certificates`]
+    /// reads it.
+    fn first_certificate(
+        &self,
+        file: &[u8],
+        what: &str,
+        io: &mut Io<'_>,
+    ) -> Result<Certificate, Stop> {
+        self.certificates(file, what, io)
+            .map(|mut found| found.swap_remove(0))
+    }
+
+    /// The digest `name` names, fetched where it stands: none under a
+    /// `-propquery` that matches no algorithm.
+    fn digest_named(&self, name: &[u8]) -> Option<Digest> {
+        std::str::from_utf8(name)
+            .ok()
+            .and_then(Digest::from_name)
+            .filter(|_| !self.no_algorithms)
+    }
 }
 
 /// The first element of a `-reqin` or `-respin` file, all of it both
@@ -1217,6 +1281,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Settings<'a>, Stop>
         ndays: None,
         nrequest: None,
         multi: None,
+        codecs: KeyCodecs::default(),
+        no_algorithms: false,
+        rmd_name: None,
     };
     let usage = |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("ocsp", &SPEC, error, io));
     let mut providers = Providers::default();
@@ -1227,19 +1294,27 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Settings<'a>, Stop>
                 let value = value.unwrap_or_default();
                 if !providers.take("ocsp", opt.name, value, io).map_err(Stop)? {
                     option(&mut settings, opt.name, value, io)?;
+                } else if opt.name == "propquery" {
+                    settings.codecs.propquery(value);
+                    settings.no_algorithms = !providers.query_matches();
                 }
             }
-            Ok(Token::Unlisted(name)) => {
-                match std::str::from_utf8(name).ok().and_then(Digest::from_name) {
-                    Some(digest) => settings.digest = digest,
-                    None => return Err(usage(&ParseError::UnknownDigest(name.to_vec()), io)),
-                }
-            }
+            Ok(Token::Unlisted(name)) => match settings.digest_named(name) {
+                Some(digest) => settings.digest = digest,
+                None => return Err(usage(&ParseError::UnknownDigest(name.to_vec()), io)),
+            },
             Err(error) => return Err(usage(&error, io)),
         }
     }
     if let Some(param) = parser.params().first() {
         return Err(usage(&ParseError::Extra(param.to_vec()), io));
+    }
+    // -rmd is fetched once the options are read, under the last -propquery.
+    if settings.no_algorithms
+        && let Some(name) = settings.rmd_name
+    {
+        say!(io.stderr, "ocsp: Unknown option or message digest: ", name);
+        return Err(Stop(1));
     }
     Ok(settings)
 }
@@ -1281,6 +1356,7 @@ fn option<'a>(
                 return Err(Stop(1));
             };
             settings.rmd = Some(digest);
+            settings.rmd_name = Some(value);
         }
         "rsigopt" => settings.rsigopts.push(value),
         "header" => {
@@ -1298,7 +1374,7 @@ fn option<'a>(
                 .push((value[..at].to_vec(), value[at + 1..].to_vec()));
         }
         "rcid" => {
-            let Some(digest) = std::str::from_utf8(value).ok().and_then(Digest::from_name) else {
+            let Some(digest) = settings.digest_named(value) else {
                 return Err(Stop(usage_error(
                     "ocsp",
                     &SPEC,
@@ -1348,7 +1424,7 @@ fn option<'a>(
                 say!(io.stderr, "No issuer certificate specified");
                 return Err(Stop(1));
             };
-            let certificate = first_certificate(value, "certificate", io)?;
+            let certificate = settings.first_certificate(value, "certificate", io)?;
             let id = CertId::for_certificate(settings.digest, &certificate, &issuer)
                 .map_err(|_| creating(io))?;
             settings.ids.push((value.to_vec(), id));
@@ -1370,7 +1446,7 @@ fn option<'a>(
         "reqout" => settings.reqout = Some(value),
         "respout" => settings.respout = Some(value),
         "issuer" => {
-            let certificate = first_certificate(value, "issuer certificate", io)?;
+            let certificate = settings.first_certificate(value, "issuer certificate", io)?;
             settings.issuers.push(certificate.clone());
             settings.issuer = Some(certificate);
         }
