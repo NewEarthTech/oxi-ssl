@@ -44,7 +44,7 @@ use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
 use crate::{Io, Stdin};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "dgst",
     usage: "[options] [file...]",
     entries: &[

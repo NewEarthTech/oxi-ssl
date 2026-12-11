@@ -35,7 +35,7 @@ use crate::keys::file::{Access, Input, create_output, open_input, read_capped};
 use crate::keys::text;
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value, integer};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "dhparam",
     usage: "[options] [numbits]",
     entries: &[

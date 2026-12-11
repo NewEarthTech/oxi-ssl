@@ -15797,6 +15797,14 @@
       "digest": "8eae466c46a482e5d97ffedeabb004624658bfbcc2f5a4e2b534ef98b1f4b8dd",
       "wild": []
     },
+    "list-asymcipher-algorithms-select-bogus": {
+      "digest": "89dec791ec3e1120304cc56c1e53eb0d448af41808aa1cc9294dc37c4e31f9d8",
+      "wild": []
+    },
+    "list-asymcipher-algorithms-select-rsa": {
+      "digest": "6b70e01841ff15deeb89da424281bf0939b8872dd8c56f95c29d4ddb663a2042",
+      "wild": []
+    },
     "list-cipher-aes-128-cbc-hmac-sha1": {
       "digest": "a597429713e5209b33dfab8d8bf52d4b4a99f2c179b5453965d92f42247517c6",
       "wild": []
@@ -16027,6 +16035,170 @@
     },
     "list-one-column-alone": {
       "digest": "17d1369c389fd478a0078df89aac73d81882397ddd1d14b6ccd621ca2dba29c3",
+      "wild": []
+    },
+    "list-options-asn1parse": {
+      "digest": "b82cb8c768e69953068ce3c1c57024a930ec5d44d7abccc911dfb6710f6f45a5",
+      "wild": []
+    },
+    "list-options-before-tables": {
+      "digest": "53d9877bff2c6e0328944e87cd740b663d89b37839f82f51c0b2b930c45d0899",
+      "wild": []
+    },
+    "list-options-cipher-alias": {
+      "digest": "9eee6e9a06b710f55fc21ba7858d47dff70b12cf34a6fd6234c92963d52692d6",
+      "wild": []
+    },
+    "list-options-cipher-upper-case": {
+      "digest": "8ed8ac434a1704f10e94c04e2cc8e87d41f791e464a0ba4a450ba50476e3b8da",
+      "wild": []
+    },
+    "list-options-ciphers": {
+      "digest": "f9806cb918a9cf996d2818ae222e84188e9384dd3ed4259f3a8a083635ce0d28",
+      "wild": []
+    },
+    "list-options-cms": {
+      "digest": "ab051154721166bebc2ff9765d2c610d4b7cf020cef0d2b611f85c24da3b8504",
+      "wild": []
+    },
+    "list-options-crl": {
+      "digest": "b00157a1a2021926891b7b144553750de15cf0cf69caae2db77551f78f1ad6c4",
+      "wild": []
+    },
+    "list-options-crl2pkcs7": {
+      "digest": "2bcfa697ca8d5f73af0190679d0825cf18d66df2892c97096e4a6277db4a61e6",
+      "wild": []
+    },
+    "list-options-dhparam": {
+      "digest": "047901b47d65da96ee5ece99773a5c764881699d1264d659b8a92bbf705a5a74",
+      "wild": []
+    },
+    "list-options-digest-command": {
+      "digest": "2206620b2d03b0c53b7ac3ccea53ac5fcbc1a46ea6999f82730b97bff42d97a6",
+      "wild": []
+    },
+    "list-options-digest-command-md5": {
+      "digest": "ab2be7d409a2b329cd8d788cc1fb3c83b4d67b62fe5b53e4763fdacdc27f7a17",
+      "wild": []
+    },
+    "list-options-ec": {
+      "digest": "27d5236eede38dc2aab19599cbc42a49abb30695e0ebac69a8c5092126b4e4aa",
+      "wild": []
+    },
+    "list-options-ecparam": {
+      "digest": "6e0eb804faab710beb911933fb7c1c762ca55691b26d89caa8de7729c837fd9e",
+      "wild": []
+    },
+    "list-options-empty-name": {
+      "digest": "1ff3214f9dacb057beb69f837b07779c8f455c16aafa546bd73d28b149982234",
+      "wild": []
+    },
+    "list-options-genrsa": {
+      "digest": "40cae5ecdc9499d491da73daf29b72927f8a01553eb361ebc237097b69b33a4c",
+      "wild": []
+    },
+    "list-options-help": {
+      "digest": "4a71edc92693f3e8a82699751948e5b06d3d25e7675faffbacff76acaefe8b0d",
+      "wild": []
+    },
+    "list-options-kdf": {
+      "digest": "06a14edc3b020b086a738201d24f830e513e09119e142bd18d56a748461e659b",
+      "wild": []
+    },
+    "list-options-mac": {
+      "digest": "6a5fc282103fad4db343ceb57781383297af0ccbbf91565095387b549c631a0a",
+      "wild": []
+    },
+    "list-options-needs-value": {
+      "digest": "50a7a9eb53312121f65be543690a3fa227d1dc953b3db031ce0305c293d502d2",
+      "wild": []
+    },
+    "list-options-passwd": {
+      "digest": "1f155f47455a8f9630c0434989dc08e14355cc643571d3f494960f3cfc8503f5",
+      "wild": []
+    },
+    "list-options-pkcs12": {
+      "digest": "671b3ab9f18274427b5c34b23cd4cabdca9917e113a0b58ab3568a302ae2c205",
+      "wild": []
+    },
+    "list-options-pkcs7": {
+      "digest": "6630811e9c0e9a058067674c233569ec708c2d08d5fdcb95eeb35e71c276d22a",
+      "wild": []
+    },
+    "list-options-pkcs8": {
+      "digest": "2295fe678bafbbf9bccf548cca729333b94c9d49d19224a127272158a999edc7",
+      "wild": []
+    },
+    "list-options-pkey": {
+      "digest": "536e4de29b6841474f147bee47f089d21156046b39ef9b81dda631108f0ebfaf",
+      "wild": []
+    },
+    "list-options-pkeyparam": {
+      "digest": "9a2e7155f10976c97283ab742e9e408f39202bc41f4cba4bd1965e36ff56d429",
+      "wild": []
+    },
+    "list-options-prime": {
+      "digest": "93ce02b47b1185f98a21e3082e6d191ffe60fa7b0cbf403c4a3431adf52eb03a",
+      "wild": []
+    },
+    "list-options-rand": {
+      "digest": "969edab93500a83d85b4adc232b2492d5b705a6be0ecf1838edd8bd31bd5a3a3",
+      "wild": []
+    },
+    "list-options-rehash": {
+      "digest": "c3923ce9d32092392463339c6b771220211f81b96e1d1f9e48e37c8dfc185532",
+      "wild": []
+    },
+    "list-options-req": {
+      "digest": "5aa8588103e739a4d87e0238c05e5d0d2100c3bab802e0ab9e1257641702f6a4",
+      "wild": []
+    },
+    "list-options-rsa": {
+      "digest": "b36c83f253baf2f4855d0aea5f43810ba422c0a54fcdb6610a1d8321c3b0fc27",
+      "wild": []
+    },
+    "list-options-sess-id": {
+      "digest": "df56115de27cac0bf70c24e24db924e5e83eaeb0e2a6254a2a221f384e7194df",
+      "wild": []
+    },
+    "list-options-smime": {
+      "digest": "337f01ac1cf36eb061f4062bdeb15b025a3de0badbdf17c30212ba82da135ff8",
+      "wild": []
+    },
+    "list-options-then-bad-provider": {
+      "digest": "af861a2b4a5eceb7274f58431fd7351ca1f951ca2f99221395a84d82b533e93b",
+      "wild": []
+    },
+    "list-options-then-extra": {
+      "digest": "beb5845cf6dd33bd53481afa5c65865dea69a29c3b5a3c7ce5086a2cca220925",
+      "wild": []
+    },
+    "list-options-then-select-without-value": {
+      "digest": "b86176c4fdf1c98fa56bcb982a345bb5065e3520679e58571a27e30fb6b531d9",
+      "wild": []
+    },
+    "list-options-then-unknown": {
+      "digest": "68e0a4d35d5c80f82fec9bd594f11bf212df8a9aa313be4ccee830d715a59fc7",
+      "wild": []
+    },
+    "list-options-twice": {
+      "digest": "d940a3d6df6467c252f79753ff28c6a217a3dcdc1e2ac2935f2cb49523d29941",
+      "wild": []
+    },
+    "list-options-unknown-command": {
+      "digest": "6e2bd0b3c0037bf6fba237373d16f929c015476c09b134ee8cf481fc034ed949",
+      "wild": []
+    },
+    "list-options-unknown-then-command": {
+      "digest": "bdb2d80ab4cfd82af62c408e77540357b7de9a299a3e43bf8c820348bac891ae",
+      "wild": []
+    },
+    "list-options-version": {
+      "digest": "9cdf58fafad3bd0a29ff9d320620928e0c2d4d2a0b47ee51dbad2122c5dc9ae4",
+      "wild": []
+    },
+    "list-options-x509": {
+      "digest": "8b9d869c3a5a4ebaaa0c4e1ea454f995940b30decd008be1682d7d4886e782fa",
       "wild": []
     },
     "list-providers-bogus": {
@@ -16347,6 +16519,14 @@
     },
     "list-unknown-option": {
       "digest": "5229a9df367961b01e954f420ccf2d7a90851158e489d36749b34dc906f41433",
+      "wild": []
+    },
+    "list-verbose-alone": {
+      "digest": "af789118364349b2bed810447d7b6abe45b2d4862bfb2896923ad472308bed3d",
+      "wild": []
+    },
+    "list-verbose-asymcipher-select-bogus": {
+      "digest": "9f7128e61bbfdfd852ea357b37922a29921cc6b32c6f662e75944891c14ec4b4",
       "wild": []
     },
     "mac-blake2-1-3-6-1-4-1-1722-12-2-1": {

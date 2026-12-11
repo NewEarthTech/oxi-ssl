@@ -1,0 +1,22 @@
+help -
+in s
+inform f
+pubin -
+passin s
+check -
+param_enc s
+conv_form s
+out >
+outform F
+noout -
+text -
+param_out -
+pubout -
+no_public -
+passout s
+provider-path s
+provider s
+provparam s
+propquery s
+- -
+[..]

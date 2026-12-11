@@ -1,0 +1,21 @@
+help -
+in <
+noverify -
+stdin -
+quiet -
+table -
+reverse -
+salt s
+6 -
+5 -
+apr1 -
+1 -
+aixmd5 -
+rand s
+writerand >
+provider-path s
+provider s
+provparam s
+propquery s
+- -
+[..]

@@ -33,7 +33,7 @@ use crate::keys::pass::{self, NewPassphrase, PASSWORD_FAILURE};
 use crate::keys::write::{self, Encoding};
 use crate::opts::{Entry, ParseError, Spec, Token, Value, integer};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "genrsa",
     usage: "[options] numbits",
     entries: &[

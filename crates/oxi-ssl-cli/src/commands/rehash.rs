@@ -63,7 +63,7 @@ use crate::Io;
 use crate::keys::file::read_input;
 use crate::opts::{self, Entry, Spec};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "rehash",
     usage: "[options] [directory...]",
     entries: &[

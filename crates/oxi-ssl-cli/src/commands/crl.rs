@@ -33,7 +33,7 @@ use crate::keys::file::{Access, KeySource, create_output, read_capped};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 use crate::verification::{self, StoreError, Trust};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "crl",
     usage: "[options]",
     entries: &[

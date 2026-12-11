@@ -66,7 +66,7 @@ use crate::keys::pass::{self, PASSWORD_FAILURE, Passphrase};
 use crate::opts::{self, Entry, ParseError, Spec, Token, Value};
 use crate::stream::Held;
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "enc",
     usage: "[options]",
     entries: &[

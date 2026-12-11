@@ -1,25 +1,33 @@
 //! `list`: the commands and algorithms oxi-ssl provides (openssl-list(1)).
 //!
-//! The standard and digest commands; the digest, KDF, MAC, cipher,
-//! signature, key exchange and KEM algorithms; the TLS groups; and the key
-//! types the key commands take. The oracle lists what its default provider
-//! holds, so its listings name algorithms oxi-ssl does not implement. These
-//! tables are the oracle's entries, in its order and layout, for the
-//! algorithms the oxi-ssl libraries implement, whether or not a command
-//! runs them: `enc` runs no AEAD, but the ciphers table names AES-GCM. Each
-//! table says what it leaves out. The provider options are read as
-//! ADR 0012 places them ([`Providers::take_all`]), and change no table.
+//! The standard, digest and cipher commands and each command's options; the
+//! digest, KDF, MAC, cipher, asymmetric cipher, signature, key exchange and
+//! KEM algorithms; the TLS signature schemes and groups; the key types the
+//! key commands take; and the objects oxi-ssl knows by name. The oracle
+//! lists what its default provider holds, so its listings name algorithms
+//! oxi-ssl does not implement. These tables are the oracle's entries, in its
+//! order and layout, for the algorithms the oxi-ssl libraries implement,
+//! whether or not a command runs them: `enc` runs no AEAD, but the ciphers
+//! table names AES-GCM. Each table says what it leaves out. The options
+//! that describe OpenSSL's provider machinery and build configuration
+//! (`-providers`, `-key-managers`, `-encoders`, `-disabled` and the rest)
+//! are out of scope (ADR 0012) and unknown here. The provider options are
+//! read as ADR 0012 places them ([`Providers::take`]), and change no table.
 
-use super::params::{self, Providers};
-use super::{DIGEST_COMMANDS, STANDARD, columns, usage_error};
+mod objects;
+
+use super::params::{self, Kind, Providers, Settable};
+use super::{CIPHER_COMMANDS, DIGEST_COMMANDS, STANDARD, columns, usage_error};
 use crate::Io;
 use crate::keys::file::Output;
 use crate::keys::table::{KEY_TYPES, KeyType};
-use crate::opts::{Entry, ParseError, Spec, Value};
+use crate::opts::{Entry, Opt, ParseError, Parsed, Spec, Token, Value};
 use oxi_ssl::hash::{Algorithm, MessageDigest};
-use oxi_ssl::tls::{GroupKind, NamedGroup};
+use oxi_ssl::pkcs::KeyAlgorithm;
+use oxi_ssl::tls::{GroupKind, NamedGroup, SignatureScheme};
+use oxi_ssl::x509::name::{object_by_name, object_name};
 
-const SPEC: Spec = Spec {
+pub(super) const SPEC: Spec = Spec {
     command: "list",
     usage: "[options]",
     entries: &[
@@ -27,9 +35,11 @@ const SPEC: Spec = Spec {
         Entry::flag("help", "Display this summary"),
         Entry::Section("Output options"),
         Entry::flag("1", "List in one column"),
+        Entry::flag("verbose", "Verbose listing"),
         Entry::opt("select", Value::Str, "Select a single algorithm"),
         Entry::flag("commands", "List of standard commands"),
         Entry::flag("standard-commands", "List of standard commands"),
+        Entry::flag("all-algorithms", "List of all algorithms"),
         Entry::flag(
             "digest-commands",
             "List of message digest commands (deprecated)",
@@ -43,6 +53,7 @@ const SPEC: Spec = Spec {
             "mac-algorithms",
             "List of message authentication code algorithms",
         ),
+        Entry::flag("cipher-commands", "List of cipher commands (deprecated)"),
         Entry::flag("cipher-algorithms", "List of symmetric cipher algorithms"),
         Entry::flag("key-exchange-algorithms", "List of key exchange algorithms"),
         Entry::flag(
@@ -50,6 +61,14 @@ const SPEC: Spec = Spec {
             "List of key encapsulation mechanism algorithms",
         ),
         Entry::flag("signature-algorithms", "List of signature algorithms"),
+        Entry::flag(
+            "tls-signature-algorithms",
+            "List of TLS signature algorithms",
+        ),
+        Entry::flag(
+            "asymcipher-algorithms",
+            "List of asymmetric cipher algorithms",
+        ),
         Entry::flag("public-key-algorithms", "List of public key algorithms"),
         Entry::flag("tls-groups", "List implemented TLS key exchange 'groups'"),
         Entry::flag(
@@ -64,6 +83,8 @@ const SPEC: Spec = Spec {
             "tls1_3",
             "When listing 'groups', list those compatible with TLS1.3",
         ),
+        Entry::opt("options", Value::Str, "List options for specified command"),
+        Entry::flag("objects", "List built in objects (OID<->name mappings)"),
         Entry::Section("Provider options"),
         params::PROVIDER_PATH,
         params::PROVIDER,
@@ -71,6 +92,14 @@ const SPEC: Spec = Spec {
         params::PROPQUERY,
     ],
 };
+
+/// One line of `-objects`, by the object's short name: an object with an
+/// object identifier, or one without (`# None-OID object:`).
+#[derive(Clone, Copy, Debug)]
+enum Listed {
+    Oid(&'static str),
+    Bare(&'static str),
+}
 
 /// The `-digest-algorithms` entries, in the order the oracle prints them:
 /// each digest's object identifier, then its names in ASCII order. The
@@ -548,14 +577,80 @@ const SIGNATURES: &[&str] = &[
     "2.16.840.1.101.3.4.3.31, id-slh-dsa-shake-256f, SLH-DSA-SHAKE-256f",
 ];
 
+/// The `-asymcipher-algorithms` entries: RSA, whose PKCS #1 v1.5 and OAEP
+/// encryption `pkeyutl` runs. Left out is SM2 (tier 4).
+const ASYMMETRIC: &[&str] = &["1.2.840.113549.1.1.1, 2.5.8.1.1, RSA, rsaEncryption"];
+
+/// The `-tls-signature-algorithms` entries, in the oracle's order: the
+/// schemes oxi-ssl-tls signs and verifies handshakes with, in TLS 1.3 or
+/// TLS 1.2. Left out are ECDSA and RSA under SHA-224 and SHA-1, which it
+/// does not run, the brainpool schemes, which ADR 0012 places after 1.0
+/// with the other curves, DSA, which it places out, and SM2 (tier 4).
+const TLS_SIGNATURES: &[SignatureScheme] = &[
+    SignatureScheme::EcdsaSecp256r1Sha256,
+    SignatureScheme::EcdsaSecp384r1Sha384,
+    SignatureScheme::EcdsaSecp521r1Sha512,
+    SignatureScheme::Ed25519,
+    SignatureScheme::Ed448,
+    SignatureScheme::RsaPssRsaeSha256,
+    SignatureScheme::RsaPssRsaeSha384,
+    SignatureScheme::RsaPssRsaeSha512,
+    SignatureScheme::RsaPssPssSha256,
+    SignatureScheme::RsaPssPssSha384,
+    SignatureScheme::RsaPssPssSha512,
+    SignatureScheme::RsaPkcs1Sha256,
+    SignatureScheme::RsaPkcs1Sha384,
+    SignatureScheme::RsaPkcs1Sha512,
+    SignatureScheme::MlDsa44,
+    SignatureScheme::MlDsa65,
+    SignatureScheme::MlDsa87,
+    SignatureScheme::SlhDsaSha2_128s,
+    SignatureScheme::SlhDsaSha2_128f,
+    SignatureScheme::SlhDsaSha2_192s,
+    SignatureScheme::SlhDsaSha2_192f,
+    SignatureScheme::SlhDsaSha2_256s,
+    SignatureScheme::SlhDsaSha2_256f,
+    SignatureScheme::SlhDsaShake128s,
+    SignatureScheme::SlhDsaShake128f,
+    SignatureScheme::SlhDsaShake192s,
+    SignatureScheme::SlhDsaShake192f,
+    SignatureScheme::SlhDsaShake256s,
+    SignatureScheme::SlhDsaShake256f,
+];
+
 /// Runs `list`.
+///
+/// The oracle reads its command line one option at a time, loading
+/// providers and printing each `-options` listing as it goes, so both
+/// happen before an error later in the line; the tables follow once the
+/// line has been read, in a fixed order.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    if let Err(code) = Providers::default().take_all(&SPEC, args, io) {
-        return code;
+    let mut providers = Providers::default();
+    let mut parser = SPEC.parser(args);
+    let mut opts = Vec::new();
+    for token in parser.by_ref() {
+        let (opt, value) = match token {
+            Ok(Token::Opt(opt, value)) => (opt, value),
+            Ok(Token::Unlisted(name)) => {
+                let error = ParseError::Unknown(name.to_vec());
+                return usage_error(SPEC.command, &SPEC, &error, io);
+            }
+            Err(error) => return usage_error(SPEC.command, &SPEC, &error, io),
+        };
+        let given = value.unwrap_or_default();
+        if let Err(code) = providers.take(SPEC.command, opt.name, given, io) {
+            return code;
+        }
+        if opt.name == "options"
+            && let Err(code) = command_options(given, io)
+        {
+            return code;
+        }
+        opts.push((opt.name, value));
     }
-    let parsed = match SPEC.parse(args) {
-        Ok(parsed) => parsed,
-        Err(error) => return usage_error(SPEC.command, &SPEC, &error, io),
+    let parsed = Parsed {
+        opts,
+        params: parser.params(),
     };
     if let Some(extra) = parsed.params.first() {
         let error = ParseError::Extra(extra.to_vec());
@@ -564,31 +659,57 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     if parsed.opts.is_empty() {
         return usage_error(SPEC.command, &SPEC, &ParseError::Incomplete, io);
     }
+    let out = tables(&parsed).join("\n");
+    match Output::Stdout.write_all(out.as_bytes(), io.stdout) {
+        Ok(()) => 0,
+        Err(error) => Output::Stdout.failed("list", &error, io.stderr),
+    }
+}
+
+/// The tables `parsed` asks for, in the oracle's order whatever the order
+/// of the flags; the oracle puts a blank line between them.
+fn tables(parsed: &Parsed<'_>) -> Vec<String> {
     let one_column = parsed.flag("1");
+    let verbose = parsed.flag("verbose");
+    // A name that is not UTF-8 names no algorithm, so it selects nothing.
+    let select = parsed.value("select").map(String::from_utf8_lossy);
+    let select = select.as_deref();
     let mut sections = Vec::new();
     if parsed.flag("commands") || parsed.flag("standard-commands") {
         sections.push(columns(STANDARD.iter().map(|c| c.name), one_column));
     }
+    if parsed.flag("all-algorithms") {
+        sections.push(all_algorithms(select, verbose));
+    }
     if parsed.flag("digest-commands") {
         sections.push(columns(DIGEST_COMMANDS.iter().copied(), one_column));
     }
-    // A name that is not UTF-8 names no algorithm, so it selects nothing.
-    let select = parsed.value("select").map(String::from_utf8_lossy);
-    let select = select.as_deref();
     if parsed.flag("digest-algorithms") {
-        sections.push(digest_algorithms(select));
+        sections.push(digest_algorithms(select, ""));
     }
     if parsed.flag("kdf-algorithms") {
         sections.push(format!(
             "Provided KDFs and PDFs:\n{}",
-            entries(KDFS, select)
+            described(KDFS, select, verbose.then_some(super::kdf::settable))
         ));
     }
     if parsed.flag("mac-algorithms") {
-        sections.push(format!("Provided MACs:\n{}", entries(MACS, select)));
+        sections.push(format!(
+            "Provided MACs:\n{}",
+            described(MACS, select, verbose.then_some(super::mac::settable))
+        ));
+    }
+    if parsed.flag("cipher-commands") {
+        sections.push(columns(cipher_commands(), one_column));
     }
     if parsed.flag("cipher-algorithms") {
-        sections.push(cipher_algorithms(select));
+        sections.push(cipher_algorithms(select, ""));
+    }
+    if parsed.flag("asymcipher-algorithms") {
+        sections.push(or_none(entries(ASYMMETRIC, select)));
+    }
+    if parsed.flag("tls-signature-algorithms") {
+        sections.push(tls_signatures());
     }
     for (flag, table) in [
         ("signature-algorithms", SIGNATURES),
@@ -612,21 +733,179 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         sections.push(tls_groups(tls12, all_groups));
     }
     if parsed.flag("public-key-algorithms") {
-        sections.push(key_managers(select));
+        sections.push(format!(
+            "Provided:\n Key Managers:\n{}",
+            key_managers(select, false)
+        ));
     }
-    // The oracle puts a blank line between sections.
-    let out = sections.join("\n");
-    match Output::Stdout.write_all(out.as_bytes(), io.stdout) {
-        Ok(()) => 0,
-        Err(error) => Output::Stdout.failed("list", &error, io.stderr),
+    if parsed.flag("objects") {
+        sections.push(object_lines());
+    }
+    sections
+}
+
+/// What `-options NAME` prints, at once: the options of the standard
+/// command NAME, one to a line with the letter for the kind of value it
+/// takes, then `- -`; `enc`'s for a cipher command; nothing for a digest
+/// command; and for any other name the oracle's line on stderr, which
+/// stops nothing.
+fn command_options(name: &[u8], io: &mut Io<'_>) -> Result<(), u8> {
+    let spec = if CIPHER_COMMANDS.iter().any(|known| known.as_bytes() == name) {
+        STANDARD.iter().find(|command| command.name == "enc")
+    } else {
+        STANDARD
+            .iter()
+            .find(|command| command.name.as_bytes() == name)
+    }
+    .map(|command| command.spec);
+    match spec {
+        Some(spec) => Output::Stdout
+            .write_all(option_lines(spec).as_bytes(), io.stdout)
+            .map_err(|error| Output::Stdout.failed("list", &error, io.stderr)),
+        None if DIGEST_COMMANDS.iter().any(|known| known.as_bytes() == name) => Ok(()),
+        None => {
+            say!(
+                io.stderr,
+                "Invalid command '",
+                name,
+                "'; type \"help\" for a list."
+            );
+            Ok(())
+        }
     }
 }
 
-/// The `Provided:` section, holding only the digest `select` names when it
-/// is given. Names and object identifiers match without regard to case.
-fn digest_algorithms(select: Option<&str>) -> String {
+/// `spec`'s options, one to a line as `-options` lists them: each name
+/// with the letter for its value, then `- -`. The lone `-` of a table that
+/// takes any digest or cipher name as an option is not listed.
+fn option_lines(spec: &Spec) -> String {
+    let mut out = String::new();
+    for entry in spec.entries {
+        if let Entry::Opt(opt) = entry
+            && !opt.name.is_empty()
+        {
+            out.push_str(&format!("{} {}\n", opt.name, value_letter(opt)));
+        }
+    }
+    out.push_str("- -\n");
+    out
+}
+
+/// The letter `-options` prints for the value `opt` takes. `parm` stands
+/// for two kinds: `asn1parse -inform`'s format, and the `-cert...` that
+/// ends `cms`'s options and takes the rest of the line, whose name ends in
+/// `...`.
+fn value_letter(opt: &Opt) -> char {
+    match opt.value {
+        Value::None => '-',
+        Value::Str => 's',
+        Value::InFile => '<',
+        Value::OutFile => '>',
+        Value::Format => 'f',
+        Value::PemDer => 'F',
+        Value::Positive => 'p',
+        Value::Int => 'n',
+        Value::NonNegative => 'N',
+        Value::IntMax => 'M',
+        Value::ULong => 'u',
+        Value::Dir => '/',
+        Value::Uri => ':',
+        Value::MailFormat => 'c',
+        Value::Parm if opt.name.ends_with("...") => '.',
+        Value::Parm => 'A',
+    }
+}
+
+/// The cipher commands `enc` runs, as `-cipher-commands` lists them: those
+/// `help` lists but `base64`, which names no cipher.
+fn cipher_commands() -> impl Iterator<Item = &'static str> {
+    CIPHER_COMMANDS
+        .iter()
+        .copied()
+        .filter(|name| *name != "base64")
+}
+
+/// The TLS signature schemes, joined by colons on one line.
+fn tls_signatures() -> String {
+    let names: Vec<&str> = TLS_SIGNATURES.iter().map(|scheme| scheme.name()).collect();
+    format!("{}\n", names.join(":"))
+}
+
+/// `-all-algorithms`: each algorithm table under its heading, with a blank
+/// line after each. The oracle's last three, the encoders, decoders and
+/// store loaders, describe its provider machinery and are left out
+/// (ADR 0012).
+fn all_algorithms(select: Option<&str>, verbose: bool) -> String {
+    let kdf = verbose.then_some(super::kdf::settable as Describe);
+    let mac = verbose.then_some(super::mac::settable as Describe);
+    // Each table ends in a newline, so joining them on one more puts a
+    // blank line between them.
+    [
+        format!("Digests:\n{}", digest_algorithms(select, " ")),
+        format!("Symmetric Ciphers:\n{}", cipher_algorithms(select, " ")),
+        format!("Provided KDFs and PDFs:\n{}", described(KDFS, select, kdf)),
+        format!("Provided MACs:\n{}", described(MACS, select, mac)),
+        format!(
+            "Provided Asymmetric Encryption:\n{}",
+            or_none(entries(ASYMMETRIC, select))
+        ),
+        format!(
+            "Provided Key Exchange:\n{}",
+            or_none(entries(KEY_EXCHANGES, select))
+        ),
+        format!(
+            "Provided Signatures:\n{}",
+            or_none(entries(SIGNATURES, select))
+        ),
+        format!(
+            "Provided Key encapsulation:\n{}",
+            or_none(entries(KEMS, select))
+        ),
+        format!("Provided Key managers:\n{}", key_managers(select, true)),
+    ]
+    .join("\n")
+}
+
+/// Every object oxi-ssl knows by name, in the oracle's order: `SHORT =
+/// LONG, OID`, or `SHORT = OID` when the two names are one, and `# None-OID
+/// object: SHORT, LONG` for an object without an identifier. A name that
+/// is only another name for an object listed under its own, as
+/// `identified-organization` is for 1.3 (`ORG`), prints alone.
+fn object_lines() -> String {
+    let mut out = String::new();
+    for &listed in &objects::OBJECTS {
+        match listed {
+            Listed::Oid(name) => {
+                let Some(oid) = object_by_name(name) else {
+                    continue;
+                };
+                let Some((short, long)) = object_name(&oid) else {
+                    continue;
+                };
+                if short != name && long != name {
+                    out.push_str(&format!("{name} = {oid}\n"));
+                } else if short == long {
+                    out.push_str(&format!("{short} = {oid}\n"));
+                } else {
+                    out.push_str(&format!("{short} = {long}, {oid}\n"));
+                }
+            }
+            Listed::Bare(short) => {
+                if let Some(long) = super::objects::long_name_without_oid(short) {
+                    out.push_str(&format!("# None-OID object: {short}, {long}\n"));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The `Provided:` section, its heading after `indent`, holding only the
+/// digest `select` names when it is given. Names and object identifiers
+/// match without regard to case.
+fn digest_algorithms(select: Option<&str>, indent: &str) -> String {
     let selected = select.map(MessageDigest::from_name);
-    let mut out = String::from("Provided:\n");
+    let mut out = format!("{indent}Provided:\n");
     for (algorithm, names) in PROVIDED {
         if selected.is_none_or(|selected| selected == Some(*algorithm)) {
             if names.contains(", ") {
@@ -639,18 +918,18 @@ fn digest_algorithms(select: Option<&str>) -> String {
     out
 }
 
-/// The `Legacy:` and `Provided:` sections of the ciphers `enc` runs. A
-/// selection keeps a legacy entry it names by the entry's own name, never
-/// an alias, and a provided entry it names by any of its names or its
-/// identifier, without regard to case.
-fn cipher_algorithms(select: Option<&str>) -> String {
-    let mut out = String::from("Legacy:\n");
+/// The `Legacy:` and `Provided:` sections of the ciphers `enc` runs, their
+/// headings after `indent`. A selection keeps a legacy entry it names by
+/// the entry's own name, never an alias, and a provided entry it names by
+/// any of its names or its identifier, without regard to case.
+fn cipher_algorithms(select: Option<&str>, indent: &str) -> String {
+    let mut out = format!("{indent}Legacy:\n");
     for entry in LEGACY_CIPHERS {
         if select.is_none_or(|name| name.eq_ignore_ascii_case(entry)) {
             out.push_str(&format!("  {entry}\n"));
         }
     }
-    out.push_str("Provided:\n");
+    out.push_str(&format!("{indent}Provided:\n"));
     out.push_str(&entries(PROVIDED_CIPHERS, select));
     out
 }
@@ -660,19 +939,45 @@ fn cipher_algorithms(select: Option<&str>) -> String {
 /// without `select`. The oracle braces a list of several ids and prints a
 /// lone one bare.
 fn entries(table: &[&str], select: Option<&str>) -> String {
-    table
-        .iter()
-        .filter(|ids| {
-            select.is_none_or(|name| ids.split(", ").any(|id| id.eq_ignore_ascii_case(name)))
-        })
-        .map(|ids| {
-            if ids.contains(", ") {
-                format!("  {{ {ids} }} @ default\n")
-            } else {
-                format!("  {ids} @ default\n")
+    described(table, select, None)
+}
+
+/// Finds the parameters an algorithm takes by any of its names.
+type Describe = fn(&[u8]) -> Option<&'static [Settable]>;
+
+/// [`entries`], each followed under `-verbose` by the parameters
+/// `describe` finds for it, as the oracle lists the settable ones. The
+/// oracle also lists the parameters an algorithm can be asked for, which
+/// oxi-ssl has no interface for.
+fn described(table: &[&str], select: Option<&str>, describe: Option<Describe>) -> String {
+    let mut out = String::new();
+    for ids in table.iter().filter(|ids| {
+        select.is_none_or(|name| ids.split(", ").any(|id| id.eq_ignore_ascii_case(name)))
+    }) {
+        if ids.contains(", ") {
+            out.push_str(&format!("  {{ {ids} }} @ default\n"));
+        } else {
+            out.push_str(&format!("  {ids} @ default\n"));
+        }
+        let settable = describe.and_then(|find| ids.split(", ").find_map(|id| find(id.as_bytes())));
+        if let Some(settable) = settable {
+            out.push_str("    settable operation parameters:\n");
+            for (name, kind) in settable {
+                out.push_str(&format!("      {name}: {}\n", kind_text(*kind)));
             }
-        })
-        .collect()
+        }
+    }
+    out
+}
+
+/// How the oracle describes a parameter of `kind`.
+fn kind_text(kind: Kind) -> String {
+    match kind {
+        Kind::Octets => "octet string (arbitrary size)".to_string(),
+        Kind::Text => "UTF8 encoded string (arbitrary size)".to_string(),
+        Kind::Unsigned(bits) => format!("unsigned integer (max {} bytes large)", bits / 8),
+        Kind::Signed(bits) => format!("integer (max {} bytes large)", bits / 8),
+    }
 }
 
 /// The TLS groups oxi-ssl-tls runs, joined by colons on one line, in the
@@ -721,10 +1026,22 @@ fn or_none(lines: String) -> String {
     }
 }
 
-/// The `Key Managers` section: one entry for each key type.
-fn key_managers(select: Option<&str>) -> String {
-    let mut out = String::from("Provided:\n Key Managers:\n");
-    for row in KEY_TYPES.iter().filter(|row| selected(row, select)) {
+/// The key managers' entries: one for each key type, in the order
+/// `-public-key-algorithms` prints them, or with `registered` in the order
+/// `-all-algorithms` does, where the ML-KEM sets come last.
+fn key_managers(select: Option<&str>, registered: bool) -> String {
+    let kem = |row: &&KeyType| matches!(row.algorithm, KeyAlgorithm::MlKem(_));
+    let rows: Vec<&KeyType> = if registered {
+        KEY_TYPES
+            .iter()
+            .filter(|row| !kem(row))
+            .chain(KEY_TYPES.iter().filter(kem))
+            .collect()
+    } else {
+        KEY_TYPES.iter().collect()
+    };
+    let mut out = String::new();
+    for row in rows.into_iter().filter(|row| selected(row, select)) {
         out.push_str(&format!(
             "  Name: OpenSSL {} implementation\n    Type: Provider Algorithm\n    IDs: {{ {} }} @ default\n",
             row.manager(),
@@ -739,10 +1056,14 @@ mod tests {
     use oxi_ssl::hash::{Algorithm, MessageDigest};
     use oxi_ssl::tls::NamedGroup;
 
+    use oxi_ssl::tls::SignatureScheme;
+
     use super::{
         KDFS, KEMS, KEY_EXCHANGES, LEGACY_CIPHERS, MACS, PROVIDED, PROVIDED_CIPHERS, SIGNATURES,
+        TLS_SIGNATURES, objects,
     };
     use crate::commands::testing::run;
+    use crate::commands::{DIGEST_COMMANDS, STANDARD};
     use crate::keys::table::{KeyType, Operation};
 
     /// The provided ciphers `enc` does not run, which oxi-ssl-symm implements,
@@ -824,7 +1145,7 @@ mod tests {
         let (_, out, _) = run(&["list", "-1", "-digest-commands", "-commands"], b"");
         assert!(
             out.starts_with(
-                "asn1parse\nciphers\ncms\ncrl\ncrl2pkcs7\ndgst\ndhparam\nec\necparam\nenc\ngenpkey\ngenrsa\nhelp\nkdf\nlist\nmac\nocsp\npasswd\npkcs12\npkcs7\npkcs8\npkey\npkeyparam\npkeyutl\nprime\nrand\nrehash\nreq\nrsa\ns_client\ns_server\nsess_id\nsmime\nverify\nversion\nx509\n\nsha1\n"
+                "asn1parse\nciphers\ncms\ncrl\ncrl2pkcs7\ndgst\ndhparam\nec\necparam\nenc\ngenpkey\ngenrsa\nhelp\nkdf\nlist\nmac\nocsp\npasswd\npkcs12\npkcs7\npkcs8\npkey\npkeyparam\npkeyutl\nprime\nrand\nrehash\nreq\nrsa\ns_client\ns_server\nsess_id\nsmime\nverify\nversion\nx509\n\nblake2b512\n"
             ),
             "{out}"
         );
@@ -1119,6 +1440,234 @@ mod tests {
                 1,
                 "list: Extra option: \"x\"\nlist: Use -help for summary.\n"
             )
+        );
+    }
+
+    #[test]
+    fn options_lists_each_option_with_the_letter_for_its_value() {
+        let (code, out, err) = run(&["list", "-options", "rand"], b"");
+        assert_eq!(
+            (code, out.as_str(), err.as_str()),
+            (
+                0,
+                "help -\nout >\nbase64 -\nhex -\nn -\nrand s\nwriterand >\n\
+                 provider-path s\nprovider s\nprovparam s\npropquery s\n- -\n",
+                ""
+            )
+        );
+    }
+
+    /// Every standard command's options, as `-help` shows them: each name
+    /// `-help` prints, once, and nothing else.
+    #[test]
+    fn options_name_every_option_help_shows() {
+        for command in STANDARD {
+            let (_, out, _) = run(&["list", "-options", command.name], b"");
+            let listed: Vec<&str> = out
+                .lines()
+                .map(|line| line.rsplit_once(' ').map_or(line, |(name, _)| name))
+                .collect();
+            let help = command.spec.help();
+            let mut shown: Vec<&str> = help
+                .lines()
+                .filter_map(|line| line.strip_prefix(" -"))
+                .map(|line| line.split(' ').next().unwrap_or_default())
+                .filter(|name| *name != "*")
+                .collect();
+            shown.push("-");
+            assert_eq!(listed, shown, "{}", command.name);
+        }
+    }
+
+    /// The letters for the kinds of value no recorded case shows: `ocsp`'s
+    /// listing differs from 4.1.1's by the options it leaves out.
+    #[test]
+    fn options_show_ocsps_unsigned_long() {
+        let (_, out, _) = run(&["list", "-options", "ocsp"], b"");
+        for line in [
+            "validity_period u\n",
+            "CApath /\n",
+            "CAstore :\n",
+            "port N\n",
+        ] {
+            assert!(out.contains(line), "{line}{out}");
+        }
+    }
+
+    #[test]
+    fn options_print_as_they_are_read_before_a_later_error() {
+        let (code, out, err) = run(&["list", "-options", "help", "-bogus"], b"");
+        assert_eq!(
+            (code, out.as_str(), err.as_str()),
+            (
+                1,
+                "help -\n- -\n",
+                "list: Unknown option: -bogus\nlist: Use -help for summary.\n"
+            )
+        );
+        let (_, out, _) = run(&["list", "-1", "-digest-commands", "-options", "help"], b"");
+        assert!(out.starts_with("help -\n- -\nblake2b512\n"), "{out}");
+    }
+
+    #[test]
+    fn options_of_cipher_digest_and_unknown_commands() {
+        let enc = run(&["list", "-options", "enc"], b"").1;
+        for name in ["aes-128-cbc", "base64"] {
+            assert_eq!(run(&["list", "-options", name], b"").1, enc, "{name}");
+        }
+        assert_eq!(
+            run(&["list", "-options", "sha256"], b""),
+            (0, String::new(), String::new())
+        );
+        for name in ["aes128", "AES-128-CBC", "SHA256", "bogus"] {
+            assert_eq!(
+                run(&["list", "-options", name, "-options", "help"], b""),
+                (
+                    0,
+                    "help -\n- -\n".to_string(),
+                    format!("Invalid command '{name}'; type \"help\" for a list.\n")
+                ),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn digest_commands_are_those_dgst_runs() {
+        assert_eq!(
+            DIGEST_COMMANDS[..4],
+            ["blake2b512", "blake2s256", "md5", "rmd160"]
+        );
+        for name in DIGEST_COMMANDS {
+            let (_, _, err) = run(&[name, "-help"], b"");
+            assert!(err.starts_with(&format!("Usage: {name} ")), "{name}: {err}");
+        }
+    }
+
+    #[test]
+    fn cipher_commands_leave_out_base64() {
+        let (_, out, _) = run(&["list", "-1", "-cipher-commands"], b"");
+        let help = run(&["help"], b"").2;
+        assert!(!out.contains("base64"), "{out}");
+        assert!(help.contains("base64"), "{help}");
+        assert_eq!(out.lines().count(), 42);
+    }
+
+    /// The TLS signature schemes are those oxi-ssl-tls runs in TLS 1.3 or
+    /// TLS 1.2, each once.
+    #[test]
+    fn tls_signatures_are_those_the_tls_library_runs() {
+        let mut listed = TLS_SIGNATURES.to_vec();
+        listed.sort_unstable_by_key(|scheme| scheme.code());
+        let runs: Vec<SignatureScheme> = SignatureScheme::ALL
+            .iter()
+            .copied()
+            .filter(|scheme| scheme.is_supported() || scheme.is_supported_tls12())
+            .collect();
+        assert_eq!(listed, runs);
+        let (_, out, _) = run(&["list", "-tls-signature-algorithms", "-select", "x"], b"");
+        assert_eq!(
+            out,
+            "ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:\
+             rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:\
+             rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:\
+             rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512:mldsa44:mldsa65:mldsa87:\
+             slhdsa_sha2_128s:slhdsa_sha2_128f:slhdsa_sha2_192s:slhdsa_sha2_192f:\
+             slhdsa_sha2_256s:slhdsa_sha2_256f:slhdsa_shake_128s:slhdsa_shake_128f:\
+             slhdsa_shake_192s:slhdsa_shake_192f:slhdsa_shake_256s:slhdsa_shake_256f\n"
+        );
+    }
+
+    #[test]
+    fn asymmetric_ciphers_are_rsa() {
+        let line = "  { 1.2.840.113549.1.1.1, 2.5.8.1.1, RSA, rsaEncryption } @ default\n";
+        assert_eq!(run(&["list", "-asymcipher-algorithms"], b"").1, line);
+        let none = run(&["list", "-asymcipher-algorithms", "-select", "SM2"], b"").1;
+        assert_eq!(none, " -\n");
+    }
+
+    /// Every object the oracle lists has a line, from oxi-ssl's own tables.
+    #[test]
+    fn every_listed_object_prints() {
+        let (_, out, _) = run(&["list", "-objects"], b"");
+        assert_eq!(out.lines().count(), objects::OBJECTS.len());
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(
+            [lines[0], lines[5], lines[32], lines[671]],
+            [
+                "rsadsi = RSA Data Security, Inc., 1.2.840.113549",
+                "rsaEncryption = 1.2.840.113549.1.1.1",
+                "# None-OID object: DES-EDE3, des-ede3",
+                "identified-organization = 1.3",
+            ]
+        );
+    }
+
+    #[test]
+    fn all_algorithms_puts_each_table_under_its_heading() {
+        let (_, out, _) = run(&["list", "-all-algorithms", "-select", "X25519"], b"");
+        assert_eq!(
+            out,
+            "Digests:\n Provided:\n\nSymmetric Ciphers:\n Legacy:\n Provided:\n\n\
+             Provided KDFs and PDFs:\n\nProvided MACs:\n\n\
+             Provided Asymmetric Encryption:\n -\n\n\
+             Provided Key Exchange:\n  { 1.3.101.110, X25519 } @ default\n\n\
+             Provided Signatures:\n -\n\nProvided Key encapsulation:\n -\n\n\
+             Provided Key managers:\n  Name: OpenSSL X25519 implementation\n    \
+             Type: Provider Algorithm\n    IDs: { 1.3.101.110, X25519 } @ default\n"
+        );
+        let (_, all, _) = run(&["list", "-all-algorithms"], b"");
+        let managers = all
+            .split("Provided Key managers:\n")
+            .nth(1)
+            .unwrap_or_default();
+        let names: Vec<&str> = managers
+            .lines()
+            .filter_map(|line| line.strip_prefix("  Name: OpenSSL "))
+            .collect();
+        assert_eq!(
+            (names[12], names[13], names[24], names.len()),
+            (
+                "SLH-DSA-SHA2-128s implementation",
+                "SLH-DSA-SHA2-128f implementation",
+                "ML-KEM-512 implementation",
+                27
+            )
+        );
+    }
+
+    #[test]
+    fn verbose_lists_what_a_mac_or_kdf_takes() {
+        let (_, out, _) = run(
+            &["list", "-verbose", "-mac-algorithms", "-select", "poly1305"],
+            b"",
+        );
+        assert_eq!(
+            out,
+            "Provided MACs:\n  POLY1305 @ default\n    settable operation parameters:\n      \
+             key: octet string (arbitrary size)\n"
+        );
+        let (_, out, _) = run(
+            &["list", "-verbose", "-kdf-algorithms", "-select", "pbkdf2"],
+            b"",
+        );
+        assert!(
+            out.ends_with(
+                "      iter: unsigned integer (max 8 bytes large)\n      \
+                 pkcs5: integer (max 4 bytes large)\n"
+            ),
+            "{out}"
+        );
+        let (_, quiet, _) = run(&["list", "-kdf-algorithms", "-mac-algorithms"], b"");
+        let (_, kems, _) = run(&["list", "-verbose", "-kem-algorithms"], b"");
+        assert!(!quiet.contains("settable") && !kems.contains("settable"));
+        let (_, all, _) = run(
+            &["list", "-verbose", "-all-algorithms", "-select", "HMAC"],
+            b"",
+        );
+        assert!(
+            all.contains("  HMAC @ default\n    settable operation parameters:\n"),
+            "{all}"
         );
     }
 }
