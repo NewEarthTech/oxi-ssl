@@ -162,8 +162,8 @@ pub struct DecodeOptions {
     /// asks for more is refused with [`Error::TooManyIterations`] before
     /// anything is derived. Defaults to 500,000, about one second under the
     /// slowest PRF on one core and about 0.1 s of scrypt, whose own limit,
-    /// N r p of 2^24, takes 3.7 s and 1 GiB (`pkcs12_robustness.rs`,
-    /// `scrypt_cost_against_the_limits`); `openssl pkcs8 -scrypt` writes
+    /// N r p of 2^24, takes 2.9 s at N 16,384, r 8, p 128
+    /// (`pkcs12_robustness.rs`, `scrypt_cost_against_the_limits`); `openssl pkcs8 -scrypt` writes
     /// N 16,384, r 8, and p 1, which is 131,072. OpenSSL sets no such limit
     /// and reads up to 2^31 − 1 iterations, which `u32::MAX` matches; counts
     /// above that are refused whatever the limit, with

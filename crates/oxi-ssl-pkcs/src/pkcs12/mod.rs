@@ -127,8 +127,9 @@ pub struct Limits {
     /// for an encrypted PKCS #8 key
     /// ([`DecodeOptions::max_iterations`](crate::DecodeOptions)). OpenSSL
     /// sets no limit and reads up to 2^31 − 1 iterations; it reads scrypt
-    /// in a file only within 32 MiB, so at p 1 under 262,144 of N r p, and
-    /// more only through p.
+    /// in a file only within 32 MiB, as oxi-ssl does
+    /// ([`ScryptParameters::limits`](crate::ScryptParameters::limits)), so
+    /// at p 1 under 262,144 of N r p, and more only through p.
     pub max_iterations: u32,
     /// The most iterations every key derivation of the file may ask for
     /// together, scrypt's counted as N r p. Defaults to 1,000,000.
