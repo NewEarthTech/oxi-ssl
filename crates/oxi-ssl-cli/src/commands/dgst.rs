@@ -48,6 +48,7 @@ use super::mac::Running;
 use super::params::{self, KEY_FILE_MAX, Providers};
 use super::random::{self, RandomState};
 use super::{hex_pair, strerror, usage_error};
+use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, Output, create_output, read_secret_capped};
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -192,6 +193,8 @@ struct Options<'a> {
     sigopts: Vec<&'a [u8]>,
     files: Vec<&'a [u8]>,
     providers: Providers,
+    /// How a signing key reads: a `-propquery` may match no decoder.
+    codecs: KeyCodecs,
 }
 
 /// Runs `dgst`.
@@ -338,6 +341,9 @@ fn parse<'a>(
                 .providers
                 .take(command, name, value.unwrap_or_default(), io)?
         {
+            if name == "propquery" {
+                options.codecs.propquery(value.unwrap_or_default());
+            }
             continue;
         }
         match (name, value) {

@@ -179,7 +179,10 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<RsaRequest<'a>, u8>
             "pvk-strong" | "pvk-weak" => request.pvk_encrypted = true,
             "pvk-none" => request.pvk_encrypted = false,
             "provider" => request.providers.load("rsa", value, io)?,
-            "propquery" => request.providers.query(value),
+            "propquery" => {
+                request.providers.query(value);
+                request.codecs.propquery(value);
+            }
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
                     say!(io.stderr, "rsa: ", line);

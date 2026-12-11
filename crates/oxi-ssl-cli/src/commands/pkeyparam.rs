@@ -148,8 +148,10 @@ fn convert(request: &PkeyparamRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         Input::Stdin { .. } => read_capped(&mut io.stdin, 0),
     };
     let parameters = read.ok().and_then(|bytes| decode(&bytes));
-    // Decoding needs the default provider; a property query is not asked.
-    let Some(parameters) = parameters.filter(|_| request.providers.has_default()) else {
+    // Decoding needs the default provider, and decoders a -propquery
+    // matches.
+    let decodable = request.providers.has_default() && request.providers.decode();
+    let Some(parameters) = parameters.filter(|_| decodable) else {
         say!(io.stderr, "Error reading parameters");
         return Err(1);
     };

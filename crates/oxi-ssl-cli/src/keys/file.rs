@@ -113,6 +113,9 @@ impl KeySource<'_> {
         codecs: &KeyCodecs,
         io: &mut Io<'_>,
     ) -> Result<PrivateKey, Reported> {
+        if !codecs.decodable() {
+            return Err(self.unfetched(what, io));
+        }
         let bytes = self.read_as(what, io)?;
         let mut reader = Reader {
             codecs,
@@ -143,6 +146,9 @@ impl KeySource<'_> {
     ///
     /// When the file does not open or holds no key it can read.
     pub fn public_key(&self, codecs: &KeyCodecs, io: &mut Io<'_>) -> Result<PublicKey, Reported> {
+        if !codecs.decodable() {
+            return Err(self.unfetched(&self.what(), io));
+        }
         let bytes = self.read(io)?;
         let mut reader = Reader {
             codecs,
@@ -231,6 +237,19 @@ impl KeySource<'_> {
                 Reported
             }
         })
+    }
+
+    /// The oracle's message when its file store cannot be fetched under
+    /// the `-propquery`: the file is not opened, so no reason follows.
+    fn unfetched(&self, what: &str, io: &mut Io<'_>) -> Reported {
+        say!(
+            io.stderr,
+            "Could not open file or uri for loading ",
+            what,
+            " from ",
+            self.name()
+        );
+        Reported
     }
 
     fn undecodable(&self, io: &mut Io<'_>) -> Reported {

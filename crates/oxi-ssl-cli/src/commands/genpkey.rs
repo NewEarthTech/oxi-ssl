@@ -31,7 +31,11 @@
 //! The provider options are read as ADR 0012 places them
 //! ([`Providers::take`]): with the default provider unloaded
 //! (`-provider base` alone) or a `-propquery` that names no property of
-//! it, an `-algorithm` fails to start, as the oracle's does.
+//! it, an `-algorithm` fails to start, as the oracle's does. The
+//! `properties` key parameter is a query too: Ed25519, Ed448, ML-KEM,
+//! ML-DSA and SLH-DSA keys are not made under one that matches no
+//! algorithm, and X25519, X448, RSA-PSS and DHX keys take it and change
+//! nothing.
 //!
 //! `-rand` checks its files and `-writerand` writes fresh random bytes as
 //! the command ends ([`RandomState`]), and `-config` is read for its syntax
@@ -140,6 +144,9 @@ pub(super) struct KeygenParams {
     /// The FIPS keygen seed of an ML-KEM, ML-DSA, or SLH-DSA key, wiped on
     /// drop. Empty asks for a random key, except for ML-KEM.
     seed: Option<Zeroizing<Vec<u8>>>,
+    /// The last `properties` set matches none of the default provider's
+    /// algorithms, so the key is not made.
+    unmatched_properties: bool,
     /// The curve of an EC key. A name the oracle does not know is taken
     /// when set and fails when the key is made, like no curve at all.
     curve: Option<ec::Curve>,
@@ -449,7 +456,10 @@ fn read_paramfiles(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<Opti
             say!(io.stderr, "Can't open parameter file ", path);
             return Err(1);
         };
-        let read = read_input(file, 0).ok();
+        // Under a -propquery that matches no decoder no parameters read.
+        let read = read_input(file, 0)
+            .ok()
+            .filter(|_| request.providers.decode());
         let Some(parameters) = read.and_then(|bytes| decode_paramfile(&bytes)) else {
             say!(io.stderr, "Error reading parameter file ", path);
             return Err(1);
@@ -973,7 +983,17 @@ fn context_params<'a>(
             b"pcounter" if dhx => {
                 int_value(value).ok_or(opt)?;
             }
-            b"properties" if dhx => {}
+            // These match the query against the default provider's
+            // algorithms when the key is made, the last one set counting.
+            b"properties"
+                if seeded || matches!(algorithm, KeyAlgorithm::Ed25519 | KeyAlgorithm::Ed448) =>
+            {
+                params.unmatched_properties = !super::params::matches_default(value);
+            }
+            // These take a query and change nothing.
+            b"properties"
+                if dhx || matches!(algorithm, KeyAlgorithm::X25519 | KeyAlgorithm::X448) || pss => {
+            }
             _ => return Err(opt),
         }
     }
@@ -1070,6 +1090,9 @@ fn new_dh(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> 
 /// encoding or point format oxi-ssl does not make, or the system's
 /// generator fails.
 pub(super) fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> {
+    if params.unmatched_properties {
+        return None;
+    }
     let seed = params
         .seed
         .as_ref()

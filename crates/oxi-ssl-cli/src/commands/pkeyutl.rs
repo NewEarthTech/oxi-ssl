@@ -27,8 +27,10 @@
 //! of a certificate.
 //!
 //! The provider options are read as ADR 0012 places them
-//! ([`Providers::take`]); `-provider base` and `-propquery` change
-//! nothing.
+//! ([`Providers::take`]), and `-provider base` changes nothing. Under a
+//! `-propquery` that matches no decoder no key file reads, and under one
+//! that matches no algorithm the operation does not start, as in the
+//! oracle.
 //!
 //! `-rand` checks its files and `-writerand` writes fresh random bytes as
 //! the command ends ([`RandomState`]), and `-config` is read for its syntax
@@ -360,6 +362,9 @@ fn parse<'a>(
             "kemop" => request.kemop = Some(value),
             "provider" | "propquery" | "provider-path" => {
                 request.providers.take(SPEC.command, opt, value, io)?;
+                if opt == "propquery" {
+                    request.codecs.propquery(value);
+                }
             }
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
@@ -410,7 +415,7 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         );
         return Err(1);
     }
-    if !usable(request, &key) {
+    if !usable(request, &key) || !request.providers.query_matches() {
         let _ = writeln!(io.stderr, "{INIT_FAILED}");
         return Err(1);
     }
@@ -697,8 +702,8 @@ fn derive_kdf(request: &PkeyutlRequest<'_>, name: &[u8], io: &mut Io<'_>) -> Res
         }
     }
     let mut context = match kdf::lookup(name) {
-        kdf::Lookup::Found(context) => context,
-        kdf::Lookup::Unsupported => {
+        kdf::Lookup::Found(context) if request.providers.query_matches() => context,
+        kdf::Lookup::Found(_) | kdf::Lookup::Unsupported => {
             let _ = writeln!(io.stderr, "{INIT_FAILED}");
             return Err(1);
         }
@@ -893,6 +898,16 @@ fn read_key(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
 fn load_certificate_key(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Option<Key> {
     const WHAT: &str = "certificate of Certificate";
     let name = request.inkey.unwrap_or(b"<stdin>");
+    if !request.codecs.decodable() {
+        say!(
+            io.stderr,
+            "Could not open file or uri for loading ",
+            WHAT,
+            " from ",
+            name
+        );
+        return None;
+    }
     let bytes = match request.inkey {
         Some(path) => std::fs::File::open(crate::opts::path(path)).and_then(|file| {
             let meta = file.metadata()?;

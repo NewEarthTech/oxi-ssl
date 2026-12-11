@@ -466,7 +466,7 @@ const HEAD: [Entry; 132] = [
     Entry::Section("Validation options"),
 ];
 
-const TAIL: [Entry; 4] = [
+const TAIL: [Entry; 5] = [
     Entry::Section("Provider options"),
     Entry::opt(
         "provider-path",
@@ -479,13 +479,18 @@ const TAIL: [Entry; 4] = [
         "Provider to load (can be specified multiple times)",
     ),
     Entry::opt(
+        "provparam",
+        Value::Str,
+        "Set a provider key-value parameter",
+    ),
+    Entry::opt(
         "propquery",
         Value::Str,
         "Property query used when fetching algorithms",
     ),
 ];
 
-const ENTRIES: [Entry; 178] = join(&[&HEAD, &chains::SERVER_ENTRIES, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 179] = join(&[&HEAD, &chains::SERVER_ENTRIES, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -818,6 +823,12 @@ fn option<'a>(
             .load("s_server", value, io)
             .map_err(Stop)?,
         "propquery" => request.providers.query(value),
+        "provparam" => {
+            request
+                .providers
+                .take("s_server", "provparam", value, io)
+                .map_err(Stop)?;
+        }
         "port" => request.target.port = String::from_utf8_lossy(value).into_owned(),
         "accept" => {
             request.target = match HostPort::parse(value) {

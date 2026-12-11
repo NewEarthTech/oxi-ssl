@@ -237,7 +237,8 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8
                     return Err(fail(&ParseError::Incomplete, io));
                 }
             },
-            "provider" | "propquery" | "provider-path" => {
+            "propquery" => request.codecs.propquery(value),
+            "provider" | "provider-path" => {
                 providers.take(SPEC.command, opt, value, io)?;
             }
             "provparam" => {

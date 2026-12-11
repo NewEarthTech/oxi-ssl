@@ -403,15 +403,25 @@ impl Providers {
 
     /// Whether an algorithm of the default provider can be fetched: the
     /// default provider is loaded, and the query, if any, matches its
-    /// properties, `provider=default` and `fips=no`.
+    /// algorithms' properties ([`ALGORITHMS`]).
     pub fn fetch(&self) -> bool {
         (self.named.is_empty() || self.named.contains(&true)) && self.query_matches()
     }
 
-    /// Whether the query, if any, matches the default provider's
-    /// properties, whichever providers are loaded.
+    /// Whether the query, if any, matches the properties of the default
+    /// provider's algorithms, whichever providers are loaded.
     pub fn query_matches(&self) -> bool {
         self.query.as_deref().is_none_or(matches_default)
+    }
+
+    /// Whether the store and its decoders, which read key, certificate,
+    /// CRL and parameter files, can be fetched: the query, if any, matches
+    /// their properties ([`CODECS`]). `-provider base` changes nothing,
+    /// as the base provider has them too.
+    pub fn decode(&self) -> bool {
+        self.query
+            .as_deref()
+            .is_none_or(|query| matches(query, CODECS))
     }
 
     /// Takes `opt` if it is a provider option (ADR 0012): `-provider` as
@@ -470,17 +480,33 @@ impl Providers {
     }
 }
 
-/// Whether a property query (property(7)) matches the default provider,
-/// as both oracles match it. A query that does not parse, by the man
-/// page's grammar or by naming a property twice, is no query: the oracle
-/// fetches as if none were given. Otherwise every clause but a preference
-/// (`?`) and a dropped property (`-`) must hold. The default provider has
-/// one property, `provider`, the string `default`; any other name it lacks
-/// is read as the string `no`, so `fips=no` holds, and a test of a
-/// number against a name it lacks fails, `=` and `!=` alike, so `fips!=1`
-/// fails while `provider!=1` holds. A quoted value keeps its case; an
-/// unquoted one is lowercased.
+/// The properties an implementation carries, by name, each a string.
+pub type Properties = &'static [(&'static [u8], &'static [u8])];
+
+/// The properties of the default provider's algorithms: digests, ciphers,
+/// MACs, KDFs, key managers, signatures and key exchanges.
+pub const ALGORITHMS: Properties = &[(b"provider", b"default")];
+
+/// The properties of the default provider's encoders, decoders and file
+/// store, which the oracle lists with `list -decoders -verbose`.
+pub const CODECS: Properties = &[(b"provider", b"default"), (b"fips", b"yes")];
+
+/// Whether a property query matches the default provider's algorithms
+/// ([`matches`] against [`ALGORITHMS`]).
 pub fn matches_default(query: &[u8]) -> bool {
+    matches(query, ALGORITHMS)
+}
+
+/// Whether a property query (property(7)) matches an implementation with
+/// `properties`, as both oracles match it. A query that does not parse,
+/// by the man page's grammar or by naming a property twice, is no query:
+/// the oracle fetches as if none were given. Otherwise every clause but a
+/// preference (`?`) and a dropped property (`-`) must hold. A name the
+/// implementation lacks is read as the string `no`, so `fips=no` holds of
+/// the algorithms, and a test of a number against a name it lacks fails,
+/// `=` and `!=` alike, so `fips!=1` fails while `provider!=1` holds. A
+/// quoted value keeps its case; an unquoted one is lowercased.
+pub fn matches(query: &[u8], properties: Properties) -> bool {
     let Some(clauses) = Query(query).clauses() else {
         return true;
     };
@@ -488,11 +514,15 @@ pub fn matches_default(query: &[u8]) -> bool {
         let Clause::Test { name, equal, value } = clause else {
             return true;
         };
-        let held = match (name.as_slice() == b"provider", value) {
-            (true, Some(text)) => text.as_slice() == b"default",
-            (true, None) => false,
-            (false, Some(text)) => text.as_slice() == b"no",
-            (false, None) => return false,
+        let has = properties
+            .iter()
+            .find(|(known, _)| *known == name.as_slice())
+            .map(|&(_, has)| has);
+        let held = match (has, value) {
+            (Some(has), Some(text)) => text.as_slice() == has,
+            (Some(_), None) => false,
+            (None, Some(text)) => text.as_slice() == b"no",
+            (None, None) => return false,
         };
         held == *equal
     })
@@ -918,6 +948,30 @@ mod tests {
             ("fips=yes,? x", false),
         ] {
             assert_eq!(super::matches_default(query.as_bytes()), matches, "{query}");
+        }
+    }
+
+    /// The decoders and the store carry `fips=yes` beside
+    /// `provider=default`, so a query for `fips=no` finds none of them,
+    /// and one for `fips=yes` finds them where it finds no algorithm.
+    #[test]
+    fn property_queries_match_the_decoders() {
+        for (query, algorithms, codecs) in [
+            ("", true, true),
+            ("provider=default", true, true),
+            ("fips=no", true, false),
+            ("fips=yes", false, true),
+            ("fips", false, true),
+            ("-fips", true, true),
+            ("?fips=no", true, true),
+            ("fips!=yes", true, false),
+            ("fips!=1", false, true),
+            ("x", false, false),
+            ("provider=base", false, false),
+        ] {
+            let query = query.as_bytes();
+            assert_eq!(super::matches(query, super::ALGORITHMS), algorithms);
+            assert_eq!(super::matches(query, super::CODECS), codecs);
         }
     }
 

@@ -250,6 +250,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<CrlRequest<'a>, u8>
             "fingerprint" => print(Print::Fingerprint),
             "crlnumber" => print(Print::CrlNumber),
             "provider" => request.providers.load("crl", value, io)?,
+            "propquery" => request.providers.query(value),
             "provparam" => {
                 if let Err(line) = codecs.provparam(value) {
                     say!(io.stderr, "crl: ", line);
@@ -280,9 +281,16 @@ fn load_crl(
     name: Option<&[u8]>,
     format: Option<FileFormat>,
     what: &str,
+    decode: bool,
     io: &mut Io<'_>,
 ) -> Result<CertificateRevocationList, u8> {
     let label: &[u8] = name.unwrap_or(b"<stdin>");
+    // Under a -propquery that matches no decoder the oracle's store does
+    // not open the file.
+    if !decode {
+        verification::unfetched(label, what, io);
+        return Err(1);
+    }
     let bytes = match name {
         Some(name) => {
             verification::read_file(&crate::opts::path(name), name, what, io).map_err(|_| 1u8)?
@@ -319,7 +327,8 @@ fn load_crl(
 }
 
 fn crl(request: &CrlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
-    let mut crl = load_crl(request.input, request.inform, "CRL", io)?;
+    let decode = request.providers.decode();
+    let mut crl = load_crl(request.input, request.inform, "CRL", decode, io)?;
     if request.verify {
         verify(&crl, &request.trust, io)?;
     }
@@ -328,7 +337,7 @@ fn crl(request: &CrlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             say!(io.stderr, "Missing CRL signing key");
             return Err(1);
         };
-        let newer = load_crl(Some(newer), request.inform, "other CRL", io)?;
+        let newer = load_crl(Some(newer), request.inform, "other CRL", decode, io)?;
         let source = KeySource {
             path: Some(key_name),
             format: request.keyform,

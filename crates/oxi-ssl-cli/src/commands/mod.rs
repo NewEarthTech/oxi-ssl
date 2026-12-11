@@ -19,7 +19,7 @@ mod list;
 mod mac;
 mod objects;
 pub mod ocsp;
-mod params;
+pub(crate) mod params;
 mod passwd;
 mod pkcs12;
 mod pkcs7;

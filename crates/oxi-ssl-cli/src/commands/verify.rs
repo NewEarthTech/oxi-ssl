@@ -22,7 +22,11 @@
 //! not hold gets them over HTTP from its CRL distribution points
 //! ([`Download`], which `s_client` and `s_server` share). The provider
 //! options are read as ADR 0012 places them ([`Providers::take`]):
-//! `-provider base` and `-propquery` change nothing here. Not here:
+//! `-provider base` changes nothing here. A `-propquery` that matches no
+//! decoder keeps the `-trusted`, `-untrusted` and `-CRLfile` files after it
+//! and the certificates to verify from opening, as the oracle's store does
+//! not open them, and one that matches no algorithm fails the first
+//! signature of each chain. Not here:
 //! `-allow_proxy_certs` and the Suite B modes, which ADR 0012 places out
 //! (docs/research/cli-verify.md).
 
@@ -145,6 +149,7 @@ struct Request<'a> {
     /// fails one with any name but the SM2 identifiers.
     vfyopt: Option<&'a [u8]>,
     targets: Vec<&'a [u8]>,
+    providers: Providers,
 }
 
 /// Runs `verify`.
@@ -193,9 +198,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         names: NameOptions::new(),
         vfyopt: None,
         targets: Vec::new(),
+        providers: Providers::default(),
     };
     let usage = |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("verify", &SPEC, error, io));
-    let mut providers = Providers::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (name, value) = match token {
@@ -205,7 +210,11 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
             }
             Err(error) => return Err(usage(&error, io)),
         };
-        if !providers.take("verify", name, value, io).map_err(Stop)? {
+        if !request
+            .providers
+            .take("verify", name, value, io)
+            .map_err(Stop)?
+        {
             option(&mut request, name, value, io)?;
         }
     }
@@ -233,6 +242,15 @@ fn option<'a>(
     if request.validation.option("verify", name, value, io)? || request.trust.option(name, value) {
         return Ok(());
     }
+    // A file the store reads, under a -propquery given before it that
+    // matches no decoder, does not open.
+    let store = |what: &str, io: &mut Io<'_>| {
+        if request.providers.decode() {
+            Ok(())
+        } else {
+            Err(verification::unfetched(value, what, io))
+        }
+    };
     match name {
         "nameopt" => {
             // The oracle prints only its error stack for a bad value.
@@ -242,11 +260,16 @@ fn option<'a>(
                 .ok_or(Stop(1))?;
         }
         "trusted" => {
+            store("trusted certificates", io)?;
             let contents = load_trusted(value, io)?;
             request.trust.trusted.get_or_insert_default().push(contents);
         }
-        "CRLfile" => request.trust.crls.push(load_crls(value, "other CRLs", io)?),
+        "CRLfile" => {
+            store("other CRLs", io)?;
+            request.trust.crls.push(load_crls(value, "other CRLs", io)?);
+        }
         "untrusted" => {
+            store("untrusted certificates", io)?;
             let certificates = load_certificates(value, "untrusted certificates", io)?;
             request.untrusted.extend(certificates);
         }
@@ -272,7 +295,7 @@ fn check(
     options: &VerifyOptions,
     io: &mut Io<'_>,
 ) -> bool {
-    let Some(certificate) = load_target(target, io) else {
+    let Some(certificate) = load_target(target, request.providers.decode(), io) else {
         return false;
     };
     if let Some(vfyopt) = request.vfyopt {
@@ -319,6 +342,22 @@ fn check(
         }
     }
     let verified = report.result().is_ok();
+    if verified
+        && !request.providers.query_matches()
+        && let Some(depth) = report.chain().len().checked_sub(2)
+        && let Some(entry) = report.chain().get(depth)
+    {
+        // Under a -propquery that matches no algorithm the oracle checks
+        // no signature: the first it checks, from the trust anchor down,
+        // fails.
+        say!(io.stderr, subject(entry.certificate(), flags));
+        say!(
+            io.stderr,
+            format!("error 7 at {depth} depth lookup: certificate signature failure")
+        );
+        say!(io.stderr, "error ", name, ": verification failed");
+        return false;
+    }
     if !verified {
         say!(io.stderr, "error ", name, ": verification failed");
         return false;
@@ -342,8 +381,12 @@ fn check(
 /// DER bytes; or the oracle's message for a file that does not open or
 /// holds none. Stdin past 16 MiB holds none, where the oracle reads
 /// `/dev/zero` for as long as it lasts.
-fn load_target(target: Option<&[u8]>, io: &mut Io<'_>) -> Option<Certificate> {
+fn load_target(target: Option<&[u8]>, decode: bool, io: &mut Io<'_>) -> Option<Certificate> {
     const WHAT: &str = "certificate file";
+    if !decode {
+        verification::unfetched(target.unwrap_or(b"<stdin>"), WHAT, io);
+        return None;
+    }
     let bytes = match target {
         Some(name) => read_file(&store_path(name), name, WHAT, io).ok()?,
         None => read_capped(&mut io.stdin, 0).unwrap_or_default(),

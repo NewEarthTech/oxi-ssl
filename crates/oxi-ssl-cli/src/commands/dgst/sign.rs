@@ -44,6 +44,11 @@ pub(super) struct SignRequest<'a> {
     passphrase: Option<&'a [u8]>,
     /// `-hmac`, its kin, or `-mac` came too.
     mac: bool,
+    /// How the key file reads: a `-propquery` may match no decoder.
+    codecs: &'a KeyCodecs,
+    /// Whether the `-propquery`, if any, matches the default provider's
+    /// algorithms, without which nothing is signed or verified.
+    algorithms: bool,
     xoflen: bool,
     out: Option<&'a [u8]>,
     /// The one input file; stdin without it.
@@ -70,6 +75,8 @@ impl<'a> SignRequest<'a> {
             digest,
             passphrase,
             mac: options.hmac.is_some() || options.mac.is_some(),
+            codecs: &options.codecs,
+            algorithms: options.providers.query_matches(),
             xoflen: options.xoflen.is_some(),
             out: options.out,
             file: options.files.first().copied(),
@@ -98,6 +105,9 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
         return Err(fail(io, "MAC and signing key cannot both be specified"));
     }
     let key = load_key(request, io)?;
+    if !request.algorithms {
+        return Err(fail(io, "Error setting context"));
+    }
     let public = match &key {
         Key::Private(key) => key.public_key(),
         Key::Public(key) => key.clone(),
@@ -234,11 +244,10 @@ fn load_key(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
         description: request.public_key.then_some("public key"),
         passphrase: request.passphrase.filter(|_| !request.public_key),
     };
-    let codecs = KeyCodecs::default();
     let key = if request.public_key {
-        source.public_key(&codecs, io).map(Key::Public)
+        source.public_key(request.codecs, io).map(Key::Public)
     } else {
-        source.private_key(&codecs, io).map(Key::Private)
+        source.private_key(request.codecs, io).map(Key::Private)
     };
     key.map_err(|_| 1)
 }

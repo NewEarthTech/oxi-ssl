@@ -28,8 +28,9 @@
 //! with the reason the oracle gives, so scripts that look for it find it.
 //!
 //! The provider options are read as ADR 0012 places them
-//! ([`Providers::take`]); `-provider base` and `-propquery` change
-//! nothing.
+//! ([`Providers::take`]); `-provider base` changes nothing. A
+//! `-propquery` that matches none of the default provider's algorithms or
+//! decoders fails a verification, as the oracle's does.
 //!
 //! Not here (`docs/research/cli-cms.md`): compression (4.1.1 has none
 //! either), the ciphers the CMS library does not encrypt with (refused
@@ -241,6 +242,10 @@ struct Request<'a> {
     nointern: bool,
     nochain: bool,
     verify_retcode: bool,
+    /// Whether the last `-propquery` matches none of the default
+    /// provider's algorithms, or none of its decoders.
+    no_algorithms: bool,
+    no_decoders: bool,
     trust: Trust<'a>,
     validation: Validation,
     keyid: bool,
@@ -446,6 +451,8 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         nointern: false,
         nochain: false,
         verify_retcode: false,
+        no_algorithms: false,
+        no_decoders: false,
         trust: Trust::default(),
         validation: Validation::new()?,
         keyid: false,
@@ -626,10 +633,15 @@ fn option<'a>(
     }
     // smime exits 0 when a provider option fails, as it does on a usage
     // error.
-    if Providers::default()
+    let mut providers = Providers::default();
+    if providers
         .take(flavor.name(), name, value, io)
         .map_err(|_| Stop(flavor.usage_code()))?
     {
+        if name == "propquery" {
+            request.no_algorithms = !providers.query_matches();
+            request.no_decoders = !providers.decode();
+        }
         return Ok(());
     }
     match name {
@@ -2558,6 +2570,19 @@ fn verify(
     // The oracle writes the content as it digests it, so a content that
     // fails its check has been written already.
     let written_anyway = detached.or(signed.encapsulated_content().content());
+    if request.no_algorithms || request.no_decoders {
+        // The oracle can read no signer's key without the decoders, and
+        // check no signature without the algorithms. smime under
+        // -noverify writes the content as it digests it, when it can.
+        if flavor == Flavor::Smime
+            && request.noverify
+            && !request.no_algorithms
+            && let Some(content) = written_anyway
+        {
+            write_to(request, &mut output, content, io)?;
+        }
+        return Err(failed(io, &CmsError::UnsupportedAlgorithm));
+    }
     let (content, report) = if request.verify_partial {
         let partial = signed.verify_each(&store, &options).map_err(|error| {
             print_policy_lines(request, signed, &error, inputs, &store, io);

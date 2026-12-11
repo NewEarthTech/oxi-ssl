@@ -201,7 +201,10 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<EcRequest<'a>, u8> 
             "no_public" => request.no_public = true,
             "passout" => request.passout = Some(value),
             "provider" => request.providers.load("ec", value, io)?,
-            "propquery" => request.providers.query(value),
+            "propquery" => {
+                request.providers.query(value);
+                request.codecs.propquery(value);
+            }
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
                     say!(io.stderr, "ec: ", line);
