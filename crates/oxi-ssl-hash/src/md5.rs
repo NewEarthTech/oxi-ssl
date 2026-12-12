@@ -108,60 +108,60 @@ impl Digest for Md5 {
 
 /// One operation `[abcd k s i]` of RFC 1321 section 3.4: `a = b + ((a + f +
 /// X[k] + T[i]) <<< s)`, where `f` is the round's function of b, c, and d.
-/// The four words then rotate, so `v` holds the next operation's a, b, c,
-/// and d in that order.
+/// The caller splits the sum in two: `early`, the terms that do not read b,
+/// and `late`, the rest of `f`. The four words then rotate, so `v` holds
+/// the next operation's a, b, c, and d in that order.
 #[inline(always)]
-fn step(v: &mut [u32; 4], f: u32, word: u32, t: u32, shift: u32) {
-    let [a, b, c, d] = *v;
-    let sum = a.wrapping_add(f).wrapping_add(word).wrapping_add(t);
+fn step(v: &mut [u32; 4], early: u32, late: u32, shift: u32) {
+    let [_, b, c, d] = *v;
+    let sum = early.wrapping_add(late);
     *v = [d, b.wrapping_add(sum.rotate_left(shift)), b, c];
 }
 
 /// One block (RFC 1321 section 3.4). The message words `x` are wiped when
 /// they go out of scope, so no word of the block stays behind on the stack.
+///
+/// Each operation waits on the one before it through b, so a block takes
+/// as long as that chain. The round functions are written for the shortest
+/// path from b: F as ((c ^ d) & b) ^ d; G as (c & !d) + (b & d), two terms
+/// with no bit in common, the first of them early; H as (c ^ d) ^ b; and I
+/// as c ^ (b | !d). T is read through `black_box`: as constants, LLVM adds
+/// them last, after the round function, one more step on the path in each
+/// of the 64 operations. With T as constants and the round functions as
+/// section 3.4 writes them, a 16 KiB digest took 1.21 times as long.
 fn compress(h: &mut [u32; 4], block: &[u8; 64]) {
     let mut x = Zeroizing::new([0u32; 16]);
     for (word, bytes) in x.iter_mut().zip(block.as_chunks::<4>().0) {
         *word = u32::from_le_bytes(*bytes);
     }
+    let t = core::hint::black_box(&T);
     let mut v = *h;
     // Round 1, F(X,Y,Z) = XY v not(X) Z, on words 0, 1, ..., 15.
     for i in 0..16 {
-        let [_, b, c, d] = v;
-        step(&mut v, (b & c) | (!b & d), x[i], T[i], SHIFTS[0][i % 4]);
+        let [a, b, c, d] = v;
+        let early = a.wrapping_add(x[i]).wrapping_add(t[i]);
+        step(&mut v, early, ((c ^ d) & b) ^ d, SHIFTS[0][i % 4]);
     }
     // Round 2, G(X,Y,Z) = XZ v Y not(Z), on words 1, 6, 11, 0, ...
     for i in 16..32 {
-        let [_, b, c, d] = v;
-        step(
-            &mut v,
-            (b & d) | (c & !d),
-            x[(5 * i + 1) % 16],
-            T[i],
-            SHIFTS[1][i % 4],
-        );
+        let [a, b, c, d] = v;
+        let early = a
+            .wrapping_add(x[(5 * i + 1) % 16])
+            .wrapping_add(t[i])
+            .wrapping_add(c & !d);
+        step(&mut v, early, b & d, SHIFTS[1][i % 4]);
     }
     // Round 3, H(X,Y,Z) = X xor Y xor Z, on words 5, 8, 11, 14, ...
     for i in 32..48 {
-        let [_, b, c, d] = v;
-        step(
-            &mut v,
-            b ^ c ^ d,
-            x[(3 * i + 5) % 16],
-            T[i],
-            SHIFTS[2][i % 4],
-        );
+        let [a, b, c, d] = v;
+        let early = a.wrapping_add(x[(3 * i + 5) % 16]).wrapping_add(t[i]);
+        step(&mut v, early, (c ^ d) ^ b, SHIFTS[2][i % 4]);
     }
     // Round 4, I(X,Y,Z) = Y xor (X v not(Z)), on words 0, 7, 14, 5, ...
     for i in 48..64 {
-        let [_, b, c, d] = v;
-        step(
-            &mut v,
-            c ^ (b | !d),
-            x[(7 * i) % 16],
-            T[i],
-            SHIFTS[3][i % 4],
-        );
+        let [a, b, c, d] = v;
+        let early = a.wrapping_add(x[(7 * i) % 16]).wrapping_add(t[i]);
+        step(&mut v, early, c ^ (b | !d), SHIFTS[3][i % 4]);
     }
     for (word, value) in h.iter_mut().zip(v) {
         *word = word.wrapping_add(value);
