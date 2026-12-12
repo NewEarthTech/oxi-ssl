@@ -161,6 +161,15 @@ fn secret_draws(reported: &Reported, public: &[u8]) -> Vec<Secret> {
         .collect()
 }
 
+/// GHASH's key H under the AES key `key`: the cipher of the zero block.
+fn ghash_key(key: &[u8]) -> Vec<u8> {
+    let mut h = [0u8; 16];
+    oxi_ssl::symm::Aes::new(key)
+        .expect("an AES key")
+        .encrypt_block(&mut h);
+    h.to_vec()
+}
+
 /// A CTR_DRBG instantiated from the first 48 bytes of `seed`.
 fn drbg(seed: &[u8]) -> CtrDrbg<NoEntropy> {
     CtrDrbg::instantiate(NoEntropy, &seed[..32], &seed[32..48], b"").expect("instantiates")
@@ -2192,8 +2201,8 @@ mod tls {
     use oxi_ssl::x509::{Certificate, TrustStore};
 
     use super::{
-        Arc, Mutex, Outcome, Reported, Secret, Zeroizing, array, black_box, reported, secret,
-        to_hex,
+        Arc, Mutex, Outcome, Reported, Secret, Zeroizing, array, black_box, ghash_key,
+        hmac_key_secrets, reported, secret, to_hex,
     };
     use crate::kat;
 
@@ -2321,8 +2330,18 @@ mod tls {
                 hkdf_expand_label(hash, value, b"key", b"", &mut key).expect("derives");
                 let mut iv = [0u8; 12];
                 hkdf_expand_label(hash, value, b"iv", b"", &mut iv).expect("derives");
+                if SUITE < 2 {
+                    secrets.push(secret(format!("{label} GHASH key"), ghash_key(&key)));
+                }
                 secrets.push(secret(format!("{label} key"), key));
                 secrets.push(secret(format!("{label} IV"), iv));
+            }
+            if label.contains("HANDSHAKE_TRAFFIC_SECRET") {
+                let mut finished = vec![0u8; hash.output_len()];
+                hkdf_expand_label(hash, value, b"finished", b"", &mut finished).expect("derives");
+                let name = format!("{label} Finished key");
+                secrets.extend(hmac_key_secrets(&name, &finished, hash.block_len()));
+                secrets.push(secret(name, finished));
             }
         }
         secrets
@@ -2366,10 +2385,13 @@ mod tls {
         let mut block = [0u8; 40];
         tls1_prf::derive::<Sha256>(master, &label_seed, &mut block).expect("derives");
         let mut secrets = common(input);
+        secrets.extend(hmac_key_secrets("master secret", master, 64));
         secrets.extend([
             secret("master secret", master),
             secret("client write key", &block[..16]),
             secret("server write key", &block[16..32]),
+            secret("client GHASH key", ghash_key(&block[..16])),
+            secret("server GHASH key", ghash_key(&block[16..32])),
         ]);
         secrets
     }
@@ -3687,7 +3709,7 @@ mod tls_modes {
 
     use super::{
         Arc, Mutex, Outcome, Recorder, Reported, Secret, Zeroizing, array, black_box, digest,
-        hmac_key_secrets, reported, secret, secret_draws, to_hex,
+        ghash_key, hmac_key_secrets, reported, secret, secret_draws, to_hex,
     };
     use crate::kat;
 
@@ -3705,6 +3727,7 @@ mod tls_modes {
         iv: usize,
         prf: Algorithm,
         mac_block: usize,
+        gcm: bool,
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3740,6 +3763,14 @@ mod tls_modes {
             iv,
             prf,
             mac_block: 0,
+            gcm: false,
+        }
+    }
+
+    const fn gcm(key: usize, prf: Algorithm) -> Block12 {
+        Block12 {
+            gcm: true,
+            ..aead(key, 4, prf)
         }
     }
 
@@ -3750,6 +3781,7 @@ mod tls_modes {
             iv: 0,
             prf,
             mac_block,
+            gcm: false,
         }
     }
 
@@ -3791,7 +3823,7 @@ mod tls_modes {
         tls12(
             ECDSA,
             S::EcdheEcdsaAes256GcmSha384,
-            aead(32, 4, Sha384),
+            gcm(32, Sha384),
             true,
             false,
             No,
@@ -3828,14 +3860,7 @@ mod tls_modes {
             false,
             No,
         ),
-        tls12(
-            RSA,
-            S::RsaAes128GcmSha256,
-            aead(16, 4, Sha256),
-            true,
-            false,
-            No,
-        ),
+        tls12(RSA, S::RsaAes128GcmSha256, gcm(16, Sha256), true, false, No),
         tls12(
             RSA,
             S::RsaAes256CbcSha,
@@ -3864,7 +3889,7 @@ mod tls_modes {
         tls12(
             RSA,
             S::DheRsaAes128GcmSha256,
-            aead(16, 4, Sha256),
+            gcm(16, Sha256),
             true,
             false,
             No,
@@ -3880,7 +3905,7 @@ mod tls_modes {
         tls12(
             ECDSA,
             S::EcdheEcdsaAes256GcmSha384,
-            aead(32, 4, Sha384),
+            gcm(32, Sha384),
             true,
             false,
             Ticket,
@@ -4174,6 +4199,12 @@ mod tls_modes {
         for (index, a) in shares.iter().enumerate() {
             for b in &shares[index + 1..] {
                 let shared = a.diffie_hellman(&b.public_key()).expect("agrees");
+                if let Version::Tls12(_, block) = mode.version {
+                    // The pre-master secret of ECDHE, which keys the PRF.
+                    let (len, sha256) = (block.prf.block_len(), block.prf == Sha256);
+                    let name = "X25519 shared secret";
+                    secrets.extend(keying(name, shared.as_bytes(), len, sha256));
+                }
                 secrets.push(secret("X25519 shared secret", shared.as_bytes()));
             }
         }
@@ -4200,8 +4231,9 @@ mod tls_modes {
                     };
                     tls12_secrets(block, master, client_random, server_random, &mut secrets)
                 }
-                Version::Tls13(_, hash, key_len) => {
-                    tls13_secrets(hash, key_len, &logged, &mut secrets)
+                Version::Tls13(suite, hash, key_len) => {
+                    let gcm = suite == CipherSuite::Aes128GcmSha256;
+                    tls13_secrets((hash, key_len, gcm), &logged, &mut secrets)
                 }
             };
             assert_eq!(exported, check, "the exporter of handshake {index}");
@@ -4248,6 +4280,9 @@ mod tls_modes {
                 secrets.push(secret(name, mac));
             }
             let key = &keys[index * block.key..(index + 1) * block.key];
+            if block.gcm {
+                secrets.push(secret(format!("{side} GHASH key"), ghash_key(key)));
+            }
             secrets.push(secret(format!("{side} write key"), key));
             if block.iv > 0 {
                 let iv = &ivs[index * block.iv..(index + 1) * block.iv];
@@ -4268,8 +4303,7 @@ mod tls_modes {
     /// traffic secret's Finished key with its HMAC keying, then the
     /// exporter's output (RFC 8446 section 7.5).
     fn tls13_secrets(
-        hash: Algorithm,
-        key_len: usize,
+        (hash, key_len, gcm): (Algorithm, usize, bool),
         logged: &[(&str, &[u8])],
         secrets: &mut Vec<Secret>,
     ) -> Vec<u8> {
@@ -4281,6 +4315,9 @@ mod tls_modes {
                 hkdf_expand_label(hash, value, b"key", b"", &mut key).expect("derives");
                 let mut iv = [0u8; 12];
                 hkdf_expand_label(hash, value, b"iv", b"", &mut iv).expect("derives");
+                if gcm {
+                    secrets.push(secret(format!("{label} GHASH key"), ghash_key(&key)));
+                }
                 secrets.push(secret(format!("{label} key"), key));
                 secrets.push(secret(format!("{label} IV"), iv));
             }
