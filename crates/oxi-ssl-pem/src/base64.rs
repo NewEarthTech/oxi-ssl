@@ -7,10 +7,10 @@
 //! `u64`, finds the class and value of all eight with additions that carry
 //! nothing from one byte into the next, and packs the values by shifts. Its
 //! only branches are on where whitespace and `=` stand, which no alphabet
-//! symbol equals: [`run_length`] and [`split_padding`] find them and release
+//! symbol equals: `run_length` and `split_padding` find them and release
 //! them, as they reveal the layout of the text and not its contents.
 //! Whether every symbol was in the alphabet is released once, at the end,
-//! by [`released`]. The constant-time scan `scripts/ct-scans/pem.scan`
+//! by `released`. The constant-time scan `scripts/ct-scans/pem.scan`
 //! checks the compiled decoder for anything else.
 
 use alloc::string::String;
