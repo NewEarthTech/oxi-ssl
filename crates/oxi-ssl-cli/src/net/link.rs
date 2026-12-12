@@ -153,14 +153,46 @@ impl<'e> Link<'e> {
     /// joins it from ending. The shutdown wakes a read at once where the
     /// system lets it, and on Windows the reader stops within its tick. A
     /// reader thread never started ends unread when the link is gone, and
-    /// the stdin events still on the channel wait there for the next link.
+    /// the stdin events still on the channel wait there for the next link;
+    /// this thread reads what is left on the socket first.
     pub fn into_pending(mut self) -> VecDeque<Event> {
         self.reader.stop().at(Instant::now());
+        if self.reading_here {
+            self.read_what_is_left();
+        }
         let _ = self.socket.shutdown(Shutdown::Both);
         if !self.reading_here {
             while self.wait_net().is_some() {}
         }
         self.pending
+    }
+
+    /// Ends this side's writing, then reads and drops what the peer still
+    /// sends, until it closes or a tick has passed. A socket closed over
+    /// bytes nobody read, such as the session tickets a server sends after
+    /// the handshake, ends in a reset instead of a close, and Windows
+    /// answers a reset by dropping what its side has not read yet, the
+    /// last data sent to it included. A started reader thread reads the
+    /// socket until the stop, which leaves nothing for this to read.
+    fn read_what_is_left(&mut self) {
+        let _ = self.socket.shutdown(Shutdown::Write);
+        if self.nonblocking {
+            let _ = self.socket.set_nonblocking(false);
+        }
+        let until = Instant::now() + TICK;
+        let mut left = [0u8; 4096];
+        while !self.net_ended {
+            let now = Instant::now();
+            if now >= until || self.socket.set_read_timeout(Some(until - now)).is_err() {
+                break;
+            }
+            match self.socket.read(&mut left) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
     }
 
     /// Counts the bytes a proxy's tunnel or a STARTTLS dialogue read and
@@ -601,6 +633,40 @@ mod tests {
                 Arrival::Net(6),
                 Arrival::NetEnd(false),
             ]
+        );
+    }
+
+    /// A link that reads its socket itself reads what the peer sent and it
+    /// never took before the socket closes, so the connection ends in a
+    /// close the peer can still write into, not a reset.
+    #[test]
+    fn a_link_closes_over_unread_bytes_without_a_reset() {
+        let mut peer = within_a_minute(|| {
+            let (mut peer, socket) = connected();
+            let reader = socket.try_clone().expect("clones");
+            let watcher = socket.try_clone().expect("clones");
+            let (events, received) = input::channel();
+            std::thread::scope(|scope| {
+                let pump = input::pump_socket(scope, 1, Socket::Tcp(reader), events.clone());
+                let link = Link::new(
+                    1,
+                    Socket::Tcp(socket),
+                    &received,
+                    VecDeque::new(),
+                    pump,
+                    false,
+                );
+                peer.write_all(&[23, 3, 3, 0, 1, 7]).expect("writes");
+                while watcher.peek(&mut [0]).is_err() {}
+                drop(watcher);
+                assert!(link.into_pending().is_empty());
+            });
+            peer
+        });
+        assert_eq!(
+            peer.write(b"x").map_err(|error| error.kind()),
+            Ok(1),
+            "the link reset the connection"
         );
     }
 
