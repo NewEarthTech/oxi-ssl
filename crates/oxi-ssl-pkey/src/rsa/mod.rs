@@ -137,8 +137,8 @@ pub const F4: [u8; 3] = [0x01, 0x00, 0x01];
 /// operation on a private key, by a static bound over the compiled call graph
 /// (each function's frame from its pushes and stack adjustments, summed along
 /// its deepest chain of direct calls; panics and calls through a `dyn` are left
-/// out). With optimization that is 4552 bytes, for loading a key, whose CRT
-/// constants go through the 64-bit Montgomery kernels (4008 for key generation,
+/// out). With optimization that is 4560 bytes, for loading a key, whose CRT
+/// constants go through the 64-bit Montgomery kernels (4232 for key generation,
 /// through the 51-digit product of Miller-Rabin's tests; painting the stack
 /// found 3.94 KiB for key generation before the kernels in digits); with debug
 /// assertions, whose builds are unoptimized by default and keep every temporary
