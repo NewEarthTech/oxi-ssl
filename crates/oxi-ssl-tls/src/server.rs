@@ -1298,7 +1298,7 @@ impl WaitClientCertificate {
             .public_key()
             .map_err(|_| Error::UnsupportedCertificate)?;
         self.verifier
-            .verify(end_entity, intermediates, &[], None, cx.now)?;
+            .verify_with_key(end_entity, &key, intermediates, &[], None, cx.now)?;
         self.finish.transcript.add(encoded);
         Ok(server_phase(WaitClientCertificateVerify {
             finish: self.finish,

@@ -98,7 +98,7 @@ pub use verify::{
     TrustSettings, TrustStore, ValidPolicy, VerifiedPath, VerifyError, VerifyErrorKind,
     VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, subject_hash,
     unix_from_date_time, verify, verify_report, verify_report_with, verify_report_with_lookups,
-    verify_with,
+    verify_with, verify_with_target_key,
 };
 pub use views::{
     AccessDescription, AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints,

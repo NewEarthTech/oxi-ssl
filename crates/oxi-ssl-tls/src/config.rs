@@ -10,7 +10,7 @@ use core::fmt;
 
 use zeroize::Zeroize;
 
-use oxi_ssl_pkcs::PrivateKey;
+use oxi_ssl_pkcs::{PrivateKey, PublicKey};
 use oxi_ssl_x509::{
     Certificate, Purpose, ReferenceIdentity, TrustStore, VerifyErrorKind, VerifyOptions,
     date_time_from_unix,
@@ -203,6 +203,29 @@ pub trait CertificateVerifier: Send + Sync {
         server_name: Option<&str>,
         now: UnixTime,
     ) -> Result<(), Error>;
+
+    /// [`verify`](CertificateVerifier::verify), given `end_entity`'s public
+    /// key, which the handshake decodes before the chain is checked, to
+    /// check the peer's signature with it: a verifier that needs the key
+    /// can take it rather than decode it again. By default it calls
+    /// [`verify`](CertificateVerifier::verify), which the handshake calls
+    /// only through this.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`verify`](CertificateVerifier::verify).
+    fn verify_with_key(
+        &self,
+        end_entity: &Certificate,
+        end_entity_key: &PublicKey,
+        intermediates: &[Certificate],
+        ocsp_responses: &[Option<Vec<u8>>],
+        server_name: Option<&str>,
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        let _ = end_entity_key;
+        self.verify(end_entity, intermediates, ocsp_responses, server_name, now)
+    }
 }
 
 /// Whether the OCSP response `response` may be stapled to `chain[index]`,
@@ -349,6 +372,24 @@ impl PathVerifier {
         self.security_level = level;
         self
     }
+
+    /// The validation's options at `now`, with `server_name` as the
+    /// identity a server's chain must present.
+    fn options(&self, server_name: Option<&str>, now: UnixTime) -> Result<VerifyOptions, Error> {
+        let seconds = i64::try_from(now.0).map_err(|_| Error::CertificateExpired)?;
+        let time = date_time_from_unix(seconds).map_err(|_| Error::CertificateExpired)?;
+        let mut options = VerifyOptions::new(time);
+        options.purpose = Some(self.peer.purpose());
+        options.security_level = self.security_level;
+        if self.peer == Peer::Server {
+            let name = server_name.ok_or(Error::BadCertificate)?;
+            let identity = ReferenceIdentity::ip(name)
+                .or_else(|_| ReferenceIdentity::dns(name))
+                .map_err(|_| Error::BadCertificate)?;
+            options.identities.push(identity);
+        }
+        Ok(options)
+    }
 }
 
 /// A [`PathVerifier`] checks no revocation, so it passes over stapled
@@ -362,21 +403,34 @@ impl CertificateVerifier for PathVerifier {
         server_name: Option<&str>,
         now: UnixTime,
     ) -> Result<(), Error> {
-        let seconds = i64::try_from(now.0).map_err(|_| Error::CertificateExpired)?;
-        let time = date_time_from_unix(seconds).map_err(|_| Error::CertificateExpired)?;
-        let mut options = VerifyOptions::new(time);
-        options.purpose = Some(self.peer.purpose());
-        options.security_level = self.security_level;
-        if self.peer == Peer::Server {
-            let name = server_name.ok_or(Error::BadCertificate)?;
-            let identity = ReferenceIdentity::ip(name)
-                .or_else(|_| ReferenceIdentity::dns(name))
-                .map_err(|_| Error::BadCertificate)?;
-            options.identities.push(identity);
-        }
+        let options = self.options(server_name, now)?;
         oxi_ssl_x509::verify(end_entity, intermediates, &self.store, &options)
             .map(drop)
             .map_err(|error| verify_error(error.kind()))
+    }
+
+    /// [`verify`](CertificateVerifier::verify), with the validation taking
+    /// `end_entity_key` rather than decoding the key again
+    /// ([`oxi_ssl_x509::verify_with_target_key`]).
+    fn verify_with_key(
+        &self,
+        end_entity: &Certificate,
+        end_entity_key: &PublicKey,
+        intermediates: &[Certificate],
+        _ocsp_responses: &[Option<Vec<u8>>],
+        server_name: Option<&str>,
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        let options = self.options(server_name, now)?;
+        oxi_ssl_x509::verify_with_target_key(
+            end_entity,
+            end_entity_key,
+            intermediates,
+            &self.store,
+            &options,
+        )
+        .map(drop)
+        .map_err(|error| verify_error(error.kind()))
     }
 }
 

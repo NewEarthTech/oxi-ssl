@@ -1185,8 +1185,9 @@ fn certificate(
     let key = end_entity
         .public_key()
         .map_err(|_| Error::UnsupportedCertificate)?;
-    shared.config.verifier().verify(
+    shared.config.verifier().verify_with_key(
         end_entity,
+        &key,
         intermediates,
         &ocsp,
         shared.config.server_name(),

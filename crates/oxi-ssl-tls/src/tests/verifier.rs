@@ -3,10 +3,12 @@
 
 use alloc::string::String;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
+use std::sync::Mutex;
 
 use oxi_ssl_asn1::{DateTime, ObjectIdentifier};
 use oxi_ssl_hash::Algorithm as Digest;
-use oxi_ssl_pkcs::PrivateKey;
+use oxi_ssl_pkcs::{PrivateKey, PublicKey};
 use oxi_ssl_x509::{
     Algorithm, AttributeValue, BasicConstraints, Certificate, CertificateBuilder, ExtendedKeyUsage,
     Extension, GeneralName, KeyUsage, Name, SubjectAltName, TrustStore, Validity,
@@ -15,8 +17,9 @@ use oxi_ssl_x509::{
 use super::{NOW, ed25519_key, p256_key, pump_at, rsa_key};
 use crate::test_support::TestRng;
 use crate::{
-    AlertDescription, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, Connection,
-    Error, PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime,
+    AlertDescription, CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig,
+    ClientConfigBuilder, Connection, Error, PathVerifier, ProtocolVersion, ServerConfig,
+    ServerConfigBuilder, UnixTime,
 };
 
 const SERVER_AUTH: ObjectIdentifier = ExtendedKeyUsage::SERVER_AUTH;
@@ -364,4 +367,120 @@ fn a_chain_is_checked_at_the_callers_time() {
         Err(Error::CertificateExpired),
         "2040-01-01"
     );
+}
+
+/// A [`PathVerifier`] that keeps the key each check of a chain is handed,
+/// and counts the checks handed none.
+struct KeyWitness {
+    inner: PathVerifier,
+    keys: Mutex<Vec<PublicKey>>,
+    without_key: Mutex<usize>,
+}
+
+impl KeyWitness {
+    fn new(inner: PathVerifier) -> Arc<Self> {
+        Arc::new(Self {
+            inner,
+            keys: Mutex::default(),
+            without_key: Mutex::default(),
+        })
+    }
+
+    /// The keys handed over so far, and how many checks were handed none.
+    fn seen(&self) -> (Vec<PublicKey>, usize) {
+        (
+            self.keys.lock().expect("lock").clone(),
+            *self.without_key.lock().expect("lock"),
+        )
+    }
+}
+
+impl CertificateVerifier for KeyWitness {
+    fn verify(
+        &self,
+        end_entity: &Certificate,
+        intermediates: &[Certificate],
+        ocsp_responses: &[Option<Vec<u8>>],
+        server_name: Option<&str>,
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        *self.without_key.lock().expect("lock") += 1;
+        self.inner
+            .verify(end_entity, intermediates, ocsp_responses, server_name, now)
+    }
+
+    fn verify_with_key(
+        &self,
+        end_entity: &Certificate,
+        end_entity_key: &PublicKey,
+        intermediates: &[Certificate],
+        ocsp_responses: &[Option<Vec<u8>>],
+        server_name: Option<&str>,
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        self.keys.lock().expect("lock").push(end_entity_key.clone());
+        self.inner.verify_with_key(
+            end_entity,
+            end_entity_key,
+            intermediates,
+            ocsp_responses,
+            server_name,
+            now,
+        )
+    }
+}
+
+/// Every check of a peer's chain is handed the key the handshake decoded
+/// from the peer's certificate to check its signature, so the check need
+/// not decode it again: a client checking a server and a server checking a
+/// client, in TLS 1.3 and TLS 1.2, and after a TLS 1.3 handshake.
+#[test]
+fn every_chain_check_is_handed_the_key_the_handshake_decoded() {
+    let authority = Authority::new(90);
+    let server_leaf = authority.issue(&p256_key(91), 2, &[SERVER_AUTH], Digest::Sha256);
+    let client_leaf = authority.issue(&p256_key(92), 3, &[CLIENT_AUTH], Digest::Sha256);
+    let server_public = server_leaf.public_key().expect("key");
+    let client_public = client_leaf.public_key().expect("key");
+    let configs = |of_servers: &Arc<KeyWitness>, version| {
+        (
+            ClientConfig::builder(of_servers.clone())
+                .server_name("localhost")
+                .protocol_versions(&[version])
+                .post_handshake_auth(true)
+                .client_certificate(
+                    CertifiedKey::new(alloc::vec![client_leaf.clone()], p256_key(92))
+                        .expect("pair"),
+                ),
+            ServerConfig::builder(alloc::vec![
+                CertifiedKey::new(alloc::vec![server_leaf.clone()], p256_key(91)).expect("pair"),
+            ])
+            .protocol_versions(&[version]),
+        )
+    };
+    for version in [ProtocolVersion::Tls13, ProtocolVersion::Tls12] {
+        let of_servers = KeyWitness::new(PathVerifier::for_servers(authority.store()));
+        let of_clients = KeyWitness::new(PathVerifier::for_clients(authority.store()));
+        let (client, server) = configs(&of_servers, version);
+        let server = server.client_auth(ClientAuth::Required(of_clients.clone()));
+        assert_eq!(run(client, server).2, Ok(()), "{version:?}");
+        assert_eq!(
+            of_servers.seen(),
+            (alloc::vec![server_public.clone()], 0),
+            "{version:?}"
+        );
+        assert_eq!(
+            of_clients.seen(),
+            (alloc::vec![client_public.clone()], 0),
+            "{version:?}"
+        );
+    }
+    let of_servers = KeyWitness::new(PathVerifier::for_servers(authority.store()));
+    let of_clients = KeyWitness::new(PathVerifier::for_clients(authority.store()));
+    let (client, server) = configs(&of_servers, ProtocolVersion::Tls13);
+    let server = server.post_handshake_auth(ClientAuth::Required(of_clients.clone()));
+    let (mut client, mut server, result) = run(client, server);
+    assert_eq!(result, Ok(()));
+    server.request_client_certificate().expect("asks");
+    assert_eq!(pump_at(&mut client, &mut server, NOW), Ok(()));
+    assert_eq!(of_clients.seen(), (alloc::vec![client_public], 0));
 }

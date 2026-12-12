@@ -260,6 +260,28 @@ pub fn verify_with(
     search.result(&builder)
 }
 
+/// [`verify`] given `target`'s public key, decoded already by a caller that
+/// needs it as well, such as a TLS handshake checking the peer's signature.
+/// The validation takes the key rather than decoding it again when it
+/// encodes to `target`'s subjectPublicKeyInfo, and decodes the key itself
+/// otherwise, so the result is [`verify`]'s whatever key is given.
+///
+/// # Errors
+///
+/// The errors of [`verify`].
+pub fn verify_with_target_key(
+    target: &Certificate,
+    target_key: &PublicKey,
+    intermediates: &[Certificate],
+    store: &TrustStore,
+    options: &VerifyOptions,
+) -> Result<VerifiedPath, VerifyError> {
+    let mut builder = builder::Builder::new(target, intermediates, store, options);
+    builder.take_target_key(target_key);
+    let search = Search::run(&mut builder, options, &NoRevocation);
+    search.result(&builder)
+}
+
 /// Runs the validation [`verify`] runs and reports every callback OpenSSL
 /// 4.1.1 makes on the path `verify` settles on, going on past failures as
 /// `continuation` says: [`Continuation::Verify`] gives each error
@@ -746,6 +768,9 @@ pub(crate) struct Facts<'a> {
     /// reserved bit, SSL CA, S/MIME CA, and object-signing CA.
     pub(crate) netscape_cert_type: Option<u8>,
     key: OnceCell<Result<PublicKey, Error>>,
+    /// The subject's public key as the caller of [`verify_with_target_key`]
+    /// decoded it, which [`Facts::public_key`] takes in place of decoding.
+    given_key: Option<&'a PublicKey>,
     names: OnceCell<constraints::Names>,
     subtrees: OnceCell<Option<constraints::Subtrees>>,
 }
@@ -865,6 +890,7 @@ impl<'a> Facts<'a> {
             unhandled_critical,
             netscape_cert_type,
             key: OnceCell::new(),
+            given_key: None,
             names: OnceCell::new(),
             subtrees: OnceCell::new(),
         }
@@ -914,10 +940,23 @@ impl<'a> Facts<'a> {
             .is_none_or(|akid| akid_allows(akid, issuer))
     }
 
+    /// Takes `key`, decoded already, for the subject's public key when it
+    /// encodes to this certificate's subjectPublicKeyInfo:
+    /// [`Facts::public_key`] then copies it where it would decode the key,
+    /// at the same point and at the same cost to the budget.
+    pub(crate) fn take_key(&mut self, key: &'a PublicKey) {
+        if key.to_der() == self.certificate.subject_public_key_info() {
+            self.given_key = Some(key);
+        }
+    }
+
     /// The subject's public key, decoded on first use.
     pub(crate) fn public_key(&self) -> Result<&PublicKey, Error> {
         self.key
-            .get_or_init(|| self.certificate.public_key())
+            .get_or_init(|| {
+                self.given_key
+                    .map_or_else(|| self.certificate.public_key(), |key| Ok(key.clone()))
+            })
             .as_ref()
             .map_err(|err| *err)
     }
@@ -1094,6 +1133,46 @@ mod tests {
                 &mut lookups,
             );
             assert_eq!(report.result().is_ok(), verifies);
+        }
+    }
+
+    /// A key given for the target stands in for its own only when it is
+    /// its own: an Ed448 key, which would pass security level 4 where the
+    /// target's Ed25519 key fails, changes nothing.
+    #[test]
+    fn a_target_key_given_counts_only_when_it_is_the_targets() {
+        let keys: [PrivateKey; 2] =
+            [1, 2].map(|seed| PrivateKey::from(SigningKey::from_seed(&[seed; 32])));
+        let stronger =
+            PrivateKey::from(oxi_ssl_pkey::ed448::SigningKey::from_seed(&[3; 57])).public_key();
+        let leaf = issue("root", &keys[0], "leaf", &keys[1]);
+        let mut store = TrustStore::new();
+        store.add(issue("root", &keys[0], "root", &keys[0]));
+        let mut options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("date"));
+        let outcome = |result: Result<super::VerifiedPath, super::VerifyError>| {
+            result
+                .map(|path| path.certificates().len())
+                .map_err(|error| error.kind())
+        };
+        for (level, expected) in [(3, Ok(2)), (4, Err(VerifyErrorKind::EeKeyTooSmall))] {
+            options.security_level = Some(level);
+            assert_eq!(
+                outcome(super::verify(&leaf, &[], &store, &options)),
+                expected
+            );
+            for key in [keys[1].public_key(), stronger.clone()] {
+                assert_eq!(
+                    outcome(super::verify_with_target_key(
+                        &leaf,
+                        &key,
+                        &[],
+                        &store,
+                        &options
+                    )),
+                    expected,
+                    "level {level}"
+                );
+            }
         }
     }
 

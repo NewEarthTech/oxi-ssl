@@ -1716,7 +1716,14 @@ impl Connection {
                         let key = end_entity
                             .public_key()
                             .map_err(|_| Error::UnsupportedCertificate)?;
-                        verifier.verify(end_entity, intermediates, &[], None, now)?;
+                        verifier.verify_with_key(
+                            end_entity,
+                            &key,
+                            intermediates,
+                            &[],
+                            None,
+                            now,
+                        )?;
                         AuthStage::CertificateVerify {
                             chain,
                             key: Box::new(key),
