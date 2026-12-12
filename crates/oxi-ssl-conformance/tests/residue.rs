@@ -481,6 +481,11 @@ fn kdf() {
 }
 
 #[test]
+fn ciphers() {
+    clean("Cipher ");
+}
+
+#[test]
 fn macs() {
     clean("MAC ");
 }

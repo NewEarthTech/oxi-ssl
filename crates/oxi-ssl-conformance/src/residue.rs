@@ -883,6 +883,66 @@ pub static CASES: &[Case] = &[
         pkcs12::secrets::<false>,
     ),
     case(
+        "Cipher AES-256 in CFB1, CFB8, CFB128, OFB, and CTR",
+        160,
+        modes::run::<0>,
+        modes::secrets::<0>,
+    ),
+    case(
+        "Cipher AES-256 in CBC-CTS",
+        160,
+        modes::run::<1>,
+        modes::secrets::<1>,
+    ),
+    case(
+        "Cipher AES-256 key wrap, with and without padding",
+        160,
+        modes::run::<2>,
+        modes::secrets::<2>,
+    ),
+    case(
+        "Cipher AES-256 CMAC",
+        160,
+        modes::run::<3>,
+        modes::secrets::<3>,
+    ),
+    case(
+        "Cipher AES-256-SIV",
+        160,
+        modes::run::<4>,
+        modes::secrets::<4>,
+    ),
+    case(
+        "Cipher AES-256 in CCM",
+        160,
+        modes::run::<5>,
+        modes::secrets::<5>,
+    ),
+    case(
+        "Cipher AES-256 in OCB",
+        160,
+        modes::run::<6>,
+        modes::secrets::<6>,
+    ),
+    case(
+        "Cipher AES-256 in XTS",
+        160,
+        modes::run::<7>,
+        modes::secrets::<7>,
+    ),
+    case(
+        "Cipher AES-256-GCM-SIV",
+        160,
+        modes::run::<8>,
+        modes::secrets::<8>,
+    ),
+    case(
+        "Cipher Camellia-256, ARIA-256, and Triple DES in CBC",
+        160,
+        modes::run::<9>,
+        modes::secrets::<9>,
+    ),
+    case(
         "MAC BLAKE2b, keyed and unkeyed",
         264,
         macs::blake2b,
@@ -4341,5 +4401,299 @@ mod tls_modes {
             }
         }
         exported
+    }
+}
+
+/// The tier 3 AES modes under AES-256, and CBC under the tier 3 block
+/// ciphers, each encrypting and decrypting in place. The input is two
+/// 32-byte keys, then the plaintext; IVs, nonces, and tweaks are public.
+mod modes {
+    use oxi_ssl::symm::{
+        Aead, Aes256, Aes256GcmSiv, Aes256Siv, Aes256Xts, AesCcm, AesKw, AesKwp, AesOcb, Aria,
+        Camellia, Cfb1, Cfb8, Cfb128, Cmac, Ctr, CtsMode, DesEde3, Ofb, Padding, cbc_cts_decrypt,
+        cbc_cts_encrypt, cbc_decrypt, cbc_encrypt,
+    };
+
+    use super::{Outcome, Reported, Secret, Zeroizing, array, black_box, secret};
+
+    const IV: &[u8; 16] = b"a public IV, 16B";
+    const NONCE: &[u8; 12] = b"public nonce";
+    const AAD: &[u8] = b"public associated data";
+
+    fn keys(input: &[u8]) -> (&[u8; 32], &[u8; 32]) {
+        (array(&input[..32]), array(&input[32..64]))
+    }
+
+    fn plaintext(input: &[u8]) -> &[u8] {
+        &input[64..160]
+    }
+
+    /// The case's ciphertexts, each made in place from the plaintext and
+    /// opened again: what the child runs, and what the parent reads the
+    /// keystreams from.
+    fn run_mode<const MODE: usize>(input: &[u8]) -> Vec<Zeroizing<Vec<u8>>> {
+        let (k1, k2) = keys(input);
+        let plain = plaintext(input);
+        let mut out = Vec::new();
+        let buffer = || Zeroizing::new(plain.to_vec());
+        match MODE {
+            0 => {
+                let mut data = buffer();
+                Cfb128::new(Aes256::new(k1), IV).encrypt(&mut data);
+                let mut back = Zeroizing::new(data.to_vec());
+                Cfb128::new(Aes256::new(k1), IV).decrypt(&mut back);
+                assert_eq!(*back, plain, "CFB128");
+                out.push(data);
+                let mut data = buffer();
+                Cfb8::new(Aes256::new(k1), IV).encrypt(&mut data);
+                let mut back = Zeroizing::new(data.to_vec());
+                Cfb8::new(Aes256::new(k1), IV).decrypt(&mut back);
+                assert_eq!(*back, plain, "CFB8");
+                out.push(data);
+                let mut data = buffer();
+                Cfb1::new(Aes256::new(k1), IV).encrypt(&mut data);
+                let mut back = Zeroizing::new(data.to_vec());
+                Cfb1::new(Aes256::new(k1), IV).decrypt(&mut back);
+                assert_eq!(*back, plain, "CFB1");
+                out.push(data);
+                for ctr in [false, true] {
+                    let mut data = buffer();
+                    let mut back;
+                    if ctr {
+                        Ctr::new(Aes256::new(k1), IV).apply_keystream(&mut data);
+                        back = Zeroizing::new(data.to_vec());
+                        Ctr::new(Aes256::new(k1), IV).apply_keystream(&mut back);
+                    } else {
+                        Ofb::new(Aes256::new(k1), IV).apply_keystream(&mut data);
+                        back = Zeroizing::new(data.to_vec());
+                        Ofb::new(Aes256::new(k1), IV).apply_keystream(&mut back);
+                    }
+                    assert_eq!(*back, plain, "OFB and CTR");
+                    out.push(data);
+                }
+            }
+            1 => {
+                for mode in [CtsMode::Cs1, CtsMode::Cs2, CtsMode::Cs3] {
+                    let mut data = Zeroizing::new(plain[..90].to_vec());
+                    cbc_cts_encrypt(Aes256::new(k1), IV, &mut data, mode).expect("CTS");
+                    let mut back = Zeroizing::new(data.to_vec());
+                    cbc_cts_decrypt(Aes256::new(k1), IV, &mut back, mode).expect("CTS");
+                    assert_eq!(*back, plain[..90], "CTS");
+                    out.push(data);
+                }
+            }
+            2 => {
+                let wrapped = AesKw::new(Aes256::new(k1)).wrap(k2).expect("wraps");
+                let back = Zeroizing::new(
+                    AesKw::new(Aes256::new(k1))
+                        .unwrap(&wrapped)
+                        .expect("unwraps"),
+                );
+                assert_eq!(*back, k2, "KW");
+                let padded = AesKwp::new(Aes256::new(k1)).wrap(&k2[..27]).expect("wraps");
+                let back = Zeroizing::new(
+                    AesKwp::new(Aes256::new(k1))
+                        .unwrap(&padded)
+                        .expect("unwraps"),
+                );
+                assert_eq!(*back, k2[..27], "KWP");
+                out.push(Zeroizing::new(wrapped));
+                out.push(Zeroizing::new(padded));
+            }
+            3 => {
+                let mut cmac = Cmac::new(Aes256::new(k1));
+                cmac.update(plain);
+                let mut tag = Zeroizing::new([0u8; 16]);
+                cmac.finalize_into(&mut tag);
+                black_box(&cmac);
+                out.push(Zeroizing::new(tag.to_vec()));
+            }
+            4 => {
+                let mut key = Zeroizing::new([0u8; 64]);
+                key[..32].copy_from_slice(k1);
+                key[32..].copy_from_slice(k2);
+                let siv = Aes256Siv::new(&key);
+                let mut data = buffer();
+                let tag = siv
+                    .encrypt_in_place_detached(&[AAD, &NONCE[..]], &mut data)
+                    .expect("seals");
+                let mut back = Zeroizing::new(data.to_vec());
+                siv.decrypt_in_place_detached(&[AAD, &NONCE[..]], &mut back, &tag)
+                    .expect("opens");
+                assert_eq!(*back, plain, "SIV");
+                black_box(&siv);
+                out.push(data);
+            }
+            5 | 6 | 8 => {
+                let mut data = buffer();
+                let mut back;
+                match MODE {
+                    5 => {
+                        let ccm = AesCcm::with_cipher(Aes256::new(k1));
+                        let mut tag = [0u8; 16];
+                        ccm.encrypt_in_place_detached(NONCE, AAD, &mut data, &mut tag)
+                            .expect("seals");
+                        back = Zeroizing::new(data.to_vec());
+                        ccm.decrypt_in_place_detached(NONCE, AAD, &mut back, &tag)
+                            .expect("opens");
+                    }
+                    6 => {
+                        let ocb = AesOcb::with_cipher(Aes256::new(k1));
+                        let mut tag = [0u8; 16];
+                        ocb.encrypt_in_place_detached(NONCE, AAD, &mut data, &mut tag)
+                            .expect("seals");
+                        back = Zeroizing::new(data.to_vec());
+                        ocb.decrypt_in_place_detached(NONCE, AAD, &mut back, &tag)
+                            .expect("opens");
+                        black_box(&ocb);
+                    }
+                    _ => {
+                        let siv = Aes256GcmSiv::new(k1);
+                        let tag = siv
+                            .seal_in_place_detached(NONCE, AAD, &mut data)
+                            .expect("seals");
+                        back = Zeroizing::new(data.to_vec());
+                        siv.open_in_place_detached(NONCE, AAD, &mut back, &tag)
+                            .expect("opens");
+                        black_box(&siv);
+                    }
+                }
+                assert_eq!(*back, plain, "CCM, OCB, and GCM-SIV");
+                out.push(data);
+            }
+            7 => {
+                let mut key = Zeroizing::new([0u8; 64]);
+                key[..32].copy_from_slice(k1);
+                key[32..].copy_from_slice(k2);
+                let xts = Aes256Xts::new(&key).expect("two halves");
+                let mut data = buffer();
+                xts.encrypt(IV, &mut data).expect("encrypts");
+                let mut back = Zeroizing::new(data.to_vec());
+                xts.decrypt(IV, &mut back).expect("decrypts");
+                assert_eq!(*back, plain, "XTS");
+                black_box(&xts);
+                out.push(data);
+            }
+            _ => {
+                let camellia = || Camellia::new(k1).expect("a key");
+                let aria = || Aria::new(k1).expect("a key");
+                let des = || DesEde3::new(array(&k1[..24]));
+                let iv8: &[u8; 8] = array(&IV[..8]);
+                let pkcs7 = Padding::Pkcs7;
+                let sealed = [
+                    cbc_encrypt(camellia(), IV, plain, pkcs7).expect("CBC"),
+                    cbc_encrypt(aria(), IV, plain, pkcs7).expect("CBC"),
+                    cbc_encrypt(des(), iv8, plain, pkcs7).expect("CBC"),
+                ];
+                let opened = [
+                    Zeroizing::new(cbc_decrypt(camellia(), IV, &sealed[0], pkcs7).expect("CBC")),
+                    Zeroizing::new(cbc_decrypt(aria(), IV, &sealed[1], pkcs7).expect("CBC")),
+                    Zeroizing::new(cbc_decrypt(des(), iv8, &sealed[2], pkcs7).expect("CBC")),
+                ];
+                for back in &opened {
+                    assert_eq!(**back, plain, "CBC");
+                }
+                out.extend(sealed.into_iter().map(Zeroizing::new));
+            }
+        }
+        out
+    }
+
+    pub fn run<const MODE: usize>(input: &[u8], _: &mut Outcome) {
+        black_box(run_mode::<MODE>(input));
+    }
+
+    /// One block encrypted under AES-256.
+    fn encrypt(key: &[u8; 32], block: &[u8; 16]) -> [u8; 16] {
+        let mut out = *block;
+        Aes256::new(key).encrypt_block(&mut out);
+        out
+    }
+
+    /// Doubling in GF(2^128), big-endian, as CMAC and OCB double.
+    fn double(block: &[u8; 16]) -> [u8; 16] {
+        let value = u128::from_be_bytes(*block);
+        let reduced = (value << 1) ^ if value >> 127 == 1 { 0x87 } else { 0 };
+        reduced.to_be_bytes()
+    }
+
+    /// Multiplication by α in GF(2^128), little-endian, as XTS steps its
+    /// tweak.
+    fn times_alpha(block: &[u8; 16]) -> [u8; 16] {
+        let value = u128::from_le_bytes(*block);
+        let reduced = (value << 1) ^ if value >> 127 == 1 { 0x87 } else { 0 };
+        reduced.to_le_bytes()
+    }
+
+    fn xor(a: &[u8], b: &[u8]) -> Vec<u8> {
+        a.iter().zip(b).map(|(x, y)| x ^ y).collect()
+    }
+
+    /// The keys, the plaintext, and what each mode derives from them: the
+    /// keystream of each stream mode (plaintext XOR ciphertext), CMAC's
+    /// and OCB's L and its doublings, XTS's encrypted tweak, its steps,
+    /// and the masked plaintext, and GCM-SIV's per-nonce keys.
+    pub fn secrets<const MODE: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let (k1, k2) = keys(input);
+        let plain = plaintext(input);
+        let outputs = run_mode::<MODE>(input);
+        let mut secrets = vec![secret("first key", k1), secret("plaintext", plain)];
+        let stream = |secrets: &mut Vec<Secret>, name: &str, output: &[u8]| {
+            secrets.push(secret(format!("{name} keystream"), xor(plain, output)));
+        };
+        match MODE {
+            0 => {
+                for (name, output) in ["CFB128", "CFB8", "CFB1", "OFB", "CTR"]
+                    .iter()
+                    .zip(&outputs)
+                {
+                    stream(&mut secrets, name, output);
+                }
+            }
+            2 => secrets.push(secret("wrapped key", k2)),
+            3 | 6 => {
+                let l = encrypt(k1, &[0; 16]);
+                let mut value = l;
+                secrets.push(secret("L", l));
+                for index in 0..4 {
+                    value = double(&value);
+                    secrets.push(secret(format!("L doubled {} times", index + 1), value));
+                }
+            }
+            4 => {
+                secrets.push(secret("second key", k2));
+                stream(&mut secrets, "SIV's CTR", &outputs[0]);
+            }
+            5 => stream(&mut secrets, "CCM", &outputs[0]),
+            7 => {
+                secrets.push(secret("second key", k2));
+                let mut tweak = encrypt(k2, IV);
+                for (index, block) in plain.chunks(16).enumerate() {
+                    secrets.push(secret(format!("tweak {index}"), tweak));
+                    secrets.push(secret(format!("masked block {index}"), xor(block, &tweak)));
+                    tweak = times_alpha(&tweak);
+                }
+            }
+            8 => {
+                // RFC 8452 section 4: each key is the first halves of the
+                // blocks E(LE32(i) || nonce).
+                let halves: Vec<[u8; 16]> = (0u32..6)
+                    .map(|i| {
+                        let mut block = [0u8; 16];
+                        block[..4].copy_from_slice(&i.to_le_bytes());
+                        block[4..].copy_from_slice(NONCE);
+                        encrypt(k1, &block)
+                    })
+                    .collect();
+                let half = |range: core::ops::Range<usize>| -> Vec<u8> {
+                    halves[range].iter().flat_map(|b| b[..8].to_vec()).collect()
+                };
+                secrets.push(secret("message-authentication key", half(0..2)));
+                secrets.push(secret("message-encryption key", half(2..6)));
+                stream(&mut secrets, "GCM-SIV", &outputs[0]);
+            }
+            _ => {}
+        }
+        secrets
     }
 }
