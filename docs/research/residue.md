@@ -4,7 +4,7 @@ oxi-ssl wipes secrets structurally: secrets live in types that zeroize on drop, 
 
 ## Method
 
-The test is Linux-only and runs in CI's test jobs on ubuntu-latest, stable and 1.98, and in the x86-64-v3 build. Each case of `oxi_ssl_conformance::residue` runs in a child process, `residue-child`, started with the case's name:
+The test is Linux-only. CI runs it in the test jobs on ubuntu-latest, on stable and 1.98, in the x86-64-v3 build, and on a release build in a `residue` job of its own. Each case of `oxi_ssl_conformance::residue` runs in a child process, `residue-child`, started with the case's name:
 
 1. The parent sends fresh random input on the child's stdin. The child reads it with an unbuffered `File` on `/dev/stdin`, straight into a buffer wiped on drop, because std's stdin keeps what it reads in a buffer it never wipes.
 2. The child runs the case's operations beneath a 32 KiB padding frame, drops every value they made, prints any value only it can learn as hex (TLS traffic secrets, and public inputs such as the server random), prints `ready`, and blocks reading stdin. The padding keeps the printing and the blocking read from writing over the stack the operations left.
