@@ -66,6 +66,7 @@ pub fn all() -> Vec<Op> {
     kdfs(&mut ops);
     ciphers(&mut ops);
     containers(&mut ops);
+    pem_ops(&mut ops);
     curves(&mut ops);
     nist_curves(&mut ops);
     rsa_ops(&mut ops);
@@ -675,6 +676,57 @@ fn containers(ops: &mut Vec<Op>) {
             },
         ));
     }
+}
+
+/// PEM, which every command and library call that loads a key or a
+/// certificate reads: a PKCS #8 RSA-4096 private key decoded and encoded,
+/// and a bundle of 115 certificates decoded, about the size of a system
+/// trust store (Debian's holds 112 in 167,431 bytes; this one is 225,492).
+fn pem_ops(ops: &mut Vec<Op>) {
+    let key = fixture!("keys/RSA-4096/priv.pem");
+    ops.push(op(
+        "pem/decode/RSA-4096-key",
+        key.len(),
+        1,
+        "-",
+        move || {
+            Box::new(move || {
+                black_box(
+                    oxi_ssl::pem::decode_labeled(black_box(key), "PRIVATE KEY").expect("decodes"),
+                );
+            })
+        },
+    ));
+    let bundle = fixture!("x509-path/hostile/deep-rsa/untrusted.pem");
+    ops.push(op(
+        "pem/decode_all/115-certificates",
+        bundle.len(),
+        1,
+        "-",
+        move || {
+            Box::new(move || {
+                let blocks = oxi_ssl::pem::decode_all(black_box(bundle)).expect("decodes");
+                assert_eq!(blocks.len(), 115);
+                black_box(blocks);
+            })
+        },
+    ));
+    let der = oxi_ssl::pem::decode_labeled(key, "PRIVATE KEY")
+        .expect("decodes")
+        .contents()
+        .to_vec();
+    ops.push(op(
+        "pem/encode/RSA-4096-key",
+        der.len(),
+        1,
+        "-",
+        move || {
+            let der = der.clone();
+            Box::new(move || {
+                black_box(oxi_ssl::pem::encode("PRIVATE KEY", black_box(&der)));
+            })
+        },
+    ));
 }
 
 /// A public-key row: `setup` runs once, outside the measurement, and

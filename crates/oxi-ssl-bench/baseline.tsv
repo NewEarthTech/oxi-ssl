@@ -1,7 +1,7 @@
 # Instructions per call of each gated operation, counted by callgrind
 # (python3 -I scripts/perf.py record). The gate fails when a count rises
 # by more than 10%; the note says why a count was allowed to rise.
-# rustc 1.100.1 (20ddd0171 2026-11-25); valgrind-3.28.0
+# rustc 1.100.1 (20ddd0171 2026-11-25); valgrind-3.28.1
 # operation	instructions	note
 aead/AES-128-GCM/open/1024	128955
 aead/AES-128-GCM/open/16384	1965166
@@ -124,6 +124,9 @@ mac/POLY1305/16384	44579	Poly1305 in radix 2^64 (rank 4)
 mac/POLY1305/64	719	Poly1305 in radix 2^64 (rank 4)
 mac/SIPHASH/16384	82483
 mac/SIPHASH/64	883
+pem/decode/RSA-4096-key	99736
+pem/decode_all/115-certificates	6738654
+pem/encode/RSA-4096-key	397241
 pkcs12/decrypt_all/3des-2des	23698889
 pkcs12/decrypt_all/default	33698586
 pkcs8/decrypt/AES-256-CBC/4098	511539
