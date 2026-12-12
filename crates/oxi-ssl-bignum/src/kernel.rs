@@ -601,6 +601,9 @@ pub(crate) mod tally {
         ColumnsAt(usize),
         /// The operand scanning rows below [`super::COLUMNS_FROM`] words.
         Rows,
+        /// The kernels in digits of one shape, by its digit count
+        /// ([`crate::digits`]).
+        Digits(usize),
     }
 
     /// The calls one piece of work made.
@@ -620,7 +623,7 @@ pub(crate) mod tally {
         };
     }
 
-    pub(super) fn record(square: bool, kernel: Kernel) {
+    pub(crate) fn record(square: bool, kernel: Kernel) {
         CALLS.with(|calls| {
             let mut tally = calls.get();
             if square {

@@ -37,6 +37,7 @@ extern crate alloc;
 #[cfg(all(test, not(feature = "std")))]
 extern crate std;
 
+mod digits;
 mod gcd;
 mod jacobi;
 mod kernel;
