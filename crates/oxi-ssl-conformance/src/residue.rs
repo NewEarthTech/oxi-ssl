@@ -22,7 +22,7 @@ use oxi_ssl::hash::{
     Blake2b512, Blake2s256, Digest, Hmac, Md5, Ripemd160, Sha3_256, Sha256, Sha512, Shake256, Xof,
     XofReader,
 };
-use oxi_ssl::rand::{CtrDrbg, EntropySource};
+use oxi_ssl::rand::{CtrDrbg, EntropySource, Rng, SystemRng};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::to_hex;
@@ -120,6 +120,43 @@ impl EntropySource for NoEntropy {
     fn fill_entropy(&mut self, _: &mut [u8]) -> Result<(), oxi_ssl::rand::Error> {
         Err(oxi_ssl::rand::Error::EntropyUnavailable)
     }
+}
+
+/// The system's generator, keeping the hex of each value it draws for the
+/// child to report: the parent cannot compute a draw, and a value drawn for
+/// a secret (a content-encryption key, an ephemeral key, a countermeasure's
+/// random key) must not be left behind.
+#[derive(Clone, Default)]
+struct Recorder(Arc<Mutex<Vec<String>>>);
+
+impl Rng for Recorder {
+    fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl::rand::Error> {
+        SystemRng.fill_bytes(dest)?;
+        self.0.lock().expect("the draws").push(to_hex(dest));
+        Ok(())
+    }
+}
+
+impl Recorder {
+    /// Reports each draw as `draw N`.
+    fn report(&self, outcome: &mut Outcome) {
+        let draws = core::mem::take(&mut *self.0.lock().expect("the draws"));
+        for (index, hex) in draws.into_iter().enumerate() {
+            outcome.reported.push((format!("draw {index}"), hex));
+        }
+    }
+}
+
+/// Every draw the child reported that does not appear in `public`, the
+/// bytes it sent: a value drawn for a salt, an IV, or a random is public.
+fn secret_draws(reported: &Reported, public: &[u8]) -> Vec<Secret> {
+    reported
+        .iter()
+        .filter(|(name, value)| {
+            name.starts_with("draw ") && !public.windows(value.len()).any(|w| w == value)
+        })
+        .map(|(name, value)| secret(name.clone(), value))
+        .collect()
 }
 
 /// A CTR_DRBG instantiated from the first 48 bytes of `seed`.
@@ -715,6 +752,18 @@ pub static CASES: &[Case] = &[
         pkcs::pkcs12_secrets,
     ),
     case(
+        "PKCS #12 legacy export and reading, a password outside ASCII",
+        56,
+        pkcs12::run::<true>,
+        pkcs12::secrets::<true>,
+    ),
+    case(
+        "PKCS #12 PBES2 export and reading, a password outside ASCII",
+        56,
+        pkcs12::run::<false>,
+        pkcs12::secrets::<false>,
+    ),
+    case(
         "MAC BLAKE2b, keyed and unkeyed",
         264,
         macs::blake2b,
@@ -761,6 +810,174 @@ pub static CASES: &[Case] = &[
         32,
         digests::derive::<Sha3_256>,
         digests::secrets::<Sha3_256>,
+    ),
+    case(
+        "CMS AES-256-CBC to KTRI",
+        148,
+        cms::run::<0, 0>,
+        cms::secrets::<0, 0>,
+    ),
+    case(
+        "CMS AES-128-GCM to KTRI",
+        148,
+        cms::run::<0, 1>,
+        cms::secrets::<0, 1>,
+    ),
+    case(
+        "CMS DES-EDE3-CBC to KTRI",
+        148,
+        cms::run::<0, 2>,
+        cms::secrets::<0, 2>,
+    ),
+    case(
+        "CMS ChaCha20-Poly1305 to KTRI",
+        148,
+        cms::run::<0, 3>,
+        cms::secrets::<0, 3>,
+    ),
+    case(
+        "CMS AES-256-CBC to KTRI with OAEP",
+        148,
+        cms::run::<1, 0>,
+        cms::secrets::<1, 0>,
+    ),
+    case(
+        "CMS AES-128-GCM to KTRI with OAEP",
+        148,
+        cms::run::<1, 1>,
+        cms::secrets::<1, 1>,
+    ),
+    case(
+        "CMS DES-EDE3-CBC to KTRI with OAEP",
+        148,
+        cms::run::<1, 2>,
+        cms::secrets::<1, 2>,
+    ),
+    case(
+        "CMS ChaCha20-Poly1305 to KTRI with OAEP",
+        148,
+        cms::run::<1, 3>,
+        cms::secrets::<1, 3>,
+    ),
+    case(
+        "CMS AES-256-CBC to KARI on P-256",
+        148,
+        cms::run::<2, 0>,
+        cms::secrets::<2, 0>,
+    ),
+    case(
+        "CMS AES-128-GCM to KARI on P-256",
+        148,
+        cms::run::<2, 1>,
+        cms::secrets::<2, 1>,
+    ),
+    case(
+        "CMS DES-EDE3-CBC to KARI on P-256",
+        148,
+        cms::run::<2, 2>,
+        cms::secrets::<2, 2>,
+    ),
+    case(
+        "CMS ChaCha20-Poly1305 to KARI on P-256",
+        148,
+        cms::run::<2, 3>,
+        cms::secrets::<2, 3>,
+    ),
+    case(
+        "CMS AES-256-CBC to KARI on X25519",
+        148,
+        cms::run::<3, 0>,
+        cms::secrets::<3, 0>,
+    ),
+    case(
+        "CMS AES-128-GCM to KARI on X25519",
+        148,
+        cms::run::<3, 1>,
+        cms::secrets::<3, 1>,
+    ),
+    case(
+        "CMS DES-EDE3-CBC to KARI on X25519",
+        148,
+        cms::run::<3, 2>,
+        cms::secrets::<3, 2>,
+    ),
+    case(
+        "CMS ChaCha20-Poly1305 to KARI on X25519",
+        148,
+        cms::run::<3, 3>,
+        cms::secrets::<3, 3>,
+    ),
+    case(
+        "CMS AES-256-CBC to KEKRI",
+        148,
+        cms::run::<4, 0>,
+        cms::secrets::<4, 0>,
+    ),
+    case(
+        "CMS AES-128-GCM to KEKRI",
+        148,
+        cms::run::<4, 1>,
+        cms::secrets::<4, 1>,
+    ),
+    case(
+        "CMS DES-EDE3-CBC to KEKRI",
+        148,
+        cms::run::<4, 2>,
+        cms::secrets::<4, 2>,
+    ),
+    case(
+        "CMS ChaCha20-Poly1305 to KEKRI",
+        148,
+        cms::run::<4, 3>,
+        cms::secrets::<4, 3>,
+    ),
+    case(
+        "CMS AES-256-CBC to PWRI",
+        148,
+        cms::run::<5, 0>,
+        cms::secrets::<5, 0>,
+    ),
+    case(
+        "CMS AES-128-GCM to PWRI",
+        148,
+        cms::run::<5, 1>,
+        cms::secrets::<5, 1>,
+    ),
+    case(
+        "CMS DES-EDE3-CBC to PWRI",
+        148,
+        cms::run::<5, 2>,
+        cms::secrets::<5, 2>,
+    ),
+    case(
+        "CMS ChaCha20-Poly1305 to PWRI",
+        148,
+        cms::run::<5, 3>,
+        cms::secrets::<5, 3>,
+    ),
+    case(
+        "CMS AES-256-CBC to KEMRI with ML-KEM-768",
+        148,
+        cms::run::<6, 0>,
+        cms::secrets::<6, 0>,
+    ),
+    case(
+        "CMS AES-128-GCM to KEMRI with ML-KEM-768",
+        148,
+        cms::run::<6, 1>,
+        cms::secrets::<6, 1>,
+    ),
+    case(
+        "CMS DES-EDE3-CBC to KEMRI with ML-KEM-768",
+        148,
+        cms::run::<6, 2>,
+        cms::secrets::<6, 2>,
+    ),
+    case(
+        "CMS ChaCha20-Poly1305 to KEMRI with ML-KEM-768",
+        148,
+        cms::run::<6, 3>,
+        cms::secrets::<6, 3>,
     ),
 ];
 
@@ -2791,6 +3008,548 @@ mod digests {
             secrets.extend(keying::<D>(&format!("HMAC_DRBG K {index}"), &k));
             secrets.push(secret(format!("HMAC_DRBG K {index}"), k));
             secrets.push(secret(format!("HMAC_DRBG V {index}"), v));
+        }
+        secrets
+    }
+}
+
+/// CMS enveloped messages, built and decrypted in the child: each recipient
+/// kind under each content cipher OpenSSL's `cms` command writes by default
+/// or names, with the system's generator recorded. The input is the
+/// content, the key-encryption key, and the password.
+mod cms {
+    use oxi_ssl::cms::{
+        Content, ContentCipher, ContentInfo, DecryptOptions, DecryptionKey, EnvelopedDataBuilder,
+        KeyTransportPadding, KeyWrap, Recipient, RecipientInfo,
+    };
+    use oxi_ssl::hash::{Sha1, Sha256, hkdf, pbkdf2, x963kdf};
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::{ec, x25519};
+    use oxi_ssl::symm::{Aes, AesKw};
+    use oxi_ssl::x509::Certificate;
+
+    use super::{
+        Outcome, Recorder, Reported, Secret, Zeroizing, array, black_box, hmac, reported, secret,
+        secret_draws, to_hex,
+    };
+    use crate::kat;
+
+    const CIPHERS: [ContentCipher; 4] = [
+        ContentCipher::Aes256Cbc,
+        ContentCipher::Aes128Gcm,
+        ContentCipher::DesEde3Cbc,
+        ContentCipher::ChaCha20Poly1305,
+    ];
+
+    /// The recipient kinds, by the holder's fixture where there is one:
+    /// key transport with PKCS #1 v1.5 and with OAEP, key agreement on
+    /// P-256 and X25519, a key-encryption key, a password, and ML-KEM-768.
+    const HOLDERS: [&str; 7] = ["RSA", "RSA", "ecdh", "x25519", "", "", "kem"];
+    const KTRI: usize = 0;
+    const KTRI_OAEP: usize = 1;
+    const KARI_P256: usize = 2;
+    const KARI_X25519: usize = 3;
+    const KEKRI: usize = 4;
+    const PWRI: usize = 5;
+
+    const KEK_ID: &[u8] = b"a KEK identifier";
+
+    fn fixture(kind: &str, name: &str) -> Vec<u8> {
+        let path = kat::vectors_dir()
+            .join("oracle")
+            .join("4.1.1")
+            .join("cms")
+            .join(kind)
+            .join(format!("{name}.pem"));
+        std::fs::read(path).expect("a fixture")
+    }
+
+    fn content(input: &[u8]) -> &[u8] {
+        &input[..100]
+    }
+
+    fn kek(input: &[u8]) -> &[u8] {
+        &input[100..132]
+    }
+
+    /// The password: 16 printable ASCII characters.
+    fn password(input: &[u8]) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(
+            input[132..148]
+                .iter()
+                .map(|byte| b'!' + byte % 94)
+                .collect(),
+        )
+    }
+
+    pub fn run<const KIND: usize, const CIPHER: usize>(input: &[u8], outcome: &mut Outcome) {
+        let holder = HOLDERS[KIND];
+        let certificate = (!holder.is_empty())
+            .then(|| Certificate::from_pem(&fixture("certs", holder)).expect("a certificate"));
+        let key = (!holder.is_empty())
+            .then(|| PrivateKey::from_pem(&fixture("keys", holder)).expect("a key"));
+        let password = password(input);
+        let recipient = match KIND {
+            KEKRI => Recipient::kek(kek(input), KEK_ID),
+            PWRI => Recipient::password(&password),
+            KTRI_OAEP => Recipient::certificate(certificate.as_ref().expect("a certificate"))
+                .padding(KeyTransportPadding::oaep()),
+            _ => Recipient::certificate(certificate.as_ref().expect("a certificate")),
+        };
+        let recorder = Recorder::default();
+        let message = EnvelopedDataBuilder::new(content(input))
+            .cipher(CIPHERS[CIPHER])
+            .recipient(recipient)
+            .build(&mut recorder.clone())
+            .expect("builds");
+        let decryption = match KIND {
+            KEKRI => DecryptionKey::Secret {
+                key: kek(input),
+                id: Some(KEK_ID),
+            },
+            PWRI => DecryptionKey::Password(&password),
+            _ => DecryptionKey::PrivateKey {
+                key: key.as_ref().expect("a key"),
+                certificate: certificate.as_ref(),
+            },
+        };
+        let options = DecryptOptions::default();
+        let plain = message
+            .decrypt(&decryption, &options, &mut recorder.clone())
+            .expect("decrypts");
+        assert_eq!(**plain, *content(input), "the content");
+        drop(plain);
+        if KIND == KTRI || KIND == KTRI_OAEP {
+            // Another RSA key: its padding check fails, and the
+            // countermeasure's random key stands in for the content key.
+            let other = PrivateKey::from_pem(&fixture("keys", "rsa2")).expect("a key");
+            let wrong = DecryptionKey::PrivateKey {
+                key: &other,
+                certificate: None,
+            };
+            black_box(
+                message
+                    .decrypt(&wrong, &options, &mut recorder.clone())
+                    .ok(),
+            );
+        }
+        outcome
+            .reported
+            .push(("public message".to_string(), to_hex(message.to_ber())));
+        recorder.report(outcome);
+    }
+
+    /// A DER SEQUENCE of `body`, which is short.
+    fn sequence(body: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x30, u8::try_from(body.len()).expect("a short body")];
+        out.extend_from_slice(body);
+        out
+    }
+
+    /// AES key wrap's unwrap of `wrapped` under `kek`.
+    fn unwrap(kek: &[u8], wrapped: &[u8]) -> Vec<u8> {
+        AesKw::new(Aes::new(kek).expect("an AES key"))
+            .unwrap(wrapped)
+            .expect("the key-encryption key unwraps the content key")
+    }
+
+    /// The content, every draw the message does not show (the content key,
+    /// ephemeral keys, padding, blinding, and the countermeasure's random
+    /// key), and what the recipient's kind derives: the shared secret and
+    /// the key-encryption key, or the password, its HMAC keying, and the
+    /// key it derives. Each key-encryption key is checked by unwrapping the
+    /// content key with it, where the wrap is AES's.
+    pub fn secrets<const KIND: usize, const CIPHER: usize>(
+        input: &[u8],
+        reported_values: &Reported,
+    ) -> Vec<Secret> {
+        let message = reported(reported_values, "public message");
+        let info = ContentInfo::from_ber(message).expect("the message");
+        let recipients = match info.content() {
+            Content::EnvelopedData(enveloped) => enveloped.recipient_infos(),
+            Content::AuthEnvelopedData(enveloped) => enveloped.recipient_infos(),
+            _ => panic!("an enveloped message"),
+        };
+        let [recipient] = recipients else {
+            panic!("one recipient")
+        };
+        let draws: Vec<&[u8]> = reported_values
+            .iter()
+            .filter(|(name, _)| name.starts_with("draw "))
+            .map(|(_, value)| value.as_slice())
+            .collect();
+        let mut secrets = vec![secret("content", content(input))];
+        secrets.extend(secret_draws(reported_values, message));
+        if CIPHERS[CIPHER] == ContentCipher::DesEde3Cbc {
+            // A Triple DES key is wrapped with odd parity set (RFC 3217).
+            let parity =
+                |byte: u8| (byte & 0xfe) | u8::from((byte & 0xfe).count_ones().is_multiple_of(2));
+            for draw in draws.iter().filter(|draw| draw.len() == 24) {
+                let odd: Vec<u8> = draw.iter().map(|&byte| parity(byte)).collect();
+                secrets.push(secret("a 24-byte draw with odd parity", odd));
+            }
+        }
+        let holder = || PrivateKey::from_pem(&fixture("keys", HOLDERS[KIND])).expect("a key");
+        let wrap = KeyWrap::for_cipher(CIPHERS[CIPHER]);
+        let (kek, wrapped) = match recipient {
+            RecipientInfo::KeyTransport(_) => return secrets,
+            RecipientInfo::KeyAgreement(kari) => {
+                let public = kari.originator().public_key().expect("an ephemeral key");
+                let shared = match holder() {
+                    PrivateKey::Ec { key, .. } => {
+                        let peer =
+                            ec::PublicKey::from_sec1(ec::Curve::P256, public).expect("a point");
+                        key.diffie_hellman(&peer)
+                            .expect("agrees")
+                            .as_bytes()
+                            .to_vec()
+                    }
+                    PrivateKey::X25519(key) => {
+                        let peer = x25519::PublicKey::from_bytes(array(public));
+                        key.diffie_hellman(&peer)
+                            .expect("agrees")
+                            .as_bytes()
+                            .to_vec()
+                    }
+                    _ => panic!("a key agreement key"),
+                };
+                // ECC-CMS-SharedInfo (RFC 5753 section 7.2), with no ukm.
+                let mut body = wrap.identifier().to_der();
+                body.extend_from_slice(&[0xa2, 0x06, 0x04, 0x04]);
+                body.extend_from_slice(&(8 * wrap.kek_len() as u32).to_be_bytes());
+                let shared_info = sequence(&body);
+                let mut kek = vec![0u8; wrap.kek_len()];
+                // OpenSSL's default schemes: X9.63 over SHA-1 on P-256, over
+                // SHA-256 on X25519.
+                match KIND {
+                    KARI_P256 => x963kdf::derive::<Sha1>(&shared, &shared_info, &mut kek),
+                    KARI_X25519 => x963kdf::derive::<Sha256>(&shared, &shared_info, &mut kek),
+                    _ => unreachable!("a key agreement kind"),
+                }
+                .expect("derives");
+                secrets.push(secret("shared secret", shared));
+                let wrapped = kari.recipient_encrypted_keys()[0].encrypted_key().to_vec();
+                (kek, wrapped)
+            }
+            RecipientInfo::Kek(kekri) => (kek(input).to_vec(), kekri.encrypted_key().to_vec()),
+            RecipientInfo::Password(pwri) => {
+                let parameters = pwri
+                    .key_derivation_algorithm()
+                    .and_then(|algorithm| algorithm.parameters())
+                    .expect("PBKDF2's parameters");
+                // PBKDF2-params (RFC 8018 appendix A.2) as OpenSSL writes
+                // them: the salt, the iteration count, and the default PRF,
+                // HMAC-SHA-1.
+                let fields = &parameters[2..];
+                let salt = &fields[2..2 + usize::from(fields[1])];
+                let count = &fields[2 + salt.len()..];
+                assert_eq!(count[0], 0x02, "an iteration count");
+                assert_eq!(
+                    count.len(),
+                    2 + usize::from(count[1]),
+                    "no key length or PRF"
+                );
+                let iterations = count[2..]
+                    .iter()
+                    .fold(0u32, |n, &byte| n << 8 | u32::from(byte));
+                assert!(draws.contains(&salt), "the salt is a draw");
+                let password = password(input);
+                let mut kek = vec![0u8; 32];
+                pbkdf2::derive::<Sha1>(&password, salt, iterations, &mut kek).expect("derives");
+                let u1 = hmac::<Sha1>(&password, &[salt, &1u32.to_be_bytes()]);
+                secrets.extend([
+                    secret("password", &*password),
+                    secret("key-encryption key", kek),
+                    secret("PBKDF2's U_1", u1),
+                ]);
+                let mut block = password.to_vec();
+                block.resize(64, 0);
+                for (pad, label) in [(0x36u8, "ipad"), (0x5c, "opad")] {
+                    let padded: Vec<u8> = block.iter().map(|byte| byte ^ pad).collect();
+                    secrets.push(secret(format!("password XOR {label}"), padded));
+                }
+                return secrets;
+            }
+            RecipientInfo::Kem(kemri) => {
+                let PrivateKey::MlKem(key) = holder() else {
+                    panic!("an ML-KEM key")
+                };
+                let shared = key
+                    .decapsulate(kemri.kem_ciphertext())
+                    .expect("decapsulates")
+                    .as_bytes()
+                    .to_vec();
+                // CMSORIforKEMOtherInfo (RFC 9629 section 5), with no ukm,
+                // under HKDF-SHA-256, the default.
+                let kek_len = usize::try_from(kemri.kek_length()).expect("a length");
+                let mut body = kemri.wrap().to_der();
+                body.extend_from_slice(&[0x02, 0x01, u8::try_from(kek_len).expect("short")]);
+                let mut kek = vec![0u8; kek_len];
+                hkdf::derive::<Sha256>(&[], &shared, &sequence(&body), &mut kek).expect("derives");
+                secrets.push(secret("shared secret", shared));
+                (kek, kemri.encrypted_key().to_vec())
+            }
+            _ => panic!("a known recipient"),
+        };
+        if wrap != KeyWrap::DesEde3 || KIND == KEKRI {
+            let cek = unwrap(&kek, &wrapped);
+            assert!(draws.contains(&cek.as_slice()), "the content key is a draw");
+            secrets.push(secret("content-encryption key", cek));
+        }
+        secrets.push(secret("key-encryption key", kek));
+        secrets
+    }
+}
+
+/// PKCS #12 files under a password outside ASCII, written with OpenSSL's
+/// legacy schemes (Triple DES under the appendix B derivation, a SHA-1
+/// MAC) or its PBES2 defaults, then read with the password, refused under
+/// a wrong one, and read again through `decrypt_with`. The input is a P-256
+/// private key and the characters of the two passwords.
+mod pkcs12 {
+    use std::num::NonZeroU32;
+
+    use oxi_ssl::hash::{Algorithm, pbkdf2};
+    use oxi_ssl::pkcs::pkcs12::{
+        self, BagValue, Encryption, EncryptionScheme, Export, ExportOptions, KeyBag, Limits,
+        MacAlgorithm, MacOptions, Pfx, Pkcs12PbeCipher, SafeBag,
+    };
+    use oxi_ssl::pkcs::{EncryptedPrivateKeyInfo, Pbes2Parameters, PrivateKey};
+    use oxi_ssl::pkey::ec::{self, Curve};
+    use oxi_ssl::rand::SystemRng;
+    use oxi_ssl::symm::{Aes256, DesEde3, Padding, cbc_decrypt};
+    use oxi_ssl::x509::Certificate;
+
+    use super::{Outcome, Reported, Secret, Zeroizing, array, black_box, reported, secret, to_hex};
+    use crate::kat;
+
+    fn key(input: &[u8]) -> PrivateKey {
+        PrivateKey::from(ec::PrivateKey::from_bytes(Curve::P256, &input[..32]).expect("a key"))
+    }
+
+    /// A password of a character for each of `bytes`: Latin-1 letters,
+    /// Cyrillic letters, and printable ASCII, as UTF-8.
+    fn password(bytes: &[u8]) -> Zeroizing<Vec<u8>> {
+        let mut out = Zeroizing::new(Vec::with_capacity(3 * bytes.len()));
+        for &byte in bytes {
+            let code = match byte % 3 {
+                0 => 0xc0 + u32::from(byte % 32),
+                1 => 0x410 + u32::from(byte % 32),
+                _ => u32::from(b'!' + byte % 94),
+            };
+            let mut buf = [0u8; 4];
+            let c = char::from_u32(code).expect("a character");
+            out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        }
+        out
+    }
+
+    fn passwords(input: &[u8]) -> [Zeroizing<Vec<u8>>; 2] {
+        [password(&input[32..44]), password(&input[44..56])]
+    }
+
+    fn options<const LEGACY: bool>() -> ExportOptions {
+        let mut options = ExportOptions::openssl();
+        if LEGACY {
+            let iterations = NonZeroU32::new(2048).expect("nonzero");
+            let legacy = Encryption::Pkcs12Pbe {
+                cipher: Pkcs12PbeCipher::DesEde3Cbc,
+                iterations,
+            };
+            options.key_encryption = Some(legacy);
+            options.cert_encryption = Some(legacy);
+            options.mac = Some(MacOptions::Hmac {
+                digest: Algorithm::Sha1,
+                iterations,
+                salt_len: 8,
+            });
+        }
+        options
+    }
+
+    /// The keys among `bags`, each shrouded one decrypted, each parsed.
+    fn open_keys(pfx: &Pfx, bags: &[SafeBag], password: Option<&[u8]>) -> usize {
+        let mut keys = 0;
+        for bag in bags {
+            let key = match &bag.value {
+                BagValue::ShroudedKey(shrouded) => {
+                    pfx.decrypt_key(shrouded, password).expect("decrypts")
+                }
+                BagValue::Key(key) => KeyBag::from_der(key.as_der()).expect("a key bag"),
+                _ => continue,
+            };
+            black_box(PrivateKey::from_der(key.as_der()).expect("a key"));
+            keys += 1;
+        }
+        keys
+    }
+
+    pub fn run<const LEGACY: bool>(input: &[u8], outcome: &mut Outcome) {
+        let [password, wrong] = passwords(input);
+        let path = kat::vectors_dir()
+            .join("oracle")
+            .join("4.1.1")
+            .join("cms")
+            .join("certs")
+            .join("ecdh.pem");
+        let certificate =
+            Certificate::from_pem(&std::fs::read(path).expect("a fixture")).expect("a certificate");
+        let mut export = Export::default();
+        export.key = Some(KeyBag::from_key(&key(input)));
+        export.certificate = Some(certificate.to_der().to_vec());
+        let der = export
+            .to_der(Some(&password), &options::<LEGACY>(), &mut SystemRng)
+            .expect("exports");
+        let pfx = Pfx::from_der(&der, &Limits::default()).expect("reads");
+        let (resolved, bags) = pfx.decrypt_all(&password).expect("decrypts");
+        assert_eq!(open_keys(&pfx, &bags, resolved.password()), 1, "one key");
+        drop(bags);
+        let bags = pfx.decrypt_with(resolved.password()).expect("decrypts");
+        assert_eq!(open_keys(&pfx, &bags, resolved.password()), 1, "one key");
+        drop(bags);
+        assert!(pfx.decrypt_all(&wrong).is_err(), "a wrong password fails");
+        black_box((&pfx, &resolved));
+        outcome
+            .reported
+            .push(("public file".to_string(), to_hex(&der)));
+    }
+
+    /// The BMPString PKCS #12's derivation reads: UTF-16, big-endian, with
+    /// its terminator.
+    fn bmp(utf8: &[u8]) -> Vec<u8> {
+        let text = std::str::from_utf8(utf8).expect("UTF-8");
+        let mut out: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        out.extend_from_slice(&[0, 0]);
+        out
+    }
+
+    /// The legacy form OpenSSL tries after the password: its bytes read as
+    /// ISO 8859-1, written as UTF-8.
+    fn latin1_as_utf8(password: &[u8]) -> Vec<u8> {
+        let text: String = password.iter().map(|&byte| char::from(byte)).collect();
+        text.into_bytes()
+    }
+
+    fn keying(name: &str, key: &[u8], block_len: usize) -> Vec<Secret> {
+        let mut block = key.to_vec();
+        block.resize(block_len, 0);
+        [(0x36u8, "ipad"), (0x5c, "opad")]
+            .into_iter()
+            .map(|(pad, label)| {
+                let padded: Vec<u8> = block.iter().map(|byte| byte ^ pad).collect();
+                secret(format!("{name} XOR {label}"), padded)
+            })
+            .collect()
+    }
+
+    /// The Triple DES key and IV of appendix B over SHA-1.
+    fn pbe_key_iv(password: &[u8], salt: &[u8], iterations: u32) -> (Vec<u8>, Vec<u8>) {
+        let bmp = bmp(password);
+        let mut key = vec![0u8; 24];
+        let mut iv = vec![0u8; 8];
+        pkcs12::derive_key(Algorithm::Sha1, 1, &bmp, salt, iterations, &mut key).expect("derives");
+        pkcs12::derive_key(Algorithm::Sha1, 2, &bmp, salt, iterations, &mut iv).expect("derives");
+        (key, iv)
+    }
+
+    /// PBES2's key, from the password's bytes as given.
+    fn pbes2_key(password: &[u8], parameters: &Pbes2Parameters) -> Vec<u8> {
+        let mut key = vec![0u8; parameters.cipher.key_len()];
+        pbkdf2::derive_dyn(
+            parameters.prf.digest(),
+            password,
+            &parameters.salt,
+            parameters.iterations.get(),
+            &mut key,
+        )
+        .expect("derives");
+        key
+    }
+
+    /// The key, both passwords in each form the reader computes (as given,
+    /// as a BMPString, the legacy form, and its BMPString), the MAC key each
+    /// form derives with its HMAC keying, and the cipher key (and, for the
+    /// legacy scheme, the IV) of each encrypted part. The shrouded key's
+    /// key and IV are checked by decrypting it with them.
+    pub fn secrets<const LEGACY: bool>(input: &[u8], reported_values: &Reported) -> Vec<Secret> {
+        let file = reported(reported_values, "public file");
+        let pfx = Pfx::from_der(file, &Limits::default()).expect("reads");
+        let mac = &pfx.mac_data().expect("a MAC").parameters;
+        let MacAlgorithm::Hmac(digest) = mac.algorithm else {
+            panic!("an HMAC")
+        };
+        let mut secrets = vec![secret("private key", &input[..32])];
+        let [password, wrong] = passwords(input);
+        for (name, given) in [("password", &password), ("wrong password", &wrong)] {
+            let legacy = latin1_as_utf8(given);
+            for (form, bytes) in [("", given.to_vec()), (" in the legacy form", legacy)] {
+                let bmp = bmp(&bytes);
+                let mut mac_key = vec![0u8; digest.output_len()];
+                let iterations = mac.iterations.get();
+                pkcs12::derive_key(digest, 3, &bmp, &mac.salt, iterations, &mut mac_key)
+                    .expect("derives");
+                let label = format!("{name}{form}");
+                let key_name = format!("{label}'s MAC key");
+                secrets.extend(keying(&key_name, &mac_key, digest.block_len()));
+                secrets.extend([
+                    secret(label.clone(), bytes),
+                    secret(format!("{label} as a BMPString"), bmp),
+                    secret(key_name, mac_key),
+                ]);
+            }
+        }
+        let mut schemes = Vec::new();
+        for safe in pfx.safes().expect("safes") {
+            let contents = safe.contents(Some(&password)).expect("opens");
+            if let Some(scheme) = contents.encryption {
+                schemes.push(("the certificates' safe", scheme));
+            }
+            for bag in &contents.bags {
+                let BagValue::ShroudedKey(shrouded) = &bag.value else {
+                    continue;
+                };
+                let scheme = shrouded.scheme().expect("a scheme");
+                let plain = pfx
+                    .decrypt_key(shrouded, Some(&password))
+                    .expect("decrypts");
+                let data = EncryptedPrivateKeyInfo::from_der(shrouded.as_der())
+                    .expect("an EncryptedPrivateKeyInfo")
+                    .encrypted_data;
+                let opened = match &scheme {
+                    EncryptionScheme::Pkcs12Pbe(parameters) => {
+                        let iterations = parameters.iterations.get();
+                        let (key, iv) = pbe_key_iv(&password, &parameters.salt, iterations);
+                        cbc_decrypt(DesEde3::new(array(&key)), array(&iv), data, Padding::Pkcs7)
+                    }
+                    EncryptionScheme::Pbes2(parameters) => {
+                        let key = pbes2_key(&password, parameters);
+                        let cipher = Aes256::new(array(&key));
+                        cbc_decrypt(cipher, array(&parameters.iv), data, Padding::Pkcs7)
+                    }
+                    _ => panic!("a PKCS #12 or PBES2 scheme"),
+                }
+                .expect("the derived key decrypts the shrouded key");
+                assert_eq!(opened, plain.as_der(), "the derived key and IV");
+                schemes.push(("the shrouded key", scheme));
+            }
+        }
+        assert_eq!(schemes.len(), 2, "two encrypted parts");
+        for (part, scheme) in schemes {
+            match scheme {
+                EncryptionScheme::Pkcs12Pbe(parameters) => {
+                    let iterations = parameters.iterations.get();
+                    let (key, iv) = pbe_key_iv(&password, &parameters.salt, iterations);
+                    secrets.push(secret(format!("{part}'s key"), key));
+                    secrets.push(secret(format!("{part}'s IV"), iv));
+                }
+                EncryptionScheme::Pbes2(parameters) => {
+                    secrets.push(secret(
+                        format!("{part}'s key"),
+                        pbes2_key(&password, &parameters),
+                    ));
+                }
+                _ => panic!("a PKCS #12 or PBES2 scheme"),
+            }
         }
         secrets
     }

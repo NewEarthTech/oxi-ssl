@@ -496,6 +496,11 @@ fn tls() {
 }
 
 #[test]
+fn cms() {
+    clean("CMS ");
+}
+
+#[test]
 fn pkcs() {
     clean("PKCS");
 }
