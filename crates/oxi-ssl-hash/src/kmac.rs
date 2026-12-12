@@ -24,9 +24,10 @@ use crate::keccak::Sponge;
 use crate::stack::wiping_stack;
 
 /// The stack a KMAC operation may use below its caller, in 64-bit words,
-/// with room to spare: after every KMAC operation in a release build on
-/// x86-64, the stack residue harness finds no word of the key or the keyed
-/// state below the caller.
+/// with room to spare. After KMAC128 and KMAC256, tags, XOF output, and
+/// verification included, the residue test (`docs/research/residue.md`)
+/// finds no copy of the key or the keyed state; with this wipe emptied it
+/// finds the keyed state on the dead stack.
 const STACK_WORDS: usize = 160;
 
 /// The shortest key OpenSSL's KMAC takes, in bytes.

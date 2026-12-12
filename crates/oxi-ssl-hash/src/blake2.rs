@@ -42,9 +42,10 @@ const SIGMA: [[usize; 16]; 10] = [
 ];
 
 /// The stack a BLAKE2 operation may use below its caller, in 64-bit words,
-/// with room to spare: after every BLAKE2 operation in a release build on
-/// x86-64, the stack residue harness finds no word of the input or the key
-/// below the caller.
+/// with room to spare. After keyed and unkeyed BLAKE2b and BLAKE2s, the
+/// residue test (`docs/research/residue.md`) finds no copy of the input,
+/// the key, or a chaining value; with this wipe emptied it finds chaining
+/// values on the dead stack.
 const STACK_WORDS: usize = 96;
 
 /// Defines the state of one BLAKE2 variant: `$word`-bit words, `$block`-byte
