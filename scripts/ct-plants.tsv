@@ -87,7 +87,7 @@ B7	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let masks = entry_masks
 B8	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	let top = limb::word_bits(a_high | b_high);	a_high as u8
 B9	rsa-bignum	bignum	oxi-ssl-bignum/src/kernel.rs	after	1	let multiplier = sum.w0.wrapping_mul(n0inv);	a[0] as u8
 B10	rsa-bignum	bignum	oxi-ssl-bignum/src/kernel.rs	after	1	let (x_blocks, x_rest) = x.as_chunks::<BLOCK>();	x.first().copied().unwrap_or(0) as u8
-B13	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	before	1	self.product(&self.digits_of(residue), self.enter)	residue[0] as u8
+B13	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	before	1	self.product(&self.digits_of(residue), &factor)	residue[0] as u8
 B14	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let windows = bits.div_ceil(window);	base[0] as u8
 B15	rsa-bignum	bignum	oxi-ssl-bignum/src/digits.rs	after	1	let mask = (1u64 << bits) - 1;	x[0] as u8	in: reduce_once
 B11	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let is_some = x.value.inv_mod_odd(&self.n, &mut inverse);	inverse.as_limbs()[0] as u8

@@ -153,7 +153,7 @@ impl Modulus {
         Some(Digits {
             shape,
             n,
-            n0inv: *n0inv,
+            n0inv,
             square: square.get(..d)?,
             one_words: self.one_limbs(),
         })
@@ -578,8 +578,10 @@ struct Digits<'a> {
     shape: Shape,
     /// `n`.
     n: &'a [u64],
-    /// `-n^-1 mod 2^B`.
-    n0inv: u64,
+    /// `-n^-1 mod 2^B`, by reference: `scripts/ct-taint.py` counts a stack
+    /// slot that holds a secret value as secret throughout, `n`'s length
+    /// with it.
+    n0inv: &'a u64,
     /// `R^2 mod n`: the product with an integer `x` is `x R`.
     square: &'a [u64],
     /// `R_w mod n` in 64-bit words: the product with `x R` is `x R_w`.
@@ -592,11 +594,11 @@ impl Products for Digits<'_> {
     }
 
     fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], _: &mut [u64]) {
-        digits::mont_mul(self.n, self.n0inv, out, a, b);
+        digits::mont_mul(self.n, *self.n0inv, out, a, b);
     }
 
     fn sqr(&self, out: &mut [u64], a: &[u64], _: &mut [u64]) {
-        digits::mont_sqr(self.n, self.n0inv, out, a);
+        digits::mont_sqr(self.n, *self.n0inv, out, a);
     }
 }
 
@@ -638,7 +640,7 @@ impl<'a> Digits<'a> {
     /// `a b / R mod n`, below `2 n`, for `a < R` and `b < 2 n`.
     fn product(&self, a: &[u64], b: &[u64]) -> Zeroizing<Vec<u64>> {
         let mut out = limb::scratch(self.shape.digits);
-        digits::mont_mul(self.n, self.n0inv, &mut out, a, b);
+        digits::mont_mul(self.n, *self.n0inv, &mut out, a, b);
         out
     }
 

@@ -10,7 +10,8 @@
 # choice by the parity of its modulus, which is fixed for each of RSA's (p,
 # e, and lcm(p - 1, q - 1)), and inv_mod_even branches on the parity of its
 # operand and whether it is 1, and RSA's operand there is e; pow_vartime,
-# pow_uint_vartime, bits_vartime and bit_vartime read the public exponent e;
+# pow_uint_vartime, bits_vartime and bit_vartime read the public exponent e,
+# and so do power_vartime and chain_but_last, the loops the first two share;
 # resize branches on whether a value fits its new width, which RSA's always
 # do or the key is refused, and fit_outcome is write_be_bytes's report of
 # whether a value fits its output, which d, p and q always do.
@@ -29,6 +30,8 @@ public inv_mod_even
 public fit_outcome
 public pow_vartime
 public pow_uint_vartime
+public power_vartime
+public chain_but_last
 public bits_vartime
 public bit_vartime
 public resize

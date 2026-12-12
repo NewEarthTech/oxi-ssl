@@ -9,7 +9,6 @@ use super::{Operands, Scan, pin};
 pub(super) fn mul17(n: &[u64; 17], n0inv: u64, out: &mut [u64; 17], a: &[u64; 17], b: &[u64; 17]) {
     let x = Operands {
         n,
-        n0inv,
         a,
         b,
         pin: pin(),
@@ -18,7 +17,7 @@ pub(super) fn mul17(n: &[u64; 17], n0inv: u64, out: &mut [u64; 17], a: &[u64; 17
         acc: 0,
         ab: 0,
         m: [0; 17],
-        out,
+        n0inv,
     };
     mul17_0(&mut s, &x);
     mul17_1(&mut s, &x);
@@ -37,31 +36,31 @@ pub(super) fn mul17(n: &[u64; 17], n0inv: u64, out: &mut [u64; 17], a: &[u64; 17
     mul17_14(&mut s, &x);
     mul17_15(&mut s, &x);
     mul17_16(&mut s, &x);
-    mul17_17(&mut s, &x);
-    mul17_18(&mut s, &x);
-    mul17_19(&mut s, &x);
-    mul17_20(&mut s, &x);
-    mul17_21(&mut s, &x);
-    mul17_22(&mut s, &x);
-    mul17_23(&mut s, &x);
-    mul17_24(&mut s, &x);
-    mul17_25(&mut s, &x);
-    mul17_26(&mut s, &x);
-    mul17_27(&mut s, &x);
-    mul17_28(&mut s, &x);
-    mul17_29(&mut s, &x);
-    mul17_30(&mut s, &x);
-    mul17_31(&mut s, &x);
-    mul17_32(&mut s, &x);
-    s.out[16] = s.acc as u64;
+    mul17_17(&mut s, &x, out);
+    mul17_18(&mut s, &x, out);
+    mul17_19(&mut s, &x, out);
+    mul17_20(&mut s, &x, out);
+    mul17_21(&mut s, &x, out);
+    mul17_22(&mut s, &x, out);
+    mul17_23(&mut s, &x, out);
+    mul17_24(&mut s, &x, out);
+    mul17_25(&mut s, &x, out);
+    mul17_26(&mut s, &x, out);
+    mul17_27(&mut s, &x, out);
+    mul17_28(&mut s, &x, out);
+    mul17_29(&mut s, &x, out);
+    mul17_30(&mut s, &x, out);
+    mul17_31(&mut s, &x, out);
+    mul17_32(&mut s, &x, out);
+    out[16] = s.acc as u64;
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_0(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_0(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc; a 0 b 0);
@@ -70,11 +69,11 @@ fn mul17_0(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_1(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_1(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc; a 0 b 1, a 1 b 0, m 0 n 1);
@@ -83,12 +82,12 @@ fn mul17_1(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_2(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_2(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -100,12 +99,12 @@ fn mul17_2(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_3(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_3(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -117,12 +116,12 @@ fn mul17_3(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_4(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_4(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -135,12 +134,12 @@ fn mul17_4(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_5(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_5(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -153,12 +152,12 @@ fn mul17_5(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_6(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_6(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -172,12 +171,12 @@ fn mul17_6(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_7(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_7(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -191,12 +190,12 @@ fn mul17_7(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_8(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_8(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -211,12 +210,12 @@ fn mul17_8(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_9(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_9(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -231,12 +230,12 @@ fn mul17_9(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_10(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_10(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -252,12 +251,12 @@ fn mul17_10(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_11(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_11(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -273,12 +272,12 @@ fn mul17_11(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_12(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_12(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -295,12 +294,12 @@ fn mul17_12(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_13(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_13(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -317,12 +316,12 @@ fn mul17_13(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_14(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_14(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -340,12 +339,12 @@ fn mul17_14(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_15(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_15(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -363,12 +362,12 @@ fn mul17_15(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_16(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_16(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -387,13 +386,12 @@ fn mul17_16(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_17(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_17(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 1 b 16, a 2 b 15, a 3 b 14, a 4 b 13;
@@ -410,13 +408,12 @@ fn mul17_17(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_18(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_18(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 2 b 16, a 3 b 15, a 4 b 14, a 5 b 13;
@@ -433,13 +430,12 @@ fn mul17_18(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_19(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_19(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 3 b 16, a 4 b 15, a 5 b 14, a 6 b 13;
@@ -455,13 +451,12 @@ fn mul17_19(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_20(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_20(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 4 b 16, a 5 b 15, a 6 b 14, a 7 b 13;
@@ -477,13 +472,12 @@ fn mul17_20(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_21(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_21(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 5 b 16, a 6 b 15, a 7 b 14, a 8 b 13;
@@ -498,13 +492,12 @@ fn mul17_21(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_22(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_22(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 6 b 16, a 7 b 15, a 8 b 14, a 9 b 13;
@@ -519,13 +512,12 @@ fn mul17_22(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_23(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_23(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 7 b 16, a 8 b 15, a 9 b 14, a 10 b 13;
@@ -539,13 +531,12 @@ fn mul17_23(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_24(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_24(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 8 b 16, a 9 b 15, a 10 b 14, a 11 b 13;
@@ -559,13 +550,12 @@ fn mul17_24(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_25(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_25(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 9 b 16, a 10 b 15, a 11 b 14, a 12 b 13;
@@ -578,13 +568,12 @@ fn mul17_25(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_26(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_26(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 10 b 16, a 11 b 15, a 12 b 14, a 13 b 13;
@@ -597,13 +586,12 @@ fn mul17_26(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_27(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_27(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 11 b 16, a 12 b 15, a 13 b 14, a 14 b 13;
@@ -615,13 +603,12 @@ fn mul17_27(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_28(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_28(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 12 b 16, a 13 b 15, a 14 b 14, a 15 b 13;
@@ -633,13 +620,12 @@ fn mul17_28(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_29(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_29(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 13 b 16, a 14 b 15, a 15 b 14, a 16 b 13;
@@ -650,13 +636,12 @@ fn mul17_29(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_30(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_30(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 14 b 16, a 15 b 15, a 16 b 14, m 14 n 16;
@@ -667,12 +652,11 @@ fn mul17_30(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_31(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_31(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc; a 15 b 16, a 16 b 15, m 15 n 16, m 16 n 15);
     digit!(acc, out, 61, 14);
@@ -680,12 +664,11 @@ fn mul17_31(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul17_32(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn mul17_32(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc; a 16 b 16, m 16 n 16);
     digit!(acc, out, 61, 15);
@@ -697,7 +680,6 @@ fn mul17_32(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 pub(super) fn sqr17(n: &[u64; 17], n0inv: u64, out: &mut [u64; 17], a: &[u64; 17]) {
     let x = Operands {
         n,
-        n0inv,
         a,
         b: a,
         pin: pin(),
@@ -706,7 +688,7 @@ pub(super) fn sqr17(n: &[u64; 17], n0inv: u64, out: &mut [u64; 17], a: &[u64; 17
         acc: 0,
         ab: 0,
         m: [0; 17],
-        out,
+        n0inv,
     };
     sqr17_0(&mut s, &x);
     sqr17_1(&mut s, &x);
@@ -725,30 +707,30 @@ pub(super) fn sqr17(n: &[u64; 17], n0inv: u64, out: &mut [u64; 17], a: &[u64; 17
     sqr17_14(&mut s, &x);
     sqr17_15(&mut s, &x);
     sqr17_16(&mut s, &x);
-    sqr17_17(&mut s, &x);
-    sqr17_18(&mut s, &x);
-    sqr17_19(&mut s, &x);
-    sqr17_20(&mut s, &x);
-    sqr17_21(&mut s, &x);
-    sqr17_22(&mut s, &x);
-    sqr17_23(&mut s, &x);
-    sqr17_24(&mut s, &x);
-    sqr17_25(&mut s, &x);
-    sqr17_26(&mut s, &x);
-    sqr17_27(&mut s, &x);
-    sqr17_28(&mut s, &x);
-    sqr17_29(&mut s, &x);
-    sqr17_30(&mut s, &x);
-    sqr17_31(&mut s, &x);
-    sqr17_32(&mut s, &x);
-    s.out[16] = s.acc as u64;
+    sqr17_17(&mut s, &x, out);
+    sqr17_18(&mut s, &x, out);
+    sqr17_19(&mut s, &x, out);
+    sqr17_20(&mut s, &x, out);
+    sqr17_21(&mut s, &x, out);
+    sqr17_22(&mut s, &x, out);
+    sqr17_23(&mut s, &x, out);
+    sqr17_24(&mut s, &x, out);
+    sqr17_25(&mut s, &x, out);
+    sqr17_26(&mut s, &x, out);
+    sqr17_27(&mut s, &x, out);
+    sqr17_28(&mut s, &x, out);
+    sqr17_29(&mut s, &x, out);
+    sqr17_30(&mut s, &x, out);
+    sqr17_31(&mut s, &x, out);
+    sqr17_32(&mut s, &x, out);
+    out[16] = s.acc as u64;
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_0(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_0(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc; a 0 a 0);
@@ -757,10 +739,10 @@ fn sqr17_0(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_1(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_1(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -772,10 +754,10 @@ fn sqr17_1(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_2(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_2(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -787,10 +769,10 @@ fn sqr17_2(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_3(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_3(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -802,11 +784,11 @@ fn sqr17_3(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_4(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_4(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -821,11 +803,11 @@ fn sqr17_4(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_5(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_5(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -840,11 +822,11 @@ fn sqr17_5(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_6(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_6(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -859,11 +841,11 @@ fn sqr17_6(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_7(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_7(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -878,11 +860,11 @@ fn sqr17_7(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_8(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_8(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -898,11 +880,11 @@ fn sqr17_8(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_9(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_9(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -921,11 +903,11 @@ fn sqr17_9(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_10(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_10(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -944,11 +926,11 @@ fn sqr17_10(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_11(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_11(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -967,11 +949,11 @@ fn sqr17_11(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_12(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_12(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -991,11 +973,11 @@ fn sqr17_12(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_13(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_13(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -1015,11 +997,11 @@ fn sqr17_13(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_14(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_14(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -1039,11 +1021,11 @@ fn sqr17_14(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_15(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_15(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -1063,11 +1045,11 @@ fn sqr17_15(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_16(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_16(s: &mut Scan<17>, x: &Operands<'_, 17>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -1088,12 +1070,11 @@ fn sqr17_16(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_17(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_17(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -1112,12 +1093,11 @@ fn sqr17_17(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_18(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_18(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -1136,12 +1116,11 @@ fn sqr17_18(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_19(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_19(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -1160,12 +1139,11 @@ fn sqr17_19(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_20(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_20(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -1184,12 +1162,11 @@ fn sqr17_20(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_21(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_21(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -1207,12 +1184,11 @@ fn sqr17_21(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_22(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_22(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -1230,12 +1206,11 @@ fn sqr17_22(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_23(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_23(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -1253,12 +1228,11 @@ fn sqr17_23(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_24(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_24(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 8 a 16, a 9 a 15, a 10 a 14, a 11 a 13);
@@ -1273,12 +1247,11 @@ fn sqr17_24(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_25(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_25(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 9 a 16, a 10 a 15, a 11 a 14, a 12 a 13);
@@ -1292,12 +1265,11 @@ fn sqr17_25(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_26(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_26(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 10 a 16, a 11 a 15, a 12 a 14);
@@ -1311,12 +1283,11 @@ fn sqr17_26(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_27(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_27(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 11 a 16, a 12 a 15, a 13 a 14);
@@ -1330,12 +1301,11 @@ fn sqr17_27(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_28(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_28(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 12 a 16, a 13 a 15);
@@ -1349,11 +1319,10 @@ fn sqr17_28(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_29(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_29(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 13 a 16, a 14 a 15);
@@ -1364,11 +1333,10 @@ fn sqr17_29(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_30(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_30(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 14 a 16);
@@ -1379,11 +1347,10 @@ fn sqr17_30(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_31(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_31(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 15 a 16);
@@ -1394,11 +1361,10 @@ fn sqr17_31(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr17_32(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
+fn sqr17_32(s: &mut Scan<17>, x: &Operands<'_, 17>, out: &mut [u64; 17]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc; a 16 a 16, m 16 n 16);
     digit!(acc, out, 61, 15);
@@ -1410,7 +1376,6 @@ fn sqr17_32(s: &mut Scan<'_, 17>, x: &Operands<'_, 17>) {
 pub(super) fn mul26(n: &[u64; 26], n0inv: u64, out: &mut [u64; 26], a: &[u64; 26], b: &[u64; 26]) {
     let x = Operands {
         n,
-        n0inv,
         a,
         b,
         pin: pin(),
@@ -1419,7 +1384,7 @@ pub(super) fn mul26(n: &[u64; 26], n0inv: u64, out: &mut [u64; 26], a: &[u64; 26
         acc: 0,
         ab: 0,
         m: [0; 26],
-        out,
+        n0inv,
     };
     mul26_0(&mut s, &x);
     mul26_1(&mut s, &x);
@@ -1447,40 +1412,40 @@ pub(super) fn mul26(n: &[u64; 26], n0inv: u64, out: &mut [u64; 26], a: &[u64; 26
     mul26_23(&mut s, &x);
     mul26_24(&mut s, &x);
     mul26_25(&mut s, &x);
-    mul26_26(&mut s, &x);
-    mul26_27(&mut s, &x);
-    mul26_28(&mut s, &x);
-    mul26_29(&mut s, &x);
-    mul26_30(&mut s, &x);
-    mul26_31(&mut s, &x);
-    mul26_32(&mut s, &x);
-    mul26_33(&mut s, &x);
-    mul26_34(&mut s, &x);
-    mul26_35(&mut s, &x);
-    mul26_36(&mut s, &x);
-    mul26_37(&mut s, &x);
-    mul26_38(&mut s, &x);
-    mul26_39(&mut s, &x);
-    mul26_40(&mut s, &x);
-    mul26_41(&mut s, &x);
-    mul26_42(&mut s, &x);
-    mul26_43(&mut s, &x);
-    mul26_44(&mut s, &x);
-    mul26_45(&mut s, &x);
-    mul26_46(&mut s, &x);
-    mul26_47(&mut s, &x);
-    mul26_48(&mut s, &x);
-    mul26_49(&mut s, &x);
-    mul26_50(&mut s, &x);
-    s.out[25] = s.acc as u64;
+    mul26_26(&mut s, &x, out);
+    mul26_27(&mut s, &x, out);
+    mul26_28(&mut s, &x, out);
+    mul26_29(&mut s, &x, out);
+    mul26_30(&mut s, &x, out);
+    mul26_31(&mut s, &x, out);
+    mul26_32(&mut s, &x, out);
+    mul26_33(&mut s, &x, out);
+    mul26_34(&mut s, &x, out);
+    mul26_35(&mut s, &x, out);
+    mul26_36(&mut s, &x, out);
+    mul26_37(&mut s, &x, out);
+    mul26_38(&mut s, &x, out);
+    mul26_39(&mut s, &x, out);
+    mul26_40(&mut s, &x, out);
+    mul26_41(&mut s, &x, out);
+    mul26_42(&mut s, &x, out);
+    mul26_43(&mut s, &x, out);
+    mul26_44(&mut s, &x, out);
+    mul26_45(&mut s, &x, out);
+    mul26_46(&mut s, &x, out);
+    mul26_47(&mut s, &x, out);
+    mul26_48(&mut s, &x, out);
+    mul26_49(&mut s, &x, out);
+    mul26_50(&mut s, &x, out);
+    out[25] = s.acc as u64;
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_0(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_0(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc; a 0 b 0);
@@ -1489,11 +1454,11 @@ fn mul26_0(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_1(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_1(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc; a 0 b 1, a 1 b 0, m 0 n 1);
@@ -1502,12 +1467,12 @@ fn mul26_1(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_2(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_2(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1519,12 +1484,12 @@ fn mul26_2(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_3(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_3(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1536,12 +1501,12 @@ fn mul26_3(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_4(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_4(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1554,12 +1519,12 @@ fn mul26_4(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_5(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_5(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1572,12 +1537,12 @@ fn mul26_5(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_6(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_6(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1591,12 +1556,12 @@ fn mul26_6(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_7(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_7(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1610,12 +1575,12 @@ fn mul26_7(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_8(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_8(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1630,12 +1595,12 @@ fn mul26_8(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_9(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_9(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1650,12 +1615,12 @@ fn mul26_9(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_10(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_10(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1671,12 +1636,12 @@ fn mul26_10(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_11(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_11(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1692,12 +1657,12 @@ fn mul26_11(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_12(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_12(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1714,12 +1679,12 @@ fn mul26_12(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_13(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_13(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1736,12 +1701,12 @@ fn mul26_13(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_14(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_14(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1759,12 +1724,12 @@ fn mul26_14(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_15(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_15(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1782,12 +1747,12 @@ fn mul26_15(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_16(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_16(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1806,12 +1771,12 @@ fn mul26_16(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_17(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_17(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1830,12 +1795,12 @@ fn mul26_17(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_18(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_18(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1855,12 +1820,12 @@ fn mul26_18(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_19(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_19(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1880,12 +1845,12 @@ fn mul26_19(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_20(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_20(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1906,12 +1871,12 @@ fn mul26_20(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_21(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_21(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1932,12 +1897,12 @@ fn mul26_21(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_22(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_22(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1959,12 +1924,12 @@ fn mul26_22(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_23(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_23(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -1986,12 +1951,12 @@ fn mul26_23(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_24(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_24(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -2014,12 +1979,12 @@ fn mul26_24(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_25(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_25(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc, pin;
@@ -2042,13 +2007,12 @@ fn mul26_25(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_26(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_26(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 1 b 25, a 2 b 24, a 3 b 23, a 4 b 22;
@@ -2070,13 +2034,12 @@ fn mul26_26(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_27(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_27(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 2 b 25, a 3 b 24, a 4 b 23, a 5 b 22;
@@ -2097,13 +2060,12 @@ fn mul26_27(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_28(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_28(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 3 b 25, a 4 b 24, a 5 b 23, a 6 b 22;
@@ -2124,13 +2086,12 @@ fn mul26_28(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_29(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_29(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 4 b 25, a 5 b 24, a 6 b 23, a 7 b 22;
@@ -2150,13 +2111,12 @@ fn mul26_29(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_30(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_30(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 5 b 25, a 6 b 24, a 7 b 23, a 8 b 22;
@@ -2176,13 +2136,12 @@ fn mul26_30(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_31(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_31(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 6 b 25, a 7 b 24, a 8 b 23, a 9 b 22;
@@ -2201,13 +2160,12 @@ fn mul26_31(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_32(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_32(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 7 b 25, a 8 b 24, a 9 b 23, a 10 b 22;
@@ -2226,13 +2184,12 @@ fn mul26_32(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_33(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_33(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 8 b 25, a 9 b 24, a 10 b 23, a 11 b 22;
@@ -2250,13 +2207,12 @@ fn mul26_33(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_34(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_34(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 9 b 25, a 10 b 24, a 11 b 23, a 12 b 22;
@@ -2274,13 +2230,12 @@ fn mul26_34(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_35(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_35(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 10 b 25, a 11 b 24, a 12 b 23, a 13 b 22;
@@ -2297,13 +2252,12 @@ fn mul26_35(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_36(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_36(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 11 b 25, a 12 b 24, a 13 b 23, a 14 b 22;
@@ -2320,13 +2274,12 @@ fn mul26_36(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_37(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_37(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 12 b 25, a 13 b 24, a 14 b 23, a 15 b 22;
@@ -2342,13 +2295,12 @@ fn mul26_37(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_38(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_38(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 13 b 25, a 14 b 24, a 15 b 23, a 16 b 22;
@@ -2364,13 +2316,12 @@ fn mul26_38(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_39(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_39(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 14 b 25, a 15 b 24, a 16 b 23, a 17 b 22;
@@ -2385,13 +2336,12 @@ fn mul26_39(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_40(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_40(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 15 b 25, a 16 b 24, a 17 b 23, a 18 b 22;
@@ -2406,13 +2356,12 @@ fn mul26_40(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_41(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_41(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 16 b 25, a 17 b 24, a 18 b 23, a 19 b 22;
@@ -2426,13 +2375,12 @@ fn mul26_41(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_42(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_42(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 17 b 25, a 18 b 24, a 19 b 23, a 20 b 22;
@@ -2446,13 +2394,12 @@ fn mul26_42(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_43(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_43(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 18 b 25, a 19 b 24, a 20 b 23, a 21 b 22;
@@ -2465,13 +2412,12 @@ fn mul26_43(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_44(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_44(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 19 b 25, a 20 b 24, a 21 b 23, a 22 b 22;
@@ -2484,13 +2430,12 @@ fn mul26_44(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_45(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_45(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 20 b 25, a 21 b 24, a 22 b 23, a 23 b 22;
@@ -2502,13 +2447,12 @@ fn mul26_45(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_46(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_46(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 21 b 25, a 22 b 24, a 23 b 23, a 24 b 22;
@@ -2520,13 +2464,12 @@ fn mul26_46(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_47(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_47(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 22 b 25, a 23 b 24, a 24 b 23, a 25 b 22;
@@ -2537,13 +2480,12 @@ fn mul26_47(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_48(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_48(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc, pin;
         a 23 b 25, a 24 b 24, a 25 b 23, m 23 n 25;
@@ -2554,12 +2496,11 @@ fn mul26_48(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_49(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_49(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc; a 24 b 25, a 25 b 24, m 24 n 25, m 25 n 24);
     digit!(acc, out, 61, 23);
@@ -2567,12 +2508,11 @@ fn mul26_49(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul26_50(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn mul26_50(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc; a 25 b 25, m 25 n 25);
     digit!(acc, out, 61, 24);
@@ -2584,7 +2524,6 @@ fn mul26_50(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 pub(super) fn sqr26(n: &[u64; 26], n0inv: u64, out: &mut [u64; 26], a: &[u64; 26]) {
     let x = Operands {
         n,
-        n0inv,
         a,
         b: a,
         pin: pin(),
@@ -2593,7 +2532,7 @@ pub(super) fn sqr26(n: &[u64; 26], n0inv: u64, out: &mut [u64; 26], a: &[u64; 26
         acc: 0,
         ab: 0,
         m: [0; 26],
-        out,
+        n0inv,
     };
     sqr26_0(&mut s, &x);
     sqr26_1(&mut s, &x);
@@ -2621,39 +2560,39 @@ pub(super) fn sqr26(n: &[u64; 26], n0inv: u64, out: &mut [u64; 26], a: &[u64; 26
     sqr26_23(&mut s, &x);
     sqr26_24(&mut s, &x);
     sqr26_25(&mut s, &x);
-    sqr26_26(&mut s, &x);
-    sqr26_27(&mut s, &x);
-    sqr26_28(&mut s, &x);
-    sqr26_29(&mut s, &x);
-    sqr26_30(&mut s, &x);
-    sqr26_31(&mut s, &x);
-    sqr26_32(&mut s, &x);
-    sqr26_33(&mut s, &x);
-    sqr26_34(&mut s, &x);
-    sqr26_35(&mut s, &x);
-    sqr26_36(&mut s, &x);
-    sqr26_37(&mut s, &x);
-    sqr26_38(&mut s, &x);
-    sqr26_39(&mut s, &x);
-    sqr26_40(&mut s, &x);
-    sqr26_41(&mut s, &x);
-    sqr26_42(&mut s, &x);
-    sqr26_43(&mut s, &x);
-    sqr26_44(&mut s, &x);
-    sqr26_45(&mut s, &x);
-    sqr26_46(&mut s, &x);
-    sqr26_47(&mut s, &x);
-    sqr26_48(&mut s, &x);
-    sqr26_49(&mut s, &x);
-    sqr26_50(&mut s, &x);
-    s.out[25] = s.acc as u64;
+    sqr26_26(&mut s, &x, out);
+    sqr26_27(&mut s, &x, out);
+    sqr26_28(&mut s, &x, out);
+    sqr26_29(&mut s, &x, out);
+    sqr26_30(&mut s, &x, out);
+    sqr26_31(&mut s, &x, out);
+    sqr26_32(&mut s, &x, out);
+    sqr26_33(&mut s, &x, out);
+    sqr26_34(&mut s, &x, out);
+    sqr26_35(&mut s, &x, out);
+    sqr26_36(&mut s, &x, out);
+    sqr26_37(&mut s, &x, out);
+    sqr26_38(&mut s, &x, out);
+    sqr26_39(&mut s, &x, out);
+    sqr26_40(&mut s, &x, out);
+    sqr26_41(&mut s, &x, out);
+    sqr26_42(&mut s, &x, out);
+    sqr26_43(&mut s, &x, out);
+    sqr26_44(&mut s, &x, out);
+    sqr26_45(&mut s, &x, out);
+    sqr26_46(&mut s, &x, out);
+    sqr26_47(&mut s, &x, out);
+    sqr26_48(&mut s, &x, out);
+    sqr26_49(&mut s, &x, out);
+    sqr26_50(&mut s, &x, out);
+    out[25] = s.acc as u64;
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_0(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_0(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     products!(acc; a 0 a 0);
@@ -2662,10 +2601,10 @@ fn sqr26_0(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_1(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_1(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2677,10 +2616,10 @@ fn sqr26_1(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_2(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_2(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2692,10 +2631,10 @@ fn sqr26_2(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_3(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_3(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2707,11 +2646,11 @@ fn sqr26_3(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_4(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_4(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2726,11 +2665,11 @@ fn sqr26_4(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_5(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_5(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2745,11 +2684,11 @@ fn sqr26_5(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_6(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_6(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2764,11 +2703,11 @@ fn sqr26_6(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_7(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_7(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2783,11 +2722,11 @@ fn sqr26_7(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_8(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_8(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2803,11 +2742,11 @@ fn sqr26_8(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_9(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_9(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2826,11 +2765,11 @@ fn sqr26_9(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_10(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_10(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2849,11 +2788,11 @@ fn sqr26_10(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_11(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_11(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2872,11 +2811,11 @@ fn sqr26_11(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_12(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_12(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2896,11 +2835,11 @@ fn sqr26_12(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_13(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_13(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2920,11 +2859,11 @@ fn sqr26_13(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_14(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_14(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2944,11 +2883,11 @@ fn sqr26_14(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_15(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_15(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2968,11 +2907,11 @@ fn sqr26_15(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_16(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_16(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -2993,11 +2932,11 @@ fn sqr26_16(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_17(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_17(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -3019,11 +2958,11 @@ fn sqr26_17(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_18(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_18(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -3045,11 +2984,11 @@ fn sqr26_18(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_19(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_19(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -3071,11 +3010,11 @@ fn sqr26_19(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_20(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_20(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -3098,11 +3037,11 @@ fn sqr26_20(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_21(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_21(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -3125,11 +3064,11 @@ fn sqr26_21(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_22(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_22(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -3152,11 +3091,11 @@ fn sqr26_22(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_23(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_23(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -3179,11 +3118,11 @@ fn sqr26_23(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_24(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_24(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -3207,11 +3146,11 @@ fn sqr26_24(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_25(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_25(s: &mut Scan<26>, x: &Operands<'_, 26>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let mut acc = s.acc;
     let mut cross = 0u128;
@@ -3236,12 +3175,11 @@ fn sqr26_25(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_26(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_26(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3264,12 +3202,11 @@ fn sqr26_26(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_27(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_27(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3291,12 +3228,11 @@ fn sqr26_27(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_28(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_28(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3318,12 +3254,11 @@ fn sqr26_28(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_29(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_29(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3345,12 +3280,11 @@ fn sqr26_29(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_30(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_30(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3372,12 +3306,11 @@ fn sqr26_30(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_31(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_31(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3398,12 +3331,11 @@ fn sqr26_31(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_32(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_32(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3424,12 +3356,11 @@ fn sqr26_32(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_33(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_33(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3450,12 +3381,11 @@ fn sqr26_33(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_34(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_34(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3475,12 +3405,11 @@ fn sqr26_34(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_35(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_35(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3499,12 +3428,11 @@ fn sqr26_35(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_36(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_36(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3523,12 +3451,11 @@ fn sqr26_36(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_37(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_37(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3547,12 +3474,11 @@ fn sqr26_37(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_38(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_38(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3571,12 +3497,11 @@ fn sqr26_38(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_39(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_39(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3594,12 +3519,11 @@ fn sqr26_39(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_40(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_40(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3617,12 +3541,11 @@ fn sqr26_40(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_41(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_41(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross, pin;
@@ -3640,12 +3563,11 @@ fn sqr26_41(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_42(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_42(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 17 a 25, a 18 a 24, a 19 a 23, a 20 a 22);
@@ -3660,12 +3582,11 @@ fn sqr26_42(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_43(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_43(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 18 a 25, a 19 a 24, a 20 a 23, a 21 a 22);
@@ -3679,12 +3600,11 @@ fn sqr26_43(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_44(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_44(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 19 a 25, a 20 a 24, a 21 a 23);
@@ -3698,12 +3618,11 @@ fn sqr26_44(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_45(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_45(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 20 a 25, a 21 a 24, a 22 a 23);
@@ -3717,12 +3636,11 @@ fn sqr26_45(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_46(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_46(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 21 a 25, a 22 a 24);
@@ -3736,11 +3654,10 @@ fn sqr26_46(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_47(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_47(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 22 a 25, a 23 a 24);
@@ -3751,11 +3668,10 @@ fn sqr26_47(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_48(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_48(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 23 a 25);
@@ -3766,11 +3682,10 @@ fn sqr26_48(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_49(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_49(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     let mut cross = 0u128;
     products!(cross; a 24 a 25);
@@ -3781,11 +3696,10 @@ fn sqr26_49(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr26_50(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
+fn sqr26_50(s: &mut Scan<26>, x: &Operands<'_, 26>, out: &mut [u64; 26]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let mut acc = s.acc;
     products!(acc; a 25 a 25, m 25 n 25);
     digit!(acc, out, 61, 24);
@@ -3797,7 +3711,6 @@ fn sqr26_50(s: &mut Scan<'_, 26>, x: &Operands<'_, 26>) {
 pub(super) fn mul34(n: &[u64; 34], n0inv: u64, out: &mut [u64; 34], a: &[u64; 34], b: &[u64; 34]) {
     let x = Operands {
         n,
-        n0inv,
         a,
         b,
         pin: pin(),
@@ -3806,7 +3719,7 @@ pub(super) fn mul34(n: &[u64; 34], n0inv: u64, out: &mut [u64; 34], a: &[u64; 34
         acc: 0,
         ab: 0,
         m: [0; 34],
-        out,
+        n0inv,
     };
     mul34_0(&mut s, &x);
     mul34_1(&mut s, &x);
@@ -3842,47 +3755,47 @@ pub(super) fn mul34(n: &[u64; 34], n0inv: u64, out: &mut [u64; 34], a: &[u64; 34
     mul34_31(&mut s, &x);
     mul34_32(&mut s, &x);
     mul34_33(&mut s, &x);
-    mul34_34(&mut s, &x);
-    mul34_35(&mut s, &x);
-    mul34_36(&mut s, &x);
-    mul34_37(&mut s, &x);
-    mul34_38(&mut s, &x);
-    mul34_39(&mut s, &x);
-    mul34_40(&mut s, &x);
-    mul34_41(&mut s, &x);
-    mul34_42(&mut s, &x);
-    mul34_43(&mut s, &x);
-    mul34_44(&mut s, &x);
-    mul34_45(&mut s, &x);
-    mul34_46(&mut s, &x);
-    mul34_47(&mut s, &x);
-    mul34_48(&mut s, &x);
-    mul34_49(&mut s, &x);
-    mul34_50(&mut s, &x);
-    mul34_51(&mut s, &x);
-    mul34_52(&mut s, &x);
-    mul34_53(&mut s, &x);
-    mul34_54(&mut s, &x);
-    mul34_55(&mut s, &x);
-    mul34_56(&mut s, &x);
-    mul34_57(&mut s, &x);
-    mul34_58(&mut s, &x);
-    mul34_59(&mut s, &x);
-    mul34_60(&mut s, &x);
-    mul34_61(&mut s, &x);
-    mul34_62(&mut s, &x);
-    mul34_63(&mut s, &x);
-    mul34_64(&mut s, &x);
-    mul34_65(&mut s, &x);
-    mul34_66(&mut s, &x);
+    mul34_34(&mut s, &x, out);
+    mul34_35(&mut s, &x, out);
+    mul34_36(&mut s, &x, out);
+    mul34_37(&mut s, &x, out);
+    mul34_38(&mut s, &x, out);
+    mul34_39(&mut s, &x, out);
+    mul34_40(&mut s, &x, out);
+    mul34_41(&mut s, &x, out);
+    mul34_42(&mut s, &x, out);
+    mul34_43(&mut s, &x, out);
+    mul34_44(&mut s, &x, out);
+    mul34_45(&mut s, &x, out);
+    mul34_46(&mut s, &x, out);
+    mul34_47(&mut s, &x, out);
+    mul34_48(&mut s, &x, out);
+    mul34_49(&mut s, &x, out);
+    mul34_50(&mut s, &x, out);
+    mul34_51(&mut s, &x, out);
+    mul34_52(&mut s, &x, out);
+    mul34_53(&mut s, &x, out);
+    mul34_54(&mut s, &x, out);
+    mul34_55(&mut s, &x, out);
+    mul34_56(&mut s, &x, out);
+    mul34_57(&mut s, &x, out);
+    mul34_58(&mut s, &x, out);
+    mul34_59(&mut s, &x, out);
+    mul34_60(&mut s, &x, out);
+    mul34_61(&mut s, &x, out);
+    mul34_62(&mut s, &x, out);
+    mul34_63(&mut s, &x, out);
+    mul34_64(&mut s, &x, out);
+    mul34_65(&mut s, &x, out);
+    mul34_66(&mut s, &x, out);
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_0(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_0(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 b 0);
@@ -3892,11 +3805,11 @@ fn mul34_0(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_1(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_1(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 b 1, a 1 b 0);
@@ -3907,11 +3820,11 @@ fn mul34_1(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_2(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_2(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 b 2, a 1 b 1, a 2 b 0);
@@ -3922,11 +3835,11 @@ fn mul34_2(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_3(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_3(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 b 3, a 1 b 2, a 2 b 1, a 3 b 0);
@@ -3937,12 +3850,12 @@ fn mul34_3(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_4(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_4(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -3956,12 +3869,12 @@ fn mul34_4(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_5(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_5(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -3978,12 +3891,12 @@ fn mul34_5(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_6(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_6(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4000,12 +3913,12 @@ fn mul34_6(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_7(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_7(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4022,12 +3935,12 @@ fn mul34_7(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_8(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_8(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4045,12 +3958,12 @@ fn mul34_8(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_9(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_9(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4069,12 +3982,12 @@ fn mul34_9(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_10(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_10(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4093,12 +4006,12 @@ fn mul34_10(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_11(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_11(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4117,12 +4030,12 @@ fn mul34_11(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_12(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_12(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4142,12 +4055,12 @@ fn mul34_12(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_13(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_13(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4168,12 +4081,12 @@ fn mul34_13(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_14(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_14(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4194,12 +4107,12 @@ fn mul34_14(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_15(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_15(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4220,12 +4133,12 @@ fn mul34_15(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_16(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_16(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4247,12 +4160,12 @@ fn mul34_16(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_17(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_17(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4275,12 +4188,12 @@ fn mul34_17(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_18(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_18(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4303,12 +4216,12 @@ fn mul34_18(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_19(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_19(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4331,12 +4244,12 @@ fn mul34_19(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_20(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_20(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4360,12 +4273,12 @@ fn mul34_20(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_21(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_21(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4390,12 +4303,12 @@ fn mul34_21(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_22(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_22(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4420,12 +4333,12 @@ fn mul34_22(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_23(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_23(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4450,12 +4363,12 @@ fn mul34_23(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_24(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_24(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4481,12 +4394,12 @@ fn mul34_24(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_25(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_25(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4513,12 +4426,12 @@ fn mul34_25(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_26(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_26(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4545,12 +4458,12 @@ fn mul34_26(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_27(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_27(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4577,12 +4490,12 @@ fn mul34_27(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_28(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_28(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4610,12 +4523,12 @@ fn mul34_28(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_29(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_29(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4644,12 +4557,12 @@ fn mul34_29(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_30(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_30(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4678,12 +4591,12 @@ fn mul34_30(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_31(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_31(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4712,12 +4625,12 @@ fn mul34_31(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_32(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_32(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4747,12 +4660,12 @@ fn mul34_32(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_33(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_33(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -4783,13 +4696,12 @@ fn mul34_33(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_34(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_34(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 1 b 33, a 2 b 32, a 3 b 31, a 4 b 30;
@@ -4819,13 +4731,12 @@ fn mul34_34(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_35(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_35(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 2 b 33, a 3 b 32, a 4 b 31, a 5 b 30;
@@ -4853,13 +4764,12 @@ fn mul34_35(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_36(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_36(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 3 b 33, a 4 b 32, a 5 b 31, a 6 b 30;
@@ -4887,13 +4797,12 @@ fn mul34_36(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_37(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_37(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 4 b 33, a 5 b 32, a 6 b 31, a 7 b 30;
@@ -4921,13 +4830,12 @@ fn mul34_37(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_38(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_38(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 5 b 33, a 6 b 32, a 7 b 31, a 8 b 30;
@@ -4955,13 +4863,12 @@ fn mul34_38(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_39(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_39(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 6 b 33, a 7 b 32, a 8 b 31, a 9 b 30;
@@ -4987,13 +4894,12 @@ fn mul34_39(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_40(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_40(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 7 b 33, a 8 b 32, a 9 b 31, a 10 b 30;
@@ -5019,13 +4925,12 @@ fn mul34_40(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_41(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_41(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 8 b 33, a 9 b 32, a 10 b 31, a 11 b 30;
@@ -5051,13 +4956,12 @@ fn mul34_41(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_42(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_42(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 9 b 33, a 10 b 32, a 11 b 31, a 12 b 30;
@@ -5083,13 +4987,12 @@ fn mul34_42(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_43(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_43(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 10 b 33, a 11 b 32, a 12 b 31, a 13 b 30;
@@ -5113,13 +5016,12 @@ fn mul34_43(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_44(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_44(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 11 b 33, a 12 b 32, a 13 b 31, a 14 b 30;
@@ -5143,13 +5045,12 @@ fn mul34_44(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_45(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_45(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 12 b 33, a 13 b 32, a 14 b 31, a 15 b 30;
@@ -5173,13 +5074,12 @@ fn mul34_45(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_46(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_46(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 13 b 33, a 14 b 32, a 15 b 31, a 16 b 30;
@@ -5203,13 +5103,12 @@ fn mul34_46(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_47(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_47(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 14 b 33, a 15 b 32, a 16 b 31, a 17 b 30;
@@ -5231,13 +5130,12 @@ fn mul34_47(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_48(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_48(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 15 b 33, a 16 b 32, a 17 b 31, a 18 b 30;
@@ -5259,13 +5157,12 @@ fn mul34_48(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_49(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_49(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 16 b 33, a 17 b 32, a 18 b 31, a 19 b 30;
@@ -5287,13 +5184,12 @@ fn mul34_49(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_50(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_50(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 17 b 33, a 18 b 32, a 19 b 31, a 20 b 30;
@@ -5315,13 +5211,12 @@ fn mul34_50(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_51(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_51(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 18 b 33, a 19 b 32, a 20 b 31, a 21 b 30;
@@ -5341,13 +5236,12 @@ fn mul34_51(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_52(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_52(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 19 b 33, a 20 b 32, a 21 b 31, a 22 b 30;
@@ -5367,13 +5261,12 @@ fn mul34_52(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_53(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_53(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 20 b 33, a 21 b 32, a 22 b 31, a 23 b 30;
@@ -5393,13 +5286,12 @@ fn mul34_53(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_54(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_54(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 21 b 33, a 22 b 32, a 23 b 31, a 24 b 30;
@@ -5419,13 +5311,12 @@ fn mul34_54(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_55(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_55(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 22 b 33, a 23 b 32, a 24 b 31, a 25 b 30;
@@ -5443,13 +5334,12 @@ fn mul34_55(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_56(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_56(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 23 b 33, a 24 b 32, a 25 b 31, a 26 b 30;
@@ -5467,13 +5357,12 @@ fn mul34_56(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_57(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_57(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 24 b 33, a 25 b 32, a 26 b 31, a 27 b 30;
@@ -5491,13 +5380,12 @@ fn mul34_57(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_58(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_58(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 25 b 33, a 26 b 32, a 27 b 31, a 28 b 30;
@@ -5515,13 +5403,12 @@ fn mul34_58(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_59(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_59(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 26 b 33, a 27 b 32, a 28 b 31, a 29 b 30;
@@ -5537,13 +5424,12 @@ fn mul34_59(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_60(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_60(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 27 b 33, a 28 b 32, a 29 b 31, a 30 b 30;
@@ -5559,13 +5445,12 @@ fn mul34_60(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_61(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_61(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 28 b 33, a 29 b 32, a 30 b 31, a 31 b 30;
@@ -5581,13 +5466,12 @@ fn mul34_61(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_62(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_62(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 29 b 33, a 30 b 32, a 31 b 31, a 32 b 30;
@@ -5603,12 +5487,11 @@ fn mul34_62(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_63(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_63(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 30 b 33, a 31 b 32, a 32 b 31, a 33 b 30);
     products!(mn; m 30 n 33, m 31 n 32, m 32 n 31, m 33 n 30);
@@ -5618,12 +5501,11 @@ fn mul34_63(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_64(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_64(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 31 b 33, a 32 b 32, a 33 b 31);
     products!(mn; m 31 n 33, m 32 n 32, m 33 n 31);
@@ -5633,12 +5515,11 @@ fn mul34_64(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_65(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_65(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 32 b 33, a 33 b 32);
     products!(mn; m 32 n 33, m 33 n 32);
@@ -5648,12 +5529,11 @@ fn mul34_65(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul34_66(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn mul34_66(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 33 b 33);
     products!(mn; m 33 n 33);
@@ -5667,7 +5547,6 @@ fn mul34_66(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 pub(super) fn sqr34(n: &[u64; 34], n0inv: u64, out: &mut [u64; 34], a: &[u64; 34]) {
     let x = Operands {
         n,
-        n0inv,
         a,
         b: a,
         pin: pin(),
@@ -5676,7 +5555,7 @@ pub(super) fn sqr34(n: &[u64; 34], n0inv: u64, out: &mut [u64; 34], a: &[u64; 34
         acc: 0,
         ab: 0,
         m: [0; 34],
-        out,
+        n0inv,
     };
     sqr34_0(&mut s, &x);
     sqr34_1(&mut s, &x);
@@ -5712,46 +5591,46 @@ pub(super) fn sqr34(n: &[u64; 34], n0inv: u64, out: &mut [u64; 34], a: &[u64; 34
     sqr34_31(&mut s, &x);
     sqr34_32(&mut s, &x);
     sqr34_33(&mut s, &x);
-    sqr34_34(&mut s, &x);
-    sqr34_35(&mut s, &x);
-    sqr34_36(&mut s, &x);
-    sqr34_37(&mut s, &x);
-    sqr34_38(&mut s, &x);
-    sqr34_39(&mut s, &x);
-    sqr34_40(&mut s, &x);
-    sqr34_41(&mut s, &x);
-    sqr34_42(&mut s, &x);
-    sqr34_43(&mut s, &x);
-    sqr34_44(&mut s, &x);
-    sqr34_45(&mut s, &x);
-    sqr34_46(&mut s, &x);
-    sqr34_47(&mut s, &x);
-    sqr34_48(&mut s, &x);
-    sqr34_49(&mut s, &x);
-    sqr34_50(&mut s, &x);
-    sqr34_51(&mut s, &x);
-    sqr34_52(&mut s, &x);
-    sqr34_53(&mut s, &x);
-    sqr34_54(&mut s, &x);
-    sqr34_55(&mut s, &x);
-    sqr34_56(&mut s, &x);
-    sqr34_57(&mut s, &x);
-    sqr34_58(&mut s, &x);
-    sqr34_59(&mut s, &x);
-    sqr34_60(&mut s, &x);
-    sqr34_61(&mut s, &x);
-    sqr34_62(&mut s, &x);
-    sqr34_63(&mut s, &x);
-    sqr34_64(&mut s, &x);
-    sqr34_65(&mut s, &x);
-    sqr34_66(&mut s, &x);
+    sqr34_34(&mut s, &x, out);
+    sqr34_35(&mut s, &x, out);
+    sqr34_36(&mut s, &x, out);
+    sqr34_37(&mut s, &x, out);
+    sqr34_38(&mut s, &x, out);
+    sqr34_39(&mut s, &x, out);
+    sqr34_40(&mut s, &x, out);
+    sqr34_41(&mut s, &x, out);
+    sqr34_42(&mut s, &x, out);
+    sqr34_43(&mut s, &x, out);
+    sqr34_44(&mut s, &x, out);
+    sqr34_45(&mut s, &x, out);
+    sqr34_46(&mut s, &x, out);
+    sqr34_47(&mut s, &x, out);
+    sqr34_48(&mut s, &x, out);
+    sqr34_49(&mut s, &x, out);
+    sqr34_50(&mut s, &x, out);
+    sqr34_51(&mut s, &x, out);
+    sqr34_52(&mut s, &x, out);
+    sqr34_53(&mut s, &x, out);
+    sqr34_54(&mut s, &x, out);
+    sqr34_55(&mut s, &x, out);
+    sqr34_56(&mut s, &x, out);
+    sqr34_57(&mut s, &x, out);
+    sqr34_58(&mut s, &x, out);
+    sqr34_59(&mut s, &x, out);
+    sqr34_60(&mut s, &x, out);
+    sqr34_61(&mut s, &x, out);
+    sqr34_62(&mut s, &x, out);
+    sqr34_63(&mut s, &x, out);
+    sqr34_64(&mut s, &x, out);
+    sqr34_65(&mut s, &x, out);
+    sqr34_66(&mut s, &x, out);
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_0(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_0(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 a 0);
@@ -5761,10 +5640,10 @@ fn sqr34_0(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_1(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_1(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5777,10 +5656,10 @@ fn sqr34_1(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_2(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_2(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5794,10 +5673,10 @@ fn sqr34_2(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_3(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_3(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5810,10 +5689,10 @@ fn sqr34_3(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_4(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_4(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5827,11 +5706,11 @@ fn sqr34_4(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_5(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_5(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5847,11 +5726,11 @@ fn sqr34_5(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_6(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_6(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5868,11 +5747,11 @@ fn sqr34_6(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_7(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_7(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5888,11 +5767,11 @@ fn sqr34_7(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_8(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_8(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5909,11 +5788,11 @@ fn sqr34_8(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_9(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_9(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5933,11 +5812,11 @@ fn sqr34_9(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_10(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_10(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5958,11 +5837,11 @@ fn sqr34_10(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_11(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_11(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -5982,11 +5861,11 @@ fn sqr34_11(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_12(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_12(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6007,11 +5886,11 @@ fn sqr34_12(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_13(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_13(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6032,11 +5911,11 @@ fn sqr34_13(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_14(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_14(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6058,11 +5937,11 @@ fn sqr34_14(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_15(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_15(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6083,11 +5962,11 @@ fn sqr34_15(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_16(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_16(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6109,11 +5988,11 @@ fn sqr34_16(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_17(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_17(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6136,11 +6015,11 @@ fn sqr34_17(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_18(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_18(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6164,11 +6043,11 @@ fn sqr34_18(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_19(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_19(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6191,11 +6070,11 @@ fn sqr34_19(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_20(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_20(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6219,11 +6098,11 @@ fn sqr34_20(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_21(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_21(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6247,11 +6126,11 @@ fn sqr34_21(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_22(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_22(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6276,11 +6155,11 @@ fn sqr34_22(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_23(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_23(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6304,11 +6183,11 @@ fn sqr34_23(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_24(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_24(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6333,11 +6212,11 @@ fn sqr34_24(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_25(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_25(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6363,11 +6242,11 @@ fn sqr34_25(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_26(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_26(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6394,11 +6273,11 @@ fn sqr34_26(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_27(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_27(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6424,11 +6303,11 @@ fn sqr34_27(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_28(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_28(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6455,11 +6334,11 @@ fn sqr34_28(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_29(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_29(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6486,11 +6365,11 @@ fn sqr34_29(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_30(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_30(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6518,11 +6397,11 @@ fn sqr34_30(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_31(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_31(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6549,11 +6428,11 @@ fn sqr34_31(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_32(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_32(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6581,11 +6460,11 @@ fn sqr34_32(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_33(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_33(s: &mut Scan<34>, x: &Operands<'_, 34>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -6614,12 +6493,11 @@ fn sqr34_33(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_34(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_34(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6647,12 +6525,11 @@ fn sqr34_34(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_35(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_35(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6678,12 +6555,11 @@ fn sqr34_35(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_36(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_36(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6710,12 +6586,11 @@ fn sqr34_36(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_37(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_37(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6741,12 +6616,11 @@ fn sqr34_37(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_38(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_38(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6773,12 +6647,11 @@ fn sqr34_38(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_39(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_39(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6803,12 +6676,11 @@ fn sqr34_39(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_40(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_40(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6834,12 +6706,11 @@ fn sqr34_40(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_41(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_41(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6864,12 +6735,11 @@ fn sqr34_41(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_42(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_42(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6894,12 +6764,11 @@ fn sqr34_42(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_43(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_43(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6922,12 +6791,11 @@ fn sqr34_43(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_44(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_44(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6951,12 +6819,11 @@ fn sqr34_44(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_45(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_45(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -6979,12 +6846,11 @@ fn sqr34_45(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_46(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_46(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7008,12 +6874,11 @@ fn sqr34_46(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_47(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_47(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7035,12 +6900,11 @@ fn sqr34_47(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_48(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_48(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7063,12 +6927,11 @@ fn sqr34_48(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_49(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_49(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7090,12 +6953,11 @@ fn sqr34_49(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_50(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_50(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7117,12 +6979,11 @@ fn sqr34_50(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_51(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_51(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7142,12 +7003,11 @@ fn sqr34_51(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_52(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_52(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7168,12 +7028,11 @@ fn sqr34_52(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_53(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_53(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7193,12 +7052,11 @@ fn sqr34_53(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_54(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_54(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7219,12 +7077,11 @@ fn sqr34_54(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_55(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_55(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7243,12 +7100,11 @@ fn sqr34_55(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_56(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_56(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7268,12 +7124,11 @@ fn sqr34_56(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_57(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_57(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -7292,12 +7147,11 @@ fn sqr34_57(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_58(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_58(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 25 a 33, a 26 a 32, a 27 a 31, a 28 a 30);
@@ -7314,12 +7168,11 @@ fn sqr34_58(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_59(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_59(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 26 a 33, a 27 a 32, a 28 a 31, a 29 a 30);
@@ -7334,12 +7187,11 @@ fn sqr34_59(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_60(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_60(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 27 a 33, a 28 a 32, a 29 a 31);
@@ -7355,12 +7207,11 @@ fn sqr34_60(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_61(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_61(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 28 a 33, a 29 a 32, a 30 a 31);
@@ -7375,12 +7226,11 @@ fn sqr34_61(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_62(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_62(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 29 a 33, a 30 a 32);
@@ -7396,11 +7246,10 @@ fn sqr34_62(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_63(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_63(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 30 a 33, a 31 a 32);
@@ -7412,11 +7261,10 @@ fn sqr34_63(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_64(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_64(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 31 a 33);
@@ -7429,11 +7277,10 @@ fn sqr34_64(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_65(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_65(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 32 a 33);
@@ -7445,11 +7292,10 @@ fn sqr34_65(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr34_66(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
+fn sqr34_66(s: &mut Scan<34>, x: &Operands<'_, 34>, out: &mut [u64; 34]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 33 a 33);
     products!(mn; m 33 n 33);
@@ -7463,7 +7309,6 @@ fn sqr34_66(s: &mut Scan<'_, 34>, x: &Operands<'_, 34>) {
 pub(super) fn mul51(n: &[u64; 51], n0inv: u64, out: &mut [u64; 51], a: &[u64; 51], b: &[u64; 51]) {
     let x = Operands {
         n,
-        n0inv,
         a,
         b,
         pin: pin(),
@@ -7472,7 +7317,7 @@ pub(super) fn mul51(n: &[u64; 51], n0inv: u64, out: &mut [u64; 51], a: &[u64; 51
         acc: 0,
         ab: 0,
         m: [0; 51],
-        out,
+        n0inv,
     };
     mul51_0(&mut s, &x);
     mul51_1(&mut s, &x);
@@ -7525,64 +7370,64 @@ pub(super) fn mul51(n: &[u64; 51], n0inv: u64, out: &mut [u64; 51], a: &[u64; 51
     mul51_48(&mut s, &x);
     mul51_49(&mut s, &x);
     mul51_50(&mut s, &x);
-    mul51_51(&mut s, &x);
-    mul51_52(&mut s, &x);
-    mul51_53(&mut s, &x);
-    mul51_54(&mut s, &x);
-    mul51_55(&mut s, &x);
-    mul51_56(&mut s, &x);
-    mul51_57(&mut s, &x);
-    mul51_58(&mut s, &x);
-    mul51_59(&mut s, &x);
-    mul51_60(&mut s, &x);
-    mul51_61(&mut s, &x);
-    mul51_62(&mut s, &x);
-    mul51_63(&mut s, &x);
-    mul51_64(&mut s, &x);
-    mul51_65(&mut s, &x);
-    mul51_66(&mut s, &x);
-    mul51_67(&mut s, &x);
-    mul51_68(&mut s, &x);
-    mul51_69(&mut s, &x);
-    mul51_70(&mut s, &x);
-    mul51_71(&mut s, &x);
-    mul51_72(&mut s, &x);
-    mul51_73(&mut s, &x);
-    mul51_74(&mut s, &x);
-    mul51_75(&mut s, &x);
-    mul51_76(&mut s, &x);
-    mul51_77(&mut s, &x);
-    mul51_78(&mut s, &x);
-    mul51_79(&mut s, &x);
-    mul51_80(&mut s, &x);
-    mul51_81(&mut s, &x);
-    mul51_82(&mut s, &x);
-    mul51_83(&mut s, &x);
-    mul51_84(&mut s, &x);
-    mul51_85(&mut s, &x);
-    mul51_86(&mut s, &x);
-    mul51_87(&mut s, &x);
-    mul51_88(&mut s, &x);
-    mul51_89(&mut s, &x);
-    mul51_90(&mut s, &x);
-    mul51_91(&mut s, &x);
-    mul51_92(&mut s, &x);
-    mul51_93(&mut s, &x);
-    mul51_94(&mut s, &x);
-    mul51_95(&mut s, &x);
-    mul51_96(&mut s, &x);
-    mul51_97(&mut s, &x);
-    mul51_98(&mut s, &x);
-    mul51_99(&mut s, &x);
-    mul51_100(&mut s, &x);
+    mul51_51(&mut s, &x, out);
+    mul51_52(&mut s, &x, out);
+    mul51_53(&mut s, &x, out);
+    mul51_54(&mut s, &x, out);
+    mul51_55(&mut s, &x, out);
+    mul51_56(&mut s, &x, out);
+    mul51_57(&mut s, &x, out);
+    mul51_58(&mut s, &x, out);
+    mul51_59(&mut s, &x, out);
+    mul51_60(&mut s, &x, out);
+    mul51_61(&mut s, &x, out);
+    mul51_62(&mut s, &x, out);
+    mul51_63(&mut s, &x, out);
+    mul51_64(&mut s, &x, out);
+    mul51_65(&mut s, &x, out);
+    mul51_66(&mut s, &x, out);
+    mul51_67(&mut s, &x, out);
+    mul51_68(&mut s, &x, out);
+    mul51_69(&mut s, &x, out);
+    mul51_70(&mut s, &x, out);
+    mul51_71(&mut s, &x, out);
+    mul51_72(&mut s, &x, out);
+    mul51_73(&mut s, &x, out);
+    mul51_74(&mut s, &x, out);
+    mul51_75(&mut s, &x, out);
+    mul51_76(&mut s, &x, out);
+    mul51_77(&mut s, &x, out);
+    mul51_78(&mut s, &x, out);
+    mul51_79(&mut s, &x, out);
+    mul51_80(&mut s, &x, out);
+    mul51_81(&mut s, &x, out);
+    mul51_82(&mut s, &x, out);
+    mul51_83(&mut s, &x, out);
+    mul51_84(&mut s, &x, out);
+    mul51_85(&mut s, &x, out);
+    mul51_86(&mut s, &x, out);
+    mul51_87(&mut s, &x, out);
+    mul51_88(&mut s, &x, out);
+    mul51_89(&mut s, &x, out);
+    mul51_90(&mut s, &x, out);
+    mul51_91(&mut s, &x, out);
+    mul51_92(&mut s, &x, out);
+    mul51_93(&mut s, &x, out);
+    mul51_94(&mut s, &x, out);
+    mul51_95(&mut s, &x, out);
+    mul51_96(&mut s, &x, out);
+    mul51_97(&mut s, &x, out);
+    mul51_98(&mut s, &x, out);
+    mul51_99(&mut s, &x, out);
+    mul51_100(&mut s, &x, out);
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_0(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_0(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 b 0);
@@ -7592,11 +7437,11 @@ fn mul51_0(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_1(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_1(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 b 1, a 1 b 0);
@@ -7607,11 +7452,11 @@ fn mul51_1(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_2(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_2(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 b 2, a 1 b 1, a 2 b 0);
@@ -7622,11 +7467,11 @@ fn mul51_2(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_3(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_3(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 b 3, a 1 b 2, a 2 b 1, a 3 b 0);
@@ -7637,12 +7482,12 @@ fn mul51_3(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_4(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_4(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7656,12 +7501,12 @@ fn mul51_4(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_5(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_5(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7678,12 +7523,12 @@ fn mul51_5(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_6(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_6(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7700,12 +7545,12 @@ fn mul51_6(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_7(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_7(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7722,12 +7567,12 @@ fn mul51_7(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_8(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_8(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7745,12 +7590,12 @@ fn mul51_8(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_9(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_9(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7769,12 +7614,12 @@ fn mul51_9(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_10(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_10(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7793,12 +7638,12 @@ fn mul51_10(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_11(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_11(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7817,12 +7662,12 @@ fn mul51_11(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_12(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_12(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7842,12 +7687,12 @@ fn mul51_12(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_13(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_13(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7868,12 +7713,12 @@ fn mul51_13(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_14(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_14(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7894,12 +7739,12 @@ fn mul51_14(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_15(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_15(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7920,12 +7765,12 @@ fn mul51_15(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_16(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_16(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7947,12 +7792,12 @@ fn mul51_16(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_17(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_17(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -7975,12 +7820,12 @@ fn mul51_17(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_18(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_18(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8003,12 +7848,12 @@ fn mul51_18(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_19(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_19(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8031,12 +7876,12 @@ fn mul51_19(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_20(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_20(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8060,12 +7905,12 @@ fn mul51_20(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_21(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_21(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8090,12 +7935,12 @@ fn mul51_21(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_22(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_22(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8120,12 +7965,12 @@ fn mul51_22(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_23(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_23(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8150,12 +7995,12 @@ fn mul51_23(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_24(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_24(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8181,12 +8026,12 @@ fn mul51_24(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_25(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_25(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8213,12 +8058,12 @@ fn mul51_25(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_26(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_26(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8245,12 +8090,12 @@ fn mul51_26(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_27(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_27(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8277,12 +8122,12 @@ fn mul51_27(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_28(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_28(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8310,12 +8155,12 @@ fn mul51_28(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_29(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_29(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8344,12 +8189,12 @@ fn mul51_29(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_30(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_30(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8378,12 +8223,12 @@ fn mul51_30(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_31(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_31(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8412,12 +8257,12 @@ fn mul51_31(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_32(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_32(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8447,12 +8292,12 @@ fn mul51_32(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_33(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_33(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8483,12 +8328,12 @@ fn mul51_33(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_34(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_34(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8519,12 +8364,12 @@ fn mul51_34(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_35(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_35(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8555,12 +8400,12 @@ fn mul51_35(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_36(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_36(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8592,12 +8437,12 @@ fn mul51_36(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_37(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_37(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8630,12 +8475,12 @@ fn mul51_37(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_38(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_38(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8668,12 +8513,12 @@ fn mul51_38(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_39(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_39(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8706,12 +8551,12 @@ fn mul51_39(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_40(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_40(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8745,12 +8590,12 @@ fn mul51_40(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_41(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_41(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8785,12 +8630,12 @@ fn mul51_41(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_42(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_42(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8825,12 +8670,12 @@ fn mul51_42(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_43(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_43(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8865,12 +8710,12 @@ fn mul51_43(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_44(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_44(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8906,12 +8751,12 @@ fn mul51_44(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_45(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_45(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8948,12 +8793,12 @@ fn mul51_45(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_46(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_46(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -8990,12 +8835,12 @@ fn mul51_46(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_47(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_47(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -9032,12 +8877,12 @@ fn mul51_47(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_48(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_48(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -9075,12 +8920,12 @@ fn mul51_48(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_49(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_49(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -9119,12 +8964,12 @@ fn mul51_49(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_50(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_50(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
@@ -9163,13 +9008,12 @@ fn mul51_50(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_51(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_51(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 1 b 50, a 2 b 49, a 3 b 48, a 4 b 47;
@@ -9207,13 +9051,12 @@ fn mul51_51(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_52(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_52(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 2 b 50, a 3 b 49, a 4 b 48, a 5 b 47;
@@ -9251,13 +9094,12 @@ fn mul51_52(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_53(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_53(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 3 b 50, a 4 b 49, a 5 b 48, a 6 b 47;
@@ -9293,13 +9135,12 @@ fn mul51_53(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_54(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_54(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 4 b 50, a 5 b 49, a 6 b 48, a 7 b 47;
@@ -9335,13 +9176,12 @@ fn mul51_54(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_55(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_55(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 5 b 50, a 6 b 49, a 7 b 48, a 8 b 47;
@@ -9377,13 +9217,12 @@ fn mul51_55(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_56(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_56(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 6 b 50, a 7 b 49, a 8 b 48, a 9 b 47;
@@ -9419,13 +9258,12 @@ fn mul51_56(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_57(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_57(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 7 b 50, a 8 b 49, a 9 b 48, a 10 b 47;
@@ -9459,13 +9297,12 @@ fn mul51_57(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_58(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_58(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 8 b 50, a 9 b 49, a 10 b 48, a 11 b 47;
@@ -9499,13 +9336,12 @@ fn mul51_58(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_59(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_59(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 9 b 50, a 10 b 49, a 11 b 48, a 12 b 47;
@@ -9539,13 +9375,12 @@ fn mul51_59(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_60(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_60(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 10 b 50, a 11 b 49, a 12 b 48, a 13 b 47;
@@ -9579,13 +9414,12 @@ fn mul51_60(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_61(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_61(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 11 b 50, a 12 b 49, a 13 b 48, a 14 b 47;
@@ -9617,13 +9451,12 @@ fn mul51_61(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_62(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_62(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 12 b 50, a 13 b 49, a 14 b 48, a 15 b 47;
@@ -9655,13 +9488,12 @@ fn mul51_62(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_63(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_63(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 13 b 50, a 14 b 49, a 15 b 48, a 16 b 47;
@@ -9693,13 +9525,12 @@ fn mul51_63(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_64(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_64(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 14 b 50, a 15 b 49, a 16 b 48, a 17 b 47;
@@ -9731,13 +9562,12 @@ fn mul51_64(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_65(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_65(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 15 b 50, a 16 b 49, a 17 b 48, a 18 b 47;
@@ -9767,13 +9597,12 @@ fn mul51_65(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_66(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_66(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 16 b 50, a 17 b 49, a 18 b 48, a 19 b 47;
@@ -9803,13 +9632,12 @@ fn mul51_66(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_67(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_67(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 17 b 50, a 18 b 49, a 19 b 48, a 20 b 47;
@@ -9839,13 +9667,12 @@ fn mul51_67(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_68(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_68(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 18 b 50, a 19 b 49, a 20 b 48, a 21 b 47;
@@ -9875,13 +9702,12 @@ fn mul51_68(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_69(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_69(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 19 b 50, a 20 b 49, a 21 b 48, a 22 b 47;
@@ -9909,13 +9735,12 @@ fn mul51_69(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_70(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_70(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 20 b 50, a 21 b 49, a 22 b 48, a 23 b 47;
@@ -9943,13 +9768,12 @@ fn mul51_70(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_71(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_71(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 21 b 50, a 22 b 49, a 23 b 48, a 24 b 47;
@@ -9977,13 +9801,12 @@ fn mul51_71(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_72(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_72(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 22 b 50, a 23 b 49, a 24 b 48, a 25 b 47;
@@ -10011,13 +9834,12 @@ fn mul51_72(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_73(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_73(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 23 b 50, a 24 b 49, a 25 b 48, a 26 b 47;
@@ -10043,13 +9865,12 @@ fn mul51_73(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_74(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_74(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 24 b 50, a 25 b 49, a 26 b 48, a 27 b 47;
@@ -10075,13 +9896,12 @@ fn mul51_74(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_75(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_75(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 25 b 50, a 26 b 49, a 27 b 48, a 28 b 47;
@@ -10107,13 +9927,12 @@ fn mul51_75(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_76(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_76(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 26 b 50, a 27 b 49, a 28 b 48, a 29 b 47;
@@ -10139,13 +9958,12 @@ fn mul51_76(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_77(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_77(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 27 b 50, a 28 b 49, a 29 b 48, a 30 b 47;
@@ -10169,13 +9987,12 @@ fn mul51_77(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_78(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_78(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 28 b 50, a 29 b 49, a 30 b 48, a 31 b 47;
@@ -10199,13 +10016,12 @@ fn mul51_78(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_79(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_79(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 29 b 50, a 30 b 49, a 31 b 48, a 32 b 47;
@@ -10229,13 +10045,12 @@ fn mul51_79(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_80(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_80(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 30 b 50, a 31 b 49, a 32 b 48, a 33 b 47;
@@ -10259,13 +10074,12 @@ fn mul51_80(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_81(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_81(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 31 b 50, a 32 b 49, a 33 b 48, a 34 b 47;
@@ -10287,13 +10101,12 @@ fn mul51_81(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_82(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_82(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 32 b 50, a 33 b 49, a 34 b 48, a 35 b 47;
@@ -10315,13 +10128,12 @@ fn mul51_82(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_83(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_83(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 33 b 50, a 34 b 49, a 35 b 48, a 36 b 47;
@@ -10343,13 +10155,12 @@ fn mul51_83(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_84(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_84(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 34 b 50, a 35 b 49, a 36 b 48, a 37 b 47;
@@ -10371,13 +10182,12 @@ fn mul51_84(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_85(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_85(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 35 b 50, a 36 b 49, a 37 b 48, a 38 b 47;
@@ -10397,13 +10207,12 @@ fn mul51_85(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_86(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_86(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 36 b 50, a 37 b 49, a 38 b 48, a 39 b 47;
@@ -10423,13 +10232,12 @@ fn mul51_86(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_87(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_87(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 37 b 50, a 38 b 49, a 39 b 48, a 40 b 47;
@@ -10449,13 +10257,12 @@ fn mul51_87(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_88(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_88(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 38 b 50, a 39 b 49, a 40 b 48, a 41 b 47;
@@ -10475,13 +10282,12 @@ fn mul51_88(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_89(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_89(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 39 b 50, a 40 b 49, a 41 b 48, a 42 b 47;
@@ -10499,13 +10305,12 @@ fn mul51_89(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_90(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_90(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 40 b 50, a 41 b 49, a 42 b 48, a 43 b 47;
@@ -10523,13 +10328,12 @@ fn mul51_90(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_91(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_91(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 41 b 50, a 42 b 49, a 43 b 48, a 44 b 47;
@@ -10547,13 +10351,12 @@ fn mul51_91(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_92(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_92(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 42 b 50, a 43 b 49, a 44 b 48, a 45 b 47;
@@ -10571,13 +10374,12 @@ fn mul51_92(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_93(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_93(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 43 b 50, a 44 b 49, a 45 b 48, a 46 b 47;
@@ -10593,13 +10395,12 @@ fn mul51_93(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_94(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_94(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 44 b 50, a 45 b 49, a 46 b 48, a 47 b 47;
@@ -10615,13 +10416,12 @@ fn mul51_94(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_95(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_95(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 45 b 50, a 46 b 49, a 47 b 48, a 48 b 47;
@@ -10637,13 +10437,12 @@ fn mul51_95(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_96(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_96(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab, pin;
         a 46 b 50, a 47 b 49, a 48 b 48, a 49 b 47;
@@ -10659,12 +10458,11 @@ fn mul51_96(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_97(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_97(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 47 b 50, a 48 b 49, a 49 b 48, a 50 b 47);
     products!(mn; m 47 n 50, m 48 n 49, m 49 n 48, m 50 n 47);
@@ -10674,12 +10472,11 @@ fn mul51_97(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_98(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_98(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 48 b 50, a 49 b 49, a 50 b 48);
     products!(mn; m 48 n 50, m 49 n 49, m 50 n 48);
@@ -10689,12 +10486,11 @@ fn mul51_98(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_99(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_99(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 49 b 50, a 50 b 49);
     products!(mn; m 49 n 50, m 50 n 49);
@@ -10704,12 +10500,11 @@ fn mul51_99(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn mul51_100(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn mul51_100(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let b = x.b;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 50 b 50);
     products!(mn; m 50 n 50);
@@ -10723,7 +10518,6 @@ fn mul51_100(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 pub(super) fn sqr51(n: &[u64; 51], n0inv: u64, out: &mut [u64; 51], a: &[u64; 51]) {
     let x = Operands {
         n,
-        n0inv,
         a,
         b: a,
         pin: pin(),
@@ -10732,7 +10526,7 @@ pub(super) fn sqr51(n: &[u64; 51], n0inv: u64, out: &mut [u64; 51], a: &[u64; 51
         acc: 0,
         ab: 0,
         m: [0; 51],
-        out,
+        n0inv,
     };
     sqr51_0(&mut s, &x);
     sqr51_1(&mut s, &x);
@@ -10785,63 +10579,63 @@ pub(super) fn sqr51(n: &[u64; 51], n0inv: u64, out: &mut [u64; 51], a: &[u64; 51
     sqr51_48(&mut s, &x);
     sqr51_49(&mut s, &x);
     sqr51_50(&mut s, &x);
-    sqr51_51(&mut s, &x);
-    sqr51_52(&mut s, &x);
-    sqr51_53(&mut s, &x);
-    sqr51_54(&mut s, &x);
-    sqr51_55(&mut s, &x);
-    sqr51_56(&mut s, &x);
-    sqr51_57(&mut s, &x);
-    sqr51_58(&mut s, &x);
-    sqr51_59(&mut s, &x);
-    sqr51_60(&mut s, &x);
-    sqr51_61(&mut s, &x);
-    sqr51_62(&mut s, &x);
-    sqr51_63(&mut s, &x);
-    sqr51_64(&mut s, &x);
-    sqr51_65(&mut s, &x);
-    sqr51_66(&mut s, &x);
-    sqr51_67(&mut s, &x);
-    sqr51_68(&mut s, &x);
-    sqr51_69(&mut s, &x);
-    sqr51_70(&mut s, &x);
-    sqr51_71(&mut s, &x);
-    sqr51_72(&mut s, &x);
-    sqr51_73(&mut s, &x);
-    sqr51_74(&mut s, &x);
-    sqr51_75(&mut s, &x);
-    sqr51_76(&mut s, &x);
-    sqr51_77(&mut s, &x);
-    sqr51_78(&mut s, &x);
-    sqr51_79(&mut s, &x);
-    sqr51_80(&mut s, &x);
-    sqr51_81(&mut s, &x);
-    sqr51_82(&mut s, &x);
-    sqr51_83(&mut s, &x);
-    sqr51_84(&mut s, &x);
-    sqr51_85(&mut s, &x);
-    sqr51_86(&mut s, &x);
-    sqr51_87(&mut s, &x);
-    sqr51_88(&mut s, &x);
-    sqr51_89(&mut s, &x);
-    sqr51_90(&mut s, &x);
-    sqr51_91(&mut s, &x);
-    sqr51_92(&mut s, &x);
-    sqr51_93(&mut s, &x);
-    sqr51_94(&mut s, &x);
-    sqr51_95(&mut s, &x);
-    sqr51_96(&mut s, &x);
-    sqr51_97(&mut s, &x);
-    sqr51_98(&mut s, &x);
-    sqr51_99(&mut s, &x);
-    sqr51_100(&mut s, &x);
+    sqr51_51(&mut s, &x, out);
+    sqr51_52(&mut s, &x, out);
+    sqr51_53(&mut s, &x, out);
+    sqr51_54(&mut s, &x, out);
+    sqr51_55(&mut s, &x, out);
+    sqr51_56(&mut s, &x, out);
+    sqr51_57(&mut s, &x, out);
+    sqr51_58(&mut s, &x, out);
+    sqr51_59(&mut s, &x, out);
+    sqr51_60(&mut s, &x, out);
+    sqr51_61(&mut s, &x, out);
+    sqr51_62(&mut s, &x, out);
+    sqr51_63(&mut s, &x, out);
+    sqr51_64(&mut s, &x, out);
+    sqr51_65(&mut s, &x, out);
+    sqr51_66(&mut s, &x, out);
+    sqr51_67(&mut s, &x, out);
+    sqr51_68(&mut s, &x, out);
+    sqr51_69(&mut s, &x, out);
+    sqr51_70(&mut s, &x, out);
+    sqr51_71(&mut s, &x, out);
+    sqr51_72(&mut s, &x, out);
+    sqr51_73(&mut s, &x, out);
+    sqr51_74(&mut s, &x, out);
+    sqr51_75(&mut s, &x, out);
+    sqr51_76(&mut s, &x, out);
+    sqr51_77(&mut s, &x, out);
+    sqr51_78(&mut s, &x, out);
+    sqr51_79(&mut s, &x, out);
+    sqr51_80(&mut s, &x, out);
+    sqr51_81(&mut s, &x, out);
+    sqr51_82(&mut s, &x, out);
+    sqr51_83(&mut s, &x, out);
+    sqr51_84(&mut s, &x, out);
+    sqr51_85(&mut s, &x, out);
+    sqr51_86(&mut s, &x, out);
+    sqr51_87(&mut s, &x, out);
+    sqr51_88(&mut s, &x, out);
+    sqr51_89(&mut s, &x, out);
+    sqr51_90(&mut s, &x, out);
+    sqr51_91(&mut s, &x, out);
+    sqr51_92(&mut s, &x, out);
+    sqr51_93(&mut s, &x, out);
+    sqr51_94(&mut s, &x, out);
+    sqr51_95(&mut s, &x, out);
+    sqr51_96(&mut s, &x, out);
+    sqr51_97(&mut s, &x, out);
+    sqr51_98(&mut s, &x, out);
+    sqr51_99(&mut s, &x, out);
+    sqr51_100(&mut s, &x, out);
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_0(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_0(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 0 a 0);
@@ -10851,10 +10645,10 @@ fn sqr51_0(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_1(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_1(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -10867,10 +10661,10 @@ fn sqr51_1(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_2(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_2(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -10884,10 +10678,10 @@ fn sqr51_2(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_3(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_3(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -10900,10 +10694,10 @@ fn sqr51_3(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_4(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_4(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -10917,11 +10711,11 @@ fn sqr51_4(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_5(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_5(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -10937,11 +10731,11 @@ fn sqr51_5(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_6(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_6(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -10958,11 +10752,11 @@ fn sqr51_6(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_7(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_7(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -10978,11 +10772,11 @@ fn sqr51_7(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_8(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_8(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -10999,11 +10793,11 @@ fn sqr51_8(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_9(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_9(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11023,11 +10817,11 @@ fn sqr51_9(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_10(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_10(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11048,11 +10842,11 @@ fn sqr51_10(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_11(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_11(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11072,11 +10866,11 @@ fn sqr51_11(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_12(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_12(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11097,11 +10891,11 @@ fn sqr51_12(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_13(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_13(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11122,11 +10916,11 @@ fn sqr51_13(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_14(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_14(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11148,11 +10942,11 @@ fn sqr51_14(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_15(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_15(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11173,11 +10967,11 @@ fn sqr51_15(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_16(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_16(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11199,11 +10993,11 @@ fn sqr51_16(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_17(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_17(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11226,11 +11020,11 @@ fn sqr51_17(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_18(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_18(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11254,11 +11048,11 @@ fn sqr51_18(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_19(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_19(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11281,11 +11075,11 @@ fn sqr51_19(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_20(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_20(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11309,11 +11103,11 @@ fn sqr51_20(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_21(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_21(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11337,11 +11131,11 @@ fn sqr51_21(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_22(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_22(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11366,11 +11160,11 @@ fn sqr51_22(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_23(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_23(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11394,11 +11188,11 @@ fn sqr51_23(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_24(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_24(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11423,11 +11217,11 @@ fn sqr51_24(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_25(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_25(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11453,11 +11247,11 @@ fn sqr51_25(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_26(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_26(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11484,11 +11278,11 @@ fn sqr51_26(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_27(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_27(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11514,11 +11308,11 @@ fn sqr51_27(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_28(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_28(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11545,11 +11339,11 @@ fn sqr51_28(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_29(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_29(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11576,11 +11370,11 @@ fn sqr51_29(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_30(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_30(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11608,11 +11402,11 @@ fn sqr51_30(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_31(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_31(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11639,11 +11433,11 @@ fn sqr51_31(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_32(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_32(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11671,11 +11465,11 @@ fn sqr51_32(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_33(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_33(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11704,11 +11498,11 @@ fn sqr51_33(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_34(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_34(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11738,11 +11532,11 @@ fn sqr51_34(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_35(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_35(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11771,11 +11565,11 @@ fn sqr51_35(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_36(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_36(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11805,11 +11599,11 @@ fn sqr51_36(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_37(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_37(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11839,11 +11633,11 @@ fn sqr51_37(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_38(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_38(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11874,11 +11668,11 @@ fn sqr51_38(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_39(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_39(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11908,11 +11702,11 @@ fn sqr51_39(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_40(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_40(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11943,11 +11737,11 @@ fn sqr51_40(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_41(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_41(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -11979,11 +11773,11 @@ fn sqr51_41(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_42(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_42(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -12016,11 +11810,11 @@ fn sqr51_42(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_43(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_43(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -12052,11 +11846,11 @@ fn sqr51_43(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_44(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_44(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -12089,11 +11883,11 @@ fn sqr51_44(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_45(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_45(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -12126,11 +11920,11 @@ fn sqr51_45(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_46(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_46(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -12164,11 +11958,11 @@ fn sqr51_46(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_47(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_47(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -12201,11 +11995,11 @@ fn sqr51_47(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_48(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_48(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -12239,11 +12033,11 @@ fn sqr51_48(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_49(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_49(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -12278,11 +12072,11 @@ fn sqr51_49(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_50(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_50(s: &mut Scan<51>, x: &Operands<'_, 51>) {
     let a = x.a;
     let n = x.n;
-    let n0inv = x.n0inv;
     let pin = x.pin;
+    let n0inv = s.n0inv;
     let m = &mut s.m;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
@@ -12318,12 +12112,11 @@ fn sqr51_50(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_51(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_51(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12357,12 +12150,11 @@ fn sqr51_51(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_52(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_52(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12396,12 +12188,11 @@ fn sqr51_52(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_53(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_53(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12433,12 +12224,11 @@ fn sqr51_53(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_54(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_54(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12471,12 +12261,11 @@ fn sqr51_54(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_55(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_55(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12508,12 +12297,11 @@ fn sqr51_55(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_56(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_56(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12546,12 +12334,11 @@ fn sqr51_56(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_57(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_57(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12582,12 +12369,11 @@ fn sqr51_57(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_58(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_58(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12619,12 +12405,11 @@ fn sqr51_58(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_59(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_59(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12655,12 +12440,11 @@ fn sqr51_59(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_60(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_60(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12691,12 +12475,11 @@ fn sqr51_60(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_61(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_61(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12725,12 +12508,11 @@ fn sqr51_61(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_62(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_62(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12760,12 +12542,11 @@ fn sqr51_62(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_63(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_63(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12794,12 +12575,11 @@ fn sqr51_63(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_64(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_64(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12829,12 +12609,11 @@ fn sqr51_64(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_65(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_65(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12862,12 +12641,11 @@ fn sqr51_65(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_66(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_66(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12896,12 +12674,11 @@ fn sqr51_66(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_67(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_67(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12929,12 +12706,11 @@ fn sqr51_67(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_68(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_68(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12962,12 +12738,11 @@ fn sqr51_68(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_69(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_69(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -12993,12 +12768,11 @@ fn sqr51_69(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_70(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_70(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13025,12 +12799,11 @@ fn sqr51_70(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_71(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_71(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13056,12 +12829,11 @@ fn sqr51_71(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_72(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_72(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13088,12 +12860,11 @@ fn sqr51_72(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_73(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_73(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13118,12 +12889,11 @@ fn sqr51_73(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_74(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_74(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13149,12 +12919,11 @@ fn sqr51_74(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_75(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_75(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13179,12 +12948,11 @@ fn sqr51_75(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_76(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_76(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13209,12 +12977,11 @@ fn sqr51_76(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_77(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_77(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13237,12 +13004,11 @@ fn sqr51_77(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_78(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_78(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13266,12 +13032,11 @@ fn sqr51_78(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_79(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_79(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13294,12 +13059,11 @@ fn sqr51_79(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_80(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_80(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13323,12 +13087,11 @@ fn sqr51_80(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_81(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_81(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13350,12 +13113,11 @@ fn sqr51_81(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_82(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_82(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13378,12 +13140,11 @@ fn sqr51_82(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_83(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_83(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13405,12 +13166,11 @@ fn sqr51_83(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_84(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_84(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13432,12 +13192,11 @@ fn sqr51_84(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_85(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_85(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13457,12 +13216,11 @@ fn sqr51_85(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_86(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_86(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13483,12 +13241,11 @@ fn sqr51_86(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_87(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_87(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13508,12 +13265,11 @@ fn sqr51_87(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_88(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_88(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13534,12 +13290,11 @@ fn sqr51_88(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_89(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_89(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13558,12 +13313,11 @@ fn sqr51_89(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_90(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_90(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13583,12 +13337,11 @@ fn sqr51_90(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_91(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_91(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross, pin;
@@ -13607,12 +13360,11 @@ fn sqr51_91(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_92(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_92(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 42 a 50, a 43 a 49, a 44 a 48, a 45 a 47);
@@ -13629,12 +13381,11 @@ fn sqr51_92(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_93(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_93(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 43 a 50, a 44 a 49, a 45 a 48, a 46 a 47);
@@ -13649,12 +13400,11 @@ fn sqr51_93(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_94(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_94(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 44 a 50, a 45 a 49, a 46 a 48);
@@ -13670,12 +13420,11 @@ fn sqr51_94(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_95(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_95(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 45 a 50, a 46 a 49, a 47 a 48);
@@ -13690,12 +13439,11 @@ fn sqr51_95(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_96(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_96(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let pin = x.pin;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 46 a 50, a 47 a 49);
@@ -13711,11 +13459,10 @@ fn sqr51_96(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_97(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_97(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 47 a 50, a 48 a 49);
@@ -13727,11 +13474,10 @@ fn sqr51_97(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_98(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_98(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 48 a 50);
@@ -13744,11 +13490,10 @@ fn sqr51_98(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_99(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_99(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     let mut cross = 0u128;
     products!(cross; a 49 a 50);
@@ -13760,11 +13505,10 @@ fn sqr51_99(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
 }
 
 #[cfg_attr(not(debug_assertions), inline(always))]
-fn sqr51_100(s: &mut Scan<'_, 51>, x: &Operands<'_, 51>) {
+fn sqr51_100(s: &mut Scan<51>, x: &Operands<'_, 51>, out: &mut [u64; 51]) {
     let a = x.a;
     let n = x.n;
     let m = &mut s.m;
-    let out = &mut *s.out;
     let (mut ab, mut mn) = (s.ab, s.acc);
     products!(ab; a 50 a 50);
     products!(mn; m 50 n 50);

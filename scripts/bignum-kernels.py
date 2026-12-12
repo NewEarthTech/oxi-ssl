@@ -88,15 +88,16 @@ def column_fn(name, digits, bits, split, k, square):
     body = column(digits, bits, split, k, square)
     text = ' '.join(body)
     used = lambda word: re.search(r'(^|[^a-z0-9_])' + word + r'([^a-z0-9_]|$)', text) is not None
+    result = f', out: &mut [u64; {digits}]' if used('out') else ''
     lines = ['#[cfg_attr(not(debug_assertions), inline(always))]',
-             f'fn {name}_{k}(s: &mut Scan<\'_, {digits}>, x: &Operands<\'_, {digits}>) {{']
-    for word in ('a', 'b', 'n', 'n0inv', 'pin'):
+             f'fn {name}_{k}(s: &mut Scan<{digits}>, x: &Operands<\'_, {digits}>{result}) {{']
+    for word in ('a', 'b', 'n', 'pin'):
         if used(word):
             lines.append(f'    let {word} = x.{word};')
+    if used('n0inv'):
+        lines.append('    let n0inv = s.n0inv;')
     if used('m'):
         lines.append('    let m = &mut s.m;')
-    if used('out'):
-        lines.append('    let out = &mut *s.out;')
     if split:
         lines.append('    let (mut ab, mut mn) = (s.ab, s.acc);')
     else:
@@ -124,12 +125,12 @@ def kernel(words, bits, digits, split, square):
              f'    out: &mut [u64; {digits}],',
              *operands,
              ') {',
-             f'    let x = Operands {{ n, n0inv, a, {"b: a" if square else "b"}, pin: pin() }};',
-             f'    let mut s = Scan {{ acc: 0, ab: 0, m: [0; {digits}], out }};']
+             f'    let x = Operands {{ n, a, {"b: a" if square else "b"}, pin: pin() }};',
+             f'    let mut s = Scan {{ acc: 0, ab: 0, m: [0; {digits}], n0inv }};']
     for k in range(2 * digits - 1):
-        lines.append(f'    {name}_{k}(&mut s, &x);')
+        lines.append(f'    {name}_{k}(&mut s, &x{", out" if k >= digits else ""});')
     if not split:
-        lines.append(f'    s.out[{digits - 1}] = s.acc as u64;')
+        lines.append(f'    out[{digits - 1}] = s.acc as u64;')
     lines.append('}')
     for k in range(2 * digits - 1):
         lines.append('')

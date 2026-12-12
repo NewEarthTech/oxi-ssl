@@ -198,12 +198,14 @@ macro_rules! split_last {
 
 mod kernels;
 
-/// The operands of a kernel of `D` digits: the modulus with `-n^-1 mod
-/// 2^B`, the factors (the same twice for a square), and the [`pin`].
+/// The operands of a kernel of `D` digits: the modulus, the factors (the
+/// same twice for a square), and the [`pin`]. Pointers and the public pin
+/// only: `scripts/ct-taint.py` counts a stack slot that holds a secret
+/// value as secret throughout, so a pointer kept beside one there would
+/// read as secret, and every access through it as at a secret address.
 #[derive(Clone, Copy)]
 struct Operands<'a, const D: usize> {
     n: &'a [u64; D],
-    n0inv: u64,
     a: &'a [u64; D],
     b: &'a [u64; D],
     pin: u128,
@@ -211,12 +213,14 @@ struct Operands<'a, const D: usize> {
 
 /// What a kernel keeps from one column to the next: the column's sum
 /// (`acc`, which a split column keeps the modulus's products in, with the
-/// operands' in `ab`), the multipliers `m_k` found so far, and the result.
-struct Scan<'a, const D: usize> {
+/// operands' in `ab`), the multipliers `m_k` found so far, and `-n^-1 mod
+/// 2^B`. Secret values only; the result goes to each column that gives a
+/// digit of it as a parameter of its own.
+struct Scan<const D: usize> {
     acc: u128,
     ab: u128,
     m: [u64; D],
-    out: &'a mut [u64; D],
+    n0inv: u64,
 }
 
 /// Zero, which the optimizer cannot see is zero. A kernel ORs it into a
