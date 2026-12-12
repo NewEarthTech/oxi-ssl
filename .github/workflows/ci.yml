@@ -56,6 +56,15 @@ jobs:
           echo "OXI_SSL_ORACLES=$oracles" >> "$GITHUB_ENV"
       - run: cargo test -p oxi-ssl-conformance
 
+  # Secret residue in the build that ships (docs/research/residue.md). The
+  # test jobs run it too, in the test profile, whose frames differ.
+  residue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo test --release -p oxi-ssl-conformance --test residue -- --nocapture
+
   # Every no_std library crate where usize is 32 bits. musl brings its own
   # libc and rust-lld links it, so the runner needs no cross toolchain and
   # runs the tests, doctests included, itself. Left out are the std
