@@ -20,7 +20,7 @@
 
 use alloc::vec::Vec;
 
-use zeroize::Zeroize;
+use crate::deframer::wipe;
 
 /// Whether a connection sent or received what it reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,13 +176,13 @@ impl MessageLog {
             start = entry.end;
         }
         self.entries.clear();
-        self.bytes.zeroize();
+        wipe(&mut self.bytes);
     }
 }
 
 impl Drop for MessageLog {
     fn drop(&mut self) {
-        self.bytes.zeroize();
+        wipe(&mut self.bytes);
     }
 }
 

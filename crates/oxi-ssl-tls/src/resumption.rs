@@ -26,7 +26,7 @@ use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{Aead, Aes256Gcm, Tag};
 use oxi_ssl_x509::Certificate;
 use subtle::Choice;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use crate::codec::{Reader, Writer};
 use crate::tls12::prf::{MASTER_SECRET_LEN, MasterSecret};
@@ -191,7 +191,7 @@ impl TicketKeys {
         write_body(plaintext);
         let aad = additional_data(head);
         let Ok(tag) = key.aead.seal_in_place_detached(&nonce, &aad, plaintext) else {
-            out.zeroize();
+            crate::deframer::wipe(&mut out);
             return Err(Error::InvalidConfig);
         };
         out.extend_from_slice(tag.as_bytes());

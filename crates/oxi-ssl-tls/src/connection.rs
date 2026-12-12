@@ -22,11 +22,9 @@ use core::fmt;
 use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
-use zeroize::Zeroize;
 
 use crate::config::{BoxedRng, ClientAuth, Padding};
-use crate::deframer::append_wiping;
-use crate::deframer::{MessageReader, Received};
+use crate::deframer::{MessageReader, Received, append_wiping, wipe};
 use crate::extension::{PskModes, SIGNATURE_ALGORITHMS, read_scheme_list};
 use crate::message::{
     CertificateMessage, CertificateRequest, KeyUpdateRequest, NewSessionTicket, decode_key_update,
@@ -376,7 +374,7 @@ impl RecordWriter {
         }
         let mut pending = core::mem::take(&mut self.pending);
         let sealed = self.seal_queue(&pending);
-        pending.zeroize();
+        wipe(&mut pending);
         sealed
     }
 
@@ -1273,7 +1271,7 @@ impl Connection {
     /// Reports what was written to the message callback.
     fn settle(&mut self, result: Result<(), Error>) -> Result<(), Error> {
         if let Err(error) = result {
-            self.writer.pending.zeroize();
+            wipe(&mut self.writer.pending);
             if let (Role::Server(config), Some(id)) = (&self.role, self.session.cached_id.take())
                 && let Some(cache) = config.session_cache()
             {
@@ -1790,7 +1788,7 @@ fn read_from(buffer: &mut Vec<u8>, start: &mut usize, buf: &mut [u8]) -> usize {
     buf[..len].copy_from_slice(&waiting[..len]);
     *start += len;
     if *start == buffer.len() {
-        buffer.zeroize();
+        wipe(buffer);
         *start = 0;
     }
     len
@@ -1798,9 +1796,9 @@ fn read_from(buffer: &mut Vec<u8>, start: &mut usize, buf: &mut [u8]) -> usize {
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        self.received.zeroize();
-        self.received_early.zeroize();
-        self.writer.pending.zeroize();
+        wipe(&mut self.received);
+        wipe(&mut self.received_early);
+        wipe(&mut self.writer.pending);
     }
 }
 

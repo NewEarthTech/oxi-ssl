@@ -3,8 +3,6 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use zeroize::Zeroize;
-
 use crate::Error;
 
 /// The handshake message header: type and 24-bit length.
@@ -130,7 +128,7 @@ impl HandshakeReassembler {
 
 impl Drop for HandshakeReassembler {
     fn drop(&mut self) {
-        self.buffer.zeroize();
+        crate::deframer::wipe(&mut self.buffer);
     }
 }
 
