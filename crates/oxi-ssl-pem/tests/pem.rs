@@ -96,6 +96,177 @@ mod base64_vectors {
     }
 }
 
+/// `base64::decode` against a model of it: the decoder as it was before it
+/// read eight symbols at a time, one symbol at a time, with the alphabet
+/// looked up by position. Every text must decode to the same bytes or the
+/// same error.
+mod base64_against_a_model {
+    use super::*;
+
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    fn model(text: &[u8]) -> Result<Vec<u8>, Error> {
+        let mut out = Vec::new();
+        let mut group = 0u32;
+        let mut symbols = 0;
+        let mut padding = 0;
+        for &symbol in text {
+            if matches!(symbol, b' ' | b'\t' | b'\r' | b'\n') {
+                continue;
+            }
+            if symbol == b'=' {
+                if padding == 2 {
+                    return Err(Error::InvalidBase64);
+                }
+                padding += 1;
+                continue;
+            }
+            if padding > 0 {
+                return Err(Error::InvalidBase64);
+            }
+            let value = ALPHABET.iter().position(|&s| s == symbol);
+            group = group << 6 | value.ok_or(Error::InvalidBase64)? as u32;
+            symbols += 1;
+            if symbols == 4 {
+                out.extend_from_slice(&group.to_be_bytes()[1..]);
+                group = 0;
+                symbols = 0;
+            }
+        }
+        match (symbols, padding) {
+            (0, 0) => {}
+            (2, 2) => out.push((group >> 4) as u8),
+            (3, 1) => out.extend_from_slice(&(group >> 2).to_be_bytes()[2..]),
+            _ => return Err(Error::InvalidBase64),
+        }
+        Ok(out)
+    }
+
+    /// The texts on which the decoder and the model differ, and how many
+    /// of `texts` the model decodes and refuses.
+    fn differences(texts: impl Iterator<Item = Vec<u8>>) -> (Vec<Vec<u8>>, usize, usize) {
+        let (mut differ, mut decoded, mut refused) = (Vec::new(), 0, 0);
+        for text in texts {
+            let expected = model(&text);
+            match expected {
+                Ok(_) => decoded += 1,
+                Err(_) => refused += 1,
+            }
+            if base64::decode(&text) != expected {
+                differ.push(text);
+            }
+        }
+        (differ, decoded, refused)
+    }
+
+    /// A xorshift generator, so the random texts are the same every run.
+    struct Xorshift(u64);
+
+    impl Xorshift {
+        fn below(&mut self, bound: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % bound as u64) as usize
+        }
+    }
+
+    #[test]
+    fn every_text_of_up_to_four_bytes_from_each_class_of_byte() {
+        // Each symbol class at its ends, whitespace, padding, the bytes
+        // next to each class, controls, and bytes with bit 7 set.
+        let bytes = b"Az09+/= \t\r\n*\x00\x0b,.@[`{\x7f\x80\xab\xff";
+        let texts = (0..=4u32).flat_map(|len| {
+            (0..bytes.len().pow(len)).map(move |mut index| {
+                (0..len)
+                    .map(|_| {
+                        let byte = bytes[index % bytes.len()];
+                        index /= bytes.len();
+                        byte
+                    })
+                    .collect()
+            })
+        });
+        let (differ, decoded, refused) = differences(texts);
+        assert_eq!(differ, Vec::<Vec<u8>>::new());
+        assert!(
+            decoded > 1_000 && refused > 100_000,
+            "{decoded} decoded, {refused} refused"
+        );
+    }
+
+    #[test]
+    fn every_byte_in_every_position_of_lines_of_every_length_to_20() {
+        let mut texts = Vec::new();
+        for data_len in [28, 29, 30] {
+            let data: Vec<u8> = (0..data_len).map(|i| (i * 37 + 11) as u8).collect();
+            let encoded = base64::encode(&data).into_bytes();
+            for line in 1..=20 {
+                for position in 0..encoded.len() {
+                    for byte in 0..=255 {
+                        let mut symbols = encoded.clone();
+                        symbols[position] = byte;
+                        let mut text = Vec::new();
+                        for chunk in symbols.chunks(line) {
+                            text.extend_from_slice(chunk);
+                            text.push(b'\n');
+                        }
+                        texts.push(text);
+                    }
+                }
+            }
+        }
+        let (differ, decoded, refused) = differences(texts.into_iter());
+        assert_eq!(differ, Vec::<Vec<u8>>::new());
+        assert!(
+            decoded > 10_000 && refused > 100_000,
+            "{decoded} decoded, {refused} refused"
+        );
+    }
+
+    #[test]
+    fn random_texts_of_symbols_whitespace_padding_and_other_bytes() {
+        let mut rng = Xorshift(0x9e37_79b9_7f4a_7c15);
+        let texts = (0..50_000).map(|_| {
+            let len = rng.below(300);
+            (0..len)
+                .map(|_| match rng.below(100) {
+                    0..75 => ALPHABET[rng.below(64)],
+                    75..88 => b" \t\r\n"[rng.below(4)],
+                    88..90 => b'=',
+                    _ => rng.below(256) as u8,
+                })
+                .collect()
+        });
+        let (differ, _, refused) = differences(texts);
+        assert_eq!(differ, Vec::<Vec<u8>>::new());
+        assert!(refused > 10_000, "{refused} refused");
+    }
+
+    #[test]
+    fn random_encodings_broken_into_lines_with_whitespace_and_padding() {
+        let mut rng = Xorshift(0x2545_f491_4f6c_dd1d);
+        let texts = (0..20_000).map(|_| {
+            let data: Vec<u8> = (0..rng.below(200)).map(|_| rng.below(256) as u8).collect();
+            let mut text = Vec::new();
+            for &symbol in base64::encode(&data).as_bytes() {
+                if rng.below(20) == 0 {
+                    text.extend_from_slice(&b"\r\n \t"[rng.below(4)..]);
+                }
+                text.push(symbol);
+            }
+            text.extend_from_slice(&b"=\t \n"[rng.below(5)..]);
+            text
+        });
+        let (differ, decoded, refused) = differences(texts);
+        assert_eq!(differ, Vec::<Vec<u8>>::new());
+        assert!(
+            decoded > 10_000 && refused > 2_000,
+            "{decoded} decoded, {refused} refused"
+        );
+    }
+}
+
 mod encoding {
     use super::*;
 
