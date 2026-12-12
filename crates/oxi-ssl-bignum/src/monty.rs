@@ -38,14 +38,18 @@ const OBSERVED_WINDOW: usize = 4;
 /// The widest window any exponentiation takes.
 const MAX_WINDOW: usize = 6;
 
-/// The window width for a secret exponent of `bits` bits: the width that
-/// took the fewest instructions for RSA's CRT exponents, 4 at 1024 bits and
-/// 5 at 1536 and 2048, trading the products a wider window saves against
-/// the table it builds and scans. Six was slower at every size.
-fn window_for(bits: usize) -> usize {
-    match bits {
-        0..=1279 => 4,
-        _ => 5,
+/// The window width for a secret exponent of `bits` bits modulo a modulus
+/// of `words` words: the width that took the fewest instructions for RSA's
+/// CRT exponents, 4 at 1024 bits and 5 at 1536 and 2048, trading the
+/// products a wider window saves against the table it builds and scans, and
+/// 5 for the 300- to 400-bit exponents of Diffie-Hellman modulo 4096 bits
+/// and more, where a product costs more beside the table's scan. Six was
+/// slower at every size.
+fn window_for(bits: usize, words: usize) -> usize {
+    if bits >= 1280 || (bits >= 300 && words >= 64) {
+        5
+    } else {
+        4
     }
 }
 
@@ -290,7 +294,7 @@ impl Modulus {
     /// depends on it and on the width of `n` only.
     pub fn pow_bounded(&self, base: &Residue, exp: &Uint, bits: usize) -> Residue {
         let bits = bits.min(64 * exp.nlimbs());
-        let window = window_for(bits);
+        let window = window_for(bits, self.nlimbs());
         self.pow_window(base, exp.as_limbs(), bits, window)
     }
 
@@ -1347,11 +1351,11 @@ mod tests {
     /// limbs, are on either side of the switch, and so are 19 and 20 limbs.
     #[test]
     fn the_window_is_four_bits_to_19_limbs_and_five_from_20() {
-        assert_eq!(window_for(64 * 16), 4);
-        assert_eq!(window_for(64 * 19), 4);
-        assert_eq!(window_for(64 * 20), 5);
-        assert_eq!(window_for(64 * 24), 5);
-        assert_eq!(window_for(64 * 64), 5);
+        assert_eq!(window_for(64 * 16, 16), 4);
+        assert_eq!(window_for(64 * 19, 19), 4);
+        assert_eq!(window_for(64 * 20, 20), 5);
+        assert_eq!(window_for(64 * 24, 24), 5);
+        assert_eq!(window_for(64 * 64, 64), 5);
     }
 
     /// The kernel calls of the `2^k`-ary method (Handbook of Applied
