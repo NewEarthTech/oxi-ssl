@@ -1,19 +1,29 @@
-# PEM's base64 decoder (oxi-ssl-pem, base64.rs), which reads private keys:
-# it must not branch on, index by, or divide by a symbol. It reads eight
-# symbols at a time as the bytes of a word, classes and maps all eight with
-# additions that carry nothing from one byte into the next, and packs them
-# by shifts into a buffer it sized from the text's length. Three functions
-# release what the text's layout shows, named declassify: run_length, where
-# the next whitespace stands; split_padding, where the whitespace and `=`
-# the text ends with begin, and how many `=` they hold; and released,
-# whether every symbol was in the alphabet, which the result tells the
-# caller. lib.rs's checks of a body's lines (newlines, trailing whitespace,
-# a colon in the first line, and line lengths) read the same layout and are
-# outside this scan.
+# PEM's base64 (oxi-ssl-pem, base64.rs), which reads and writes private
+# keys: neither direction may branch on, index by, or divide by a symbol or
+# a byte of the data.
+#
+# The decoder reads eight symbols at a time as the bytes of a word, classes
+# and maps all eight with additions that carry nothing from one byte into
+# the next, and packs them by shifts into a buffer it sized from the text's
+# length. Three functions release what the text's layout shows, named
+# declassify: run_length, where the next whitespace stands; split_padding,
+# where the whitespace and `=` the text ends with begin, and how many `=`
+# they hold; and released, whether every symbol was in the alphabet, which
+# the result tells the caller. lib.rs's checks of a body's lines (newlines,
+# trailing whitespace, a colon in the first line, and line lengths) read the
+# same layout, and no root here reaches them.
+#
+# The encoder spreads six bytes into eight values by shifts and maps all
+# eight to their symbols with the decoder's additions. It is rooted twice:
+# as base64::encode, and as the PEM encoder in lib.rs, which writes private
+# keys out a line of 48 bytes at a time, with its contents secret.
 package oxi-ssl-pem
 scope oxi-ssl-pem/src/base64.rs
+scope oxi-ssl-pem/src/lib.rs
 strict-calls
 declassify run_length
 declassify split_padding
 declassify released
 root 6base646decode:text.0
+root 6base646encode:data.0
+root 11oxi_ssl_pem6encode:#3

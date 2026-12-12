@@ -318,3 +318,5 @@ W3	passwd	cli	oxi-ssl-cli/src/commands/passwd/crypt.rs	after	1	let s = ds.as_ref
 PEM1	pem	pem	oxi-ssl-pem/src/base64.rs	after	1	let (values, invalid) = sextets(u64::from_le_bytes(*word));	word[0]
 PEM2	pem	pem	oxi-ssl-pem/src/base64.rs	after	1	let (values, invalid) = sextets(tail_word(tail));	values as u8
 PEM3	pem	pem	oxi-ssl-pem/src/base64.rs	after	1	let joined = self.pending << width | bits;	joined as u8
+PEM4	pem	pem	oxi-ssl-pem/src/base64.rs	after	1	push_symbols(out, &symbols(sextets_of(group)));	group[0]	check: br on a secret condition
+PEM5	pem	pem	oxi-ssl-pem/src/base64.rs	rawafter	1	for &symbol in symbols {	core::hint::black_box(core::hint::black_box(&[0u8; 128])[usize::from(symbol & 0x7f)]);	check: load from a secret address

@@ -126,7 +126,7 @@ mac/SIPHASH/16384	82483
 mac/SIPHASH/64	883
 pem/decode/RSA-4096-key	99736
 pem/decode_all/115-certificates	6738654
-pem/encode/RSA-4096-key	397241
+pem/encode/RSA-4096-key	54451
 pkcs12/decrypt_all/3des-2des	23698889
 pkcs12/decrypt_all/default	33698586
 pkcs8/decrypt/AES-256-CBC/4098	511539

@@ -267,6 +267,62 @@ mod base64_against_a_model {
     }
 }
 
+/// `base64::encode` against a model of it: three bytes at a time, each
+/// value's symbol looked up by position, as RFC 4648 section 4 writes it.
+mod base64_encode_against_a_model {
+    use super::*;
+
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    fn model(data: &[u8]) -> String {
+        let mut out = String::new();
+        for chunk in data.chunks(3) {
+            let mut group = [0u8; 3];
+            group[..chunk.len()].copy_from_slice(chunk);
+            let bits = u32::from_be_bytes([0, group[0], group[1], group[2]]);
+            for symbol in 0..4 {
+                if symbol <= chunk.len() {
+                    out.push(char::from(
+                        ALPHABET[(bits >> (18 - 6 * symbol) & 0x3f) as usize],
+                    ));
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_byte_value_in_every_position_of_every_length_to_13() {
+        for len in 1..=13 {
+            for position in 0..len {
+                for byte in 0..=255u8 {
+                    let mut data: Vec<u8> = (0..len).map(|i| (i * 37 + 11) as u8).collect();
+                    data[position] = byte;
+                    assert_eq!(base64::encode(&data), model(&data), "{data:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn random_data_of_every_length_to_400() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        for len in 0..=400 {
+            let data: Vec<u8> = (0..len)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    state as u8
+                })
+                .collect();
+            assert_eq!(base64::encode(&data), model(&data), "length {len}");
+        }
+    }
+}
+
 mod encoding {
     use super::*;
 
