@@ -1,7 +1,7 @@
 # Instructions per call of each gated operation, counted by callgrind
 # (python3 -I scripts/perf.py record). The gate fails when a count rises
 # by more than 10%; the note says why a count was allowed to rise.
-# rustc 1.100.1 (20ddd0171 2026-11-25); valgrind-3.28.0
+# rustc 1.100.1 (20ddd0171 2026-11-25); valgrind-3.28.1
 # operation	instructions	note
 aead/AES-128-GCM/open/1024	128955
 aead/AES-128-GCM/open/16384	1965166
@@ -149,7 +149,7 @@ pkey/RSA-2048/decrypt	10742891
 pkey/RSA-2048/decrypt-oaep	10562598
 pkey/RSA-2048/encrypt	243242
 pkey/RSA-2048/encrypt-oaep	283470
-pkey/RSA-2048/keygen	822917412
+pkey/RSA-2048/keygen	775381911
 pkey/RSA-3072-3P/decrypt	16644279
 pkey/RSA-3072/decrypt	31888013
 pkey/RSA-3072/decrypt-oaep	31667675
@@ -157,8 +157,8 @@ pkey/RSA-3072/encrypt	506257	Columns scanned in loops from 48 words: more instru
 pkey/RSA-3072/encrypt-oaep	562462	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
 pkey/RSA-4096/decrypt	72683341
 pkey/RSA-4096/decrypt-oaep	72425665
-pkey/RSA-4096/encrypt	1231789	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
-pkey/RSA-4096/encrypt-oaep	1305523	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+pkey/RSA-4096/encrypt	1227213	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+pkey/RSA-4096/encrypt-oaep	1300962	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
 pkey/X25519/derive	510616
 pkey/X25519/keygen	207026
 pkey/X448/derive	2112228
@@ -194,7 +194,7 @@ sig/RSA-3072/sign-pss	31588879
 sig/RSA-3072/verify	500509	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
 sig/RSA-4096/sign	72253037
 sig/RSA-4096/sign-pss	72310425
-sig/RSA-4096/verify	1227270	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+sig/RSA-4096/verify	1221418	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
 sig/SLH-DSA-SHA2-128f/keygen	6523340
 sig/SLH-DSA-SHA2-128f/sign	160386050
 sig/SLH-DSA-SHA2-128f/verify	9883301
@@ -233,11 +233,11 @@ tls-record/ChaCha20-Poly1305/send/1024	16605	ChaCha20 vectorized across blocks, 
 tls-record/ChaCha20-Poly1305/send/16384	207009	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/client	1936013
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/server	1408873
-tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client	1660914
+tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client	1636339
 tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server	11693720
 tls/tls13-X25519-P-256/client	2077146
 tls/tls13-X25519-P-256/server	1506991
-tls/tls13-X25519-RSA-2048/client	1765860
+tls/tls13-X25519-RSA-2048/client	1742457
 tls/tls13-X25519-RSA-2048/server	11764200
 tls/tls13-X25519MLKEM768-ML-DSA-65/client	4208862
 tls/tls13-X25519MLKEM768-ML-DSA-65/server	5364938
