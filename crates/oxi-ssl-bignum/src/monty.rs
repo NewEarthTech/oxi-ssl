@@ -10,9 +10,10 @@
 //! window (Menezes, van Oorschot, and Vanstone, Handbook of Applied
 //! Cryptography, Algorithm 14.82): `k` squarings and one product per window,
 //! each product by a table entry read with every entry scanned under a mask.
-//! Modulo the widths [`crate::digits`] has a shape for, 1024-, 1536-, and
-//! 2048-bit moduli, every exponentiation runs in digits below `2^64`, which
-//! take fewer instructions a product, and converts in and out once.
+//! Modulo the widths [`crate::digits`] has a shape for, 1024-, 1536-,
+//! 2048-, and 3072-bit moduli, every exponentiation runs in digits below
+//! `2^64`, which take fewer instructions a product, and converts in and out
+//! once.
 //! The window widens with the exponent, as measured in
 //! `docs/research/rsa-oracle.md`. [`Modulus::pow_vartime`] and
 //! [`Modulus::pow_uint_vartime`] are left-to-right binary exponentiation

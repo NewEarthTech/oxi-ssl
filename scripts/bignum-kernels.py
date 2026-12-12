@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Writes crates/oxi-ssl-bignum/src/digits/kernels.rs: the Montgomery
 products and squares in digits below 2^64 that the exponentiations modulo
-RSA's primes and 2048-bit moduli run on, written out product by product.
+RSA's primes and 2048- and 3072-bit moduli run on, written out product by
+product, then formats it with rustfmt.
 
 Each shape's product and square follow the finely integrated product
 scanning method of Koc, Acar, and Kaliski ("Analyzing and Comparing
@@ -15,6 +16,7 @@ compiler's unrolling limits; the macros it calls are in digits.rs.
 """
 
 import os
+import re
 import subprocess
 
 # (64-bit words of the modulus, bits per digit, digits, split): digits.rs's
@@ -38,16 +40,16 @@ def products(acc, terms):
     """A products! call over `x i y j` terms, a group of GROUP to a line."""
     chunks = [', '.join(terms[s:s + GROUP]) for s in range(0, len(terms), GROUP)]
     if len(chunks) == 1:
-        return [f'products!({acc}, pin; {chunks[0]});']
+        return [f'products!({acc}; {chunks[0]});']
     return ([f'products!({acc}, pin;']
             + [f'    {chunk};' for chunk in chunks[:-1]]
             + [f'    {chunks[-1]}', ');'])
 
 
 def column(digits, bits, split, k, square):
-    """Column k's statements: its products, then the end of the column. A
-    split column sums the operands' products in `ab` and the modulus's in
-    `mn`; an unsplit one sums both in `acc`."""
+    """Column k's statements on locals: its products, then the end of the
+    column. A split column sums the operands' products in `ab` and the
+    modulus's in `mn`; an unsplit one sums both in `acc`."""
     ab, mn = ('ab', 'mn') if split else ('acc', 'acc')
     lines, operands, reduction = [], [], []
     if square:
@@ -74,13 +76,42 @@ def column(digits, bits, split, k, square):
         lines.append(f'{last}!(ab, mn, out, {bits}, {k - digits});')
     else:
         lines.append(f'digit!(acc, out, {bits}, {k - digits});')
-    if square and lines[0].startswith('let mut cross'):
-        return ['{'] + ['    ' + line for line in lines] + ['}']
+    return lines
+
+
+def column_fn(name, digits, bits, split, k, square):
+    """Column k as a function of the scan's state and the operands, inlined
+    into the kernel in a build without debug assertions. A build with them,
+    unoptimized by default, gives every temporary its own stack slot, so
+    each column there is a call of its own and the deepest frame is one
+    column's, not the whole kernel's."""
+    body = column(digits, bits, split, k, square)
+    text = ' '.join(body)
+    used = lambda word: re.search(r'(^|[^a-z0-9_])' + word + r'([^a-z0-9_]|$)', text) is not None
+    lines = ['#[cfg_attr(not(debug_assertions), inline(always))]',
+             f'fn {name}_{k}(s: &mut Scan<\'_, {digits}>, x: &Operands<\'_, {digits}>) {{']
+    for word in ('a', 'b', 'n', 'n0inv', 'pin'):
+        if used(word):
+            lines.append(f'    let {word} = x.{word};')
+    if used('m'):
+        lines.append('    let m = &mut s.m;')
+    if used('out'):
+        lines.append('    let out = &mut *s.out;')
+    if split:
+        lines.append('    let (mut ab, mut mn) = (s.ab, s.acc);')
+    else:
+        lines.append('    let mut acc = s.acc;')
+    lines += ['    ' + line for line in body]
+    if split:
+        lines += ['    s.ab = ab;', '    s.acc = mn;']
+    else:
+        lines.append('    s.acc = acc;')
+    lines.append('}')
     return lines
 
 
 def kernel(words, bits, digits, split, square):
-    """The product, or the square, of a shape."""
+    """The product, or the square, of a shape, and its columns."""
     name = f'{"sqr" if square else "mul"}{digits}'
     operands = [f'    a: &[u64; {digits}],'] + ([] if square else [f'    b: &[u64; {digits}],'])
     what = ('`out = a^2 / R mod n`, below `2 n`, for `a < 2 n`' if square
@@ -93,13 +124,16 @@ def kernel(words, bits, digits, split, square):
              f'    out: &mut [u64; {digits}],',
              *operands,
              ') {',
-             '    let pin = pin();',
-             *(['    let (mut ab, mut mn) = (0u128, 0u128);'] if split else ['    let mut acc = 0u128;']),
-             f'    let mut m = [0u64; {digits}];']
+             f'    let x = Operands {{ n, n0inv, a, {"b: a" if square else "b"}, pin: pin() }};',
+             f'    let mut s = Scan {{ acc: 0, ab: 0, m: [0; {digits}], out }};']
     for k in range(2 * digits - 1):
-        lines += ['    ' + line for line in column(digits, bits, split, k, square)]
-    lines += [] if split else [f'    out[{digits - 1}] = acc as u64;']
+        lines.append(f'    {name}_{k}(&mut s, &x);')
+    if not split:
+        lines.append(f'    s.out[{digits - 1}] = s.acc as u64;')
     lines.append('}')
+    for k in range(2 * digits - 1):
+        lines.append('')
+        lines += column_fn(name, digits, bits, split, k, square)
     return '\n'.join(lines)
 
 
@@ -108,7 +142,7 @@ def main():
              '//! statement per run of products. Generated by `scripts/bignum-kernels.py`;',
              '//! edit the script, not this file.',
              '',
-             'use super::pin;',
+             'use super::{Operands, Scan, pin};',
              '']
     for (words, bits, digits, split) in SHAPES:
         for square in (False, True):

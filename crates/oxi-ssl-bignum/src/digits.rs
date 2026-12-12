@@ -1,5 +1,6 @@
 //! Montgomery products and squares in digits below 2^64, the form the
-//! exponentiations modulo RSA's primes and 2048-bit moduli run in.
+//! exponentiations modulo RSA's primes and 2048- and 3072-bit moduli run
+//! in.
 //!
 //! A value of `W` 64-bit words is held in `D` digits of `B` bits, `B` below
 //! 64, least significant first; [`SHAPES`] gives `B` and `D` for each width
@@ -12,10 +13,10 @@
 //! split, one for the products of the operands and one for those of the
 //! modulus, and each product costs a multiplication and a two-word
 //! addition, where the 64-bit kernels of [`crate::kernel`] carry into a
-//! third word. On the x86-64
-//! machine of docs/PERFORMANCE.md a 64-bit multiplication with a 128-bit
-//! result issues about once every two cycles, and these kernels run near
-//! that, so the shape that wins is the one with the fewest digits.
+//! third word. On the x86-64 machine of docs/PERFORMANCE.md a 64-bit
+//! multiplication with a 128-bit result issues about once every two
+//! cycles, and these kernels run near that, so the shape that wins is the
+//! one with the fewest digits.
 //!
 //! `R` exceeds `4 n`, so a product of two values below `2 n` is below `2
 //! n` again (Montgomery, "Modular Multiplication Without Trial Division",
@@ -46,8 +47,9 @@ pub(crate) struct Shape {
 }
 
 /// The widths with kernels in digits: the primes of RSA-2048, 3072, and
-/// 4096 and RSA-2048's and DH-2048's moduli. Each has the fewest digits
-/// [`Shape::fits`] allows, unsplit where splitting saves none.
+/// 4096, and the moduli of RSA and DH at 2048 and 3072 bits. Each has the
+/// fewest digits [`Shape::fits`] allows, unsplit where splitting saves
+/// none.
 pub(crate) const SHAPES: [Shape; 4] = [
     Shape {
         words: 16,
@@ -125,16 +127,20 @@ impl Shape {
 }
 
 /// Adds `x[i] y[j]` to `$acc` for each `x i y j` term, and pins the sum
-/// between the groups the terms come in.
+/// between the groups the terms come in (`$pin`, given when there is more
+/// than one group).
 macro_rules! products {
+    ($acc:ident; $($x:ident $i:literal $y:ident $j:literal),+) => {
+        $($acc += u128::from($x[$i]) * u128::from($y[$j]);)+
+    };
     ($acc:ident, $pin:ident;
      $($x0:ident $i0:literal $y0:ident $j0:literal),+
-     $(; $($x:ident $i:literal $y:ident $j:literal),+)*) => {
+     $(; $($x:ident $i:literal $y:ident $j:literal),+)+) => {
         $($acc += u128::from($x0[$i0]) * u128::from($y0[$j0]);)+
         $(
             $acc |= $pin;
             $($acc += u128::from($x[$i]) * u128::from($y[$j]);)+
-        )*
+        )+
     };
 }
 
@@ -189,6 +195,27 @@ macro_rules! split_last {
 }
 
 mod kernels;
+
+/// The operands of a kernel of `D` digits: the modulus with `-n^-1 mod
+/// 2^B`, the factors (the same twice for a square), and the [`pin`].
+#[derive(Clone, Copy)]
+struct Operands<'a, const D: usize> {
+    n: &'a [u64; D],
+    n0inv: u64,
+    a: &'a [u64; D],
+    b: &'a [u64; D],
+    pin: u128,
+}
+
+/// What a kernel keeps from one column to the next: the column's sum
+/// (`acc`, which a split column keeps the modulus's products in, with the
+/// operands' in `ab`), the multipliers `m_k` found so far, and the result.
+struct Scan<'a, const D: usize> {
+    acc: u128,
+    ab: u128,
+    m: [u64; D],
+    out: &'a mut [u64; D],
+}
 
 /// Zero, which the optimizer cannot see is zero. A kernel ORs it into a
 /// column's sum between groups of products, so the additions keep their
