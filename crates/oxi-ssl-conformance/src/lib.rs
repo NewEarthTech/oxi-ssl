@@ -4,6 +4,10 @@
 //! 1. Known-answer tests: NIST ACVP and CAVP, Project Wycheproof, C2SP, and RFC
 //!    vectors, stored as `.kat` files under `vectors/` (see [`kat`]).
 //! 2. Differential tests against real `openssl` binaries (the oracles).
+//!
+//! Beside them, the residue test (`tests/residue.rs`) reads a child
+//! process's memory for secrets an operation left behind; its cases are in
+//! [`residue`], which its child binary, `residue-child`, shares.
 
 #![forbid(unsafe_code)]
 
@@ -323,6 +327,8 @@ pub fn to_hex(bytes: &[u8]) -> String {
     }
     out
 }
+
+pub mod residue;
 
 /// Known-answer vectors in the `.kat` text format.
 ///

@@ -1,0 +1,2102 @@
+//! The cases of the residue test, `tests/residue.rs`.
+//!
+//! Each case runs operations on secrets in a child process, the
+//! `residue-child` binary, which then drops everything, says it is ready,
+//! and blocks. The test, its parent, reads the child's writable memory
+//! through `/proc/<pid>/mem` and looks for every secret the case names.
+//! A case is two functions over the same random input: [`Case::run`],
+//! which the child calls, and [`Case::secrets`], which the parent calls to
+//! compute what the child must not leave behind.
+//!
+//! A value the parent cannot compute, such as a TLS traffic secret that
+//! depends on both peers' randomness, the child reports: it prints the
+//! value's hex, which holds none of its bytes. A reported value whose name
+//! starts with `public ` is an input to the parent's computation, such as
+//! a server random, and is never looked for.
+
+use std::hint::black_box;
+use std::sync::{Arc, Mutex};
+
+use oxi_ssl::hash::sha256;
+use oxi_ssl::hash::{Digest, Hmac, Sha256, Sha512, Shake256, Xof, XofReader};
+use oxi_ssl::rand::{CtrDrbg, EntropySource};
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::to_hex;
+
+/// A value the parent looks for in the child's memory.
+pub struct Secret {
+    /// The name the report gives it.
+    pub name: String,
+    /// Its bytes as the operation's inputs and outputs hold them.
+    pub bytes: Vec<u8>,
+}
+
+/// What a case leaves to the child after it returns.
+#[derive(Default)]
+pub struct Outcome {
+    /// Buffers the child keeps alive until it exits: only the planted live
+    /// residue uses this.
+    pub kept: Vec<Vec<u8>>,
+    /// Values only the child can learn, as (name, lowercase hex) pairs the
+    /// child prints for the parent.
+    pub reported: Vec<(String, String)>,
+}
+
+/// The values a child reported, decoded: (name, bytes).
+pub type Reported = [(String, Vec<u8>)];
+
+/// One run of operations on secrets.
+pub struct Case {
+    /// The name the child is started with and the report uses.
+    pub name: &'static str,
+    /// How many random bytes of input the parent sends.
+    pub input_len: usize,
+    /// Runs in the child on the input and drops every value it made.
+    pub run: fn(&[u8], &mut Outcome),
+    /// Runs in the parent on the same input and on what the child
+    /// reported: every secret the operations handled.
+    pub secrets: fn(&[u8], &Reported) -> Vec<Secret>,
+}
+
+const fn case(
+    name: &'static str,
+    input_len: usize,
+    run: fn(&[u8], &mut Outcome),
+    secrets: fn(&[u8], &Reported) -> Vec<Secret>,
+) -> Case {
+    Case {
+        name,
+        input_len,
+        run,
+        secrets,
+    }
+}
+
+/// The case named `name`.
+pub fn find(name: &str) -> Option<&'static Case> {
+    CASES.iter().find(|case| case.name == name)
+}
+
+/// Runs `case` beneath a padding frame, so that what the child does after
+/// it returns (printing, then blocking on stdin) writes over none of the
+/// stack the operations left.
+#[inline(never)]
+pub fn run_beneath(case: &Case, input: &[u8], outcome: &mut Outcome) {
+    let mut pad = [0u8; 32 * 1024];
+    black_box(&mut pad);
+    (case.run)(input, outcome);
+    black_box(&mut pad);
+}
+
+fn secret(name: impl Into<String>, bytes: impl AsRef<[u8]>) -> Secret {
+    Secret {
+        name: name.into(),
+        bytes: bytes.as_ref().to_vec(),
+    }
+}
+
+fn array<const N: usize>(bytes: &[u8]) -> &[u8; N] {
+    bytes.try_into().expect("the case's input is long enough")
+}
+
+/// The value the child reported under `name`.
+fn reported<'a>(reported: &'a Reported, name: &str) -> &'a [u8] {
+    reported
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, value)| value.as_slice())
+        .unwrap_or_else(|| panic!("the child reported no {name}"))
+}
+
+/// An entropy source that has none: a DRBG instantiated from known input
+/// with it is deterministic, so parent and child draw the same values.
+pub struct NoEntropy;
+
+impl EntropySource for NoEntropy {
+    fn fill_entropy(&mut self, _: &mut [u8]) -> Result<(), oxi_ssl::rand::Error> {
+        Err(oxi_ssl::rand::Error::EntropyUnavailable)
+    }
+}
+
+/// A CTR_DRBG instantiated from the first 48 bytes of `seed`.
+fn drbg(seed: &[u8]) -> CtrDrbg<NoEntropy> {
+    CtrDrbg::instantiate(NoEntropy, &seed[..32], &seed[32..48], b"").expect("instantiates")
+}
+
+/// The digest of `parts`, concatenated, under `D`.
+fn digest<D: Digest>(parts: &[&[u8]]) -> Vec<u8> {
+    let mut hash = D::default();
+    for part in parts {
+        hash.update(part);
+    }
+    let mut out = D::ZEROED_OUTPUT;
+    hash.finalize_into(&mut out);
+    out.as_ref().to_vec()
+}
+
+/// `len` bytes of SHAKE256 over `parts`, concatenated.
+fn shake256(parts: &[&[u8]], len: usize) -> Vec<u8> {
+    let mut xof = Shake256::default();
+    for part in parts {
+        xof.update(part);
+    }
+    let mut out = vec![0u8; len];
+    xof.reader().read(&mut out);
+    out
+}
+
+/// HMAC under `D` of `parts`, concatenated, keyed with `key`.
+fn hmac<D: Digest>(key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+    let mut mac = Hmac::<D>::default();
+    mac.set_key(key);
+    for part in parts {
+        mac.update(part);
+    }
+    let mut out = D::ZEROED_OUTPUT;
+    mac.finalize_into(&mut out);
+    out.as_ref().to_vec()
+}
+
+/// What keying HMAC with `key` makes from it under a hash with blocks of
+/// `block_len` bytes: the key XOR ipad and XOR opad blocks, and, for
+/// SHA-256, the chaining values after each.
+fn hmac_key_secrets(name: &str, key: &[u8], block_len: usize) -> Vec<Secret> {
+    let mut block = if key.len() > block_len {
+        if block_len == 64 {
+            digest::<Sha256>(&[key])
+        } else {
+            digest::<Sha512>(&[key])
+        }
+    } else {
+        key.to_vec()
+    };
+    block.resize(block_len, 0);
+    let mut secrets = Vec::new();
+    for (pad, label) in [(0x36u8, "ipad"), (0x5c, "opad")] {
+        let padded: Vec<u8> = block.iter().map(|byte| byte ^ pad).collect();
+        if block_len == 64 {
+            let mut state = sha256::IV.map(|word| [word]);
+            let mut words: [[u32; 1]; 16] =
+                core::array::from_fn(|t| [u32::from_be_bytes(*array(&padded[4 * t..4 * t + 4]))]);
+            sha256::compress(&mut state, &mut words);
+            let chaining: Vec<u8> = state.iter().flat_map(|[word]| word.to_be_bytes()).collect();
+            // The chaining value finishes to the block's own SHA-256.
+            let mut last = state;
+            let mut padding = [[0u32]; 16];
+            padding[0] = [0x8000_0000];
+            padding[15] = [512];
+            sha256::compress(&mut last, &mut padding);
+            let finished: Vec<u8> = last.iter().flat_map(|[word]| word.to_be_bytes()).collect();
+            assert_eq!(finished, digest::<Sha256>(&[&padded]), "the chaining value");
+            secrets.push(secret(format!("{name} {label} chaining value"), chaining));
+        }
+        secrets.push(secret(format!("{name} XOR {label}"), padded));
+    }
+    secrets
+}
+
+/// Arithmetic on little-endian integers, slow and plain, for the forms a
+/// library holds a secret in that the parent must compute: residues
+/// modulo a curve's prime or order, Montgomery forms, and limbs.
+mod int {
+    fn from_le(bytes: &[u8], limbs: usize) -> Vec<u64> {
+        let mut out = vec![0u64; limbs];
+        for (index, byte) in bytes.iter().enumerate() {
+            out[index / 8] |= u64::from(*byte) << (8 * (index % 8));
+        }
+        out
+    }
+
+    fn to_le(limbs: &[u64], len: usize) -> Vec<u8> {
+        limbs
+            .iter()
+            .flat_map(|limb| limb.to_le_bytes())
+            .take(len)
+            .collect()
+    }
+
+    fn not_less(a: &[u64], b: &[u64]) -> bool {
+        for (x, y) in a.iter().zip(b).rev() {
+            if x != y {
+                return x > y;
+            }
+        }
+        true
+    }
+
+    fn subtract(a: &mut [u64], b: &[u64]) {
+        let mut borrow = false;
+        for (x, y) in a.iter_mut().zip(b) {
+            let (difference, first) = x.overflowing_sub(*y);
+            let (difference, second) = difference.overflowing_sub(u64::from(borrow));
+            *x = difference;
+            borrow = first || second;
+        }
+    }
+
+    fn add(a: &mut [u64], b: &[u64]) {
+        let mut carry = false;
+        for (x, y) in a.iter_mut().zip(b) {
+            let (sum, first) = x.overflowing_add(*y);
+            let (sum, second) = sum.overflowing_add(u64::from(carry));
+            *x = sum;
+            carry = first || second;
+        }
+    }
+
+    fn double(a: &mut [u64], bit: bool) {
+        let mut carry = u64::from(bit);
+        for limb in a.iter_mut() {
+            let next = *limb >> 63;
+            *limb = (*limb << 1) | carry;
+            carry = next;
+        }
+    }
+
+    fn bits(value: &[u8]) -> impl Iterator<Item = bool> + '_ {
+        value
+            .iter()
+            .rev()
+            .flat_map(|byte| (0..8).rev().map(move |bit| (byte >> bit) & 1 == 1))
+    }
+
+    /// `value` modulo `modulus`, at the modulus's length.
+    pub fn reduce(value: &[u8], modulus: &[u8]) -> Vec<u8> {
+        let limbs = modulus.len().div_ceil(8) + 1;
+        let m = from_le(modulus, limbs);
+        let mut r = vec![0u64; limbs];
+        for bit in bits(value) {
+            double(&mut r, bit);
+            if not_less(&r, &m) {
+                subtract(&mut r, &m);
+            }
+        }
+        to_le(&r, modulus.len())
+    }
+
+    /// `a` times `b` modulo `modulus`.
+    pub fn mul(a: &[u8], b: &[u8], modulus: &[u8]) -> Vec<u8> {
+        let limbs = modulus.len().div_ceil(8) + 1;
+        let m = from_le(modulus, limbs);
+        let b = from_le(&reduce(b, modulus), limbs);
+        let mut r = vec![0u64; limbs];
+        for bit in bits(a) {
+            double(&mut r, false);
+            if not_less(&r, &m) {
+                subtract(&mut r, &m);
+            }
+            if bit {
+                add(&mut r, &b);
+                if not_less(&r, &m) {
+                    subtract(&mut r, &m);
+                }
+            }
+        }
+        to_le(&r, modulus.len())
+    }
+
+    /// `a` plus `b` modulo `modulus`.
+    pub fn sum(a: &[u8], b: &[u8], modulus: &[u8]) -> Vec<u8> {
+        let limbs = modulus.len().div_ceil(8) + 1;
+        let m = from_le(modulus, limbs);
+        let mut r = from_le(&reduce(a, modulus), limbs);
+        add(&mut r, &from_le(&reduce(b, modulus), limbs));
+        if not_less(&r, &m) {
+            subtract(&mut r, &m);
+        }
+        to_le(&r, modulus.len())
+    }
+
+    /// The inverse of `a` modulo the prime `modulus`, by Fermat.
+    pub fn invert(a: &[u8], modulus: &[u8]) -> Vec<u8> {
+        let mut exponent = modulus.to_vec();
+        let mut borrow = 2u16;
+        for byte in &mut exponent {
+            let value = u16::from(*byte);
+            *byte = value.wrapping_sub(borrow) as u8;
+            borrow = u16::from(value < borrow);
+        }
+        let mut r = reduce(&[1], modulus);
+        for bit in bits(&exponent) {
+            r = mul(&r, &r, modulus);
+            if bit {
+                r = mul(&r, a, modulus);
+            }
+        }
+        r
+    }
+
+    /// `a` in Montgomery form for R = 2^(8 `r_len`): a R modulo `modulus`.
+    pub fn montgomery(a: &[u8], modulus: &[u8], r_len: usize) -> Vec<u8> {
+        let mut shifted = vec![0u8; r_len];
+        shifted.extend_from_slice(a);
+        reduce(&shifted, modulus)
+    }
+
+    /// `value` cut into `count` limbs of `bits` bits, each a little-endian
+    /// 64-bit word.
+    pub fn limbs(value: &[u8], bits: usize, count: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        for index in 0..count {
+            let mut limb = 0u64;
+            for bit in 0..bits {
+                let at = index * bits + bit;
+                if at < 8 * value.len() && (value[at / 8] >> (at % 8)) & 1 == 1 {
+                    limb |= 1 << bit;
+                }
+            }
+            out.extend_from_slice(&limb.to_le_bytes());
+        }
+        out
+    }
+
+    /// Big-endian hex as little-endian bytes.
+    pub fn le(hex: &str) -> Vec<u8> {
+        let mut bytes = crate::hex(hex).expect("hex");
+        bytes.reverse();
+        bytes
+    }
+
+    /// Big-endian bytes as little-endian.
+    pub fn reversed(bytes: &[u8]) -> Vec<u8> {
+        bytes.iter().rev().copied().collect()
+    }
+}
+
+/// Every case: the planted residues first, then each family.
+pub static CASES: &[Case] = &[
+    case("planted live heap", 64, planted::live, planted::input),
+    case("planted freed heap", 64, planted::freed, planted::input),
+    case(
+        "planted freed small heap",
+        16,
+        planted::freed,
+        planted::input,
+    ),
+    case("planted dead stack", 64, planted::stack, planted::input),
+    case("planted wiped", 64, planted::wiped, planted::input),
+    case(
+        "ML-KEM-512 key generation",
+        96,
+        ml_kem::generate::<0>,
+        ml_kem::key_secrets::<0>,
+    ),
+    case(
+        "ML-KEM-768 key generation",
+        96,
+        ml_kem::generate::<1>,
+        ml_kem::key_secrets::<1>,
+    ),
+    case(
+        "ML-KEM-1024 key generation",
+        96,
+        ml_kem::generate::<2>,
+        ml_kem::key_secrets::<2>,
+    ),
+    case(
+        "ML-KEM-512 expanded key load",
+        96,
+        ml_kem::load::<0>,
+        ml_kem::key_secrets::<0>,
+    ),
+    case(
+        "ML-KEM-768 expanded key load",
+        96,
+        ml_kem::load::<1>,
+        ml_kem::key_secrets::<1>,
+    ),
+    case(
+        "ML-KEM-1024 expanded key load",
+        96,
+        ml_kem::load::<2>,
+        ml_kem::key_secrets::<2>,
+    ),
+    case(
+        "ML-KEM-512 encapsulation and decapsulation",
+        96,
+        ml_kem::exchange::<0>,
+        ml_kem::exchange_secrets::<0>,
+    ),
+    case(
+        "ML-KEM-768 encapsulation and decapsulation",
+        96,
+        ml_kem::exchange::<1>,
+        ml_kem::exchange_secrets::<1>,
+    ),
+    case(
+        "ML-KEM-1024 encapsulation and decapsulation",
+        96,
+        ml_kem::exchange::<2>,
+        ml_kem::exchange_secrets::<2>,
+    ),
+    case(
+        "ML-DSA-44 key generation",
+        128,
+        ml_dsa::generate::<0>,
+        ml_dsa::key_secrets::<0>,
+    ),
+    case(
+        "ML-DSA-65 key generation",
+        128,
+        ml_dsa::generate::<1>,
+        ml_dsa::key_secrets::<1>,
+    ),
+    case(
+        "ML-DSA-87 key generation",
+        128,
+        ml_dsa::generate::<2>,
+        ml_dsa::key_secrets::<2>,
+    ),
+    case(
+        "ML-DSA-44 signing",
+        128,
+        ml_dsa::sign::<0>,
+        ml_dsa::sign_secrets::<0>,
+    ),
+    case(
+        "ML-DSA-65 signing",
+        128,
+        ml_dsa::sign::<1>,
+        ml_dsa::sign_secrets::<1>,
+    ),
+    case(
+        "ML-DSA-87 signing",
+        128,
+        ml_dsa::sign::<2>,
+        ml_dsa::sign_secrets::<2>,
+    ),
+    case(
+        "SLH-DSA-SHA2-128s key generation and signing",
+        160,
+        slh_dsa::sign::<0>,
+        slh_dsa::secrets::<0>,
+    ),
+    case(
+        "SLH-DSA-SHA2-128f key generation and signing",
+        160,
+        slh_dsa::sign::<1>,
+        slh_dsa::secrets::<1>,
+    ),
+    case(
+        "SLH-DSA-SHA2-192s key generation and signing",
+        160,
+        slh_dsa::sign::<2>,
+        slh_dsa::secrets::<2>,
+    ),
+    case(
+        "SLH-DSA-SHA2-192f key generation and signing",
+        160,
+        slh_dsa::sign::<3>,
+        slh_dsa::secrets::<3>,
+    ),
+    case(
+        "SLH-DSA-SHA2-256s key generation and signing",
+        160,
+        slh_dsa::sign::<4>,
+        slh_dsa::secrets::<4>,
+    ),
+    case(
+        "SLH-DSA-SHA2-256f key generation and signing",
+        160,
+        slh_dsa::sign::<5>,
+        slh_dsa::secrets::<5>,
+    ),
+    case(
+        "SLH-DSA-SHAKE-128s key generation and signing",
+        160,
+        slh_dsa::sign::<6>,
+        slh_dsa::secrets::<6>,
+    ),
+    case(
+        "SLH-DSA-SHAKE-128f key generation and signing",
+        160,
+        slh_dsa::sign::<7>,
+        slh_dsa::secrets::<7>,
+    ),
+    case(
+        "SLH-DSA-SHAKE-192s key generation and signing",
+        160,
+        slh_dsa::sign::<8>,
+        slh_dsa::secrets::<8>,
+    ),
+    case(
+        "SLH-DSA-SHAKE-192f key generation and signing",
+        160,
+        slh_dsa::sign::<9>,
+        slh_dsa::secrets::<9>,
+    ),
+    case(
+        "SLH-DSA-SHAKE-256s key generation and signing",
+        160,
+        slh_dsa::sign::<10>,
+        slh_dsa::secrets::<10>,
+    ),
+    case(
+        "SLH-DSA-SHAKE-256f key generation and signing",
+        160,
+        slh_dsa::sign::<11>,
+        slh_dsa::secrets::<11>,
+    ),
+    case(
+        "X25519 key generation and agreement",
+        64,
+        curves::x25519,
+        curves::x25519_secrets,
+    ),
+    case(
+        "X448 key generation and agreement",
+        112,
+        curves::x448,
+        curves::x448_secrets,
+    ),
+    case(
+        "Ed25519 key generation and signing",
+        96,
+        curves::ed25519,
+        curves::ed25519_secrets,
+    ),
+    case(
+        "Ed448 key generation and signing",
+        121,
+        curves::ed448,
+        curves::ed448_secrets,
+    ),
+    case("P-256 ECDH", 132, nist::ecdh::<0>, nist::ecdh_secrets::<0>),
+    case("P-384 ECDH", 132, nist::ecdh::<1>, nist::ecdh_secrets::<1>),
+    case("P-521 ECDH", 132, nist::ecdh::<2>, nist::ecdh_secrets::<2>),
+    case(
+        "P-256 ECDSA with a given nonce",
+        196,
+        nist::ecdsa::<0>,
+        nist::ecdsa_secrets::<0>,
+    ),
+    case(
+        "P-384 ECDSA with a given nonce",
+        196,
+        nist::ecdsa::<1>,
+        nist::ecdsa_secrets::<1>,
+    ),
+    case(
+        "P-521 ECDSA with a given nonce",
+        196,
+        nist::ecdsa::<2>,
+        nist::ecdsa_secrets::<2>,
+    ),
+    case(
+        "P-256 ECDSA with the RFC 6979 nonce",
+        196,
+        nist::deterministic,
+        nist::deterministic_secrets,
+    ),
+    case(
+        "RSA-2048 key generation",
+        160,
+        rsa::generate,
+        rsa::key_secrets,
+    ),
+    case(
+        "RSA-2048 PKCS #1 v1.5 signature",
+        160,
+        rsa::sign_pkcs1v15,
+        rsa::key_secrets,
+    ),
+    case(
+        "RSA-2048 PSS signature",
+        160,
+        rsa::sign_pss,
+        rsa::key_secrets,
+    ),
+    case(
+        "RSA-2048 OAEP decryption",
+        160,
+        rsa::decrypt_oaep,
+        rsa::oaep_secrets,
+    ),
+    case(
+        "RSA-2048 PKCS #1 v1.5 decryption",
+        160,
+        rsa::decrypt_pkcs1v15,
+        rsa::pkcs1v15_secrets,
+    ),
+    case(
+        "RSA-2048 PKCS #1 v1.5 implicit rejection",
+        160,
+        rsa::reject_pkcs1v15,
+        rsa::rejection_secrets,
+    ),
+    case(
+        "FFDH ffdhe2048 key generation and agreement",
+        48,
+        ffdh::agree::<0>,
+        ffdh::secrets::<0>,
+    ),
+    case(
+        "FFDH ffdhe4096 key generation and agreement",
+        48,
+        ffdh::agree::<1>,
+        ffdh::secrets::<1>,
+    ),
+    case(
+        "AEAD AES-128-GCM seal and open",
+        160,
+        aead::gcm::<16>,
+        aead::gcm_secrets::<16>,
+    ),
+    case(
+        "AEAD AES-256-GCM seal and open",
+        160,
+        aead::gcm::<32>,
+        aead::gcm_secrets::<32>,
+    ),
+    case(
+        "AEAD ChaCha20-Poly1305 seal and open",
+        160,
+        aead::chacha,
+        aead::chacha_secrets,
+    ),
+    case(
+        "KDF HMAC-SHA-256",
+        96,
+        kdf::hmac_sha256,
+        kdf::hmac_sha256_secrets,
+    ),
+    case(
+        "KDF HMAC-SHA-512",
+        160,
+        kdf::hmac_sha512,
+        kdf::hmac_sha512_secrets,
+    ),
+    case("KDF HKDF-SHA-256", 64, kdf::hkdf, kdf::hkdf_secrets),
+    case(
+        "KDF PBKDF2-HMAC-SHA-256",
+        32,
+        kdf::pbkdf2,
+        kdf::pbkdf2_secrets,
+    ),
+    case("KDF scrypt", 32, kdf::scrypt, kdf::scrypt_secrets),
+    case(
+        "TLS 1.3 with TLS_AES_128_GCM_SHA256",
+        160,
+        tls::tls13::<0>,
+        tls::tls13_secrets::<0>,
+    ),
+    case(
+        "TLS 1.3 with TLS_AES_256_GCM_SHA384",
+        160,
+        tls::tls13::<1>,
+        tls::tls13_secrets::<1>,
+    ),
+    case(
+        "TLS 1.3 with TLS_CHACHA20_POLY1305_SHA256",
+        160,
+        tls::tls13::<2>,
+        tls::tls13_secrets::<2>,
+    ),
+    case(
+        "TLS 1.2 with ECDHE-ECDSA-AES128-GCM-SHA256",
+        160,
+        tls::tls12,
+        tls::tls12_secrets,
+    ),
+    case(
+        "PKCS #8 encryption and decryption",
+        80,
+        pkcs::pkcs8,
+        pkcs::pkcs8_secrets,
+    ),
+    case(
+        "PKCS #12 export and decryption",
+        80,
+        pkcs::pkcs12,
+        pkcs::pkcs12_secrets,
+    ),
+];
+
+/// Residue planted on purpose, which the harness must find, and the same
+/// copies wiped, which it must not.
+mod planted {
+    use super::{Outcome, Reported, Secret, Zeroize, Zeroizing, black_box, secret};
+
+    pub fn input(input: &[u8], _: &Reported) -> Vec<Secret> {
+        vec![secret("input", input)]
+    }
+
+    /// A copy the child keeps alive.
+    pub fn live(input: &[u8], outcome: &mut Outcome) {
+        outcome.kept.push(input.to_vec());
+    }
+
+    /// A copy in a plain `Vec`, freed unwiped.
+    pub fn freed(input: &[u8], _: &mut Outcome) {
+        let copy = input.to_vec();
+        black_box(&copy);
+    }
+
+    /// A copy in a stack frame that returns unwiped.
+    pub fn stack(input: &[u8], _: &mut Outcome) {
+        copy_to_frame(input, false);
+    }
+
+    /// Both copies, each wiped before it goes.
+    pub fn wiped(input: &[u8], _: &mut Outcome) {
+        let copy = Zeroizing::new(input.to_vec());
+        black_box(&copy);
+        drop(copy);
+        copy_to_frame(input, true);
+    }
+
+    #[inline(never)]
+    fn copy_to_frame(input: &[u8], wipe: bool) {
+        let mut frame = [0u8; 64];
+        frame.copy_from_slice(&input[..64]);
+        black_box(&mut frame);
+        if wipe {
+            frame.zeroize();
+        }
+    }
+}
+
+/// ML-KEM (FIPS 203). The input is d, z, and the encapsulation's m.
+mod ml_kem {
+    use oxi_ssl::hash::{Sha3_256, Sha3_512};
+    use oxi_ssl::pkey::ml_kem::{DecapsulationKey, ParameterSet};
+
+    use super::{Outcome, Reported, Secret, array, black_box, digest, secret, shake256};
+
+    const SETS: [ParameterSet; 3] = [
+        ParameterSet::MlKem512,
+        ParameterSet::MlKem768,
+        ParameterSet::MlKem1024,
+    ];
+
+    fn key<const SET: usize>(input: &[u8]) -> DecapsulationKey {
+        DecapsulationKey::from_seed(SETS[SET], array(&input[..64]))
+    }
+
+    pub fn generate<const SET: usize>(input: &[u8], _: &mut Outcome) {
+        black_box(&key::<SET>(input));
+    }
+
+    pub fn load<const SET: usize>(input: &[u8], _: &mut Outcome) {
+        let expanded = key::<SET>(input).to_expanded();
+        let loaded = DecapsulationKey::from_expanded(SETS[SET], &expanded).expect("loads");
+        black_box(&loaded);
+    }
+
+    pub fn exchange<const SET: usize>(input: &[u8], _: &mut Outcome) {
+        let key = key::<SET>(input);
+        let (mut ciphertext, sent) = key
+            .encapsulation_key()
+            .encapsulate_internal(array(&input[64..]));
+        let received = key.decapsulate(&ciphertext).expect("decapsulates");
+        assert!(received == sent, "the shared secrets differ");
+        ciphertext[0] ^= 1;
+        black_box(&key.decapsulate(&ciphertext).expect("decapsulates"));
+    }
+
+    /// d, z, σ, and ŝ as encoded and as coefficients.
+    pub fn key_secrets<const SET: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let rank = SETS[SET].encapsulation_key_len() / 384;
+        let expanded = key::<SET>(input).to_expanded();
+        let s_hat = &expanded[..384 * rank];
+        let rank_byte = [u8::try_from(rank).expect("rank")];
+        let rho_sigma = digest::<Sha3_512>(&[&input[..32], &rank_byte]);
+        let coefficients: Vec<u8> = s_hat
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[b0, b1, b2]| {
+                let low = u16::from(b0) | (u16::from(b1 & 0x0f) << 8);
+                let high = u16::from(b1 >> 4) | (u16::from(b2) << 4);
+                [low.to_le_bytes(), high.to_le_bytes()]
+            })
+            .flatten()
+            .collect();
+        vec![
+            secret("d", &input[..32]),
+            secret("z", &input[32..64]),
+            secret("sigma", &rho_sigma[32..]),
+            secret("s_hat encoded", s_hat),
+            secret("s_hat coefficients", coefficients),
+        ]
+    }
+
+    /// The key's secrets, m, K and r, and the implicit rejection's K̄.
+    pub fn exchange_secrets<const SET: usize>(input: &[u8], reported: &Reported) -> Vec<Secret> {
+        let key = key::<SET>(input);
+        let (mut ciphertext, shared) = key
+            .encapsulation_key()
+            .encapsulate_internal(array(&input[64..]));
+        let h = digest::<Sha3_256>(&[key.encapsulation_key().as_bytes()]);
+        let k_r = digest::<Sha3_512>(&[&input[64..], &h]);
+        ciphertext[0] ^= 1;
+        let mut secrets = key_secrets::<SET>(input, reported);
+        secrets.extend([
+            secret("m", &input[64..]),
+            secret("K", shared.as_bytes()),
+            secret("r", &k_r[32..]),
+            secret("K-bar", shake256(&[&input[32..64], &ciphertext], 32)),
+        ]);
+        secrets
+    }
+}
+
+/// ML-DSA (FIPS 204). The input is ξ, rnd, and a message.
+mod ml_dsa {
+    use oxi_ssl::pkey::ml_dsa::{ParameterSet, SigningKey};
+
+    use super::{Outcome, Reported, Secret, array, black_box, secret, shake256};
+
+    /// Each set with k, l, the bytes of one packed polynomial of s1 or s2,
+    /// and the bits of a coefficient of y (FIPS 204 Table 1).
+    const SETS: [(ParameterSet, u8, u8, usize, usize); 3] = [
+        (ParameterSet::MlDsa44, 4, 4, 96, 18),
+        (ParameterSet::MlDsa65, 6, 5, 128, 20),
+        (ParameterSet::MlDsa87, 8, 7, 96, 20),
+    ];
+
+    /// Polynomials as their 256 coefficients, each a little-endian i32.
+    fn coefficients(values: impl Iterator<Item = i32>) -> Vec<u8> {
+        values.flat_map(i32::to_le_bytes).collect()
+    }
+
+    /// Coefficient `index` of `width` bits from `packed`, least significant
+    /// bit first (FIPS 204 Algorithm 19).
+    fn unpack(packed: &[u8], width: usize, index: usize) -> i32 {
+        (0..width).fold(0, |value, bit| {
+            let at = index * width + bit;
+            value | (i32::from((packed[at / 8] >> (at % 8)) & 1) << bit)
+        })
+    }
+
+    fn key<const SET: usize>(input: &[u8]) -> SigningKey {
+        SigningKey::from_seed(SETS[SET].0, array(&input[..32]))
+    }
+
+    pub fn generate<const SET: usize>(input: &[u8], _: &mut Outcome) {
+        let key = key::<SET>(input);
+        black_box(&key.to_expanded());
+        black_box(&key);
+    }
+
+    pub fn sign<const SET: usize>(input: &[u8], _: &mut Outcome) {
+        let key = key::<SET>(input);
+        black_box(
+            key.sign_internal(&input[64..], array(&input[32..64]))
+                .expect("signs"),
+        );
+    }
+
+    /// ξ, ρ', K, the packed s1, s2 and t0, and t0's coefficients.
+    pub fn key_secrets<const SET: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let (_, k, l, packed_len, _) = SETS[SET];
+        let expanded = key::<SET>(input).to_expanded();
+        let seeds = shake256(&[&input[..32], &[k, l]], 128);
+        assert_eq!(
+            seeds[96..],
+            expanded[32..64],
+            "K is derived as FIPS 204 says"
+        );
+        let t0 = &expanded[128 + usize::from(k + l) * packed_len..];
+        assert_eq!(t0.len(), usize::from(k) * 416, "t0 is the key's last part");
+        let mut secrets = vec![
+            secret("xi", &input[..32]),
+            secret("rho'", &seeds[32..96]),
+            secret("K", &seeds[96..]),
+            secret("s1, s2, t0 packed", &expanded[128..]),
+        ];
+        for (index, packed) in t0.chunks(416).enumerate() {
+            let t0 = coefficients((0..256).map(|i| 4096 - unpack(packed, 13, i)));
+            secrets.push(secret(format!("t0[{index}] coefficients"), t0));
+        }
+        secrets
+    }
+
+    /// The key's secrets, rnd, ρ'', and the masks y of the first eight
+    /// attempts (FIPS 204 Algorithm 34).
+    pub fn sign_secrets<const SET: usize>(input: &[u8], reported: &Reported) -> Vec<Secret> {
+        let (_, _, l, _, width) = SETS[SET];
+        let gamma1 = 1i32 << (width - 1);
+        let expanded = key::<SET>(input).to_expanded();
+        let mu = shake256(&[&expanded[64..128], &input[64..]], 64);
+        let rho2 = shake256(&[&expanded[32..64], &input[32..64], &mu], 64);
+        let mut secrets = key_secrets::<SET>(input, reported);
+        secrets.extend([secret("rnd", &input[32..64]), secret("rho''", &rho2)]);
+        for attempt in 0..8u16 {
+            for r in 0..u16::from(l) {
+                let kappa = attempt * u16::from(l) + r;
+                let packed = shake256(&[&rho2, &kappa.to_le_bytes()], 32 * width);
+                let y = coefficients((0..256).map(|i| gamma1 - unpack(&packed, width, i)));
+                secrets.push(secret(format!("y[{r}] of attempt {attempt}"), y));
+            }
+        }
+        secrets
+    }
+}
+
+/// SLH-DSA (FIPS 205). The input is SK.seed, SK.prf, PK.seed, opt_rand,
+/// and a message, each n bytes from its own 32-byte slot.
+mod slh_dsa {
+    use oxi_ssl::pkey::slh_dsa::{ParameterSet, SigningKey};
+
+    use super::{Outcome, Reported, Secret, black_box, digest, secret, shake256};
+    use oxi_ssl::hash::Sha256;
+
+    /// h′ and d of each set, in `ParameterSet::ALL`'s order (FIPS 205
+    /// Table 2).
+    const SHAPES: [(u32, u32); 12] = [
+        (9, 7),
+        (3, 22),
+        (9, 7),
+        (3, 22),
+        (8, 8),
+        (4, 17),
+        (9, 7),
+        (3, 22),
+        (9, 7),
+        (3, 22),
+        (8, 8),
+        (4, 17),
+    ];
+
+    fn seeds(set: ParameterSet, input: &[u8]) -> [&[u8]; 4] {
+        let n = set.n();
+        [0, 1, 2, 3].map(|slot| &input[32 * slot..32 * slot + n])
+    }
+
+    pub fn sign<const SET: usize>(input: &[u8], _: &mut Outcome) {
+        let set = ParameterSet::ALL[SET];
+        let [sk_seed, sk_prf, pk_seed, opt_rand] = seeds(set, input);
+        let key = SigningKey::from_seeds(set, sk_seed, sk_prf, pk_seed).expect("a key");
+        black_box(
+            key.sign_internal(&input[128..], Some(opt_rand))
+                .expect("signs"),
+        );
+    }
+
+    /// SK.seed, SK.prf, and the WOTS+ secret values of the top XMSS tree,
+    /// which key generation and signing both compute: of a tree of more
+    /// than 32 leaves, those of the first 16 and the last 16. A WOTS+
+    /// chain whose message digit is 0 signs with its secret value itself,
+    /// which the signature then makes public: a value the signature holds
+    /// is left out.
+    pub fn secrets<const SET: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let set = ParameterSet::ALL[SET];
+        let n = set.n();
+        let [sk_seed, sk_prf, pk_seed, opt_rand] = seeds(set, input);
+        let signature = SigningKey::from_seeds(set, sk_seed, sk_prf, pk_seed)
+            .and_then(|key| key.sign_internal(&input[128..], Some(opt_rand)))
+            .expect("signs");
+        let (h_prime, d) = SHAPES[SET];
+        let leaves = 1u32 << h_prime;
+        let chains = 2 * n as u32 + 3;
+        let shake = set.name().contains("SHAKE");
+        let mut secrets = vec![secret("SK.seed", sk_seed), secret("SK.prf", sk_prf)];
+        for leaf in (0..leaves).filter(|leaf| leaves <= 32 || *leaf < 16 || *leaf >= leaves - 16) {
+            for chain in 0..chains {
+                // WOTS_PRF addresses (FIPS 205 sections 4.2 and 11.2.1).
+                let value = if shake {
+                    let mut adrs = [0u8; 32];
+                    adrs[..4].copy_from_slice(&(d - 1).to_be_bytes());
+                    adrs[16..20].copy_from_slice(&5u32.to_be_bytes());
+                    adrs[20..24].copy_from_slice(&leaf.to_be_bytes());
+                    adrs[24..28].copy_from_slice(&chain.to_be_bytes());
+                    shake256(&[pk_seed, &adrs, sk_seed], n)
+                } else {
+                    let mut adrs = [0u8; 22];
+                    adrs[0] = u8::try_from(d - 1).expect("a layer");
+                    adrs[9] = 5;
+                    adrs[10..14].copy_from_slice(&leaf.to_be_bytes());
+                    adrs[14..18].copy_from_slice(&chain.to_be_bytes());
+                    let mut value =
+                        digest::<Sha256>(&[pk_seed, &vec![0u8; 64 - n], &adrs, sk_seed]);
+                    value.truncate(n);
+                    value
+                };
+                if !signature.windows(n).any(|part| part == value.as_slice()) {
+                    secrets.push(secret(
+                        format!("WOTS+ secret, leaf {leaf}, chain {chain}"),
+                        value,
+                    ));
+                }
+            }
+        }
+        secrets
+    }
+}
+
+/// X25519, X448, Ed25519, and Ed448 (RFC 7748 and RFC 8032).
+mod curves {
+    use oxi_ssl::hash::Sha512;
+    use oxi_ssl::pkey::{ed448, ed25519, x448, x25519};
+
+    use super::{Outcome, Reported, Secret, array, black_box, digest, int, secret, shake256};
+
+    /// Ours and the peer's private keys are the input's two halves.
+    pub fn x25519(input: &[u8], _: &mut Outcome) {
+        let ours = x25519::PrivateKey::from_bytes(array(&input[..32]));
+        let peer = x25519::PrivateKey::from_bytes(array(&input[32..]));
+        let shared = ours.diffie_hellman(&peer.public_key()).expect("agrees");
+        black_box(&shared);
+    }
+
+    pub fn x25519_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let ours = x25519::PrivateKey::from_bytes(array(&input[..32]));
+        let peer = x25519::PrivateKey::from_bytes(array(&input[32..]));
+        let shared = ours.diffie_hellman(&peer.public_key()).expect("agrees");
+        let mut secrets = Vec::new();
+        for (name, scalar) in [("ours", &input[..32]), ("peer's", &input[32..])] {
+            let mut clamped = scalar.to_vec();
+            clamped[0] &= 248;
+            clamped[31] = (clamped[31] & 127) | 64;
+            secrets.push(secret(format!("{name} private key"), scalar));
+            secrets.push(secret(format!("{name} clamped scalar"), clamped));
+        }
+        secrets.push(secret("shared secret", shared.as_bytes()));
+        secrets.push(secret(
+            "shared secret as field limbs",
+            int::limbs(shared.as_bytes(), 51, 5),
+        ));
+        secrets
+    }
+
+    pub fn x448(input: &[u8], _: &mut Outcome) {
+        let ours = x448::PrivateKey::from_bytes(array(&input[..56]));
+        let peer = x448::PrivateKey::from_bytes(array(&input[56..]));
+        let shared = ours.diffie_hellman(&peer.public_key()).expect("agrees");
+        black_box(&shared);
+    }
+
+    pub fn x448_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let ours = x448::PrivateKey::from_bytes(array(&input[..56]));
+        let peer = x448::PrivateKey::from_bytes(array(&input[56..]));
+        let shared = ours.diffie_hellman(&peer.public_key()).expect("agrees");
+        let mut secrets = Vec::new();
+        for (name, scalar) in [("ours", &input[..56]), ("peer's", &input[56..])] {
+            let mut clamped = scalar.to_vec();
+            clamped[0] &= 252;
+            clamped[55] |= 128;
+            secrets.push(secret(format!("{name} private key"), scalar));
+            secrets.push(secret(format!("{name} clamped scalar"), clamped));
+        }
+        secrets.push(secret("shared secret", shared.as_bytes()));
+        secrets.push(secret(
+            "shared secret as field limbs",
+            int::limbs(shared.as_bytes(), 56, 8),
+        ));
+        secrets
+    }
+
+    /// The input is the seed and a message.
+    pub fn ed25519(input: &[u8], _: &mut Outcome) {
+        let key = ed25519::SigningKey::from_seed(array(&input[..32]));
+        black_box(key.sign(&input[32..]));
+        black_box(&key);
+    }
+
+    /// The seed, its hash's scalar half clamped and its prefix half, the
+    /// hash the nonce is reduced from, and the scalar and the nonce modulo
+    /// the group order L, plain and in Montgomery form. A check that the
+    /// signature's S is r + k s modulo L proves them right.
+    pub fn ed25519_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let order = int::le("1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed");
+        let key = ed25519::SigningKey::from_seed(array(&input[..32]));
+        let signature = key.sign(&input[32..]);
+        let h = digest::<Sha512>(&[&input[..32]]);
+        let mut scalar = h[..32].to_vec();
+        scalar[0] &= 248;
+        scalar[31] = (scalar[31] & 127) | 64;
+        let nonce_hash = digest::<Sha512>(&[&h[32..], &input[32..]]);
+        let s = int::reduce(&scalar, &order);
+        let r = int::reduce(&nonce_hash, &order);
+        let challenge = digest::<Sha512>(&[
+            &signature[..32],
+            key.verifying_key().as_bytes(),
+            &input[32..],
+        ]);
+        let ks = int::mul(&challenge, &s, &order);
+        assert_eq!(
+            int::sum(&r, &ks, &order),
+            signature[32..],
+            "S = r + k s mod L"
+        );
+        vec![
+            secret("seed", &input[..32]),
+            secret("scalar", scalar),
+            secret("prefix", &h[32..]),
+            secret("nonce hash", nonce_hash),
+            secret(
+                "scalar mod L in Montgomery form",
+                int::montgomery(&s, &order, 32),
+            ),
+            secret("nonce mod L", &r),
+            secret(
+                "nonce mod L in Montgomery form",
+                int::montgomery(&r, &order, 32),
+            ),
+        ]
+    }
+
+    pub fn ed448(input: &[u8], _: &mut Outcome) {
+        let key = ed448::SigningKey::from_seed(array(&input[..57]));
+        black_box(key.sign(&input[57..]));
+        black_box(&key);
+    }
+
+    pub fn ed448_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let order = int::le(
+            "3fffffffffffffffffffffffffffffffffffffffffffffffffffffff\
+             7cca23e9c44edb49aed63690216cc2728dc58f552378c292ab5844f3",
+        );
+        let key = ed448::SigningKey::from_seed(array(&input[..57]));
+        let signature = key.sign(&input[57..]);
+        let h = shake256(&[&input[..57]], 114);
+        let mut scalar = h[..57].to_vec();
+        scalar[0] &= 252;
+        scalar[55] |= 128;
+        scalar[56] = 0;
+        let dom4 = b"SigEd448\x00\x00";
+        let nonce_hash = shake256(&[dom4, &h[57..], &input[57..]], 114);
+        let s = int::reduce(&scalar, &order);
+        let r = int::reduce(&nonce_hash, &order);
+        let challenge = shake256(
+            &[
+                dom4,
+                &signature[..57],
+                key.verifying_key().as_bytes(),
+                &input[57..],
+            ],
+            114,
+        );
+        let ks = int::mul(&challenge, &s, &order);
+        assert_eq!(
+            int::sum(&r, &ks, &order),
+            signature[57..113],
+            "S = r + k s mod L"
+        );
+        vec![
+            secret("seed", &input[..57]),
+            secret("scalar", scalar),
+            secret("prefix", &h[57..]),
+            secret("nonce hash", nonce_hash),
+            secret(
+                "scalar mod L in Montgomery form",
+                int::montgomery(&s, &order, 56),
+            ),
+            secret("nonce mod L", &r),
+            secret(
+                "nonce mod L in Montgomery form",
+                int::montgomery(&r, &order, 56),
+            ),
+        ]
+    }
+}
+
+/// ECDH and ECDSA on P-256, P-384, and P-521. The input is two private
+/// keys, a nonce, and a digest, each from a 66-byte slot.
+mod nist {
+    use oxi_ssl::hash::{Algorithm, Sha256};
+    use oxi_ssl::pkey::ec::{Curve, PrivateKey};
+
+    use super::{Outcome, Reported, Secret, Zeroizing, black_box, hmac, int, secret};
+
+    const CURVES: [Curve; 3] = [Curve::P256, Curve::P384, Curve::P521];
+
+    /// Each curve's prime p and order n, big-endian, and the bytes of R
+    /// for its Montgomery forms: 2^64 to the number of 64-bit limbs.
+    const CONSTANTS: [(&str, &str, usize); 3] = [
+        (
+            "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+            "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+            32,
+        ),
+        (
+            "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe\
+             ffffffff0000000000000000ffffffff",
+            "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf\
+             581a0db248b0a77aecec196accc52973",
+            48,
+        ),
+        (
+            "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\
+             ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\
+             ffff",
+            "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\
+             fffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e9138\
+             6409",
+            72,
+        ),
+    ];
+
+    /// p, n, and R's length for `CURVE`, little-endian; n is checked
+    /// against the library, which takes n - 1 as a key and refuses n.
+    fn constants<const CURVE: usize>() -> (Vec<u8>, Vec<u8>, usize) {
+        let (p, n, r_len) = CONSTANTS[CURVE];
+        let (p, n) = (int::le(p), int::le(n));
+        let mut below = int::reversed(&n);
+        *below.last_mut().expect("n") -= 1;
+        assert!(PrivateKey::from_bytes(CURVES[CURVE], &int::reversed(&n)).is_err());
+        assert!(PrivateKey::from_bytes(CURVES[CURVE], &below).is_ok());
+        (p, n, r_len)
+    }
+
+    /// A scalar, big-endian, and its Montgomery form modulo n.
+    fn scalar_secrets<const CURVE: usize>(name: &str, scalar: &[u8]) -> Vec<Secret> {
+        let (_, n, r_len) = constants::<CURVE>();
+        vec![
+            secret(name, scalar),
+            secret(
+                format!("{name} in Montgomery form"),
+                int::montgomery(&int::reversed(scalar), &n, r_len),
+            ),
+        ]
+    }
+
+    /// The scalar in 66-byte slot `slot`, cut to the order's length; P-521's
+    /// top byte keeps one bit, so the value is below the order but for a
+    /// chance of about 2^-260.
+    fn scalar(curve: Curve, input: &[u8], slot: usize) -> Zeroizing<Vec<u8>> {
+        let mut bytes = Zeroizing::new(input[66 * slot..66 * slot + curve.order_len()].to_vec());
+        if curve == Curve::P521 {
+            bytes[0] &= 1;
+        }
+        bytes
+    }
+
+    fn key(curve: Curve, input: &[u8], slot: usize) -> PrivateKey {
+        PrivateKey::from_bytes(curve, &scalar(curve, input, slot)).expect("a key")
+    }
+
+    pub fn ecdh<const CURVE: usize>(input: &[u8], _: &mut Outcome) {
+        let curve = CURVES[CURVE];
+        let ours = key(curve, input, 0);
+        let peer = key(curve, input, 1);
+        black_box(&ours.diffie_hellman(peer.public_key()).expect("agrees"));
+    }
+
+    pub fn ecdh_secrets<const CURVE: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let curve = CURVES[CURVE];
+        let (p, _, r_len) = constants::<CURVE>();
+        let shared = key(curve, input, 0)
+            .diffie_hellman(key(curve, input, 1).public_key())
+            .expect("agrees");
+        let mut secrets = scalar_secrets::<CURVE>("our private key", &scalar(curve, input, 0));
+        secrets.extend(scalar_secrets::<CURVE>(
+            "peer's private key",
+            &scalar(curve, input, 1),
+        ));
+        secrets.push(secret("shared secret", shared.as_bytes()));
+        secrets.push(secret(
+            "shared secret in Montgomery form",
+            int::montgomery(&int::reversed(shared.as_bytes()), &p, r_len),
+        ));
+        secrets
+    }
+
+    pub fn ecdsa<const CURVE: usize>(input: &[u8], _: &mut Outcome) {
+        let curve = CURVES[CURVE];
+        let key = key(curve, input, 0);
+        let k = scalar(curve, input, 1);
+        black_box(
+            key.sign_digest_with_nonce(&input[132..196], &k)
+                .expect("signs"),
+        );
+    }
+
+    pub fn ecdsa_secrets<const CURVE: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let curve = CURVES[CURVE];
+        let mut secrets = scalar_secrets::<CURVE>("private key", &scalar(curve, input, 0));
+        secrets.extend(nonce_secrets::<CURVE>(&scalar(curve, input, 1)));
+        secrets
+    }
+
+    /// The nonce k and its inverse modulo n, each plain and in Montgomery
+    /// form.
+    fn nonce_secrets<const CURVE: usize>(k: &[u8]) -> Vec<Secret> {
+        let (_, n, _) = constants::<CURVE>();
+        let inverse = int::reversed(&int::invert(&int::reversed(k), &n));
+        let mut secrets = scalar_secrets::<CURVE>("nonce", k);
+        secrets.extend(scalar_secrets::<CURVE>("nonce inverse", &inverse));
+        secrets
+    }
+
+    pub fn deterministic(input: &[u8], _: &mut Outcome) {
+        let key = key(Curve::P256, input, 0);
+        let digest = &input[132..164];
+        black_box(
+            key.sign_digest_deterministic(digest, Algorithm::Sha256)
+                .expect("signs"),
+        );
+    }
+
+    /// The key and RFC 6979's secrets for P-256 with SHA-256: each HMAC key
+    /// K and value V it steps through, and the nonce.
+    pub fn deterministic_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        const ORDER: [u8; 32] = [
+            0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xff, 0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84, 0xf3, 0xb9, 0xca, 0xc2,
+            0xfc, 0x63, 0x25, 0x51,
+        ];
+        let x = scalar(Curve::P256, input, 0);
+        let mut h1 = input[132..164].to_vec();
+        if h1.as_slice() >= ORDER.as_slice() {
+            let mut borrow = 0i16;
+            for (byte, order) in h1.iter_mut().zip(ORDER).rev() {
+                let difference = i16::from(*byte) - i16::from(order) - borrow;
+                borrow = i16::from(difference < 0);
+                *byte = difference.rem_euclid(256) as u8;
+            }
+        }
+        let mut secrets = scalar_secrets::<0>("private key", &x);
+        let mut v = vec![1u8; 32];
+        let mut k = hmac::<Sha256>(&[0; 32], &[&v, &[0], &x, &h1]);
+        v = hmac::<Sha256>(&k, &[&v]);
+        k = hmac::<Sha256>(&k, &[&v, &[1], &x, &h1]);
+        v = hmac::<Sha256>(&k, &[&v]);
+        loop {
+            secrets.push(secret("RFC 6979 K", &k));
+            secrets.push(secret("RFC 6979 V", &v));
+            v = hmac::<Sha256>(&k, &[&v]);
+            let zero = v.iter().all(|&byte| byte == 0);
+            if !zero && v.as_slice() < ORDER.as_slice() {
+                secrets.extend(nonce_secrets::<0>(&v));
+                return secrets;
+            }
+            k = hmac::<Sha256>(&k, &[&v, &[0]]);
+            v = hmac::<Sha256>(&k, &[&v]);
+        }
+    }
+}
+
+/// RSA-2048. The input seeds a CTR_DRBG that generates the key, then
+/// supplies the message, the OAEP seed, and the PKCS #1 v1.5 padding.
+mod rsa {
+    use oxi_ssl::hash::{Algorithm, Sha256};
+    use oxi_ssl::pkey::rsa::{F4, OaepParams, PssParams, RsaPrivateKey};
+    use oxi_ssl::rand::{Rng, SystemRng};
+
+    use super::{
+        Outcome, Reported, Secret, Zeroizing, black_box, digest, drbg, hmac, hmac_key_secrets,
+        secret,
+    };
+
+    fn key(input: &[u8]) -> RsaPrivateKey {
+        RsaPrivateKey::generate(2048, &F4, &mut drbg(input)).expect("a key")
+    }
+
+    pub fn generate(input: &[u8], _: &mut Outcome) {
+        black_box(&key(input));
+    }
+
+    pub fn sign_pkcs1v15(input: &[u8], _: &mut Outcome) {
+        let key = key(input);
+        let digest = &input[48..80];
+        black_box(
+            key.sign_pkcs1v15(Algorithm::Sha256, digest, &mut SystemRng)
+                .expect("signs"),
+        );
+    }
+
+    pub fn sign_pss(input: &[u8], _: &mut Outcome) {
+        let key = key(input);
+        let params = PssParams::new(Algorithm::Sha256);
+        black_box(
+            key.sign_pss(&params, &input[48..80], &mut SystemRng)
+                .expect("signs"),
+        );
+    }
+
+    /// The message, at 48..80, and the OAEP seed, at 80..112.
+    fn oaep_ciphertext(key: &RsaPrivateKey, input: &[u8]) -> Vec<u8> {
+        let params = OaepParams::new(Algorithm::Sha256);
+        key.public_key()
+            .encrypt_oaep_with_seed(&params, &input[48..80], &input[80..112])
+            .expect("encrypts")
+    }
+
+    pub fn decrypt_oaep(input: &[u8], _: &mut Outcome) {
+        let key = key(input);
+        let ciphertext = oaep_ciphertext(&key, input);
+        let params = OaepParams::new(Algorithm::Sha256);
+        let message = key
+            .decrypt_oaep(&params, &ciphertext, &mut SystemRng)
+            .expect("decrypts");
+        assert!(*message == input[48..80], "the message differs");
+    }
+
+    /// The message, at 48..80, padded with nonzero bytes drawn from the
+    /// key's generator.
+    fn pkcs1v15_ciphertext(key: &RsaPrivateKey, input: &[u8]) -> Vec<u8> {
+        let mut padding = Zeroizing::new(vec![0u8; 256 - 3 - 32]);
+        let mut rng = drbg(&input[100..]);
+        rng.fill_bytes(&mut padding).expect("draws");
+        for byte in padding.iter_mut() {
+            *byte |= 1;
+        }
+        key.public_key()
+            .encrypt_pkcs1v15_with_padding(&input[48..80], &padding)
+            .expect("encrypts")
+    }
+
+    pub fn decrypt_pkcs1v15(input: &[u8], _: &mut Outcome) {
+        let key = key(input);
+        let ciphertext = pkcs1v15_ciphertext(&key, input);
+        let message = key
+            .decrypt_pkcs1v15(&ciphertext, &mut SystemRng)
+            .expect("decrypts");
+        assert!(*message == input[48..80], "the message differs");
+    }
+
+    /// A ciphertext whose padding does not check: the message's encryption
+    /// with one bit flipped.
+    fn bad_ciphertext(key: &RsaPrivateKey, input: &[u8]) -> Vec<u8> {
+        let mut ciphertext = pkcs1v15_ciphertext(key, input);
+        ciphertext[255] ^= 1;
+        ciphertext
+    }
+
+    pub fn reject_pkcs1v15(input: &[u8], _: &mut Outcome) {
+        let key = key(input);
+        let ciphertext = bad_ciphertext(&key, input);
+        black_box(
+            key.decrypt_pkcs1v15(&ciphertext, &mut SystemRng)
+                .expect("decrypts"),
+        );
+    }
+
+    /// p, q, d, dP, dQ and qInv.
+    pub fn key_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let key = key(input);
+        vec![
+            secret("p", &*key.p()),
+            secret("q", &*key.q()),
+            secret("d", &*key.d()),
+            secret("dP", &*key.dp()),
+            secret("dQ", &*key.dq()),
+            secret("qInv", &*key.qinv()),
+        ]
+    }
+
+    /// The key, the message, the OAEP seed, and the encoded message.
+    pub fn oaep_secrets(input: &[u8], reported: &Reported) -> Vec<Secret> {
+        let key = key(input);
+        let encoded = key
+            .sign_raw(&oaep_ciphertext(&key, input), &mut SystemRng)
+            .expect("the private operation");
+        let mut secrets = key_secrets(input, reported);
+        secrets.extend([
+            secret("message", &input[48..80]),
+            secret("seed", &input[80..112]),
+            secret("encoded message", encoded),
+        ]);
+        secrets
+    }
+
+    /// The secrets of decrypting `ciphertext` with implicit rejection: the
+    /// encoded message, and the key derivation key and what is derived
+    /// from it (draft-irtf-cfrg-rsa-guidance section 7).
+    fn rejection(key: &RsaPrivateKey, ciphertext: &[u8]) -> Vec<Secret> {
+        let encoded = key
+            .sign_raw(ciphertext, &mut SystemRng)
+            .expect("the private operation");
+        let mut d = vec![0u8; 256];
+        let exponent = key.d();
+        d[256 - exponent.len()..].copy_from_slice(&exponent);
+        let d_hash = digest::<Sha256>(&[&d]);
+        let kdk = hmac::<Sha256>(&d_hash, &[ciphertext]);
+        let prf = |label: &[u8], len: usize| -> Vec<u8> {
+            let bits = u16::try_from(len * 8).expect("bits").to_be_bytes();
+            (0u16..)
+                .take(len.div_ceil(32))
+                .flat_map(|i| hmac::<Sha256>(&kdk, &[&i.to_be_bytes(), label, &bits]))
+                .take(len)
+                .collect()
+        };
+        let mut secrets = vec![
+            secret("encoded message", encoded),
+            secret("hash of d", &d_hash),
+            secret("key derivation key", &kdk),
+            secret("synthetic lengths", prf(b"length", 256)),
+            secret("synthetic message", prf(b"message", 256)),
+        ];
+        secrets.extend(hmac_key_secrets("hash of d", &d_hash, 64));
+        secrets.extend(hmac_key_secrets("key derivation key", &kdk, 64));
+        secrets
+    }
+
+    pub fn pkcs1v15_secrets(input: &[u8], reported: &Reported) -> Vec<Secret> {
+        let key = key(input);
+        let mut secrets = key_secrets(input, reported);
+        secrets.push(secret("message", &input[48..80]));
+        secrets.extend(rejection(&key, &pkcs1v15_ciphertext(&key, input)));
+        secrets
+    }
+
+    pub fn rejection_secrets(input: &[u8], reported: &Reported) -> Vec<Secret> {
+        let key = key(input);
+        let ciphertext = bad_ciphertext(&key, input);
+        let returned = key
+            .decrypt_pkcs1v15(&ciphertext, &mut SystemRng)
+            .expect("decrypts");
+        let mut secrets = key_secrets(input, reported);
+        secrets.extend(rejection(&key, &ciphertext));
+        if returned.len() >= 8 {
+            secrets.push(secret("returned message", &*returned));
+        }
+        secrets
+    }
+}
+
+/// Finite-field Diffie-Hellman over RFC 7919 groups. The input seeds a
+/// CTR_DRBG that generates both private keys.
+mod ffdh {
+    use oxi_ssl::pkey::dh::{Group, PrivateKey};
+
+    use super::{Outcome, Reported, Secret, black_box, drbg, secret};
+
+    const GROUPS: [Group; 2] = [Group::Ffdhe2048, Group::Ffdhe4096];
+
+    fn keys(group: Group, input: &[u8]) -> (PrivateKey, PrivateKey) {
+        let params = group.params();
+        let mut rng = drbg(input);
+        let ours = PrivateKey::generate(&params, &mut rng).expect("a key");
+        let peer = PrivateKey::generate(&params, &mut rng).expect("a key");
+        (ours, peer)
+    }
+
+    pub fn agree<const GROUP: usize>(input: &[u8], _: &mut Outcome) {
+        let (ours, peer) = keys(GROUPS[GROUP], input);
+        black_box(&ours.diffie_hellman(peer.public_key()).expect("agrees"));
+    }
+
+    pub fn secrets<const GROUP: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let (ours, peer) = keys(GROUPS[GROUP], input);
+        let shared = ours.diffie_hellman(peer.public_key()).expect("agrees");
+        vec![
+            secret("our private key", ours.to_bytes().as_bytes()),
+            secret("peer's private key", peer.to_bytes().as_bytes()),
+            secret("shared secret", shared.as_bytes()),
+        ]
+    }
+}
+
+/// AES-GCM and ChaCha20-Poly1305. The input is the key, at 0..32, the
+/// nonce, at 32..44, and the plaintext, at 48..148.
+mod aead {
+    use oxi_ssl::symm::{
+        Aead, Aes128, Aes128Gcm, Aes256, Aes256Gcm, ChaCha20Poly1305, chacha20_block,
+    };
+
+    use super::{Outcome, Reported, Secret, Zeroizing, array, black_box, secret};
+
+    const AAD: &[u8] = b"additional data";
+
+    fn plaintext(input: &[u8]) -> &[u8] {
+        &input[48..148]
+    }
+
+    /// Seals and opens in place, then through the allocating calls.
+    fn run(aead: &impl Aead, input: &[u8]) {
+        let nonce = &input[32..44];
+        let mut buffer = Zeroizing::new(plaintext(input).to_vec());
+        let tag = aead
+            .seal_in_place_detached(nonce, AAD, &mut buffer)
+            .expect("seals");
+        aead.open_in_place_detached(nonce, AAD, &mut buffer, &tag)
+            .expect("opens");
+        let sealed = aead.seal(nonce, AAD, plaintext(input)).expect("seals");
+        let opened = Zeroizing::new(aead.open(nonce, AAD, &sealed).expect("opens"));
+        assert!(*opened == *buffer, "the plaintexts differ");
+    }
+
+    /// The key, the plaintext, and its keystream.
+    fn common(aead: &impl Aead, key: &[u8], input: &[u8]) -> Vec<Secret> {
+        let sealed = aead
+            .seal(&input[32..44], AAD, plaintext(input))
+            .expect("seals");
+        let keystream: Vec<u8> = sealed
+            .iter()
+            .zip(plaintext(input))
+            .map(|(c, p)| c ^ p)
+            .collect();
+        vec![
+            secret("key", key),
+            secret("plaintext", plaintext(input)),
+            secret("keystream", keystream),
+        ]
+    }
+
+    pub fn gcm<const KEY: usize>(input: &[u8], _: &mut Outcome) {
+        if KEY == 16 {
+            let aead = Aes128Gcm::new(array(&input[..16]));
+            run(&aead, input);
+            black_box(&aead);
+        } else {
+            let aead = Aes256Gcm::new(array(&input[..32]));
+            run(&aead, input);
+            black_box(&aead);
+        }
+    }
+
+    /// The common secrets, GHASH's key H, and the block that masks the tag.
+    pub fn gcm_secrets<const KEY: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let mut h = [0u8; 16];
+        let mut mask = [0u8; 16];
+        mask[..12].copy_from_slice(&input[32..44]);
+        mask[15] = 1;
+        let mut secrets = if KEY == 16 {
+            let aes = Aes128::new(array(&input[..16]));
+            aes.encrypt_block(&mut h);
+            aes.encrypt_block(&mut mask);
+            common(&Aes128Gcm::new(array(&input[..16])), &input[..16], input)
+        } else {
+            let aes = Aes256::new(array(&input[..32]));
+            aes.encrypt_block(&mut h);
+            aes.encrypt_block(&mut mask);
+            common(&Aes256Gcm::new(array(&input[..32])), &input[..32], input)
+        };
+        secrets.extend([secret("GHASH key H", h), secret("tag mask", mask)]);
+        secrets
+    }
+
+    pub fn chacha(input: &[u8], _: &mut Outcome) {
+        let aead = ChaCha20Poly1305::new(array(&input[..32]));
+        run(&aead, input);
+        black_box(&aead);
+    }
+
+    /// The common secrets and Poly1305's one-time key, r clamped and s.
+    pub fn chacha_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let mut block = [0u8; 64];
+        chacha20_block(array(&input[..32]), 0, array(&input[32..44]), &mut block);
+        let mut r = block[..16].to_vec();
+        for (byte, mask) in r.iter_mut().zip([
+            0xff, 0xff, 0xff, 0x0f, 0xfc, 0xff, 0xff, 0x0f, 0xfc, 0xff, 0xff, 0x0f, 0xfc, 0xff,
+            0xff, 0x0f,
+        ]) {
+            *byte &= mask;
+        }
+        let mut secrets = common(
+            &ChaCha20Poly1305::new(array(&input[..32])),
+            &input[..32],
+            input,
+        );
+        secrets.extend([
+            secret("Poly1305 r", &block[..16]),
+            secret("Poly1305 r clamped", r),
+            secret("Poly1305 s", &block[16..32]),
+        ]);
+        secrets
+    }
+}
+
+/// HMAC, HKDF, PBKDF2, and scrypt.
+mod kdf {
+    use oxi_ssl::hash::{Hmac, Sha256, Sha512, hkdf, pbkdf2, scrypt};
+
+    use super::{Outcome, Reported, Secret, Zeroizing, black_box, hmac, hmac_key_secrets, secret};
+
+    pub fn hmac_sha256(input: &[u8], _: &mut Outcome) {
+        let mut mac = Hmac::<Sha256>::default();
+        mac.set_key(&input[..32]);
+        mac.update(&input[32..]);
+        let mut tag = Zeroizing::new([0u8; 32]);
+        mac.finalize_into(&mut tag);
+        black_box(&tag);
+    }
+
+    pub fn hmac_sha256_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let mut secrets = vec![secret("key", &input[..32])];
+        secrets.extend(hmac_key_secrets("key", &input[..32], 64));
+        secrets
+    }
+
+    pub fn hmac_sha512(input: &[u8], _: &mut Outcome) {
+        let mut mac = Hmac::<Sha512>::default();
+        mac.set_key(&input[..64]);
+        mac.update(&input[64..]);
+        let mut tag = Zeroizing::new([0u8; 64]);
+        mac.finalize_into(&mut tag);
+        black_box(&tag);
+    }
+
+    pub fn hmac_sha512_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let mut secrets = vec![secret("key", &input[..64])];
+        secrets.extend(hmac_key_secrets("key", &input[..64], 128));
+        secrets
+    }
+
+    const SALT: &[u8] = b"a public salt";
+
+    /// IKM is the input's first half; info is its second.
+    pub fn hkdf(input: &[u8], _: &mut Outcome) {
+        let mut okm = Zeroizing::new([0u8; 64]);
+        hkdf::derive::<Sha256>(SALT, &input[..32], &input[32..], &mut *okm).expect("derives");
+        black_box(&okm);
+    }
+
+    pub fn hkdf_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let prk = hmac::<Sha256>(SALT, &[&input[..32]]);
+        let mut okm = [0u8; 64];
+        hkdf::derive::<Sha256>(SALT, &input[..32], &input[32..], &mut okm).expect("derives");
+        let mut secrets = vec![
+            secret("IKM", &input[..32]),
+            secret("PRK", &prk),
+            secret("OKM", okm),
+        ];
+        secrets.extend(hmac_key_secrets("PRK", &prk, 64));
+        secrets
+    }
+
+    const ITERATIONS: u32 = 1000;
+
+    pub fn pbkdf2(input: &[u8], _: &mut Outcome) {
+        let mut key = Zeroizing::new([0u8; 48]);
+        pbkdf2::derive::<Sha256>(input, SALT, ITERATIONS, &mut *key).expect("derives");
+        black_box(&key);
+    }
+
+    /// The password, its HMAC keying, U_1 of each block, and the key.
+    pub fn pbkdf2_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let mut key = [0u8; 48];
+        pbkdf2::derive::<Sha256>(input, SALT, ITERATIONS, &mut key).expect("derives");
+        let mut secrets = vec![secret("password", input), secret("derived key", key)];
+        for block in [1u32, 2] {
+            let u1 = hmac::<Sha256>(input, &[SALT, &block.to_be_bytes()]);
+            secrets.push(secret(format!("U_1 of block {block}"), u1));
+        }
+        secrets.extend(hmac_key_secrets("password", input, 64));
+        secrets
+    }
+
+    const SCRYPT: scrypt::Params = scrypt::Params {
+        n: 1024,
+        r: 8,
+        p: 1,
+    };
+
+    pub fn scrypt(input: &[u8], _: &mut Outcome) {
+        let mut key = Zeroizing::new([0u8; 64]);
+        scrypt::derive(input, SALT, &SCRYPT, &scrypt::Limits::default(), &mut *key)
+            .expect("derives");
+        black_box(&key);
+    }
+
+    /// The password, B before and after ROMix's input, and the key.
+    pub fn scrypt_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let mut key = [0u8; 64];
+        scrypt::derive(input, SALT, &SCRYPT, &scrypt::Limits::default(), &mut key)
+            .expect("derives");
+        let mut b = vec![0u8; 1024];
+        pbkdf2::derive::<Sha256>(input, SALT, 1, &mut b).expect("derives");
+        let mut secrets = vec![
+            secret("password", input),
+            secret("B", b),
+            secret("derived key", key),
+        ];
+        secrets.extend(hmac_key_secrets("password", input, 64));
+        secrets
+    }
+}
+
+/// TLS 1.3 and 1.2 between two connections in one process. The client
+/// logs its secrets for the parent; the input holds the ticket key and the
+/// application data each way.
+mod tls {
+    use oxi_ssl::hash::{Algorithm, Sha256, tls1_prf};
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::rand::SystemRng;
+    use oxi_ssl::tls::{
+        CertifiedKey, CipherSuite, ClientConfig, Connection, KeyLog, PathVerifier, ProtocolVersion,
+        ServerConfig, TicketKey, Tls12CipherSuite, UnixTime, hkdf_expand_label,
+    };
+    use oxi_ssl::x509::{Certificate, TrustStore};
+
+    use super::{
+        Arc, Mutex, Outcome, Reported, Secret, Zeroizing, array, black_box, reported, secret,
+        to_hex,
+    };
+    use crate::kat;
+
+    const NOW: UnixTime = UnixTime(1_796_400_000);
+
+    const SUITES: [(CipherSuite, Algorithm, usize); 3] = [
+        (CipherSuite::Aes128GcmSha256, Algorithm::Sha256, 16),
+        (CipherSuite::Aes256GcmSha384, Algorithm::Sha384, 32),
+        (CipherSuite::ChaCha20Poly1305Sha256, Algorithm::Sha256, 32),
+    ];
+
+    /// The secrets a connection logs, as reported lines.
+    #[derive(Default)]
+    struct Log(Mutex<Vec<(String, String)>>);
+
+    impl KeyLog for Log {
+        fn log(&self, label: &str, client_random: &[u8; 32], secret: &[u8]) {
+            let mut lines = self.0.lock().expect("the log");
+            let random = ("public client random".to_string(), to_hex(client_random));
+            if !lines.contains(&random) {
+                lines.push(random);
+            }
+            lines.push((label.to_string(), to_hex(secret)));
+        }
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        std::fs::read(kat::vectors_dir().join("oracle/4.1.1/tls/self").join(name)).expect("fixture")
+    }
+
+    /// A handshake between a client and a server with `name`'s certificate,
+    /// then the input's application data each way, as `client` and
+    /// `server` configure them.
+    fn connect(
+        name: &str,
+        input: &[u8],
+        outcome: &mut Outcome,
+        client: impl FnOnce(oxi_ssl::tls::ClientConfigBuilder) -> oxi_ssl::tls::ClientConfigBuilder,
+        server: impl FnOnce(oxi_ssl::tls::ServerConfigBuilder) -> oxi_ssl::tls::ServerConfigBuilder,
+    ) {
+        let certificate = Certificate::from_pem(&fixture(&format!("{name}.pem"))).expect("cert");
+        let key = PrivateKey::from_pem(&fixture(&format!("{name}.key"))).expect("key");
+        let mut store = TrustStore::new();
+        store.add(certificate.clone());
+        let log = Arc::new(Log::default());
+        let client_config = client(
+            ClientConfig::builder(Arc::new(PathVerifier::for_servers(store)))
+                .server_name("localhost")
+                .key_log(log.clone()),
+        )
+        .build()
+        .expect("client config");
+        let ticket_key = TicketKey::new(*array(&input[..16]), array(&input[16..48]));
+        let server_config = server(
+            ServerConfig::builder(vec![
+                CertifiedKey::new(vec![certificate], key).expect("pair"),
+            ])
+            .ticket_key(ticket_key),
+        )
+        .build()
+        .expect("server config");
+        let mut client =
+            Connection::client(Arc::new(client_config), Box::new(SystemRng), NOW).expect("client");
+        let mut server = Connection::server(Arc::new(server_config), Box::new(SystemRng));
+        let mut first = true;
+        while client.is_handshaking() || server.is_handshaking() {
+            server.receive(&client.take_output(), NOW).expect("server");
+            let flight = server.take_output();
+            if first {
+                // The ServerHello's random: the record header, the
+                // handshake header, and the version come first.
+                let random = ("public server random".to_string(), to_hex(&flight[11..43]));
+                outcome.reported.push(random);
+                first = false;
+            }
+            client.receive(&flight, NOW).expect("client");
+        }
+        let mut received = Zeroizing::new(vec![0u8; 56]);
+        client.send(&input[48..104]).expect("sends");
+        server.receive(&client.take_output(), NOW).expect("server");
+        assert_eq!(server.read(&mut received), 56);
+        server.send(&input[104..160]).expect("sends");
+        client.receive(&server.take_output(), NOW).expect("client");
+        assert_eq!(client.read(&mut received), 56);
+        client.close().expect("closes");
+        server.receive(&client.take_output(), NOW).expect("server");
+        black_box((&client, &server));
+        drop((client, server));
+        outcome
+            .reported
+            .extend(core::mem::take(&mut *log.0.lock().expect("the log")));
+    }
+
+    pub fn tls13<const SUITE: usize>(input: &[u8], outcome: &mut Outcome) {
+        let (suite, _, _) = SUITES[SUITE];
+        connect(
+            "ed25519",
+            input,
+            outcome,
+            |client| {
+                client
+                    .protocol_versions(&[ProtocolVersion::Tls13])
+                    .cipher_suites(&[suite])
+            },
+            |server| {
+                server
+                    .protocol_versions(&[ProtocolVersion::Tls13])
+                    .cipher_suites(&[suite])
+            },
+        );
+    }
+
+    /// The ticket key, the application data, and every secret the client
+    /// logged with the key and IV derived from each traffic secret.
+    pub fn tls13_secrets<const SUITE: usize>(input: &[u8], reported: &Reported) -> Vec<Secret> {
+        let (_, hash, key_len) = SUITES[SUITE];
+        let mut secrets = common(input);
+        for (label, value) in reported
+            .iter()
+            .filter(|(label, _)| !label.starts_with("public "))
+        {
+            secrets.push(secret(label.clone(), value));
+            if label.contains("TRAFFIC_SECRET") {
+                let mut key = vec![0u8; key_len];
+                hkdf_expand_label(hash, value, b"key", b"", &mut key).expect("derives");
+                let mut iv = [0u8; 12];
+                hkdf_expand_label(hash, value, b"iv", b"", &mut iv).expect("derives");
+                secrets.push(secret(format!("{label} key"), key));
+                secrets.push(secret(format!("{label} IV"), iv));
+            }
+        }
+        secrets
+    }
+
+    fn common(input: &[u8]) -> Vec<Secret> {
+        vec![
+            secret("ticket key", &input[16..48]),
+            secret("client's application data", &input[48..104]),
+            secret("server's application data", &input[104..160]),
+        ]
+    }
+
+    pub fn tls12(input: &[u8], outcome: &mut Outcome) {
+        let suite = [Tls12CipherSuite::EcdheEcdsaAes128GcmSha256];
+        connect(
+            "ecdsa_secp256r1_sha256",
+            input,
+            outcome,
+            |client| {
+                client
+                    .protocol_versions(&[ProtocolVersion::Tls12])
+                    .tls12_cipher_suites(&suite)
+            },
+            |server| {
+                server
+                    .protocol_versions(&[ProtocolVersion::Tls12])
+                    .tls12_cipher_suites(&suite)
+            },
+        );
+    }
+
+    /// The ticket key, the application data, the master secret, and the
+    /// write keys of the key block (RFC 5246 section 6.3).
+    pub fn tls12_secrets(input: &[u8], reported_values: &Reported) -> Vec<Secret> {
+        let master = reported(reported_values, "CLIENT_RANDOM");
+        let mut seed = reported(reported_values, "public server random").to_vec();
+        seed.extend_from_slice(reported(reported_values, "public client random"));
+        let mut label_seed = b"key expansion".to_vec();
+        label_seed.extend_from_slice(&seed);
+        let mut block = [0u8; 40];
+        tls1_prf::derive::<Sha256>(master, &label_seed, &mut block).expect("derives");
+        let mut secrets = common(input);
+        secrets.extend([
+            secret("master secret", master),
+            secret("client write key", &block[..16]),
+            secret("server write key", &block[16..32]),
+        ]);
+        secrets
+    }
+}
+
+/// Encrypted PKCS #8 and PKCS #12 files. The input is a P-256 private key
+/// and the password.
+mod pkcs {
+    use oxi_ssl::hash::pbkdf2;
+    use oxi_ssl::pkcs::pkcs12::{BagValue, Export, ExportOptions, KeyBag, Limits, Pfx};
+    use oxi_ssl::pkcs::{EncryptOptions, EncryptedPrivateKeyInfo, PrivateKey};
+    use oxi_ssl::pkey::ec::{self, Curve};
+    use oxi_ssl::rand::SystemRng;
+
+    use super::{
+        Outcome, Reported, Secret, Zeroizing, black_box, hmac_key_secrets, reported, secret, to_hex,
+    };
+
+    fn key(input: &[u8]) -> PrivateKey {
+        PrivateKey::from(ec::PrivateKey::from_bytes(Curve::P256, &input[..32]).expect("a key"))
+    }
+
+    /// The password: 16 printable ASCII characters, so that its BMPString
+    /// form is plain.
+    fn password(input: &[u8]) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(input[32..48].iter().map(|byte| b'!' + byte % 94).collect())
+    }
+
+    pub fn pkcs8(input: &[u8], outcome: &mut Outcome) {
+        let password = password(input);
+        let der = key(input)
+            .to_encrypted_der(&password, &EncryptOptions::default(), &mut SystemRng)
+            .expect("encrypts");
+        let loaded = PrivateKey::from_encrypted_der(&der, &password).expect("decrypts");
+        black_box(&loaded);
+        outcome
+            .reported
+            .push(("public file".to_string(), to_hex(&der)));
+    }
+
+    /// The key, the password and its HMAC keying, and the key the password
+    /// derives for the cipher.
+    pub fn pkcs8_secrets(input: &[u8], reported_values: &Reported) -> Vec<Secret> {
+        let file = reported(reported_values, "public file");
+        let parameters = EncryptedPrivateKeyInfo::from_der(file)
+            .and_then(|info| info.parameters())
+            .expect("PBES2 parameters");
+        let password = password(input);
+        let mut kek = vec![0u8; parameters.cipher.key_len()];
+        pbkdf2::derive_dyn(
+            parameters.prf.digest(),
+            &password,
+            &parameters.salt,
+            parameters.iterations.get(),
+            &mut kek,
+        )
+        .expect("derives");
+        let mut secrets = vec![
+            secret("private key", &input[..32]),
+            secret("password", &password),
+            secret("key-encryption key", kek),
+        ];
+        secrets.extend(hmac_key_secrets("password", &password, 64));
+        secrets
+    }
+
+    pub fn pkcs12(input: &[u8], _: &mut Outcome) {
+        let password = password(input);
+        let mut export = Export::default();
+        export.key = Some(KeyBag::from_key(&key(input)));
+        let der = export
+            .to_der(Some(&password), &ExportOptions::openssl(), &mut SystemRng)
+            .expect("exports");
+        let pfx = Pfx::from_der(&der, &Limits::default()).expect("reads");
+        let (_, bags) = pfx.decrypt_all(&password).expect("decrypts");
+        let mut keys = 0;
+        for bag in bags {
+            let key = match &bag.value {
+                BagValue::ShroudedKey(shrouded) => pfx
+                    .decrypt_key(shrouded, Some(&password))
+                    .expect("decrypts"),
+                BagValue::Key(key) => KeyBag::from_der(key.as_der()).expect("a key bag"),
+                _ => continue,
+            };
+            black_box(PrivateKey::from_der(key.as_der()).expect("a key"));
+            keys += 1;
+        }
+        assert_eq!(keys, 1, "the file holds one key");
+    }
+
+    /// The key, and the password as given and as the BMPString PKCS #12's
+    /// key derivation reads.
+    pub fn pkcs12_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let password = password(input);
+        let bmp: Vec<u8> = password
+            .iter()
+            .flat_map(|&byte| [0, byte])
+            .chain([0, 0])
+            .collect();
+        let mut secrets = vec![
+            secret("private key", &input[..32]),
+            secret("password", &password),
+            secret("password as a BMPString", bmp),
+        ];
+        secrets.extend(hmac_key_secrets("password", &password, 64));
+        secrets
+    }
+}
