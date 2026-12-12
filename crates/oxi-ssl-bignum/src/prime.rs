@@ -186,7 +186,6 @@ struct Test {
     /// `a - c`, a multiple of 4, on the heap with the other secrets.
     tail: Uint,
     w_minus_3: Uint,
-    one: Residue,
     minus_one: Residue,
 }
 
@@ -203,7 +202,6 @@ impl Test {
         let c = a & 3;
         limb::shr_secret(&mut exponent, c);
         Ok(Self {
-            one: modulus.one(),
             minus_one: modulus.minus_one(),
             modulus,
             w_minus_3,
@@ -242,17 +240,18 @@ impl Test {
     /// `w`, against `2^a` being the largest power of two dividing `w - 1`.
     fn round(&self, base: &Residue) -> Choice {
         let tail = self.tail.as_limbs().first().copied().unwrap_or(0);
-        let one = self.one.as_montgomery().as_limbs();
         let minus_one = self.minus_one.as_montgomery().as_limbs();
         let mut pass = Choice::from(0);
         // With t exponent bits left, the accumulator is z^(2^(tail - t)),
         // in the sequence once t <= tail.
-        let z = self.modulus.pow_observed(base, &self.exponent, |t, acc| {
-            let t = t as u64;
-            let in_sequence = !limb::choice(limb::sbb(tail, t, 0).1);
-            pass |= in_sequence & limb::eq(acc, minus_one);
-            pass |= t.ct_eq(&tail) & limb::eq(acc, one);
-        });
+        let z = self
+            .modulus
+            .pow_observed(base, &self.exponent, |t, is_one, is_minus_one| {
+                let t = t as u64;
+                let in_sequence = !limb::choice(limb::sbb(tail, t, 0).1);
+                pass |= in_sequence & is_minus_one;
+                pass |= t.ct_eq(&tail) & is_one;
+            });
         // Indices tail + 1 and tail + 2, which reach a - 1 = tail + c - 1
         // for every c up to 3.
         let mut z = z;

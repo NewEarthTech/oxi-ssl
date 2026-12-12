@@ -89,18 +89,22 @@ pub const MIN_MODULUS_BITS: usize = 512;
 /// longer one at key generation and agreement ("modulus too large").
 pub const MAX_MODULUS_BITS: usize = 10_000;
 
-/// The stack an operation with a private value wipes, in 64-bit words: one
-/// and a half times the deepest an x86-64 build reaches with the wipe off,
-/// measured by painting the stack below the caller of each operation. With
-/// optimization that is 1856 bytes, for key generation in ffdhe2048 (1408
-/// in ffdhe3072 and 8192, agreement 1600 and 1152), since the Montgomery
-/// kernels scan products a column at a time; with debug assertions, whose
-/// builds are unoptimized by default and keep every temporary in its own
-/// slot, 7744 bytes, for key generation in ffdhe3072 (7680 in ffdhe8192,
-/// 6080 in ffdhe2048). Every number lives on the heap, so the depth barely
-/// grows with `p`. A debug-assertions build with optimization on, such as
-/// this repository's test profile, wipes more than it needs.
-pub const STACK_WORDS: usize = if cfg!(debug_assertions) { 1464 } else { 348 };
+/// The stack an operation with a private value wipes, in 64-bit words: one and
+/// a half times the deepest an x86-64 build can reach below the caller of each
+/// operation, by a static bound over the compiled call graph (each function's
+/// frame from its pushes and stack adjustments, summed along its deepest chain
+/// of direct calls; panics and calls through a `dyn` are left out). With
+/// optimization that is 6032 bytes, for agreement in ffdhe6144, whose Karatsuba
+/// step, its product of halves, and their 51-digit product take 1624-, 1640-
+/// and 1104-byte frames (5952 for key generation; 3144 before the step, 1984
+/// before the kernels in digits, where painting the stack found 1600 and 1856
+/// for ffdhe2048); with debug assertions, whose builds are unoptimized by
+/// default and keep every temporary in its own slot, 12048 bytes, for agreement
+/// through the 64-bit column loops (11856 for key generation; painting found
+/// 7744 before). Every number lives on the heap, so the depth barely grows with
+/// `p`. A debug-assertions build with optimization on, such as this
+/// repository's test profile, wipes more than it needs.
+pub const STACK_WORDS: usize = if cfg!(debug_assertions) { 2264 } else { 1136 };
 
 /// Runs `f`, which computes with a private value, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).

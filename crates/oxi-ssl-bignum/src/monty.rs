@@ -10,6 +10,10 @@
 //! window (Menezes, van Oorschot, and Vanstone, Handbook of Applied
 //! Cryptography, Algorithm 14.82): `k` squarings and one product per window,
 //! each product by a table entry read with every entry scanned under a mask.
+//! Modulo the widths [`crate::digits`] has a shape for, 1024-, 1536-,
+//! 2048-, and 3072-bit moduli, every exponentiation runs in digits below
+//! `2^64`, which take fewer instructions a product, and converts in and out
+//! once.
 //! The window widens with the exponent, as measured in
 //! `docs/research/rsa-oracle.md`. [`Modulus::pow_vartime`] and
 //! [`Modulus::pow_uint_vartime`] are left-to-right binary exponentiation
@@ -23,6 +27,7 @@ use alloc::vec::Vec;
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 use zeroize::Zeroizing;
 
+use crate::digits::{self, Shape};
 use crate::kernel::{mont_mul, mont_sqr};
 use crate::limb;
 use crate::{Error, Uint};
@@ -34,14 +39,18 @@ const OBSERVED_WINDOW: usize = 4;
 /// The widest window any exponentiation takes.
 const MAX_WINDOW: usize = 6;
 
-/// The window width for a secret exponent of `bits` bits: the width that
-/// took the fewest instructions for RSA's CRT exponents, 4 at 1024 bits and
-/// 5 at 1536 and 2048, trading the products a wider window saves against
-/// the table it builds and scans. Six was slower at every size.
-fn window_for(bits: usize) -> usize {
-    match bits {
-        0..=1279 => 4,
-        _ => 5,
+/// The window width for a secret exponent of `bits` bits modulo a modulus
+/// of `words` words: the width that took the fewest instructions for RSA's
+/// CRT exponents, 4 at 1024 bits and 5 at 1536 and 2048, trading the
+/// products a wider window saves against the table it builds and scans, and
+/// 5 for the 300- to 400-bit exponents of Diffie-Hellman modulo 4096 bits
+/// and more, where a product costs more beside the table's scan. Six was
+/// slower at every size.
+fn window_for(bits: usize, words: usize) -> usize {
+    if bits >= 1280 || (bits >= 300 && words >= 64) {
+        5
+    } else {
+        4
     }
 }
 
@@ -56,7 +65,8 @@ fn window_for(bits: usize) -> usize {
 pub struct Modulus {
     n: Uint,
     /// `R mod n` (the Montgomery form of 1), `R^2 mod n`, and `-n^-1 mod
-    /// 2^64`, in that order: `2 L + 1` limbs.
+    /// 2^64`, in that order: `2 L + 1` limbs. Then, for a width with a
+    /// shape in digits, [`Digits`]'s values, in its fields' order.
     constants: Uint,
 }
 
@@ -98,8 +108,11 @@ impl Modulus {
     fn with_constants(n: &Uint) -> Self {
         let len = n.nlimbs();
         let modulus = n.as_limbs();
-        let mut constants = Uint::zero(2 * len + 1);
-        let (one, rest) = constants.as_limbs_mut().split_at_mut(len);
+        let shape = Shape::of(len);
+        let in_digits = shape.map_or(0, |shape| 2 * shape.digits + 1);
+        let mut constants = Uint::zero(2 * len + 1 + in_digits);
+        let (words, in_digits) = constants.as_limbs_mut().split_at_mut(2 * len + 1);
+        let (one, rest) = words.split_at_mut(len);
         let (r2, n0inv) = rest.split_at_mut(len);
         let inverse = limb::neg_inv64(modulus.first().copied().unwrap_or(1));
         if let Some(word) = n0inv.first_mut() {
@@ -110,8 +123,9 @@ impl Modulus {
         // squarings raise it to 2^(64 len) = R, whose Montgomery form is
         // R^2 mod n.
         copy(r2, one);
+        let mut spare = limb::scratch(len);
         for _ in 0..len {
-            double_mod(r2, modulus);
+            double_mod(r2, modulus, &mut spare);
         }
         let mut square = limb::scratch(len);
         let mut t = limb::scratch(2 * len);
@@ -119,10 +133,30 @@ impl Modulus {
             copy(&mut square, r2);
             mont_sqr(modulus, inverse, r2, &square, &mut t);
         }
+        if let Some(shape) = shape {
+            digit_constants(shape, modulus, inverse, r2, in_digits);
+        }
         Self {
             n: n.clone(),
             constants,
         }
+    }
+
+    /// The modulus in digits with its constants, when its width has a shape
+    /// ([`crate::digits`]).
+    fn digits(&self) -> Option<Digits<'_>> {
+        let shape = Shape::of(self.nlimbs())?;
+        let d = shape.digits;
+        let rest = self.constants.as_limbs().get(2 * self.nlimbs() + 1..)?;
+        let (n, rest) = rest.split_at_checked(d)?;
+        let (n0inv, square) = rest.split_first()?;
+        Some(Digits {
+            shape,
+            n,
+            n0inv,
+            square: square.get(..d)?,
+            one_words: self.one_limbs(),
+        })
     }
 
     /// The modulus.
@@ -256,31 +290,47 @@ impl Modulus {
     /// depends on it and on the width of `n` only.
     pub fn pow_bounded(&self, base: &Residue, exp: &Uint, bits: usize) -> Residue {
         let bits = bits.min(64 * exp.nlimbs());
-        let window = window_for(bits);
-        self.pow_window(base, exp.as_limbs(), bits, window, |_, _| {})
+        let window = window_for(bits, self.nlimbs());
+        self.pow_window(base, exp.as_limbs(), bits, window)
+    }
+
+    /// [`Modulus::pow_bounded`] with windows of `window` bits, at most 6.
+    fn pow_window(&self, base: &Residue, exp: &[u64], bits: usize, window: usize) -> Residue {
+        let value = match self.digits() {
+            Some(digits) => {
+                let base = digits.enter(base.value.as_limbs());
+                let unit = digits.with_one();
+                unit.digits
+                    .leave(&power_windowed(&unit, &base, exp, bits, window, |_, _| {}))
+            }
+            None => Uint::from_limbs(&power_windowed(
+                self,
+                base.value.as_limbs(),
+                exp,
+                bits,
+                window,
+                |_, _| {},
+            )),
+        };
+        Residue { value }
     }
 
     /// `base^exp mod n` by square-and-multiply over the bits of a public
     /// exponent, from its top bit. The time depends on `exp`'s value.
     pub fn pow_vartime(&self, base: &Residue, exp: &Uint) -> Residue {
-        let len = self.nlimbs();
         let exp = exp.as_limbs();
-        let Some(top) = bits_vartime(exp).checked_sub(1) else {
+        if bits_vartime(exp) == 0 {
             return self.one();
-        };
-        let mut acc = Uint::zero(len);
-        copy(acc.as_limbs_mut(), base.value.as_limbs());
-        let mut previous = limb::scratch(len);
-        let mut t = limb::scratch(2 * len);
-        for index in (0..top).rev() {
-            previous.copy_from_slice(acc.as_limbs());
-            self.mont_sqr(acc.as_limbs_mut(), &previous, &mut t);
-            if bit_vartime(exp, index) {
-                previous.copy_from_slice(acc.as_limbs());
-                self.mont_mul(acc.as_limbs_mut(), &previous, base.value.as_limbs(), &mut t);
-            }
         }
-        Residue { value: acc }
+        let value = match self.digits() {
+            Some(digits) => digits.leave(&power_vartime(
+                &digits,
+                &digits.enter(base.value.as_limbs()),
+                exp,
+            )),
+            None => Uint::from_limbs(&power_vartime(self, base.value.as_limbs(), exp)),
+        };
+        Residue { value }
     }
 
     /// `2^exp mod n` for a public exponent, by square-and-multiply from its
@@ -317,34 +367,32 @@ impl Modulus {
     /// `exp`'s value and on the widths of `x` and `n`.
     pub fn pow_uint_vartime(&self, x: &Uint, exp: &Uint) -> Uint {
         let len = self.nlimbs();
-        let base = self.to_residue(x);
         let limbs = exp.as_limbs();
         let bits = bits_vartime(limbs);
         if bits < 2 || !bit_vartime(limbs, 0) {
-            return self.to_uint(&self.pow_vartime(&base, exp));
+            return self.to_uint(&self.pow_vartime(&self.to_residue(x), exp));
         }
-        // The exponent's bits below the top one, except bit 0.
-        let mut acc = base.value.clone();
-        let mut previous = limb::scratch(len);
-        let mut t = limb::scratch(2 * len);
-        for index in (1..bits - 1).rev() {
-            previous.copy_from_slice(acc.as_limbs());
-            self.mont_sqr(acc.as_limbs_mut(), &previous, &mut t);
-            if bit_vartime(limbs, index) {
-                previous.copy_from_slice(acc.as_limbs());
-                self.mont_mul(acc.as_limbs_mut(), &previous, base.value.as_limbs(), &mut t);
-            }
-        }
-        previous.copy_from_slice(acc.as_limbs());
-        self.mont_sqr(acc.as_limbs_mut(), &previous, &mut t);
-        // Bit 0 is set: one product with x itself, at the modulus's width.
+        // x itself at the modulus's width, reduced only when it is wider.
         let plain = match x.resize(len) {
             Ok(plain) => plain,
-            Err(_) => self.to_uint(&base),
+            Err(_) => self.reduce(x),
         };
-        let mut out = Uint::zero(len);
-        self.mont_mul(out.as_limbs_mut(), plain.as_limbs(), acc.as_limbs(), &mut t);
-        out
+        match self.digits() {
+            Some(digits) => {
+                let plain = digits.digits_of(plain.as_limbs());
+                let base = digits.product(&plain, digits.square);
+                let acc = chain_but_last(&digits, &base, limbs, bits);
+                digits.leave_plain(&plain, &acc)
+            }
+            None => {
+                let base = self.to_residue(&plain);
+                let acc = chain_but_last(self, base.value.as_limbs(), limbs, bits);
+                let mut out = Uint::zero(len);
+                let mut t = limb::scratch(2 * len);
+                self.mont_mul(out.as_limbs_mut(), plain.as_limbs(), &acc, &mut t);
+                out
+            }
+        }
     }
 
     /// `x^-1 mod n` in constant time, when `x` and `n` are coprime.
@@ -377,91 +425,64 @@ impl Modulus {
         self.sub(&self.zero(), &self.one())
     }
 
-    /// Fixed-window exponentiation, four bits a window, that reports
-    /// intermediate values.
+    /// Fixed-window exponentiation, four bits a window, that reports what
+    /// it reaches.
     ///
     /// After each of the first three squarings of a window, and after each
-    /// window's multiplication, `observe(t, acc)` receives `acc` and `t`, the
+    /// window's multiplication, `observe(t, is_one, is_minus_one)` receives
+    /// whether the accumulator is 1 and whether it is -1, with `t` the
     /// number of exponent bits below the ones consumed so far. Where the
-    /// window being squared holds only zero bits, `acc` then equals
-    /// `base^(exp >> t)`; `prime` relies on this for Miller-Rabin.
+    /// window being squared holds only zero bits, the accumulator then
+    /// equals `base^(exp >> t)`; `prime` relies on this for Miller-Rabin.
     pub(crate) fn pow_observed(
         &self,
         base: &Residue,
         exp: &[u64],
-        observe: impl FnMut(usize, &[u64]),
+        mut observe: impl FnMut(usize, Choice, Choice),
     ) -> Residue {
-        self.pow_window(base, exp, 64 * exp.len(), OBSERVED_WINDOW, observe)
-    }
-
-    /// Fixed-window exponentiation over the low `bits` bits of `exp`, with
-    /// windows of `window` bits, at most 6, reporting as
-    /// [`Modulus::pow_observed`] describes.
-    fn pow_window(
-        &self,
-        base: &Residue,
-        exp: &[u64],
-        bits: usize,
-        window: usize,
-        mut observe: impl FnMut(usize, &[u64]),
-    ) -> Residue {
-        let len = self.nlimbs();
-        let mut t = limb::scratch(2 * len);
-        // Entry k holds base^k: entry 2k is the square of entry k, and entry
-        // 2k + 1 is entry 2k times the base.
-        let mut table = limb::scratch(len << window);
-        for index in 0..1usize << window {
-            let (done, rest) = table.split_at_mut(index * len);
-            let Some(entry) = rest.get_mut(..len) else {
-                break;
-            };
-            match index {
-                0 => copy(entry, self.one_limbs()),
-                1 => copy(entry, base.value.as_limbs()),
-                _ if index % 2 == 0 => {
-                    if let Some(half) = done.chunks_exact(len).nth(index / 2) {
-                        self.mont_sqr(entry, half, &mut t);
-                    }
-                }
-                _ => {
-                    if let Some(previous) = done.chunks_exact(len).last() {
-                        self.mont_mul(entry, previous, base.value.as_limbs(), &mut t);
-                    }
-                }
+        let bits = 64 * exp.len();
+        let value = match self.digits() {
+            Some(digits) => {
+                let base = digits.enter(base.value.as_limbs());
+                let unit = digits.with_one();
+                let (n, digit_bits, d) = (
+                    unit.digits.n,
+                    unit.digits.shape.bits,
+                    unit.digits.shape.digits,
+                );
+                // 1 and -1 in digits below n; below 2 n each has one other
+                // form, itself plus n.
+                let mut one = limb::widened(&unit.one, d);
+                let mut spare = limb::scratch(d);
+                digits::reduce_once(&mut one, n, digit_bits, &mut spare);
+                let (mut minus_one, mut one_n, mut minus_one_n) =
+                    (limb::scratch(d), limb::scratch(d), limb::scratch(d));
+                digits::sub(&mut minus_one, n, &one, digit_bits);
+                digits::add(&mut one_n, &one, n, digit_bits);
+                digits::add(&mut minus_one_n, &minus_one, n, digit_bits);
+                let acc = power_windowed(&unit, &base, exp, bits, OBSERVED_WINDOW, |t, acc| {
+                    observe(
+                        t,
+                        digits::congruent(acc, &one, &one_n),
+                        digits::congruent(acc, &minus_one, &minus_one_n),
+                    );
+                });
+                unit.digits.leave(&acc)
             }
-        }
-
-        // Each product goes from `acc` into `next`, and the two swap.
-        let mut acc = limb::widened(self.one_limbs(), len);
-        let mut next = limb::scratch(len);
-        let mut factor = limb::scratch(len);
-        let windows = bits.div_ceil(window);
-        for index in (0..windows).rev() {
-            let bit = window * index;
-            let top = index + 1 == windows;
-            if !top {
-                for step in 1..=window {
-                    self.mont_sqr(&mut next, &acc, &mut t);
-                    core::mem::swap(&mut acc, &mut next);
-                    if step < window {
-                        observe(bit + window - step, &acc);
-                    }
-                }
+            None => {
+                let minus_one = self.minus_one();
+                let (one, minus_one) = (self.one_limbs(), minus_one.value.as_limbs());
+                Uint::from_limbs(&power_windowed(
+                    self,
+                    base.value.as_limbs(),
+                    exp,
+                    bits,
+                    OBSERVED_WINDOW,
+                    |t, acc| observe(t, limb::eq(acc, one), limb::eq(acc, minus_one)),
+                ))
             }
-            if top {
-                // The accumulator would be 1 here, so the product is the
-                // entry. The top window may be narrower: it stops at `bits`.
-                select(&mut acc, &table, digit(exp, bit, window.min(bits - bit)));
-            } else {
-                select(&mut factor, &table, digit(exp, bit, window));
-                self.mont_mul(&mut next, &acc, &factor, &mut t);
-                core::mem::swap(&mut acc, &mut next);
-            }
-            observe(bit, &acc);
-        }
-        Residue {
-            value: Uint::from_limbs(&acc),
-        }
+        };
+        Residue { value }
     }
 
     /// `R mod n`.
@@ -507,6 +528,296 @@ impl core::fmt::Debug for Modulus {
             .field("nlimbs", &self.nlimbs())
             .finish_non_exhaustive()
     }
+}
+
+/// The products of a Montgomery representation: the modulus's 64-bit words,
+/// or its digits ([`Digits`]).
+trait Products {
+    /// The length of a value.
+    fn len(&self) -> usize;
+
+    /// `out = a b`, with `t` scratch of twice the length.
+    fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]);
+
+    /// `out = a^2`, with `t` scratch of twice the length.
+    fn sqr(&self, out: &mut [u64], a: &[u64], t: &mut [u64]);
+}
+
+/// A representation a windowed exponentiation runs in, which starts from 1.
+trait Domain: Products {
+    /// The value 1.
+    fn one(&self) -> &[u64];
+}
+
+impl Domain for Modulus {
+    fn one(&self) -> &[u64] {
+        self.one_limbs()
+    }
+}
+
+impl Products for Modulus {
+    fn len(&self) -> usize {
+        self.nlimbs()
+    }
+
+    fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) {
+        self.mont_mul(out, a, b, t);
+    }
+
+    fn sqr(&self, out: &mut [u64], a: &[u64], t: &mut [u64]) {
+        self.mont_sqr(out, a, t);
+    }
+}
+
+/// A modulus in digits ([`crate::digits`]), with `R = 2^(B D)` and `R_w =
+/// 2^(64 W)` the 64-bit words' `R`: values are held below `2 n`, as `x R mod
+/// n` plus 0 or `n`. Only `R^2 mod n` is kept with the modulus, which a
+/// public exponentiation from an integer needs alone; the others take a
+/// product each, at the start of an exponentiation that needs them.
+struct Digits<'a> {
+    shape: Shape,
+    /// `n`.
+    n: &'a [u64],
+    /// `-n^-1 mod 2^B`, by reference: `scripts/ct-taint.py` counts a stack
+    /// slot that holds a secret value as secret throughout, `n`'s length
+    /// with it.
+    n0inv: &'a u64,
+    /// `R^2 mod n`: the product with an integer `x` is `x R`.
+    square: &'a [u64],
+    /// `R_w mod n` in 64-bit words: the product with `x R` is `x R_w`.
+    one_words: &'a [u64],
+}
+
+impl Products for Digits<'_> {
+    fn len(&self) -> usize {
+        self.shape.digits
+    }
+
+    fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], _: &mut [u64]) {
+        digits::mont_mul(self.n, *self.n0inv, out, a, b);
+    }
+
+    fn sqr(&self, out: &mut [u64], a: &[u64], _: &mut [u64]) {
+        digits::mont_sqr(self.n, *self.n0inv, out, a);
+    }
+}
+
+/// [`Digits`] with its value 1, `R mod n`, for the exponentiations that
+/// start from it.
+struct Unit<'a> {
+    digits: Digits<'a>,
+    one: Zeroizing<Vec<u64>>,
+}
+
+impl Products for Unit<'_> {
+    fn len(&self) -> usize {
+        self.digits.len()
+    }
+
+    fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) {
+        self.digits.mul(out, a, b, t);
+    }
+
+    fn sqr(&self, out: &mut [u64], a: &[u64], t: &mut [u64]) {
+        self.digits.sqr(out, a, t);
+    }
+}
+
+impl Domain for Unit<'_> {
+    fn one(&self) -> &[u64] {
+        &self.one
+    }
+}
+
+impl<'a> Digits<'a> {
+    /// `words` in digits.
+    fn digits_of(&self, words: &[u64]) -> Zeroizing<Vec<u64>> {
+        let mut out = limb::scratch(self.shape.digits);
+        digits::from_words(&mut out, words, self.shape.bits);
+        out
+    }
+
+    /// `a b / R mod n`, below `2 n`, for `a < R` and `b < 2 n`.
+    fn product(&self, a: &[u64], b: &[u64]) -> Zeroizing<Vec<u64>> {
+        let mut out = limb::scratch(self.shape.digits);
+        digits::mont_mul(self.n, *self.n0inv, &mut out, a, b);
+        out
+    }
+
+    /// `x R mod n`, below `2 n`, for an integer `x` of 64-bit words below
+    /// `R_w`.
+    fn montgomery(&self, x: &[u64]) -> Zeroizing<Vec<u64>> {
+        self.product(&self.digits_of(x), self.square)
+    }
+
+    /// These digits with their value 1, `R mod n`.
+    fn with_one(self) -> Unit<'a> {
+        let one = self.montgomery(&[1]);
+        Unit { digits: self, one }
+    }
+
+    /// The residue `x R_w` of 64-bit words, below `n`, in digits: `x R`,
+    /// as its product with `R^2 / R_w = 2^d R`.
+    fn enter(&self, residue: &[u64]) -> Zeroizing<Vec<u64>> {
+        let factor = self.montgomery(&[1u64 << self.shape.excess()]);
+        self.product(&self.digits_of(residue), &factor)
+    }
+
+    /// `x R`, below `2 n`, as the residue `x R_w mod n` in 64-bit words.
+    fn leave(&self, x: &[u64]) -> Uint {
+        self.to_uint(&self.product(x, &self.digits_of(self.one_words)))
+    }
+
+    /// `x y / R mod n` as an integer, for an integer `x` in digits below
+    /// `R_w` and `y` below `2 n`: with `y = z R`, the integer `x z mod n`.
+    fn leave_plain(&self, x: &[u64], y: &[u64]) -> Uint {
+        self.to_uint(&self.product(x, y))
+    }
+
+    /// `x mod n` in `W` 64-bit words, for `x` below `2 n` in digits.
+    fn to_uint(&self, x: &[u64]) -> Uint {
+        let mut reduced = limb::widened(x, self.shape.digits);
+        let mut spare = limb::scratch(self.shape.digits);
+        digits::reduce_once(&mut reduced, self.n, self.shape.bits, &mut spare);
+        let mut out = Uint::zero(self.shape.words);
+        digits::to_words(out.as_limbs_mut(), &reduced, self.shape.bits);
+        out
+    }
+}
+
+/// [`Digits`]'s values for the modulus `n` of 64-bit words in `shape`, into
+/// `out` in its fields' order: `n`, `-n^-1 mod 2^B` from `inverse = -n^-1
+/// mod 2^64`, and `R^2 mod n`, from `r2 = R_w^2 mod n` by `2 d` doublings:
+/// `R = 2^d R_w`.
+fn digit_constants(shape: Shape, n: &[u64], inverse: u64, r2: &[u64], out: &mut [u64]) {
+    let (d, bits) = (shape.digits, shape.bits);
+    let (n_digits, rest) = out.split_at_mut(d);
+    let (n0inv, square) = rest.split_at_mut(1);
+    digits::from_words(n_digits, n, bits);
+    if let Some(word) = n0inv.first_mut() {
+        *word = inverse & shape.mask();
+    }
+    let mut y = limb::widened(r2, n.len());
+    let mut spare = limb::scratch(n.len());
+    for _ in 0..2 * shape.excess() {
+        double_mod(&mut y, n, &mut spare);
+    }
+    digits::from_words(square, &y, bits);
+}
+
+/// Fixed-window exponentiation of `base`, in `domain`'s representation,
+/// over the low `bits` bits of `exp`, with windows of `window` bits, at
+/// most 6, reporting as [`Modulus::pow_observed`] describes:
+/// `observe(t, acc)`.
+fn power_windowed<D: Domain>(
+    domain: &D,
+    base: &[u64],
+    exp: &[u64],
+    bits: usize,
+    window: usize,
+    mut observe: impl FnMut(usize, &[u64]),
+) -> Zeroizing<Vec<u64>> {
+    let len = domain.len();
+    let mut t = limb::scratch(2 * len);
+    // Entry k holds base^k: entry 2k is the square of entry k, and entry
+    // 2k + 1 is entry 2k times the base.
+    let mut table = limb::scratch(len << window);
+    for index in 0..1usize << window {
+        let (done, rest) = table.split_at_mut(index * len);
+        let Some(entry) = rest.get_mut(..len) else {
+            break;
+        };
+        match index {
+            0 => copy(entry, domain.one()),
+            1 => copy(entry, base),
+            _ if index % 2 == 0 => {
+                if let Some(half) = done.chunks_exact(len).nth(index / 2) {
+                    domain.sqr(entry, half, &mut t);
+                }
+            }
+            _ => {
+                if let Some(previous) = done.chunks_exact(len).last() {
+                    domain.mul(entry, previous, base, &mut t);
+                }
+            }
+        }
+    }
+
+    // Each product goes from `acc` into `next`, and the two swap.
+    let mut acc = limb::widened(domain.one(), len);
+    let mut next = limb::scratch(len);
+    let mut factor = limb::scratch(len);
+    let windows = bits.div_ceil(window);
+    for index in (0..windows).rev() {
+        let bit = window * index;
+        let top = index + 1 == windows;
+        if !top {
+            for step in 1..=window {
+                domain.sqr(&mut next, &acc, &mut t);
+                core::mem::swap(&mut acc, &mut next);
+                if step < window {
+                    observe(bit + window - step, &acc);
+                }
+            }
+        }
+        if top {
+            // The accumulator would be 1 here, so the product is the
+            // entry. The top window may be narrower: it stops at `bits`.
+            select(&mut acc, &table, digit(exp, bit, window.min(bits - bit)));
+        } else {
+            select(&mut factor, &table, digit(exp, bit, window));
+            domain.mul(&mut next, &acc, &factor, &mut t);
+            core::mem::swap(&mut acc, &mut next);
+        }
+        observe(bit, &acc);
+    }
+    acc
+}
+
+/// `base^exp` in `domain`'s representation by square-and-multiply over
+/// the bits of a public exponent, from its top bit, for an exponent that is
+/// not 0.
+fn power_vartime<P: Products>(domain: &P, base: &[u64], exp: &[u64]) -> Zeroizing<Vec<u64>> {
+    let len = domain.len();
+    let top = bits_vartime(exp).saturating_sub(1);
+    let mut acc = limb::widened(base, len);
+    let mut next = limb::scratch(len);
+    let mut t = limb::scratch(2 * len);
+    for index in (0..top).rev() {
+        domain.sqr(&mut next, &acc, &mut t);
+        core::mem::swap(&mut acc, &mut next);
+        if bit_vartime(exp, index) {
+            domain.mul(&mut next, &acc, base, &mut t);
+            core::mem::swap(&mut acc, &mut next);
+        }
+    }
+    acc
+}
+
+/// `base^(exp - 1)` for an odd public exponent of `bits` bits, at least 2,
+/// in `domain`'s representation: square-and-multiply over every bit but
+/// bit 0, then the last squaring, so that the caller's last product, by
+/// the base itself, finishes the power.
+fn chain_but_last<P: Products>(
+    domain: &P,
+    base: &[u64],
+    exp: &[u64],
+    bits: usize,
+) -> Zeroizing<Vec<u64>> {
+    let len = domain.len();
+    let mut acc = limb::widened(base, len);
+    let mut next = limb::scratch(len);
+    let mut t = limb::scratch(2 * len);
+    for index in (1..bits - 1).rev() {
+        domain.sqr(&mut next, &acc, &mut t);
+        core::mem::swap(&mut acc, &mut next);
+        if bit_vartime(exp, index) {
+            domain.mul(&mut next, &acc, base, &mut t);
+            core::mem::swap(&mut acc, &mut next);
+        }
+    }
+    domain.sqr(&mut next, &acc, &mut t);
+    next
 }
 
 /// `build()` when `n` is odd and at least 3, else
@@ -557,16 +868,17 @@ fn digit(exp: &[u64], bit: usize, window: usize) -> u64 {
 /// `out = table entry `digit``, where the table holds entries of
 /// `out.len()` limbs: every entry is read, and each is kept or dropped by
 /// a mask that is all ones for the entry `digit` names and zero for every
-/// other. The widths of RSA's primes with the table sizes of their windows
-/// (4 bits, and 5 from 1280 exponent bits, which only 24 and 32 limbs
+/// other. The digits of RSA's primes with the table sizes of their windows
+/// (4 bits, and 5 from 1280 exponent bits, which only 26 and 34 digits
 /// reach) get their own copies, in which the table is an array of arrays
 /// that the compiler reads a vector at a time.
 fn select(out: &mut [u64], table: &[u64], digit: u64) {
-    let fixed = select_fixed::<16, 16>(out, table, digit)
-        || select_fixed::<24, 16>(out, table, digit)
-        || select_fixed::<24, 32>(out, table, digit)
-        || select_fixed::<32, 16>(out, table, digit)
-        || select_fixed::<32, 32>(out, table, digit);
+    let fixed = select_fixed::<17, 16>(out, table, digit)
+        || select_fixed::<26, 16>(out, table, digit)
+        || select_fixed::<26, 32>(out, table, digit)
+        || select_fixed::<34, 16>(out, table, digit)
+        || select_fixed::<34, 32>(out, table, digit)
+        || select_fixed::<51, 16>(out, table, digit);
     if !fixed {
         out.fill(0);
         for (index, entry) in (0u64..).zip(table.chunks_exact(out.len().max(1))) {
@@ -663,8 +975,9 @@ fn r_mod_by_doubling(n: &[u64]) -> Zeroizing<Vec<u64>> {
     if let Some(low) = x.first_mut() {
         *low = 1;
     }
+    let mut spare = limb::scratch(n.len());
     for _ in 0..64 * n.len() {
-        double_mod(&mut x, n);
+        double_mod(&mut x, n, &mut spare);
     }
     x
 }
@@ -676,11 +989,19 @@ fn copy(dst: &mut [u64], src: &[u64]) {
     }
 }
 
-/// `x = 2 x mod n` for `x < n`, in place.
-fn double_mod(x: &mut [u64], n: &[u64]) {
-    let carry = limb::shl1(x);
-    let borrow = limb::borrow(x, n);
-    limb::cond_sub_assign(x, n, limb::choice(carry) | !limb::choice(borrow));
+/// `x = 2 x mod n` for `x < n`, in place, with `spare` scratch of `n`'s
+/// width: one pass doubles `x` and subtracts `n` from the double into
+/// `spare`, and the difference is kept unless it borrowed past the bit the
+/// doubling shifted out.
+fn double_mod(x: &mut [u64], n: &[u64], spare: &mut [u64]) {
+    let (mut shifted_out, mut borrow) = (0, 0);
+    for ((word, s), &m) in x.iter_mut().zip(spare.iter_mut()).zip(n) {
+        let doubled = (*word << 1) | shifted_out;
+        shifted_out = *word >> 63;
+        *word = doubled;
+        (*s, borrow) = limb::sbb(doubled, m, borrow);
+    }
+    limb::cond_assign(x, spare, limb::choice(shifted_out) | !limb::choice(borrow));
 }
 
 /// The fixed-size table reads each thread makes, counted in this crate's
@@ -903,14 +1224,21 @@ mod tests {
     /// 128 L times: the constants as 14fe3e8 built them.
     fn reference_constants(n: &Uint) -> (alloc::vec::Vec<u64>, alloc::vec::Vec<u64>) {
         let len = n.nlimbs();
+        let double = |x: &mut [u64]| {
+            let carry = limb::shl1(x);
+            let borrow = limb::borrow(x, n.as_limbs());
+            if carry == 1 || borrow == 0 {
+                limb::sub_assign(x, n.as_limbs());
+            }
+        };
         let mut x = alloc::vec![0u64; len];
         x[0] = 1;
         for _ in 0..64 * len {
-            double_mod(&mut x, n.as_limbs());
+            double(&mut x);
         }
         let r = x.clone();
         for _ in 0..64 * len {
-            double_mod(&mut x, n.as_limbs());
+            double(&mut x);
         }
         (r, x)
     }
@@ -948,7 +1276,7 @@ mod tests {
         let expected = reference_pow(m, base, exp);
         for window in 4..=6 {
             let bits = 64 * exp.nlimbs();
-            let got = m.pow_window(base, exp.as_limbs(), bits, window, |_, _| {});
+            let got = m.pow_window(base, exp.as_limbs(), bits, window);
             assert_eq!(got.value, expected.value, "window {window}, {len} limbs");
         }
         assert_eq!(m.pow(base, exp).value, expected.value, "pow, {len} limbs");
@@ -1063,11 +1391,11 @@ mod tests {
     /// limbs, are on either side of the switch, and so are 19 and 20 limbs.
     #[test]
     fn the_window_is_four_bits_to_19_limbs_and_five_from_20() {
-        assert_eq!(window_for(64 * 16), 4);
-        assert_eq!(window_for(64 * 19), 4);
-        assert_eq!(window_for(64 * 20), 5);
-        assert_eq!(window_for(64 * 24), 5);
-        assert_eq!(window_for(64 * 64), 5);
+        assert_eq!(window_for(64 * 16, 16), 4);
+        assert_eq!(window_for(64 * 19, 19), 4);
+        assert_eq!(window_for(64 * 20, 20), 5);
+        assert_eq!(window_for(64 * 24, 24), 5);
+        assert_eq!(window_for(64 * 64, 64), 5);
     }
 
     /// The kernel calls of the `2^k`-ary method (Handbook of Applied
@@ -1126,39 +1454,41 @@ mod tests {
         let expected = Tally {
             products: 2,
             squares: 16,
-            kernel: Kernel::Unrolled(32),
+            kernel: Kernel::Digits(34),
         };
         assert_eq!(calls, expected);
         assert_eq!(power, m.to_uint(&m.pow_vartime(&m.to_residue(&x), &e)));
-        // The blinding value's r^e starts from a residue: one product.
+        // The blinding value's r^e starts from a residue: one product, and
+        // three more that move the residue into digits (finding the factor
+        // that does, then applying it) and back out.
         let r = m.to_residue(&x);
         let calls = tally::of(|| {
             m.pow_vartime(&r, &e);
         });
-        assert_eq!((calls.squares, calls.products), (16, 1));
+        assert_eq!((calls.squares, calls.products), (16, 4));
     }
 
     /// The widths of RSA's primes reach their own copies of the table
-    /// read at the windows their exponents take, and other widths and
-    /// windows the copy for any size.
+    /// read, in their digits, at the windows their exponents take, and
+    /// other widths and windows the copy for any size.
     #[test]
     fn each_prime_width_and_window_reaches_its_own_table_read() {
         let mut rng = Xorshift(0x0bad_cafe_f00d_0005);
         for (limbs, window, copy) in [
-            (16, 4, Some((16, 16))),
-            (24, 4, Some((24, 16))),
-            (24, 5, Some((24, 32))),
-            (32, 4, Some((32, 16))),
-            (32, 5, Some((32, 32))),
+            (16, 4, Some((17, 16))),
+            (24, 4, Some((26, 16))),
+            (24, 5, Some((26, 32))),
+            (32, 4, Some((34, 16))),
+            (32, 5, Some((34, 32))),
             (16, 5, None),
-            (17, 4, None),
+            (18, 4, None),
         ] {
             let n = moduli(&mut rng, limbs).swap_remove(0);
             let m = Modulus::new(&n).unwrap_or_else(|err| panic!("{err}"));
             let base = m.to_residue(&rng.uint(limbs));
             let exp = rng.uint(2);
             let reached = tables::of(|| {
-                m.pow_window(&base, exp.as_limbs(), 128, window, |_, _| {});
+                m.pow_window(&base, exp.as_limbs(), 128, window);
             });
             assert_eq!(reached, copy, "{limbs} limbs, window {window}");
         }

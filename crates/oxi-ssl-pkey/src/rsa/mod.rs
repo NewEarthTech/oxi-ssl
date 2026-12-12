@@ -132,17 +132,23 @@ pub const MAX_LARGE_KEY_EXPONENT_BITS: usize = 64;
 /// `e = 65537`, big-endian.
 pub const F4: [u8; 3] = [0x01, 0x00, 0x01];
 
-/// The stack an operation on a private key may use, in 64-bit words: one
-/// and a half times the deepest an x86-64 build reaches with the wipe off,
-/// measured from the caller of every operation on a private key. With
-/// optimization that is 3.94 KiB, for key generation, since the
-/// Montgomery kernels scan products a column at a time; with debug assertions,
-/// whose builds are unoptimized by default and keep every temporary in its
-/// own slot, 37.6 KiB, for PKCS#1 v1.5 decryption with implicit rejection.
-/// Both are the same at 2048 and 4096 bits, since every number lives on the
-/// heap. A debug-assertions build with optimization on, such as this
-/// repository's test profile, wipes more than it needs.
-const STACK_WORDS: usize = if cfg!(debug_assertions) { 7168 } else { 756 };
+/// The stack an operation on a private key may use, in 64-bit words: one and a
+/// half times the deepest an x86-64 build can reach below the caller of every
+/// operation on a private key, by a static bound over the compiled call graph
+/// (each function's frame from its pushes and stack adjustments, summed along
+/// its deepest chain of direct calls; panics and calls through a `dyn` are left
+/// out). With optimization that is 8544 bytes, for loading a 6144-bit key,
+/// whose CRT constants go through the Karatsuba step of the 96-word Montgomery
+/// products (7616 for key generation; 4560 for loading a key before the step;
+/// painting the stack found 3.94 KiB for key generation before the kernels in
+/// digits); with debug assertions, whose builds are unoptimized by default and
+/// keep every temporary in its own slot, 30360 bytes, for OAEP decryption
+/// (painting found 37.6 KiB for PKCS#1 v1.5 decryption with implicit rejection,
+/// which the debug wipe still covers). Both are the same at 2048 and 4096 bits,
+/// since every number lives on the heap. A debug-assertions build with
+/// optimization on, such as this repository's test profile, wipes more than it
+/// needs.
+const STACK_WORDS: usize = if cfg!(debug_assertions) { 7168 } else { 1608 };
 
 /// Runs `f`, which computes with a private key, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).
