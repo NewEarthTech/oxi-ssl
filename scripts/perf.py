@@ -654,13 +654,14 @@ def throughput(size, ns):
 # What limits each family where OpenSSL is faster, as docs/PERFORMANCE.md
 # names it: the first pattern that matches an operation wins.
 LIMITS = [
-    (r"^tls-record/ChaCha.*/receive", "ChaCha20, scan"),
-    (r"^tls-record/AES.*/receive", "AES-NI, scan"),
+    (r"^tls-record/ChaCha.*/receive", "ChaCha20, receive"),
+    (r"^tls-record/AES.*/receive", "AES-NI, receive"),
     (r"^(digest/(SHA1|SHA2-224|SHA2-256|SHA2-256-192|MD5-SHA1)/|mac/HMAC-(SHA1|SHA2-256)/"
      r"|kdf/(PBKDF2|HKDF|SSKDF|X963KDF|X942KDF|TLS1-PRF|KBKDF|SSHKDF)|sig/SLH-DSA-SHA2)", "SHA-NI"),
     (r"^(digest/SHA2-(384|512)|mac/HMAC-SHA2-(384|512)/)", "SHA-512"),
     (r"^(aead/AES|cipher/AES|mac/CMAC|tls-record/AES)", "AES-NI"),
-    (r"^(aead/ChaCha|tls-record/ChaCha|mac/POLY1305)", "ChaCha20"),
+    (r"^(aead/ChaCha|cipher/ChaCha20|tls-record/ChaCha|mac/POLY1305)", "ChaCha20"),
+    (r"^cipher/DES-EDE3", "Triple DES"),
     (r"^(sig/RSA|pkey/RSA|pkey/DH|tls/.*RSA.*/server)", "bignum"),
     (r"(ECDSA-P-256|ECDH-P-256)", "P-256"),
     (r"X25519/", "X25519"),
