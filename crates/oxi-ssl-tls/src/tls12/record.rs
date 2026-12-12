@@ -298,6 +298,9 @@ impl Cbc {
     ) {
         let mac_len = self.mac.len();
         let mut tag = [0u8; MAX_MAC_LEN];
+        // Room for the IV, the content, the MAC, and the padding first, so
+        // that no growth of `out` copies the plaintext and frees it unwiped.
+        out.reserve(2 * BLOCK_SIZE + content.len() + mac_len);
         out.extend_from_slice(iv);
         let at = out.len();
         out.extend_from_slice(content);

@@ -481,8 +481,28 @@ fn kdf() {
 }
 
 #[test]
+fn ciphers() {
+    clean("Cipher ");
+}
+
+#[test]
+fn macs() {
+    clean("MAC ");
+}
+
+#[test]
+fn argon2() {
+    clean("Argon2");
+}
+
+#[test]
 fn tls() {
     clean("TLS");
+}
+
+#[test]
+fn cms() {
+    clean("CMS ");
 }
 
 #[test]

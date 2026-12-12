@@ -16,11 +16,12 @@ use zeroize::Zeroize;
 /// An unoptimized build keeps every temporary in its own slot and goes
 /// several times deeper. RSA, DH, and ML-DSA measure a build with debug
 /// assertions too and wipe that much there, under `cfg(debug_assertions)`.
-/// The residue harnesses of the `pqc-slice-rsa-followup` and
-/// `pqc-slice-dh-fix` rounds, kept outside the repository because they need
-/// `unsafe`, find no RSA or DH secret on the dead stack in either build.
-/// X25519, X448, Ed25519, Ed448, the NIST P-curves, and SLH-DSA size for a
-/// release build only, so in a debug build their wipe is partial.
+/// The residue test (`docs/research/residue.md`) finds no RSA or DH secret
+/// in the release build or in the build with debug assertions `cargo test`
+/// makes; with this wipe emptied it finds RSA's on the dead stack in both
+/// builds and DH's in the release build. X25519, X448, Ed25519, Ed448, the
+/// NIST P-curves, and SLH-DSA size for a release build only, so in a debug
+/// build their wipe is partial.
 pub(crate) fn wiping_stack<const WORDS: usize, T>(f: impl FnOnce() -> T) -> T {
     let out = run_below(f);
     wipe_stack::<WORDS>();

@@ -42,8 +42,10 @@ type Block = [u64; 128];
 
 /// The stack an Argon2 derivation may use below its caller, in 64-bit
 /// words: G's working blocks and the BLAKE2b states of H', with room to
-/// spare, which the stack residue harness checks in a release build on
-/// x86-64.
+/// spare. The residue test (`docs/research/residue.md`) finds no copy of
+/// the password, K, H_0, a lane's first blocks, or the tag after Argon2d,
+/// Argon2i, and Argon2id; with this wipe emptied it finds the tag on the
+/// dead stack.
 const STACK_WORDS: usize = 1024;
 
 /// The number of slices each lane is cut into (SL of RFC 9106).
