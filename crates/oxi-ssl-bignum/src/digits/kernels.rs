@@ -3819,3 +3819,3786 @@ pub(super) fn sqr34(n: &[u64; 34], n0inv: u64, out: &mut [u64; 34], a: &[u64; 34
     products!(mn, pin; m 33 n 33);
     split_last!(ab, mn, out, 61, 32);
 }
+
+/// `out = a b / R mod n`, below `2 n`, for `a < R` and `b < 2 n`, in 51 digits
+/// of 61 bits (`R = 2^3111`): the moduli of 3072 bits.
+pub(super) fn mul51(n: &[u64; 51], n0inv: u64, out: &mut [u64; 51], a: &[u64; 51], b: &[u64; 51]) {
+    let pin = pin();
+    let (mut ab, mut mn) = (0u128, 0u128);
+    let mut m = [0u64; 51];
+    products!(ab, pin; a 0 b 0);
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 0);
+    products!(ab, pin; a 0 b 1, a 1 b 0);
+    products!(mn, pin; m 0 n 1);
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 1);
+    products!(ab, pin; a 0 b 2, a 1 b 1, a 2 b 0);
+    products!(mn, pin; m 0 n 2, m 1 n 1);
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 2);
+    products!(ab, pin; a 0 b 3, a 1 b 2, a 2 b 1, a 3 b 0);
+    products!(mn, pin; m 0 n 3, m 1 n 2, m 2 n 1);
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 3);
+    products!(ab, pin;
+        a 0 b 4, a 1 b 3, a 2 b 2, a 3 b 1;
+        a 4 b 0
+    );
+    products!(mn, pin; m 0 n 4, m 1 n 3, m 2 n 2, m 3 n 1);
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 4);
+    products!(ab, pin;
+        a 0 b 5, a 1 b 4, a 2 b 3, a 3 b 2;
+        a 4 b 1, a 5 b 0
+    );
+    products!(mn, pin;
+        m 0 n 5, m 1 n 4, m 2 n 3, m 3 n 2;
+        m 4 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 5);
+    products!(ab, pin;
+        a 0 b 6, a 1 b 5, a 2 b 4, a 3 b 3;
+        a 4 b 2, a 5 b 1, a 6 b 0
+    );
+    products!(mn, pin;
+        m 0 n 6, m 1 n 5, m 2 n 4, m 3 n 3;
+        m 4 n 2, m 5 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 6);
+    products!(ab, pin;
+        a 0 b 7, a 1 b 6, a 2 b 5, a 3 b 4;
+        a 4 b 3, a 5 b 2, a 6 b 1, a 7 b 0
+    );
+    products!(mn, pin;
+        m 0 n 7, m 1 n 6, m 2 n 5, m 3 n 4;
+        m 4 n 3, m 5 n 2, m 6 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 7);
+    products!(ab, pin;
+        a 0 b 8, a 1 b 7, a 2 b 6, a 3 b 5;
+        a 4 b 4, a 5 b 3, a 6 b 2, a 7 b 1;
+        a 8 b 0
+    );
+    products!(mn, pin;
+        m 0 n 8, m 1 n 7, m 2 n 6, m 3 n 5;
+        m 4 n 4, m 5 n 3, m 6 n 2, m 7 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 8);
+    products!(ab, pin;
+        a 0 b 9, a 1 b 8, a 2 b 7, a 3 b 6;
+        a 4 b 5, a 5 b 4, a 6 b 3, a 7 b 2;
+        a 8 b 1, a 9 b 0
+    );
+    products!(mn, pin;
+        m 0 n 9, m 1 n 8, m 2 n 7, m 3 n 6;
+        m 4 n 5, m 5 n 4, m 6 n 3, m 7 n 2;
+        m 8 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 9);
+    products!(ab, pin;
+        a 0 b 10, a 1 b 9, a 2 b 8, a 3 b 7;
+        a 4 b 6, a 5 b 5, a 6 b 4, a 7 b 3;
+        a 8 b 2, a 9 b 1, a 10 b 0
+    );
+    products!(mn, pin;
+        m 0 n 10, m 1 n 9, m 2 n 8, m 3 n 7;
+        m 4 n 6, m 5 n 5, m 6 n 4, m 7 n 3;
+        m 8 n 2, m 9 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 10);
+    products!(ab, pin;
+        a 0 b 11, a 1 b 10, a 2 b 9, a 3 b 8;
+        a 4 b 7, a 5 b 6, a 6 b 5, a 7 b 4;
+        a 8 b 3, a 9 b 2, a 10 b 1, a 11 b 0
+    );
+    products!(mn, pin;
+        m 0 n 11, m 1 n 10, m 2 n 9, m 3 n 8;
+        m 4 n 7, m 5 n 6, m 6 n 5, m 7 n 4;
+        m 8 n 3, m 9 n 2, m 10 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 11);
+    products!(ab, pin;
+        a 0 b 12, a 1 b 11, a 2 b 10, a 3 b 9;
+        a 4 b 8, a 5 b 7, a 6 b 6, a 7 b 5;
+        a 8 b 4, a 9 b 3, a 10 b 2, a 11 b 1;
+        a 12 b 0
+    );
+    products!(mn, pin;
+        m 0 n 12, m 1 n 11, m 2 n 10, m 3 n 9;
+        m 4 n 8, m 5 n 7, m 6 n 6, m 7 n 5;
+        m 8 n 4, m 9 n 3, m 10 n 2, m 11 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 12);
+    products!(ab, pin;
+        a 0 b 13, a 1 b 12, a 2 b 11, a 3 b 10;
+        a 4 b 9, a 5 b 8, a 6 b 7, a 7 b 6;
+        a 8 b 5, a 9 b 4, a 10 b 3, a 11 b 2;
+        a 12 b 1, a 13 b 0
+    );
+    products!(mn, pin;
+        m 0 n 13, m 1 n 12, m 2 n 11, m 3 n 10;
+        m 4 n 9, m 5 n 8, m 6 n 7, m 7 n 6;
+        m 8 n 5, m 9 n 4, m 10 n 3, m 11 n 2;
+        m 12 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 13);
+    products!(ab, pin;
+        a 0 b 14, a 1 b 13, a 2 b 12, a 3 b 11;
+        a 4 b 10, a 5 b 9, a 6 b 8, a 7 b 7;
+        a 8 b 6, a 9 b 5, a 10 b 4, a 11 b 3;
+        a 12 b 2, a 13 b 1, a 14 b 0
+    );
+    products!(mn, pin;
+        m 0 n 14, m 1 n 13, m 2 n 12, m 3 n 11;
+        m 4 n 10, m 5 n 9, m 6 n 8, m 7 n 7;
+        m 8 n 6, m 9 n 5, m 10 n 4, m 11 n 3;
+        m 12 n 2, m 13 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 14);
+    products!(ab, pin;
+        a 0 b 15, a 1 b 14, a 2 b 13, a 3 b 12;
+        a 4 b 11, a 5 b 10, a 6 b 9, a 7 b 8;
+        a 8 b 7, a 9 b 6, a 10 b 5, a 11 b 4;
+        a 12 b 3, a 13 b 2, a 14 b 1, a 15 b 0
+    );
+    products!(mn, pin;
+        m 0 n 15, m 1 n 14, m 2 n 13, m 3 n 12;
+        m 4 n 11, m 5 n 10, m 6 n 9, m 7 n 8;
+        m 8 n 7, m 9 n 6, m 10 n 5, m 11 n 4;
+        m 12 n 3, m 13 n 2, m 14 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 15);
+    products!(ab, pin;
+        a 0 b 16, a 1 b 15, a 2 b 14, a 3 b 13;
+        a 4 b 12, a 5 b 11, a 6 b 10, a 7 b 9;
+        a 8 b 8, a 9 b 7, a 10 b 6, a 11 b 5;
+        a 12 b 4, a 13 b 3, a 14 b 2, a 15 b 1;
+        a 16 b 0
+    );
+    products!(mn, pin;
+        m 0 n 16, m 1 n 15, m 2 n 14, m 3 n 13;
+        m 4 n 12, m 5 n 11, m 6 n 10, m 7 n 9;
+        m 8 n 8, m 9 n 7, m 10 n 6, m 11 n 5;
+        m 12 n 4, m 13 n 3, m 14 n 2, m 15 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 16);
+    products!(ab, pin;
+        a 0 b 17, a 1 b 16, a 2 b 15, a 3 b 14;
+        a 4 b 13, a 5 b 12, a 6 b 11, a 7 b 10;
+        a 8 b 9, a 9 b 8, a 10 b 7, a 11 b 6;
+        a 12 b 5, a 13 b 4, a 14 b 3, a 15 b 2;
+        a 16 b 1, a 17 b 0
+    );
+    products!(mn, pin;
+        m 0 n 17, m 1 n 16, m 2 n 15, m 3 n 14;
+        m 4 n 13, m 5 n 12, m 6 n 11, m 7 n 10;
+        m 8 n 9, m 9 n 8, m 10 n 7, m 11 n 6;
+        m 12 n 5, m 13 n 4, m 14 n 3, m 15 n 2;
+        m 16 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 17);
+    products!(ab, pin;
+        a 0 b 18, a 1 b 17, a 2 b 16, a 3 b 15;
+        a 4 b 14, a 5 b 13, a 6 b 12, a 7 b 11;
+        a 8 b 10, a 9 b 9, a 10 b 8, a 11 b 7;
+        a 12 b 6, a 13 b 5, a 14 b 4, a 15 b 3;
+        a 16 b 2, a 17 b 1, a 18 b 0
+    );
+    products!(mn, pin;
+        m 0 n 18, m 1 n 17, m 2 n 16, m 3 n 15;
+        m 4 n 14, m 5 n 13, m 6 n 12, m 7 n 11;
+        m 8 n 10, m 9 n 9, m 10 n 8, m 11 n 7;
+        m 12 n 6, m 13 n 5, m 14 n 4, m 15 n 3;
+        m 16 n 2, m 17 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 18);
+    products!(ab, pin;
+        a 0 b 19, a 1 b 18, a 2 b 17, a 3 b 16;
+        a 4 b 15, a 5 b 14, a 6 b 13, a 7 b 12;
+        a 8 b 11, a 9 b 10, a 10 b 9, a 11 b 8;
+        a 12 b 7, a 13 b 6, a 14 b 5, a 15 b 4;
+        a 16 b 3, a 17 b 2, a 18 b 1, a 19 b 0
+    );
+    products!(mn, pin;
+        m 0 n 19, m 1 n 18, m 2 n 17, m 3 n 16;
+        m 4 n 15, m 5 n 14, m 6 n 13, m 7 n 12;
+        m 8 n 11, m 9 n 10, m 10 n 9, m 11 n 8;
+        m 12 n 7, m 13 n 6, m 14 n 5, m 15 n 4;
+        m 16 n 3, m 17 n 2, m 18 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 19);
+    products!(ab, pin;
+        a 0 b 20, a 1 b 19, a 2 b 18, a 3 b 17;
+        a 4 b 16, a 5 b 15, a 6 b 14, a 7 b 13;
+        a 8 b 12, a 9 b 11, a 10 b 10, a 11 b 9;
+        a 12 b 8, a 13 b 7, a 14 b 6, a 15 b 5;
+        a 16 b 4, a 17 b 3, a 18 b 2, a 19 b 1;
+        a 20 b 0
+    );
+    products!(mn, pin;
+        m 0 n 20, m 1 n 19, m 2 n 18, m 3 n 17;
+        m 4 n 16, m 5 n 15, m 6 n 14, m 7 n 13;
+        m 8 n 12, m 9 n 11, m 10 n 10, m 11 n 9;
+        m 12 n 8, m 13 n 7, m 14 n 6, m 15 n 5;
+        m 16 n 4, m 17 n 3, m 18 n 2, m 19 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 20);
+    products!(ab, pin;
+        a 0 b 21, a 1 b 20, a 2 b 19, a 3 b 18;
+        a 4 b 17, a 5 b 16, a 6 b 15, a 7 b 14;
+        a 8 b 13, a 9 b 12, a 10 b 11, a 11 b 10;
+        a 12 b 9, a 13 b 8, a 14 b 7, a 15 b 6;
+        a 16 b 5, a 17 b 4, a 18 b 3, a 19 b 2;
+        a 20 b 1, a 21 b 0
+    );
+    products!(mn, pin;
+        m 0 n 21, m 1 n 20, m 2 n 19, m 3 n 18;
+        m 4 n 17, m 5 n 16, m 6 n 15, m 7 n 14;
+        m 8 n 13, m 9 n 12, m 10 n 11, m 11 n 10;
+        m 12 n 9, m 13 n 8, m 14 n 7, m 15 n 6;
+        m 16 n 5, m 17 n 4, m 18 n 3, m 19 n 2;
+        m 20 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 21);
+    products!(ab, pin;
+        a 0 b 22, a 1 b 21, a 2 b 20, a 3 b 19;
+        a 4 b 18, a 5 b 17, a 6 b 16, a 7 b 15;
+        a 8 b 14, a 9 b 13, a 10 b 12, a 11 b 11;
+        a 12 b 10, a 13 b 9, a 14 b 8, a 15 b 7;
+        a 16 b 6, a 17 b 5, a 18 b 4, a 19 b 3;
+        a 20 b 2, a 21 b 1, a 22 b 0
+    );
+    products!(mn, pin;
+        m 0 n 22, m 1 n 21, m 2 n 20, m 3 n 19;
+        m 4 n 18, m 5 n 17, m 6 n 16, m 7 n 15;
+        m 8 n 14, m 9 n 13, m 10 n 12, m 11 n 11;
+        m 12 n 10, m 13 n 9, m 14 n 8, m 15 n 7;
+        m 16 n 6, m 17 n 5, m 18 n 4, m 19 n 3;
+        m 20 n 2, m 21 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 22);
+    products!(ab, pin;
+        a 0 b 23, a 1 b 22, a 2 b 21, a 3 b 20;
+        a 4 b 19, a 5 b 18, a 6 b 17, a 7 b 16;
+        a 8 b 15, a 9 b 14, a 10 b 13, a 11 b 12;
+        a 12 b 11, a 13 b 10, a 14 b 9, a 15 b 8;
+        a 16 b 7, a 17 b 6, a 18 b 5, a 19 b 4;
+        a 20 b 3, a 21 b 2, a 22 b 1, a 23 b 0
+    );
+    products!(mn, pin;
+        m 0 n 23, m 1 n 22, m 2 n 21, m 3 n 20;
+        m 4 n 19, m 5 n 18, m 6 n 17, m 7 n 16;
+        m 8 n 15, m 9 n 14, m 10 n 13, m 11 n 12;
+        m 12 n 11, m 13 n 10, m 14 n 9, m 15 n 8;
+        m 16 n 7, m 17 n 6, m 18 n 5, m 19 n 4;
+        m 20 n 3, m 21 n 2, m 22 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 23);
+    products!(ab, pin;
+        a 0 b 24, a 1 b 23, a 2 b 22, a 3 b 21;
+        a 4 b 20, a 5 b 19, a 6 b 18, a 7 b 17;
+        a 8 b 16, a 9 b 15, a 10 b 14, a 11 b 13;
+        a 12 b 12, a 13 b 11, a 14 b 10, a 15 b 9;
+        a 16 b 8, a 17 b 7, a 18 b 6, a 19 b 5;
+        a 20 b 4, a 21 b 3, a 22 b 2, a 23 b 1;
+        a 24 b 0
+    );
+    products!(mn, pin;
+        m 0 n 24, m 1 n 23, m 2 n 22, m 3 n 21;
+        m 4 n 20, m 5 n 19, m 6 n 18, m 7 n 17;
+        m 8 n 16, m 9 n 15, m 10 n 14, m 11 n 13;
+        m 12 n 12, m 13 n 11, m 14 n 10, m 15 n 9;
+        m 16 n 8, m 17 n 7, m 18 n 6, m 19 n 5;
+        m 20 n 4, m 21 n 3, m 22 n 2, m 23 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 24);
+    products!(ab, pin;
+        a 0 b 25, a 1 b 24, a 2 b 23, a 3 b 22;
+        a 4 b 21, a 5 b 20, a 6 b 19, a 7 b 18;
+        a 8 b 17, a 9 b 16, a 10 b 15, a 11 b 14;
+        a 12 b 13, a 13 b 12, a 14 b 11, a 15 b 10;
+        a 16 b 9, a 17 b 8, a 18 b 7, a 19 b 6;
+        a 20 b 5, a 21 b 4, a 22 b 3, a 23 b 2;
+        a 24 b 1, a 25 b 0
+    );
+    products!(mn, pin;
+        m 0 n 25, m 1 n 24, m 2 n 23, m 3 n 22;
+        m 4 n 21, m 5 n 20, m 6 n 19, m 7 n 18;
+        m 8 n 17, m 9 n 16, m 10 n 15, m 11 n 14;
+        m 12 n 13, m 13 n 12, m 14 n 11, m 15 n 10;
+        m 16 n 9, m 17 n 8, m 18 n 7, m 19 n 6;
+        m 20 n 5, m 21 n 4, m 22 n 3, m 23 n 2;
+        m 24 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 25);
+    products!(ab, pin;
+        a 0 b 26, a 1 b 25, a 2 b 24, a 3 b 23;
+        a 4 b 22, a 5 b 21, a 6 b 20, a 7 b 19;
+        a 8 b 18, a 9 b 17, a 10 b 16, a 11 b 15;
+        a 12 b 14, a 13 b 13, a 14 b 12, a 15 b 11;
+        a 16 b 10, a 17 b 9, a 18 b 8, a 19 b 7;
+        a 20 b 6, a 21 b 5, a 22 b 4, a 23 b 3;
+        a 24 b 2, a 25 b 1, a 26 b 0
+    );
+    products!(mn, pin;
+        m 0 n 26, m 1 n 25, m 2 n 24, m 3 n 23;
+        m 4 n 22, m 5 n 21, m 6 n 20, m 7 n 19;
+        m 8 n 18, m 9 n 17, m 10 n 16, m 11 n 15;
+        m 12 n 14, m 13 n 13, m 14 n 12, m 15 n 11;
+        m 16 n 10, m 17 n 9, m 18 n 8, m 19 n 7;
+        m 20 n 6, m 21 n 5, m 22 n 4, m 23 n 3;
+        m 24 n 2, m 25 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 26);
+    products!(ab, pin;
+        a 0 b 27, a 1 b 26, a 2 b 25, a 3 b 24;
+        a 4 b 23, a 5 b 22, a 6 b 21, a 7 b 20;
+        a 8 b 19, a 9 b 18, a 10 b 17, a 11 b 16;
+        a 12 b 15, a 13 b 14, a 14 b 13, a 15 b 12;
+        a 16 b 11, a 17 b 10, a 18 b 9, a 19 b 8;
+        a 20 b 7, a 21 b 6, a 22 b 5, a 23 b 4;
+        a 24 b 3, a 25 b 2, a 26 b 1, a 27 b 0
+    );
+    products!(mn, pin;
+        m 0 n 27, m 1 n 26, m 2 n 25, m 3 n 24;
+        m 4 n 23, m 5 n 22, m 6 n 21, m 7 n 20;
+        m 8 n 19, m 9 n 18, m 10 n 17, m 11 n 16;
+        m 12 n 15, m 13 n 14, m 14 n 13, m 15 n 12;
+        m 16 n 11, m 17 n 10, m 18 n 9, m 19 n 8;
+        m 20 n 7, m 21 n 6, m 22 n 5, m 23 n 4;
+        m 24 n 3, m 25 n 2, m 26 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 27);
+    products!(ab, pin;
+        a 0 b 28, a 1 b 27, a 2 b 26, a 3 b 25;
+        a 4 b 24, a 5 b 23, a 6 b 22, a 7 b 21;
+        a 8 b 20, a 9 b 19, a 10 b 18, a 11 b 17;
+        a 12 b 16, a 13 b 15, a 14 b 14, a 15 b 13;
+        a 16 b 12, a 17 b 11, a 18 b 10, a 19 b 9;
+        a 20 b 8, a 21 b 7, a 22 b 6, a 23 b 5;
+        a 24 b 4, a 25 b 3, a 26 b 2, a 27 b 1;
+        a 28 b 0
+    );
+    products!(mn, pin;
+        m 0 n 28, m 1 n 27, m 2 n 26, m 3 n 25;
+        m 4 n 24, m 5 n 23, m 6 n 22, m 7 n 21;
+        m 8 n 20, m 9 n 19, m 10 n 18, m 11 n 17;
+        m 12 n 16, m 13 n 15, m 14 n 14, m 15 n 13;
+        m 16 n 12, m 17 n 11, m 18 n 10, m 19 n 9;
+        m 20 n 8, m 21 n 7, m 22 n 6, m 23 n 5;
+        m 24 n 4, m 25 n 3, m 26 n 2, m 27 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 28);
+    products!(ab, pin;
+        a 0 b 29, a 1 b 28, a 2 b 27, a 3 b 26;
+        a 4 b 25, a 5 b 24, a 6 b 23, a 7 b 22;
+        a 8 b 21, a 9 b 20, a 10 b 19, a 11 b 18;
+        a 12 b 17, a 13 b 16, a 14 b 15, a 15 b 14;
+        a 16 b 13, a 17 b 12, a 18 b 11, a 19 b 10;
+        a 20 b 9, a 21 b 8, a 22 b 7, a 23 b 6;
+        a 24 b 5, a 25 b 4, a 26 b 3, a 27 b 2;
+        a 28 b 1, a 29 b 0
+    );
+    products!(mn, pin;
+        m 0 n 29, m 1 n 28, m 2 n 27, m 3 n 26;
+        m 4 n 25, m 5 n 24, m 6 n 23, m 7 n 22;
+        m 8 n 21, m 9 n 20, m 10 n 19, m 11 n 18;
+        m 12 n 17, m 13 n 16, m 14 n 15, m 15 n 14;
+        m 16 n 13, m 17 n 12, m 18 n 11, m 19 n 10;
+        m 20 n 9, m 21 n 8, m 22 n 7, m 23 n 6;
+        m 24 n 5, m 25 n 4, m 26 n 3, m 27 n 2;
+        m 28 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 29);
+    products!(ab, pin;
+        a 0 b 30, a 1 b 29, a 2 b 28, a 3 b 27;
+        a 4 b 26, a 5 b 25, a 6 b 24, a 7 b 23;
+        a 8 b 22, a 9 b 21, a 10 b 20, a 11 b 19;
+        a 12 b 18, a 13 b 17, a 14 b 16, a 15 b 15;
+        a 16 b 14, a 17 b 13, a 18 b 12, a 19 b 11;
+        a 20 b 10, a 21 b 9, a 22 b 8, a 23 b 7;
+        a 24 b 6, a 25 b 5, a 26 b 4, a 27 b 3;
+        a 28 b 2, a 29 b 1, a 30 b 0
+    );
+    products!(mn, pin;
+        m 0 n 30, m 1 n 29, m 2 n 28, m 3 n 27;
+        m 4 n 26, m 5 n 25, m 6 n 24, m 7 n 23;
+        m 8 n 22, m 9 n 21, m 10 n 20, m 11 n 19;
+        m 12 n 18, m 13 n 17, m 14 n 16, m 15 n 15;
+        m 16 n 14, m 17 n 13, m 18 n 12, m 19 n 11;
+        m 20 n 10, m 21 n 9, m 22 n 8, m 23 n 7;
+        m 24 n 6, m 25 n 5, m 26 n 4, m 27 n 3;
+        m 28 n 2, m 29 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 30);
+    products!(ab, pin;
+        a 0 b 31, a 1 b 30, a 2 b 29, a 3 b 28;
+        a 4 b 27, a 5 b 26, a 6 b 25, a 7 b 24;
+        a 8 b 23, a 9 b 22, a 10 b 21, a 11 b 20;
+        a 12 b 19, a 13 b 18, a 14 b 17, a 15 b 16;
+        a 16 b 15, a 17 b 14, a 18 b 13, a 19 b 12;
+        a 20 b 11, a 21 b 10, a 22 b 9, a 23 b 8;
+        a 24 b 7, a 25 b 6, a 26 b 5, a 27 b 4;
+        a 28 b 3, a 29 b 2, a 30 b 1, a 31 b 0
+    );
+    products!(mn, pin;
+        m 0 n 31, m 1 n 30, m 2 n 29, m 3 n 28;
+        m 4 n 27, m 5 n 26, m 6 n 25, m 7 n 24;
+        m 8 n 23, m 9 n 22, m 10 n 21, m 11 n 20;
+        m 12 n 19, m 13 n 18, m 14 n 17, m 15 n 16;
+        m 16 n 15, m 17 n 14, m 18 n 13, m 19 n 12;
+        m 20 n 11, m 21 n 10, m 22 n 9, m 23 n 8;
+        m 24 n 7, m 25 n 6, m 26 n 5, m 27 n 4;
+        m 28 n 3, m 29 n 2, m 30 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 31);
+    products!(ab, pin;
+        a 0 b 32, a 1 b 31, a 2 b 30, a 3 b 29;
+        a 4 b 28, a 5 b 27, a 6 b 26, a 7 b 25;
+        a 8 b 24, a 9 b 23, a 10 b 22, a 11 b 21;
+        a 12 b 20, a 13 b 19, a 14 b 18, a 15 b 17;
+        a 16 b 16, a 17 b 15, a 18 b 14, a 19 b 13;
+        a 20 b 12, a 21 b 11, a 22 b 10, a 23 b 9;
+        a 24 b 8, a 25 b 7, a 26 b 6, a 27 b 5;
+        a 28 b 4, a 29 b 3, a 30 b 2, a 31 b 1;
+        a 32 b 0
+    );
+    products!(mn, pin;
+        m 0 n 32, m 1 n 31, m 2 n 30, m 3 n 29;
+        m 4 n 28, m 5 n 27, m 6 n 26, m 7 n 25;
+        m 8 n 24, m 9 n 23, m 10 n 22, m 11 n 21;
+        m 12 n 20, m 13 n 19, m 14 n 18, m 15 n 17;
+        m 16 n 16, m 17 n 15, m 18 n 14, m 19 n 13;
+        m 20 n 12, m 21 n 11, m 22 n 10, m 23 n 9;
+        m 24 n 8, m 25 n 7, m 26 n 6, m 27 n 5;
+        m 28 n 4, m 29 n 3, m 30 n 2, m 31 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 32);
+    products!(ab, pin;
+        a 0 b 33, a 1 b 32, a 2 b 31, a 3 b 30;
+        a 4 b 29, a 5 b 28, a 6 b 27, a 7 b 26;
+        a 8 b 25, a 9 b 24, a 10 b 23, a 11 b 22;
+        a 12 b 21, a 13 b 20, a 14 b 19, a 15 b 18;
+        a 16 b 17, a 17 b 16, a 18 b 15, a 19 b 14;
+        a 20 b 13, a 21 b 12, a 22 b 11, a 23 b 10;
+        a 24 b 9, a 25 b 8, a 26 b 7, a 27 b 6;
+        a 28 b 5, a 29 b 4, a 30 b 3, a 31 b 2;
+        a 32 b 1, a 33 b 0
+    );
+    products!(mn, pin;
+        m 0 n 33, m 1 n 32, m 2 n 31, m 3 n 30;
+        m 4 n 29, m 5 n 28, m 6 n 27, m 7 n 26;
+        m 8 n 25, m 9 n 24, m 10 n 23, m 11 n 22;
+        m 12 n 21, m 13 n 20, m 14 n 19, m 15 n 18;
+        m 16 n 17, m 17 n 16, m 18 n 15, m 19 n 14;
+        m 20 n 13, m 21 n 12, m 22 n 11, m 23 n 10;
+        m 24 n 9, m 25 n 8, m 26 n 7, m 27 n 6;
+        m 28 n 5, m 29 n 4, m 30 n 3, m 31 n 2;
+        m 32 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 33);
+    products!(ab, pin;
+        a 0 b 34, a 1 b 33, a 2 b 32, a 3 b 31;
+        a 4 b 30, a 5 b 29, a 6 b 28, a 7 b 27;
+        a 8 b 26, a 9 b 25, a 10 b 24, a 11 b 23;
+        a 12 b 22, a 13 b 21, a 14 b 20, a 15 b 19;
+        a 16 b 18, a 17 b 17, a 18 b 16, a 19 b 15;
+        a 20 b 14, a 21 b 13, a 22 b 12, a 23 b 11;
+        a 24 b 10, a 25 b 9, a 26 b 8, a 27 b 7;
+        a 28 b 6, a 29 b 5, a 30 b 4, a 31 b 3;
+        a 32 b 2, a 33 b 1, a 34 b 0
+    );
+    products!(mn, pin;
+        m 0 n 34, m 1 n 33, m 2 n 32, m 3 n 31;
+        m 4 n 30, m 5 n 29, m 6 n 28, m 7 n 27;
+        m 8 n 26, m 9 n 25, m 10 n 24, m 11 n 23;
+        m 12 n 22, m 13 n 21, m 14 n 20, m 15 n 19;
+        m 16 n 18, m 17 n 17, m 18 n 16, m 19 n 15;
+        m 20 n 14, m 21 n 13, m 22 n 12, m 23 n 11;
+        m 24 n 10, m 25 n 9, m 26 n 8, m 27 n 7;
+        m 28 n 6, m 29 n 5, m 30 n 4, m 31 n 3;
+        m 32 n 2, m 33 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 34);
+    products!(ab, pin;
+        a 0 b 35, a 1 b 34, a 2 b 33, a 3 b 32;
+        a 4 b 31, a 5 b 30, a 6 b 29, a 7 b 28;
+        a 8 b 27, a 9 b 26, a 10 b 25, a 11 b 24;
+        a 12 b 23, a 13 b 22, a 14 b 21, a 15 b 20;
+        a 16 b 19, a 17 b 18, a 18 b 17, a 19 b 16;
+        a 20 b 15, a 21 b 14, a 22 b 13, a 23 b 12;
+        a 24 b 11, a 25 b 10, a 26 b 9, a 27 b 8;
+        a 28 b 7, a 29 b 6, a 30 b 5, a 31 b 4;
+        a 32 b 3, a 33 b 2, a 34 b 1, a 35 b 0
+    );
+    products!(mn, pin;
+        m 0 n 35, m 1 n 34, m 2 n 33, m 3 n 32;
+        m 4 n 31, m 5 n 30, m 6 n 29, m 7 n 28;
+        m 8 n 27, m 9 n 26, m 10 n 25, m 11 n 24;
+        m 12 n 23, m 13 n 22, m 14 n 21, m 15 n 20;
+        m 16 n 19, m 17 n 18, m 18 n 17, m 19 n 16;
+        m 20 n 15, m 21 n 14, m 22 n 13, m 23 n 12;
+        m 24 n 11, m 25 n 10, m 26 n 9, m 27 n 8;
+        m 28 n 7, m 29 n 6, m 30 n 5, m 31 n 4;
+        m 32 n 3, m 33 n 2, m 34 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 35);
+    products!(ab, pin;
+        a 0 b 36, a 1 b 35, a 2 b 34, a 3 b 33;
+        a 4 b 32, a 5 b 31, a 6 b 30, a 7 b 29;
+        a 8 b 28, a 9 b 27, a 10 b 26, a 11 b 25;
+        a 12 b 24, a 13 b 23, a 14 b 22, a 15 b 21;
+        a 16 b 20, a 17 b 19, a 18 b 18, a 19 b 17;
+        a 20 b 16, a 21 b 15, a 22 b 14, a 23 b 13;
+        a 24 b 12, a 25 b 11, a 26 b 10, a 27 b 9;
+        a 28 b 8, a 29 b 7, a 30 b 6, a 31 b 5;
+        a 32 b 4, a 33 b 3, a 34 b 2, a 35 b 1;
+        a 36 b 0
+    );
+    products!(mn, pin;
+        m 0 n 36, m 1 n 35, m 2 n 34, m 3 n 33;
+        m 4 n 32, m 5 n 31, m 6 n 30, m 7 n 29;
+        m 8 n 28, m 9 n 27, m 10 n 26, m 11 n 25;
+        m 12 n 24, m 13 n 23, m 14 n 22, m 15 n 21;
+        m 16 n 20, m 17 n 19, m 18 n 18, m 19 n 17;
+        m 20 n 16, m 21 n 15, m 22 n 14, m 23 n 13;
+        m 24 n 12, m 25 n 11, m 26 n 10, m 27 n 9;
+        m 28 n 8, m 29 n 7, m 30 n 6, m 31 n 5;
+        m 32 n 4, m 33 n 3, m 34 n 2, m 35 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 36);
+    products!(ab, pin;
+        a 0 b 37, a 1 b 36, a 2 b 35, a 3 b 34;
+        a 4 b 33, a 5 b 32, a 6 b 31, a 7 b 30;
+        a 8 b 29, a 9 b 28, a 10 b 27, a 11 b 26;
+        a 12 b 25, a 13 b 24, a 14 b 23, a 15 b 22;
+        a 16 b 21, a 17 b 20, a 18 b 19, a 19 b 18;
+        a 20 b 17, a 21 b 16, a 22 b 15, a 23 b 14;
+        a 24 b 13, a 25 b 12, a 26 b 11, a 27 b 10;
+        a 28 b 9, a 29 b 8, a 30 b 7, a 31 b 6;
+        a 32 b 5, a 33 b 4, a 34 b 3, a 35 b 2;
+        a 36 b 1, a 37 b 0
+    );
+    products!(mn, pin;
+        m 0 n 37, m 1 n 36, m 2 n 35, m 3 n 34;
+        m 4 n 33, m 5 n 32, m 6 n 31, m 7 n 30;
+        m 8 n 29, m 9 n 28, m 10 n 27, m 11 n 26;
+        m 12 n 25, m 13 n 24, m 14 n 23, m 15 n 22;
+        m 16 n 21, m 17 n 20, m 18 n 19, m 19 n 18;
+        m 20 n 17, m 21 n 16, m 22 n 15, m 23 n 14;
+        m 24 n 13, m 25 n 12, m 26 n 11, m 27 n 10;
+        m 28 n 9, m 29 n 8, m 30 n 7, m 31 n 6;
+        m 32 n 5, m 33 n 4, m 34 n 3, m 35 n 2;
+        m 36 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 37);
+    products!(ab, pin;
+        a 0 b 38, a 1 b 37, a 2 b 36, a 3 b 35;
+        a 4 b 34, a 5 b 33, a 6 b 32, a 7 b 31;
+        a 8 b 30, a 9 b 29, a 10 b 28, a 11 b 27;
+        a 12 b 26, a 13 b 25, a 14 b 24, a 15 b 23;
+        a 16 b 22, a 17 b 21, a 18 b 20, a 19 b 19;
+        a 20 b 18, a 21 b 17, a 22 b 16, a 23 b 15;
+        a 24 b 14, a 25 b 13, a 26 b 12, a 27 b 11;
+        a 28 b 10, a 29 b 9, a 30 b 8, a 31 b 7;
+        a 32 b 6, a 33 b 5, a 34 b 4, a 35 b 3;
+        a 36 b 2, a 37 b 1, a 38 b 0
+    );
+    products!(mn, pin;
+        m 0 n 38, m 1 n 37, m 2 n 36, m 3 n 35;
+        m 4 n 34, m 5 n 33, m 6 n 32, m 7 n 31;
+        m 8 n 30, m 9 n 29, m 10 n 28, m 11 n 27;
+        m 12 n 26, m 13 n 25, m 14 n 24, m 15 n 23;
+        m 16 n 22, m 17 n 21, m 18 n 20, m 19 n 19;
+        m 20 n 18, m 21 n 17, m 22 n 16, m 23 n 15;
+        m 24 n 14, m 25 n 13, m 26 n 12, m 27 n 11;
+        m 28 n 10, m 29 n 9, m 30 n 8, m 31 n 7;
+        m 32 n 6, m 33 n 5, m 34 n 4, m 35 n 3;
+        m 36 n 2, m 37 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 38);
+    products!(ab, pin;
+        a 0 b 39, a 1 b 38, a 2 b 37, a 3 b 36;
+        a 4 b 35, a 5 b 34, a 6 b 33, a 7 b 32;
+        a 8 b 31, a 9 b 30, a 10 b 29, a 11 b 28;
+        a 12 b 27, a 13 b 26, a 14 b 25, a 15 b 24;
+        a 16 b 23, a 17 b 22, a 18 b 21, a 19 b 20;
+        a 20 b 19, a 21 b 18, a 22 b 17, a 23 b 16;
+        a 24 b 15, a 25 b 14, a 26 b 13, a 27 b 12;
+        a 28 b 11, a 29 b 10, a 30 b 9, a 31 b 8;
+        a 32 b 7, a 33 b 6, a 34 b 5, a 35 b 4;
+        a 36 b 3, a 37 b 2, a 38 b 1, a 39 b 0
+    );
+    products!(mn, pin;
+        m 0 n 39, m 1 n 38, m 2 n 37, m 3 n 36;
+        m 4 n 35, m 5 n 34, m 6 n 33, m 7 n 32;
+        m 8 n 31, m 9 n 30, m 10 n 29, m 11 n 28;
+        m 12 n 27, m 13 n 26, m 14 n 25, m 15 n 24;
+        m 16 n 23, m 17 n 22, m 18 n 21, m 19 n 20;
+        m 20 n 19, m 21 n 18, m 22 n 17, m 23 n 16;
+        m 24 n 15, m 25 n 14, m 26 n 13, m 27 n 12;
+        m 28 n 11, m 29 n 10, m 30 n 9, m 31 n 8;
+        m 32 n 7, m 33 n 6, m 34 n 5, m 35 n 4;
+        m 36 n 3, m 37 n 2, m 38 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 39);
+    products!(ab, pin;
+        a 0 b 40, a 1 b 39, a 2 b 38, a 3 b 37;
+        a 4 b 36, a 5 b 35, a 6 b 34, a 7 b 33;
+        a 8 b 32, a 9 b 31, a 10 b 30, a 11 b 29;
+        a 12 b 28, a 13 b 27, a 14 b 26, a 15 b 25;
+        a 16 b 24, a 17 b 23, a 18 b 22, a 19 b 21;
+        a 20 b 20, a 21 b 19, a 22 b 18, a 23 b 17;
+        a 24 b 16, a 25 b 15, a 26 b 14, a 27 b 13;
+        a 28 b 12, a 29 b 11, a 30 b 10, a 31 b 9;
+        a 32 b 8, a 33 b 7, a 34 b 6, a 35 b 5;
+        a 36 b 4, a 37 b 3, a 38 b 2, a 39 b 1;
+        a 40 b 0
+    );
+    products!(mn, pin;
+        m 0 n 40, m 1 n 39, m 2 n 38, m 3 n 37;
+        m 4 n 36, m 5 n 35, m 6 n 34, m 7 n 33;
+        m 8 n 32, m 9 n 31, m 10 n 30, m 11 n 29;
+        m 12 n 28, m 13 n 27, m 14 n 26, m 15 n 25;
+        m 16 n 24, m 17 n 23, m 18 n 22, m 19 n 21;
+        m 20 n 20, m 21 n 19, m 22 n 18, m 23 n 17;
+        m 24 n 16, m 25 n 15, m 26 n 14, m 27 n 13;
+        m 28 n 12, m 29 n 11, m 30 n 10, m 31 n 9;
+        m 32 n 8, m 33 n 7, m 34 n 6, m 35 n 5;
+        m 36 n 4, m 37 n 3, m 38 n 2, m 39 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 40);
+    products!(ab, pin;
+        a 0 b 41, a 1 b 40, a 2 b 39, a 3 b 38;
+        a 4 b 37, a 5 b 36, a 6 b 35, a 7 b 34;
+        a 8 b 33, a 9 b 32, a 10 b 31, a 11 b 30;
+        a 12 b 29, a 13 b 28, a 14 b 27, a 15 b 26;
+        a 16 b 25, a 17 b 24, a 18 b 23, a 19 b 22;
+        a 20 b 21, a 21 b 20, a 22 b 19, a 23 b 18;
+        a 24 b 17, a 25 b 16, a 26 b 15, a 27 b 14;
+        a 28 b 13, a 29 b 12, a 30 b 11, a 31 b 10;
+        a 32 b 9, a 33 b 8, a 34 b 7, a 35 b 6;
+        a 36 b 5, a 37 b 4, a 38 b 3, a 39 b 2;
+        a 40 b 1, a 41 b 0
+    );
+    products!(mn, pin;
+        m 0 n 41, m 1 n 40, m 2 n 39, m 3 n 38;
+        m 4 n 37, m 5 n 36, m 6 n 35, m 7 n 34;
+        m 8 n 33, m 9 n 32, m 10 n 31, m 11 n 30;
+        m 12 n 29, m 13 n 28, m 14 n 27, m 15 n 26;
+        m 16 n 25, m 17 n 24, m 18 n 23, m 19 n 22;
+        m 20 n 21, m 21 n 20, m 22 n 19, m 23 n 18;
+        m 24 n 17, m 25 n 16, m 26 n 15, m 27 n 14;
+        m 28 n 13, m 29 n 12, m 30 n 11, m 31 n 10;
+        m 32 n 9, m 33 n 8, m 34 n 7, m 35 n 6;
+        m 36 n 5, m 37 n 4, m 38 n 3, m 39 n 2;
+        m 40 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 41);
+    products!(ab, pin;
+        a 0 b 42, a 1 b 41, a 2 b 40, a 3 b 39;
+        a 4 b 38, a 5 b 37, a 6 b 36, a 7 b 35;
+        a 8 b 34, a 9 b 33, a 10 b 32, a 11 b 31;
+        a 12 b 30, a 13 b 29, a 14 b 28, a 15 b 27;
+        a 16 b 26, a 17 b 25, a 18 b 24, a 19 b 23;
+        a 20 b 22, a 21 b 21, a 22 b 20, a 23 b 19;
+        a 24 b 18, a 25 b 17, a 26 b 16, a 27 b 15;
+        a 28 b 14, a 29 b 13, a 30 b 12, a 31 b 11;
+        a 32 b 10, a 33 b 9, a 34 b 8, a 35 b 7;
+        a 36 b 6, a 37 b 5, a 38 b 4, a 39 b 3;
+        a 40 b 2, a 41 b 1, a 42 b 0
+    );
+    products!(mn, pin;
+        m 0 n 42, m 1 n 41, m 2 n 40, m 3 n 39;
+        m 4 n 38, m 5 n 37, m 6 n 36, m 7 n 35;
+        m 8 n 34, m 9 n 33, m 10 n 32, m 11 n 31;
+        m 12 n 30, m 13 n 29, m 14 n 28, m 15 n 27;
+        m 16 n 26, m 17 n 25, m 18 n 24, m 19 n 23;
+        m 20 n 22, m 21 n 21, m 22 n 20, m 23 n 19;
+        m 24 n 18, m 25 n 17, m 26 n 16, m 27 n 15;
+        m 28 n 14, m 29 n 13, m 30 n 12, m 31 n 11;
+        m 32 n 10, m 33 n 9, m 34 n 8, m 35 n 7;
+        m 36 n 6, m 37 n 5, m 38 n 4, m 39 n 3;
+        m 40 n 2, m 41 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 42);
+    products!(ab, pin;
+        a 0 b 43, a 1 b 42, a 2 b 41, a 3 b 40;
+        a 4 b 39, a 5 b 38, a 6 b 37, a 7 b 36;
+        a 8 b 35, a 9 b 34, a 10 b 33, a 11 b 32;
+        a 12 b 31, a 13 b 30, a 14 b 29, a 15 b 28;
+        a 16 b 27, a 17 b 26, a 18 b 25, a 19 b 24;
+        a 20 b 23, a 21 b 22, a 22 b 21, a 23 b 20;
+        a 24 b 19, a 25 b 18, a 26 b 17, a 27 b 16;
+        a 28 b 15, a 29 b 14, a 30 b 13, a 31 b 12;
+        a 32 b 11, a 33 b 10, a 34 b 9, a 35 b 8;
+        a 36 b 7, a 37 b 6, a 38 b 5, a 39 b 4;
+        a 40 b 3, a 41 b 2, a 42 b 1, a 43 b 0
+    );
+    products!(mn, pin;
+        m 0 n 43, m 1 n 42, m 2 n 41, m 3 n 40;
+        m 4 n 39, m 5 n 38, m 6 n 37, m 7 n 36;
+        m 8 n 35, m 9 n 34, m 10 n 33, m 11 n 32;
+        m 12 n 31, m 13 n 30, m 14 n 29, m 15 n 28;
+        m 16 n 27, m 17 n 26, m 18 n 25, m 19 n 24;
+        m 20 n 23, m 21 n 22, m 22 n 21, m 23 n 20;
+        m 24 n 19, m 25 n 18, m 26 n 17, m 27 n 16;
+        m 28 n 15, m 29 n 14, m 30 n 13, m 31 n 12;
+        m 32 n 11, m 33 n 10, m 34 n 9, m 35 n 8;
+        m 36 n 7, m 37 n 6, m 38 n 5, m 39 n 4;
+        m 40 n 3, m 41 n 2, m 42 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 43);
+    products!(ab, pin;
+        a 0 b 44, a 1 b 43, a 2 b 42, a 3 b 41;
+        a 4 b 40, a 5 b 39, a 6 b 38, a 7 b 37;
+        a 8 b 36, a 9 b 35, a 10 b 34, a 11 b 33;
+        a 12 b 32, a 13 b 31, a 14 b 30, a 15 b 29;
+        a 16 b 28, a 17 b 27, a 18 b 26, a 19 b 25;
+        a 20 b 24, a 21 b 23, a 22 b 22, a 23 b 21;
+        a 24 b 20, a 25 b 19, a 26 b 18, a 27 b 17;
+        a 28 b 16, a 29 b 15, a 30 b 14, a 31 b 13;
+        a 32 b 12, a 33 b 11, a 34 b 10, a 35 b 9;
+        a 36 b 8, a 37 b 7, a 38 b 6, a 39 b 5;
+        a 40 b 4, a 41 b 3, a 42 b 2, a 43 b 1;
+        a 44 b 0
+    );
+    products!(mn, pin;
+        m 0 n 44, m 1 n 43, m 2 n 42, m 3 n 41;
+        m 4 n 40, m 5 n 39, m 6 n 38, m 7 n 37;
+        m 8 n 36, m 9 n 35, m 10 n 34, m 11 n 33;
+        m 12 n 32, m 13 n 31, m 14 n 30, m 15 n 29;
+        m 16 n 28, m 17 n 27, m 18 n 26, m 19 n 25;
+        m 20 n 24, m 21 n 23, m 22 n 22, m 23 n 21;
+        m 24 n 20, m 25 n 19, m 26 n 18, m 27 n 17;
+        m 28 n 16, m 29 n 15, m 30 n 14, m 31 n 13;
+        m 32 n 12, m 33 n 11, m 34 n 10, m 35 n 9;
+        m 36 n 8, m 37 n 7, m 38 n 6, m 39 n 5;
+        m 40 n 4, m 41 n 3, m 42 n 2, m 43 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 44);
+    products!(ab, pin;
+        a 0 b 45, a 1 b 44, a 2 b 43, a 3 b 42;
+        a 4 b 41, a 5 b 40, a 6 b 39, a 7 b 38;
+        a 8 b 37, a 9 b 36, a 10 b 35, a 11 b 34;
+        a 12 b 33, a 13 b 32, a 14 b 31, a 15 b 30;
+        a 16 b 29, a 17 b 28, a 18 b 27, a 19 b 26;
+        a 20 b 25, a 21 b 24, a 22 b 23, a 23 b 22;
+        a 24 b 21, a 25 b 20, a 26 b 19, a 27 b 18;
+        a 28 b 17, a 29 b 16, a 30 b 15, a 31 b 14;
+        a 32 b 13, a 33 b 12, a 34 b 11, a 35 b 10;
+        a 36 b 9, a 37 b 8, a 38 b 7, a 39 b 6;
+        a 40 b 5, a 41 b 4, a 42 b 3, a 43 b 2;
+        a 44 b 1, a 45 b 0
+    );
+    products!(mn, pin;
+        m 0 n 45, m 1 n 44, m 2 n 43, m 3 n 42;
+        m 4 n 41, m 5 n 40, m 6 n 39, m 7 n 38;
+        m 8 n 37, m 9 n 36, m 10 n 35, m 11 n 34;
+        m 12 n 33, m 13 n 32, m 14 n 31, m 15 n 30;
+        m 16 n 29, m 17 n 28, m 18 n 27, m 19 n 26;
+        m 20 n 25, m 21 n 24, m 22 n 23, m 23 n 22;
+        m 24 n 21, m 25 n 20, m 26 n 19, m 27 n 18;
+        m 28 n 17, m 29 n 16, m 30 n 15, m 31 n 14;
+        m 32 n 13, m 33 n 12, m 34 n 11, m 35 n 10;
+        m 36 n 9, m 37 n 8, m 38 n 7, m 39 n 6;
+        m 40 n 5, m 41 n 4, m 42 n 3, m 43 n 2;
+        m 44 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 45);
+    products!(ab, pin;
+        a 0 b 46, a 1 b 45, a 2 b 44, a 3 b 43;
+        a 4 b 42, a 5 b 41, a 6 b 40, a 7 b 39;
+        a 8 b 38, a 9 b 37, a 10 b 36, a 11 b 35;
+        a 12 b 34, a 13 b 33, a 14 b 32, a 15 b 31;
+        a 16 b 30, a 17 b 29, a 18 b 28, a 19 b 27;
+        a 20 b 26, a 21 b 25, a 22 b 24, a 23 b 23;
+        a 24 b 22, a 25 b 21, a 26 b 20, a 27 b 19;
+        a 28 b 18, a 29 b 17, a 30 b 16, a 31 b 15;
+        a 32 b 14, a 33 b 13, a 34 b 12, a 35 b 11;
+        a 36 b 10, a 37 b 9, a 38 b 8, a 39 b 7;
+        a 40 b 6, a 41 b 5, a 42 b 4, a 43 b 3;
+        a 44 b 2, a 45 b 1, a 46 b 0
+    );
+    products!(mn, pin;
+        m 0 n 46, m 1 n 45, m 2 n 44, m 3 n 43;
+        m 4 n 42, m 5 n 41, m 6 n 40, m 7 n 39;
+        m 8 n 38, m 9 n 37, m 10 n 36, m 11 n 35;
+        m 12 n 34, m 13 n 33, m 14 n 32, m 15 n 31;
+        m 16 n 30, m 17 n 29, m 18 n 28, m 19 n 27;
+        m 20 n 26, m 21 n 25, m 22 n 24, m 23 n 23;
+        m 24 n 22, m 25 n 21, m 26 n 20, m 27 n 19;
+        m 28 n 18, m 29 n 17, m 30 n 16, m 31 n 15;
+        m 32 n 14, m 33 n 13, m 34 n 12, m 35 n 11;
+        m 36 n 10, m 37 n 9, m 38 n 8, m 39 n 7;
+        m 40 n 6, m 41 n 5, m 42 n 4, m 43 n 3;
+        m 44 n 2, m 45 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 46);
+    products!(ab, pin;
+        a 0 b 47, a 1 b 46, a 2 b 45, a 3 b 44;
+        a 4 b 43, a 5 b 42, a 6 b 41, a 7 b 40;
+        a 8 b 39, a 9 b 38, a 10 b 37, a 11 b 36;
+        a 12 b 35, a 13 b 34, a 14 b 33, a 15 b 32;
+        a 16 b 31, a 17 b 30, a 18 b 29, a 19 b 28;
+        a 20 b 27, a 21 b 26, a 22 b 25, a 23 b 24;
+        a 24 b 23, a 25 b 22, a 26 b 21, a 27 b 20;
+        a 28 b 19, a 29 b 18, a 30 b 17, a 31 b 16;
+        a 32 b 15, a 33 b 14, a 34 b 13, a 35 b 12;
+        a 36 b 11, a 37 b 10, a 38 b 9, a 39 b 8;
+        a 40 b 7, a 41 b 6, a 42 b 5, a 43 b 4;
+        a 44 b 3, a 45 b 2, a 46 b 1, a 47 b 0
+    );
+    products!(mn, pin;
+        m 0 n 47, m 1 n 46, m 2 n 45, m 3 n 44;
+        m 4 n 43, m 5 n 42, m 6 n 41, m 7 n 40;
+        m 8 n 39, m 9 n 38, m 10 n 37, m 11 n 36;
+        m 12 n 35, m 13 n 34, m 14 n 33, m 15 n 32;
+        m 16 n 31, m 17 n 30, m 18 n 29, m 19 n 28;
+        m 20 n 27, m 21 n 26, m 22 n 25, m 23 n 24;
+        m 24 n 23, m 25 n 22, m 26 n 21, m 27 n 20;
+        m 28 n 19, m 29 n 18, m 30 n 17, m 31 n 16;
+        m 32 n 15, m 33 n 14, m 34 n 13, m 35 n 12;
+        m 36 n 11, m 37 n 10, m 38 n 9, m 39 n 8;
+        m 40 n 7, m 41 n 6, m 42 n 5, m 43 n 4;
+        m 44 n 3, m 45 n 2, m 46 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 47);
+    products!(ab, pin;
+        a 0 b 48, a 1 b 47, a 2 b 46, a 3 b 45;
+        a 4 b 44, a 5 b 43, a 6 b 42, a 7 b 41;
+        a 8 b 40, a 9 b 39, a 10 b 38, a 11 b 37;
+        a 12 b 36, a 13 b 35, a 14 b 34, a 15 b 33;
+        a 16 b 32, a 17 b 31, a 18 b 30, a 19 b 29;
+        a 20 b 28, a 21 b 27, a 22 b 26, a 23 b 25;
+        a 24 b 24, a 25 b 23, a 26 b 22, a 27 b 21;
+        a 28 b 20, a 29 b 19, a 30 b 18, a 31 b 17;
+        a 32 b 16, a 33 b 15, a 34 b 14, a 35 b 13;
+        a 36 b 12, a 37 b 11, a 38 b 10, a 39 b 9;
+        a 40 b 8, a 41 b 7, a 42 b 6, a 43 b 5;
+        a 44 b 4, a 45 b 3, a 46 b 2, a 47 b 1;
+        a 48 b 0
+    );
+    products!(mn, pin;
+        m 0 n 48, m 1 n 47, m 2 n 46, m 3 n 45;
+        m 4 n 44, m 5 n 43, m 6 n 42, m 7 n 41;
+        m 8 n 40, m 9 n 39, m 10 n 38, m 11 n 37;
+        m 12 n 36, m 13 n 35, m 14 n 34, m 15 n 33;
+        m 16 n 32, m 17 n 31, m 18 n 30, m 19 n 29;
+        m 20 n 28, m 21 n 27, m 22 n 26, m 23 n 25;
+        m 24 n 24, m 25 n 23, m 26 n 22, m 27 n 21;
+        m 28 n 20, m 29 n 19, m 30 n 18, m 31 n 17;
+        m 32 n 16, m 33 n 15, m 34 n 14, m 35 n 13;
+        m 36 n 12, m 37 n 11, m 38 n 10, m 39 n 9;
+        m 40 n 8, m 41 n 7, m 42 n 6, m 43 n 5;
+        m 44 n 4, m 45 n 3, m 46 n 2, m 47 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 48);
+    products!(ab, pin;
+        a 0 b 49, a 1 b 48, a 2 b 47, a 3 b 46;
+        a 4 b 45, a 5 b 44, a 6 b 43, a 7 b 42;
+        a 8 b 41, a 9 b 40, a 10 b 39, a 11 b 38;
+        a 12 b 37, a 13 b 36, a 14 b 35, a 15 b 34;
+        a 16 b 33, a 17 b 32, a 18 b 31, a 19 b 30;
+        a 20 b 29, a 21 b 28, a 22 b 27, a 23 b 26;
+        a 24 b 25, a 25 b 24, a 26 b 23, a 27 b 22;
+        a 28 b 21, a 29 b 20, a 30 b 19, a 31 b 18;
+        a 32 b 17, a 33 b 16, a 34 b 15, a 35 b 14;
+        a 36 b 13, a 37 b 12, a 38 b 11, a 39 b 10;
+        a 40 b 9, a 41 b 8, a 42 b 7, a 43 b 6;
+        a 44 b 5, a 45 b 4, a 46 b 3, a 47 b 2;
+        a 48 b 1, a 49 b 0
+    );
+    products!(mn, pin;
+        m 0 n 49, m 1 n 48, m 2 n 47, m 3 n 46;
+        m 4 n 45, m 5 n 44, m 6 n 43, m 7 n 42;
+        m 8 n 41, m 9 n 40, m 10 n 39, m 11 n 38;
+        m 12 n 37, m 13 n 36, m 14 n 35, m 15 n 34;
+        m 16 n 33, m 17 n 32, m 18 n 31, m 19 n 30;
+        m 20 n 29, m 21 n 28, m 22 n 27, m 23 n 26;
+        m 24 n 25, m 25 n 24, m 26 n 23, m 27 n 22;
+        m 28 n 21, m 29 n 20, m 30 n 19, m 31 n 18;
+        m 32 n 17, m 33 n 16, m 34 n 15, m 35 n 14;
+        m 36 n 13, m 37 n 12, m 38 n 11, m 39 n 10;
+        m 40 n 9, m 41 n 8, m 42 n 7, m 43 n 6;
+        m 44 n 5, m 45 n 4, m 46 n 3, m 47 n 2;
+        m 48 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 49);
+    products!(ab, pin;
+        a 0 b 50, a 1 b 49, a 2 b 48, a 3 b 47;
+        a 4 b 46, a 5 b 45, a 6 b 44, a 7 b 43;
+        a 8 b 42, a 9 b 41, a 10 b 40, a 11 b 39;
+        a 12 b 38, a 13 b 37, a 14 b 36, a 15 b 35;
+        a 16 b 34, a 17 b 33, a 18 b 32, a 19 b 31;
+        a 20 b 30, a 21 b 29, a 22 b 28, a 23 b 27;
+        a 24 b 26, a 25 b 25, a 26 b 24, a 27 b 23;
+        a 28 b 22, a 29 b 21, a 30 b 20, a 31 b 19;
+        a 32 b 18, a 33 b 17, a 34 b 16, a 35 b 15;
+        a 36 b 14, a 37 b 13, a 38 b 12, a 39 b 11;
+        a 40 b 10, a 41 b 9, a 42 b 8, a 43 b 7;
+        a 44 b 6, a 45 b 5, a 46 b 4, a 47 b 3;
+        a 48 b 2, a 49 b 1, a 50 b 0
+    );
+    products!(mn, pin;
+        m 0 n 50, m 1 n 49, m 2 n 48, m 3 n 47;
+        m 4 n 46, m 5 n 45, m 6 n 44, m 7 n 43;
+        m 8 n 42, m 9 n 41, m 10 n 40, m 11 n 39;
+        m 12 n 38, m 13 n 37, m 14 n 36, m 15 n 35;
+        m 16 n 34, m 17 n 33, m 18 n 32, m 19 n 31;
+        m 20 n 30, m 21 n 29, m 22 n 28, m 23 n 27;
+        m 24 n 26, m 25 n 25, m 26 n 24, m 27 n 23;
+        m 28 n 22, m 29 n 21, m 30 n 20, m 31 n 19;
+        m 32 n 18, m 33 n 17, m 34 n 16, m 35 n 15;
+        m 36 n 14, m 37 n 13, m 38 n 12, m 39 n 11;
+        m 40 n 10, m 41 n 9, m 42 n 8, m 43 n 7;
+        m 44 n 6, m 45 n 5, m 46 n 4, m 47 n 3;
+        m 48 n 2, m 49 n 1
+    );
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 50);
+    products!(ab, pin;
+        a 1 b 50, a 2 b 49, a 3 b 48, a 4 b 47;
+        a 5 b 46, a 6 b 45, a 7 b 44, a 8 b 43;
+        a 9 b 42, a 10 b 41, a 11 b 40, a 12 b 39;
+        a 13 b 38, a 14 b 37, a 15 b 36, a 16 b 35;
+        a 17 b 34, a 18 b 33, a 19 b 32, a 20 b 31;
+        a 21 b 30, a 22 b 29, a 23 b 28, a 24 b 27;
+        a 25 b 26, a 26 b 25, a 27 b 24, a 28 b 23;
+        a 29 b 22, a 30 b 21, a 31 b 20, a 32 b 19;
+        a 33 b 18, a 34 b 17, a 35 b 16, a 36 b 15;
+        a 37 b 14, a 38 b 13, a 39 b 12, a 40 b 11;
+        a 41 b 10, a 42 b 9, a 43 b 8, a 44 b 7;
+        a 45 b 6, a 46 b 5, a 47 b 4, a 48 b 3;
+        a 49 b 2, a 50 b 1
+    );
+    products!(mn, pin;
+        m 1 n 50, m 2 n 49, m 3 n 48, m 4 n 47;
+        m 5 n 46, m 6 n 45, m 7 n 44, m 8 n 43;
+        m 9 n 42, m 10 n 41, m 11 n 40, m 12 n 39;
+        m 13 n 38, m 14 n 37, m 15 n 36, m 16 n 35;
+        m 17 n 34, m 18 n 33, m 19 n 32, m 20 n 31;
+        m 21 n 30, m 22 n 29, m 23 n 28, m 24 n 27;
+        m 25 n 26, m 26 n 25, m 27 n 24, m 28 n 23;
+        m 29 n 22, m 30 n 21, m 31 n 20, m 32 n 19;
+        m 33 n 18, m 34 n 17, m 35 n 16, m 36 n 15;
+        m 37 n 14, m 38 n 13, m 39 n 12, m 40 n 11;
+        m 41 n 10, m 42 n 9, m 43 n 8, m 44 n 7;
+        m 45 n 6, m 46 n 5, m 47 n 4, m 48 n 3;
+        m 49 n 2, m 50 n 1
+    );
+    split_digit!(ab, mn, out, 61, 0);
+    products!(ab, pin;
+        a 2 b 50, a 3 b 49, a 4 b 48, a 5 b 47;
+        a 6 b 46, a 7 b 45, a 8 b 44, a 9 b 43;
+        a 10 b 42, a 11 b 41, a 12 b 40, a 13 b 39;
+        a 14 b 38, a 15 b 37, a 16 b 36, a 17 b 35;
+        a 18 b 34, a 19 b 33, a 20 b 32, a 21 b 31;
+        a 22 b 30, a 23 b 29, a 24 b 28, a 25 b 27;
+        a 26 b 26, a 27 b 25, a 28 b 24, a 29 b 23;
+        a 30 b 22, a 31 b 21, a 32 b 20, a 33 b 19;
+        a 34 b 18, a 35 b 17, a 36 b 16, a 37 b 15;
+        a 38 b 14, a 39 b 13, a 40 b 12, a 41 b 11;
+        a 42 b 10, a 43 b 9, a 44 b 8, a 45 b 7;
+        a 46 b 6, a 47 b 5, a 48 b 4, a 49 b 3;
+        a 50 b 2
+    );
+    products!(mn, pin;
+        m 2 n 50, m 3 n 49, m 4 n 48, m 5 n 47;
+        m 6 n 46, m 7 n 45, m 8 n 44, m 9 n 43;
+        m 10 n 42, m 11 n 41, m 12 n 40, m 13 n 39;
+        m 14 n 38, m 15 n 37, m 16 n 36, m 17 n 35;
+        m 18 n 34, m 19 n 33, m 20 n 32, m 21 n 31;
+        m 22 n 30, m 23 n 29, m 24 n 28, m 25 n 27;
+        m 26 n 26, m 27 n 25, m 28 n 24, m 29 n 23;
+        m 30 n 22, m 31 n 21, m 32 n 20, m 33 n 19;
+        m 34 n 18, m 35 n 17, m 36 n 16, m 37 n 15;
+        m 38 n 14, m 39 n 13, m 40 n 12, m 41 n 11;
+        m 42 n 10, m 43 n 9, m 44 n 8, m 45 n 7;
+        m 46 n 6, m 47 n 5, m 48 n 4, m 49 n 3;
+        m 50 n 2
+    );
+    split_digit!(ab, mn, out, 61, 1);
+    products!(ab, pin;
+        a 3 b 50, a 4 b 49, a 5 b 48, a 6 b 47;
+        a 7 b 46, a 8 b 45, a 9 b 44, a 10 b 43;
+        a 11 b 42, a 12 b 41, a 13 b 40, a 14 b 39;
+        a 15 b 38, a 16 b 37, a 17 b 36, a 18 b 35;
+        a 19 b 34, a 20 b 33, a 21 b 32, a 22 b 31;
+        a 23 b 30, a 24 b 29, a 25 b 28, a 26 b 27;
+        a 27 b 26, a 28 b 25, a 29 b 24, a 30 b 23;
+        a 31 b 22, a 32 b 21, a 33 b 20, a 34 b 19;
+        a 35 b 18, a 36 b 17, a 37 b 16, a 38 b 15;
+        a 39 b 14, a 40 b 13, a 41 b 12, a 42 b 11;
+        a 43 b 10, a 44 b 9, a 45 b 8, a 46 b 7;
+        a 47 b 6, a 48 b 5, a 49 b 4, a 50 b 3
+    );
+    products!(mn, pin;
+        m 3 n 50, m 4 n 49, m 5 n 48, m 6 n 47;
+        m 7 n 46, m 8 n 45, m 9 n 44, m 10 n 43;
+        m 11 n 42, m 12 n 41, m 13 n 40, m 14 n 39;
+        m 15 n 38, m 16 n 37, m 17 n 36, m 18 n 35;
+        m 19 n 34, m 20 n 33, m 21 n 32, m 22 n 31;
+        m 23 n 30, m 24 n 29, m 25 n 28, m 26 n 27;
+        m 27 n 26, m 28 n 25, m 29 n 24, m 30 n 23;
+        m 31 n 22, m 32 n 21, m 33 n 20, m 34 n 19;
+        m 35 n 18, m 36 n 17, m 37 n 16, m 38 n 15;
+        m 39 n 14, m 40 n 13, m 41 n 12, m 42 n 11;
+        m 43 n 10, m 44 n 9, m 45 n 8, m 46 n 7;
+        m 47 n 6, m 48 n 5, m 49 n 4, m 50 n 3
+    );
+    split_digit!(ab, mn, out, 61, 2);
+    products!(ab, pin;
+        a 4 b 50, a 5 b 49, a 6 b 48, a 7 b 47;
+        a 8 b 46, a 9 b 45, a 10 b 44, a 11 b 43;
+        a 12 b 42, a 13 b 41, a 14 b 40, a 15 b 39;
+        a 16 b 38, a 17 b 37, a 18 b 36, a 19 b 35;
+        a 20 b 34, a 21 b 33, a 22 b 32, a 23 b 31;
+        a 24 b 30, a 25 b 29, a 26 b 28, a 27 b 27;
+        a 28 b 26, a 29 b 25, a 30 b 24, a 31 b 23;
+        a 32 b 22, a 33 b 21, a 34 b 20, a 35 b 19;
+        a 36 b 18, a 37 b 17, a 38 b 16, a 39 b 15;
+        a 40 b 14, a 41 b 13, a 42 b 12, a 43 b 11;
+        a 44 b 10, a 45 b 9, a 46 b 8, a 47 b 7;
+        a 48 b 6, a 49 b 5, a 50 b 4
+    );
+    products!(mn, pin;
+        m 4 n 50, m 5 n 49, m 6 n 48, m 7 n 47;
+        m 8 n 46, m 9 n 45, m 10 n 44, m 11 n 43;
+        m 12 n 42, m 13 n 41, m 14 n 40, m 15 n 39;
+        m 16 n 38, m 17 n 37, m 18 n 36, m 19 n 35;
+        m 20 n 34, m 21 n 33, m 22 n 32, m 23 n 31;
+        m 24 n 30, m 25 n 29, m 26 n 28, m 27 n 27;
+        m 28 n 26, m 29 n 25, m 30 n 24, m 31 n 23;
+        m 32 n 22, m 33 n 21, m 34 n 20, m 35 n 19;
+        m 36 n 18, m 37 n 17, m 38 n 16, m 39 n 15;
+        m 40 n 14, m 41 n 13, m 42 n 12, m 43 n 11;
+        m 44 n 10, m 45 n 9, m 46 n 8, m 47 n 7;
+        m 48 n 6, m 49 n 5, m 50 n 4
+    );
+    split_digit!(ab, mn, out, 61, 3);
+    products!(ab, pin;
+        a 5 b 50, a 6 b 49, a 7 b 48, a 8 b 47;
+        a 9 b 46, a 10 b 45, a 11 b 44, a 12 b 43;
+        a 13 b 42, a 14 b 41, a 15 b 40, a 16 b 39;
+        a 17 b 38, a 18 b 37, a 19 b 36, a 20 b 35;
+        a 21 b 34, a 22 b 33, a 23 b 32, a 24 b 31;
+        a 25 b 30, a 26 b 29, a 27 b 28, a 28 b 27;
+        a 29 b 26, a 30 b 25, a 31 b 24, a 32 b 23;
+        a 33 b 22, a 34 b 21, a 35 b 20, a 36 b 19;
+        a 37 b 18, a 38 b 17, a 39 b 16, a 40 b 15;
+        a 41 b 14, a 42 b 13, a 43 b 12, a 44 b 11;
+        a 45 b 10, a 46 b 9, a 47 b 8, a 48 b 7;
+        a 49 b 6, a 50 b 5
+    );
+    products!(mn, pin;
+        m 5 n 50, m 6 n 49, m 7 n 48, m 8 n 47;
+        m 9 n 46, m 10 n 45, m 11 n 44, m 12 n 43;
+        m 13 n 42, m 14 n 41, m 15 n 40, m 16 n 39;
+        m 17 n 38, m 18 n 37, m 19 n 36, m 20 n 35;
+        m 21 n 34, m 22 n 33, m 23 n 32, m 24 n 31;
+        m 25 n 30, m 26 n 29, m 27 n 28, m 28 n 27;
+        m 29 n 26, m 30 n 25, m 31 n 24, m 32 n 23;
+        m 33 n 22, m 34 n 21, m 35 n 20, m 36 n 19;
+        m 37 n 18, m 38 n 17, m 39 n 16, m 40 n 15;
+        m 41 n 14, m 42 n 13, m 43 n 12, m 44 n 11;
+        m 45 n 10, m 46 n 9, m 47 n 8, m 48 n 7;
+        m 49 n 6, m 50 n 5
+    );
+    split_digit!(ab, mn, out, 61, 4);
+    products!(ab, pin;
+        a 6 b 50, a 7 b 49, a 8 b 48, a 9 b 47;
+        a 10 b 46, a 11 b 45, a 12 b 44, a 13 b 43;
+        a 14 b 42, a 15 b 41, a 16 b 40, a 17 b 39;
+        a 18 b 38, a 19 b 37, a 20 b 36, a 21 b 35;
+        a 22 b 34, a 23 b 33, a 24 b 32, a 25 b 31;
+        a 26 b 30, a 27 b 29, a 28 b 28, a 29 b 27;
+        a 30 b 26, a 31 b 25, a 32 b 24, a 33 b 23;
+        a 34 b 22, a 35 b 21, a 36 b 20, a 37 b 19;
+        a 38 b 18, a 39 b 17, a 40 b 16, a 41 b 15;
+        a 42 b 14, a 43 b 13, a 44 b 12, a 45 b 11;
+        a 46 b 10, a 47 b 9, a 48 b 8, a 49 b 7;
+        a 50 b 6
+    );
+    products!(mn, pin;
+        m 6 n 50, m 7 n 49, m 8 n 48, m 9 n 47;
+        m 10 n 46, m 11 n 45, m 12 n 44, m 13 n 43;
+        m 14 n 42, m 15 n 41, m 16 n 40, m 17 n 39;
+        m 18 n 38, m 19 n 37, m 20 n 36, m 21 n 35;
+        m 22 n 34, m 23 n 33, m 24 n 32, m 25 n 31;
+        m 26 n 30, m 27 n 29, m 28 n 28, m 29 n 27;
+        m 30 n 26, m 31 n 25, m 32 n 24, m 33 n 23;
+        m 34 n 22, m 35 n 21, m 36 n 20, m 37 n 19;
+        m 38 n 18, m 39 n 17, m 40 n 16, m 41 n 15;
+        m 42 n 14, m 43 n 13, m 44 n 12, m 45 n 11;
+        m 46 n 10, m 47 n 9, m 48 n 8, m 49 n 7;
+        m 50 n 6
+    );
+    split_digit!(ab, mn, out, 61, 5);
+    products!(ab, pin;
+        a 7 b 50, a 8 b 49, a 9 b 48, a 10 b 47;
+        a 11 b 46, a 12 b 45, a 13 b 44, a 14 b 43;
+        a 15 b 42, a 16 b 41, a 17 b 40, a 18 b 39;
+        a 19 b 38, a 20 b 37, a 21 b 36, a 22 b 35;
+        a 23 b 34, a 24 b 33, a 25 b 32, a 26 b 31;
+        a 27 b 30, a 28 b 29, a 29 b 28, a 30 b 27;
+        a 31 b 26, a 32 b 25, a 33 b 24, a 34 b 23;
+        a 35 b 22, a 36 b 21, a 37 b 20, a 38 b 19;
+        a 39 b 18, a 40 b 17, a 41 b 16, a 42 b 15;
+        a 43 b 14, a 44 b 13, a 45 b 12, a 46 b 11;
+        a 47 b 10, a 48 b 9, a 49 b 8, a 50 b 7
+    );
+    products!(mn, pin;
+        m 7 n 50, m 8 n 49, m 9 n 48, m 10 n 47;
+        m 11 n 46, m 12 n 45, m 13 n 44, m 14 n 43;
+        m 15 n 42, m 16 n 41, m 17 n 40, m 18 n 39;
+        m 19 n 38, m 20 n 37, m 21 n 36, m 22 n 35;
+        m 23 n 34, m 24 n 33, m 25 n 32, m 26 n 31;
+        m 27 n 30, m 28 n 29, m 29 n 28, m 30 n 27;
+        m 31 n 26, m 32 n 25, m 33 n 24, m 34 n 23;
+        m 35 n 22, m 36 n 21, m 37 n 20, m 38 n 19;
+        m 39 n 18, m 40 n 17, m 41 n 16, m 42 n 15;
+        m 43 n 14, m 44 n 13, m 45 n 12, m 46 n 11;
+        m 47 n 10, m 48 n 9, m 49 n 8, m 50 n 7
+    );
+    split_digit!(ab, mn, out, 61, 6);
+    products!(ab, pin;
+        a 8 b 50, a 9 b 49, a 10 b 48, a 11 b 47;
+        a 12 b 46, a 13 b 45, a 14 b 44, a 15 b 43;
+        a 16 b 42, a 17 b 41, a 18 b 40, a 19 b 39;
+        a 20 b 38, a 21 b 37, a 22 b 36, a 23 b 35;
+        a 24 b 34, a 25 b 33, a 26 b 32, a 27 b 31;
+        a 28 b 30, a 29 b 29, a 30 b 28, a 31 b 27;
+        a 32 b 26, a 33 b 25, a 34 b 24, a 35 b 23;
+        a 36 b 22, a 37 b 21, a 38 b 20, a 39 b 19;
+        a 40 b 18, a 41 b 17, a 42 b 16, a 43 b 15;
+        a 44 b 14, a 45 b 13, a 46 b 12, a 47 b 11;
+        a 48 b 10, a 49 b 9, a 50 b 8
+    );
+    products!(mn, pin;
+        m 8 n 50, m 9 n 49, m 10 n 48, m 11 n 47;
+        m 12 n 46, m 13 n 45, m 14 n 44, m 15 n 43;
+        m 16 n 42, m 17 n 41, m 18 n 40, m 19 n 39;
+        m 20 n 38, m 21 n 37, m 22 n 36, m 23 n 35;
+        m 24 n 34, m 25 n 33, m 26 n 32, m 27 n 31;
+        m 28 n 30, m 29 n 29, m 30 n 28, m 31 n 27;
+        m 32 n 26, m 33 n 25, m 34 n 24, m 35 n 23;
+        m 36 n 22, m 37 n 21, m 38 n 20, m 39 n 19;
+        m 40 n 18, m 41 n 17, m 42 n 16, m 43 n 15;
+        m 44 n 14, m 45 n 13, m 46 n 12, m 47 n 11;
+        m 48 n 10, m 49 n 9, m 50 n 8
+    );
+    split_digit!(ab, mn, out, 61, 7);
+    products!(ab, pin;
+        a 9 b 50, a 10 b 49, a 11 b 48, a 12 b 47;
+        a 13 b 46, a 14 b 45, a 15 b 44, a 16 b 43;
+        a 17 b 42, a 18 b 41, a 19 b 40, a 20 b 39;
+        a 21 b 38, a 22 b 37, a 23 b 36, a 24 b 35;
+        a 25 b 34, a 26 b 33, a 27 b 32, a 28 b 31;
+        a 29 b 30, a 30 b 29, a 31 b 28, a 32 b 27;
+        a 33 b 26, a 34 b 25, a 35 b 24, a 36 b 23;
+        a 37 b 22, a 38 b 21, a 39 b 20, a 40 b 19;
+        a 41 b 18, a 42 b 17, a 43 b 16, a 44 b 15;
+        a 45 b 14, a 46 b 13, a 47 b 12, a 48 b 11;
+        a 49 b 10, a 50 b 9
+    );
+    products!(mn, pin;
+        m 9 n 50, m 10 n 49, m 11 n 48, m 12 n 47;
+        m 13 n 46, m 14 n 45, m 15 n 44, m 16 n 43;
+        m 17 n 42, m 18 n 41, m 19 n 40, m 20 n 39;
+        m 21 n 38, m 22 n 37, m 23 n 36, m 24 n 35;
+        m 25 n 34, m 26 n 33, m 27 n 32, m 28 n 31;
+        m 29 n 30, m 30 n 29, m 31 n 28, m 32 n 27;
+        m 33 n 26, m 34 n 25, m 35 n 24, m 36 n 23;
+        m 37 n 22, m 38 n 21, m 39 n 20, m 40 n 19;
+        m 41 n 18, m 42 n 17, m 43 n 16, m 44 n 15;
+        m 45 n 14, m 46 n 13, m 47 n 12, m 48 n 11;
+        m 49 n 10, m 50 n 9
+    );
+    split_digit!(ab, mn, out, 61, 8);
+    products!(ab, pin;
+        a 10 b 50, a 11 b 49, a 12 b 48, a 13 b 47;
+        a 14 b 46, a 15 b 45, a 16 b 44, a 17 b 43;
+        a 18 b 42, a 19 b 41, a 20 b 40, a 21 b 39;
+        a 22 b 38, a 23 b 37, a 24 b 36, a 25 b 35;
+        a 26 b 34, a 27 b 33, a 28 b 32, a 29 b 31;
+        a 30 b 30, a 31 b 29, a 32 b 28, a 33 b 27;
+        a 34 b 26, a 35 b 25, a 36 b 24, a 37 b 23;
+        a 38 b 22, a 39 b 21, a 40 b 20, a 41 b 19;
+        a 42 b 18, a 43 b 17, a 44 b 16, a 45 b 15;
+        a 46 b 14, a 47 b 13, a 48 b 12, a 49 b 11;
+        a 50 b 10
+    );
+    products!(mn, pin;
+        m 10 n 50, m 11 n 49, m 12 n 48, m 13 n 47;
+        m 14 n 46, m 15 n 45, m 16 n 44, m 17 n 43;
+        m 18 n 42, m 19 n 41, m 20 n 40, m 21 n 39;
+        m 22 n 38, m 23 n 37, m 24 n 36, m 25 n 35;
+        m 26 n 34, m 27 n 33, m 28 n 32, m 29 n 31;
+        m 30 n 30, m 31 n 29, m 32 n 28, m 33 n 27;
+        m 34 n 26, m 35 n 25, m 36 n 24, m 37 n 23;
+        m 38 n 22, m 39 n 21, m 40 n 20, m 41 n 19;
+        m 42 n 18, m 43 n 17, m 44 n 16, m 45 n 15;
+        m 46 n 14, m 47 n 13, m 48 n 12, m 49 n 11;
+        m 50 n 10
+    );
+    split_digit!(ab, mn, out, 61, 9);
+    products!(ab, pin;
+        a 11 b 50, a 12 b 49, a 13 b 48, a 14 b 47;
+        a 15 b 46, a 16 b 45, a 17 b 44, a 18 b 43;
+        a 19 b 42, a 20 b 41, a 21 b 40, a 22 b 39;
+        a 23 b 38, a 24 b 37, a 25 b 36, a 26 b 35;
+        a 27 b 34, a 28 b 33, a 29 b 32, a 30 b 31;
+        a 31 b 30, a 32 b 29, a 33 b 28, a 34 b 27;
+        a 35 b 26, a 36 b 25, a 37 b 24, a 38 b 23;
+        a 39 b 22, a 40 b 21, a 41 b 20, a 42 b 19;
+        a 43 b 18, a 44 b 17, a 45 b 16, a 46 b 15;
+        a 47 b 14, a 48 b 13, a 49 b 12, a 50 b 11
+    );
+    products!(mn, pin;
+        m 11 n 50, m 12 n 49, m 13 n 48, m 14 n 47;
+        m 15 n 46, m 16 n 45, m 17 n 44, m 18 n 43;
+        m 19 n 42, m 20 n 41, m 21 n 40, m 22 n 39;
+        m 23 n 38, m 24 n 37, m 25 n 36, m 26 n 35;
+        m 27 n 34, m 28 n 33, m 29 n 32, m 30 n 31;
+        m 31 n 30, m 32 n 29, m 33 n 28, m 34 n 27;
+        m 35 n 26, m 36 n 25, m 37 n 24, m 38 n 23;
+        m 39 n 22, m 40 n 21, m 41 n 20, m 42 n 19;
+        m 43 n 18, m 44 n 17, m 45 n 16, m 46 n 15;
+        m 47 n 14, m 48 n 13, m 49 n 12, m 50 n 11
+    );
+    split_digit!(ab, mn, out, 61, 10);
+    products!(ab, pin;
+        a 12 b 50, a 13 b 49, a 14 b 48, a 15 b 47;
+        a 16 b 46, a 17 b 45, a 18 b 44, a 19 b 43;
+        a 20 b 42, a 21 b 41, a 22 b 40, a 23 b 39;
+        a 24 b 38, a 25 b 37, a 26 b 36, a 27 b 35;
+        a 28 b 34, a 29 b 33, a 30 b 32, a 31 b 31;
+        a 32 b 30, a 33 b 29, a 34 b 28, a 35 b 27;
+        a 36 b 26, a 37 b 25, a 38 b 24, a 39 b 23;
+        a 40 b 22, a 41 b 21, a 42 b 20, a 43 b 19;
+        a 44 b 18, a 45 b 17, a 46 b 16, a 47 b 15;
+        a 48 b 14, a 49 b 13, a 50 b 12
+    );
+    products!(mn, pin;
+        m 12 n 50, m 13 n 49, m 14 n 48, m 15 n 47;
+        m 16 n 46, m 17 n 45, m 18 n 44, m 19 n 43;
+        m 20 n 42, m 21 n 41, m 22 n 40, m 23 n 39;
+        m 24 n 38, m 25 n 37, m 26 n 36, m 27 n 35;
+        m 28 n 34, m 29 n 33, m 30 n 32, m 31 n 31;
+        m 32 n 30, m 33 n 29, m 34 n 28, m 35 n 27;
+        m 36 n 26, m 37 n 25, m 38 n 24, m 39 n 23;
+        m 40 n 22, m 41 n 21, m 42 n 20, m 43 n 19;
+        m 44 n 18, m 45 n 17, m 46 n 16, m 47 n 15;
+        m 48 n 14, m 49 n 13, m 50 n 12
+    );
+    split_digit!(ab, mn, out, 61, 11);
+    products!(ab, pin;
+        a 13 b 50, a 14 b 49, a 15 b 48, a 16 b 47;
+        a 17 b 46, a 18 b 45, a 19 b 44, a 20 b 43;
+        a 21 b 42, a 22 b 41, a 23 b 40, a 24 b 39;
+        a 25 b 38, a 26 b 37, a 27 b 36, a 28 b 35;
+        a 29 b 34, a 30 b 33, a 31 b 32, a 32 b 31;
+        a 33 b 30, a 34 b 29, a 35 b 28, a 36 b 27;
+        a 37 b 26, a 38 b 25, a 39 b 24, a 40 b 23;
+        a 41 b 22, a 42 b 21, a 43 b 20, a 44 b 19;
+        a 45 b 18, a 46 b 17, a 47 b 16, a 48 b 15;
+        a 49 b 14, a 50 b 13
+    );
+    products!(mn, pin;
+        m 13 n 50, m 14 n 49, m 15 n 48, m 16 n 47;
+        m 17 n 46, m 18 n 45, m 19 n 44, m 20 n 43;
+        m 21 n 42, m 22 n 41, m 23 n 40, m 24 n 39;
+        m 25 n 38, m 26 n 37, m 27 n 36, m 28 n 35;
+        m 29 n 34, m 30 n 33, m 31 n 32, m 32 n 31;
+        m 33 n 30, m 34 n 29, m 35 n 28, m 36 n 27;
+        m 37 n 26, m 38 n 25, m 39 n 24, m 40 n 23;
+        m 41 n 22, m 42 n 21, m 43 n 20, m 44 n 19;
+        m 45 n 18, m 46 n 17, m 47 n 16, m 48 n 15;
+        m 49 n 14, m 50 n 13
+    );
+    split_digit!(ab, mn, out, 61, 12);
+    products!(ab, pin;
+        a 14 b 50, a 15 b 49, a 16 b 48, a 17 b 47;
+        a 18 b 46, a 19 b 45, a 20 b 44, a 21 b 43;
+        a 22 b 42, a 23 b 41, a 24 b 40, a 25 b 39;
+        a 26 b 38, a 27 b 37, a 28 b 36, a 29 b 35;
+        a 30 b 34, a 31 b 33, a 32 b 32, a 33 b 31;
+        a 34 b 30, a 35 b 29, a 36 b 28, a 37 b 27;
+        a 38 b 26, a 39 b 25, a 40 b 24, a 41 b 23;
+        a 42 b 22, a 43 b 21, a 44 b 20, a 45 b 19;
+        a 46 b 18, a 47 b 17, a 48 b 16, a 49 b 15;
+        a 50 b 14
+    );
+    products!(mn, pin;
+        m 14 n 50, m 15 n 49, m 16 n 48, m 17 n 47;
+        m 18 n 46, m 19 n 45, m 20 n 44, m 21 n 43;
+        m 22 n 42, m 23 n 41, m 24 n 40, m 25 n 39;
+        m 26 n 38, m 27 n 37, m 28 n 36, m 29 n 35;
+        m 30 n 34, m 31 n 33, m 32 n 32, m 33 n 31;
+        m 34 n 30, m 35 n 29, m 36 n 28, m 37 n 27;
+        m 38 n 26, m 39 n 25, m 40 n 24, m 41 n 23;
+        m 42 n 22, m 43 n 21, m 44 n 20, m 45 n 19;
+        m 46 n 18, m 47 n 17, m 48 n 16, m 49 n 15;
+        m 50 n 14
+    );
+    split_digit!(ab, mn, out, 61, 13);
+    products!(ab, pin;
+        a 15 b 50, a 16 b 49, a 17 b 48, a 18 b 47;
+        a 19 b 46, a 20 b 45, a 21 b 44, a 22 b 43;
+        a 23 b 42, a 24 b 41, a 25 b 40, a 26 b 39;
+        a 27 b 38, a 28 b 37, a 29 b 36, a 30 b 35;
+        a 31 b 34, a 32 b 33, a 33 b 32, a 34 b 31;
+        a 35 b 30, a 36 b 29, a 37 b 28, a 38 b 27;
+        a 39 b 26, a 40 b 25, a 41 b 24, a 42 b 23;
+        a 43 b 22, a 44 b 21, a 45 b 20, a 46 b 19;
+        a 47 b 18, a 48 b 17, a 49 b 16, a 50 b 15
+    );
+    products!(mn, pin;
+        m 15 n 50, m 16 n 49, m 17 n 48, m 18 n 47;
+        m 19 n 46, m 20 n 45, m 21 n 44, m 22 n 43;
+        m 23 n 42, m 24 n 41, m 25 n 40, m 26 n 39;
+        m 27 n 38, m 28 n 37, m 29 n 36, m 30 n 35;
+        m 31 n 34, m 32 n 33, m 33 n 32, m 34 n 31;
+        m 35 n 30, m 36 n 29, m 37 n 28, m 38 n 27;
+        m 39 n 26, m 40 n 25, m 41 n 24, m 42 n 23;
+        m 43 n 22, m 44 n 21, m 45 n 20, m 46 n 19;
+        m 47 n 18, m 48 n 17, m 49 n 16, m 50 n 15
+    );
+    split_digit!(ab, mn, out, 61, 14);
+    products!(ab, pin;
+        a 16 b 50, a 17 b 49, a 18 b 48, a 19 b 47;
+        a 20 b 46, a 21 b 45, a 22 b 44, a 23 b 43;
+        a 24 b 42, a 25 b 41, a 26 b 40, a 27 b 39;
+        a 28 b 38, a 29 b 37, a 30 b 36, a 31 b 35;
+        a 32 b 34, a 33 b 33, a 34 b 32, a 35 b 31;
+        a 36 b 30, a 37 b 29, a 38 b 28, a 39 b 27;
+        a 40 b 26, a 41 b 25, a 42 b 24, a 43 b 23;
+        a 44 b 22, a 45 b 21, a 46 b 20, a 47 b 19;
+        a 48 b 18, a 49 b 17, a 50 b 16
+    );
+    products!(mn, pin;
+        m 16 n 50, m 17 n 49, m 18 n 48, m 19 n 47;
+        m 20 n 46, m 21 n 45, m 22 n 44, m 23 n 43;
+        m 24 n 42, m 25 n 41, m 26 n 40, m 27 n 39;
+        m 28 n 38, m 29 n 37, m 30 n 36, m 31 n 35;
+        m 32 n 34, m 33 n 33, m 34 n 32, m 35 n 31;
+        m 36 n 30, m 37 n 29, m 38 n 28, m 39 n 27;
+        m 40 n 26, m 41 n 25, m 42 n 24, m 43 n 23;
+        m 44 n 22, m 45 n 21, m 46 n 20, m 47 n 19;
+        m 48 n 18, m 49 n 17, m 50 n 16
+    );
+    split_digit!(ab, mn, out, 61, 15);
+    products!(ab, pin;
+        a 17 b 50, a 18 b 49, a 19 b 48, a 20 b 47;
+        a 21 b 46, a 22 b 45, a 23 b 44, a 24 b 43;
+        a 25 b 42, a 26 b 41, a 27 b 40, a 28 b 39;
+        a 29 b 38, a 30 b 37, a 31 b 36, a 32 b 35;
+        a 33 b 34, a 34 b 33, a 35 b 32, a 36 b 31;
+        a 37 b 30, a 38 b 29, a 39 b 28, a 40 b 27;
+        a 41 b 26, a 42 b 25, a 43 b 24, a 44 b 23;
+        a 45 b 22, a 46 b 21, a 47 b 20, a 48 b 19;
+        a 49 b 18, a 50 b 17
+    );
+    products!(mn, pin;
+        m 17 n 50, m 18 n 49, m 19 n 48, m 20 n 47;
+        m 21 n 46, m 22 n 45, m 23 n 44, m 24 n 43;
+        m 25 n 42, m 26 n 41, m 27 n 40, m 28 n 39;
+        m 29 n 38, m 30 n 37, m 31 n 36, m 32 n 35;
+        m 33 n 34, m 34 n 33, m 35 n 32, m 36 n 31;
+        m 37 n 30, m 38 n 29, m 39 n 28, m 40 n 27;
+        m 41 n 26, m 42 n 25, m 43 n 24, m 44 n 23;
+        m 45 n 22, m 46 n 21, m 47 n 20, m 48 n 19;
+        m 49 n 18, m 50 n 17
+    );
+    split_digit!(ab, mn, out, 61, 16);
+    products!(ab, pin;
+        a 18 b 50, a 19 b 49, a 20 b 48, a 21 b 47;
+        a 22 b 46, a 23 b 45, a 24 b 44, a 25 b 43;
+        a 26 b 42, a 27 b 41, a 28 b 40, a 29 b 39;
+        a 30 b 38, a 31 b 37, a 32 b 36, a 33 b 35;
+        a 34 b 34, a 35 b 33, a 36 b 32, a 37 b 31;
+        a 38 b 30, a 39 b 29, a 40 b 28, a 41 b 27;
+        a 42 b 26, a 43 b 25, a 44 b 24, a 45 b 23;
+        a 46 b 22, a 47 b 21, a 48 b 20, a 49 b 19;
+        a 50 b 18
+    );
+    products!(mn, pin;
+        m 18 n 50, m 19 n 49, m 20 n 48, m 21 n 47;
+        m 22 n 46, m 23 n 45, m 24 n 44, m 25 n 43;
+        m 26 n 42, m 27 n 41, m 28 n 40, m 29 n 39;
+        m 30 n 38, m 31 n 37, m 32 n 36, m 33 n 35;
+        m 34 n 34, m 35 n 33, m 36 n 32, m 37 n 31;
+        m 38 n 30, m 39 n 29, m 40 n 28, m 41 n 27;
+        m 42 n 26, m 43 n 25, m 44 n 24, m 45 n 23;
+        m 46 n 22, m 47 n 21, m 48 n 20, m 49 n 19;
+        m 50 n 18
+    );
+    split_digit!(ab, mn, out, 61, 17);
+    products!(ab, pin;
+        a 19 b 50, a 20 b 49, a 21 b 48, a 22 b 47;
+        a 23 b 46, a 24 b 45, a 25 b 44, a 26 b 43;
+        a 27 b 42, a 28 b 41, a 29 b 40, a 30 b 39;
+        a 31 b 38, a 32 b 37, a 33 b 36, a 34 b 35;
+        a 35 b 34, a 36 b 33, a 37 b 32, a 38 b 31;
+        a 39 b 30, a 40 b 29, a 41 b 28, a 42 b 27;
+        a 43 b 26, a 44 b 25, a 45 b 24, a 46 b 23;
+        a 47 b 22, a 48 b 21, a 49 b 20, a 50 b 19
+    );
+    products!(mn, pin;
+        m 19 n 50, m 20 n 49, m 21 n 48, m 22 n 47;
+        m 23 n 46, m 24 n 45, m 25 n 44, m 26 n 43;
+        m 27 n 42, m 28 n 41, m 29 n 40, m 30 n 39;
+        m 31 n 38, m 32 n 37, m 33 n 36, m 34 n 35;
+        m 35 n 34, m 36 n 33, m 37 n 32, m 38 n 31;
+        m 39 n 30, m 40 n 29, m 41 n 28, m 42 n 27;
+        m 43 n 26, m 44 n 25, m 45 n 24, m 46 n 23;
+        m 47 n 22, m 48 n 21, m 49 n 20, m 50 n 19
+    );
+    split_digit!(ab, mn, out, 61, 18);
+    products!(ab, pin;
+        a 20 b 50, a 21 b 49, a 22 b 48, a 23 b 47;
+        a 24 b 46, a 25 b 45, a 26 b 44, a 27 b 43;
+        a 28 b 42, a 29 b 41, a 30 b 40, a 31 b 39;
+        a 32 b 38, a 33 b 37, a 34 b 36, a 35 b 35;
+        a 36 b 34, a 37 b 33, a 38 b 32, a 39 b 31;
+        a 40 b 30, a 41 b 29, a 42 b 28, a 43 b 27;
+        a 44 b 26, a 45 b 25, a 46 b 24, a 47 b 23;
+        a 48 b 22, a 49 b 21, a 50 b 20
+    );
+    products!(mn, pin;
+        m 20 n 50, m 21 n 49, m 22 n 48, m 23 n 47;
+        m 24 n 46, m 25 n 45, m 26 n 44, m 27 n 43;
+        m 28 n 42, m 29 n 41, m 30 n 40, m 31 n 39;
+        m 32 n 38, m 33 n 37, m 34 n 36, m 35 n 35;
+        m 36 n 34, m 37 n 33, m 38 n 32, m 39 n 31;
+        m 40 n 30, m 41 n 29, m 42 n 28, m 43 n 27;
+        m 44 n 26, m 45 n 25, m 46 n 24, m 47 n 23;
+        m 48 n 22, m 49 n 21, m 50 n 20
+    );
+    split_digit!(ab, mn, out, 61, 19);
+    products!(ab, pin;
+        a 21 b 50, a 22 b 49, a 23 b 48, a 24 b 47;
+        a 25 b 46, a 26 b 45, a 27 b 44, a 28 b 43;
+        a 29 b 42, a 30 b 41, a 31 b 40, a 32 b 39;
+        a 33 b 38, a 34 b 37, a 35 b 36, a 36 b 35;
+        a 37 b 34, a 38 b 33, a 39 b 32, a 40 b 31;
+        a 41 b 30, a 42 b 29, a 43 b 28, a 44 b 27;
+        a 45 b 26, a 46 b 25, a 47 b 24, a 48 b 23;
+        a 49 b 22, a 50 b 21
+    );
+    products!(mn, pin;
+        m 21 n 50, m 22 n 49, m 23 n 48, m 24 n 47;
+        m 25 n 46, m 26 n 45, m 27 n 44, m 28 n 43;
+        m 29 n 42, m 30 n 41, m 31 n 40, m 32 n 39;
+        m 33 n 38, m 34 n 37, m 35 n 36, m 36 n 35;
+        m 37 n 34, m 38 n 33, m 39 n 32, m 40 n 31;
+        m 41 n 30, m 42 n 29, m 43 n 28, m 44 n 27;
+        m 45 n 26, m 46 n 25, m 47 n 24, m 48 n 23;
+        m 49 n 22, m 50 n 21
+    );
+    split_digit!(ab, mn, out, 61, 20);
+    products!(ab, pin;
+        a 22 b 50, a 23 b 49, a 24 b 48, a 25 b 47;
+        a 26 b 46, a 27 b 45, a 28 b 44, a 29 b 43;
+        a 30 b 42, a 31 b 41, a 32 b 40, a 33 b 39;
+        a 34 b 38, a 35 b 37, a 36 b 36, a 37 b 35;
+        a 38 b 34, a 39 b 33, a 40 b 32, a 41 b 31;
+        a 42 b 30, a 43 b 29, a 44 b 28, a 45 b 27;
+        a 46 b 26, a 47 b 25, a 48 b 24, a 49 b 23;
+        a 50 b 22
+    );
+    products!(mn, pin;
+        m 22 n 50, m 23 n 49, m 24 n 48, m 25 n 47;
+        m 26 n 46, m 27 n 45, m 28 n 44, m 29 n 43;
+        m 30 n 42, m 31 n 41, m 32 n 40, m 33 n 39;
+        m 34 n 38, m 35 n 37, m 36 n 36, m 37 n 35;
+        m 38 n 34, m 39 n 33, m 40 n 32, m 41 n 31;
+        m 42 n 30, m 43 n 29, m 44 n 28, m 45 n 27;
+        m 46 n 26, m 47 n 25, m 48 n 24, m 49 n 23;
+        m 50 n 22
+    );
+    split_digit!(ab, mn, out, 61, 21);
+    products!(ab, pin;
+        a 23 b 50, a 24 b 49, a 25 b 48, a 26 b 47;
+        a 27 b 46, a 28 b 45, a 29 b 44, a 30 b 43;
+        a 31 b 42, a 32 b 41, a 33 b 40, a 34 b 39;
+        a 35 b 38, a 36 b 37, a 37 b 36, a 38 b 35;
+        a 39 b 34, a 40 b 33, a 41 b 32, a 42 b 31;
+        a 43 b 30, a 44 b 29, a 45 b 28, a 46 b 27;
+        a 47 b 26, a 48 b 25, a 49 b 24, a 50 b 23
+    );
+    products!(mn, pin;
+        m 23 n 50, m 24 n 49, m 25 n 48, m 26 n 47;
+        m 27 n 46, m 28 n 45, m 29 n 44, m 30 n 43;
+        m 31 n 42, m 32 n 41, m 33 n 40, m 34 n 39;
+        m 35 n 38, m 36 n 37, m 37 n 36, m 38 n 35;
+        m 39 n 34, m 40 n 33, m 41 n 32, m 42 n 31;
+        m 43 n 30, m 44 n 29, m 45 n 28, m 46 n 27;
+        m 47 n 26, m 48 n 25, m 49 n 24, m 50 n 23
+    );
+    split_digit!(ab, mn, out, 61, 22);
+    products!(ab, pin;
+        a 24 b 50, a 25 b 49, a 26 b 48, a 27 b 47;
+        a 28 b 46, a 29 b 45, a 30 b 44, a 31 b 43;
+        a 32 b 42, a 33 b 41, a 34 b 40, a 35 b 39;
+        a 36 b 38, a 37 b 37, a 38 b 36, a 39 b 35;
+        a 40 b 34, a 41 b 33, a 42 b 32, a 43 b 31;
+        a 44 b 30, a 45 b 29, a 46 b 28, a 47 b 27;
+        a 48 b 26, a 49 b 25, a 50 b 24
+    );
+    products!(mn, pin;
+        m 24 n 50, m 25 n 49, m 26 n 48, m 27 n 47;
+        m 28 n 46, m 29 n 45, m 30 n 44, m 31 n 43;
+        m 32 n 42, m 33 n 41, m 34 n 40, m 35 n 39;
+        m 36 n 38, m 37 n 37, m 38 n 36, m 39 n 35;
+        m 40 n 34, m 41 n 33, m 42 n 32, m 43 n 31;
+        m 44 n 30, m 45 n 29, m 46 n 28, m 47 n 27;
+        m 48 n 26, m 49 n 25, m 50 n 24
+    );
+    split_digit!(ab, mn, out, 61, 23);
+    products!(ab, pin;
+        a 25 b 50, a 26 b 49, a 27 b 48, a 28 b 47;
+        a 29 b 46, a 30 b 45, a 31 b 44, a 32 b 43;
+        a 33 b 42, a 34 b 41, a 35 b 40, a 36 b 39;
+        a 37 b 38, a 38 b 37, a 39 b 36, a 40 b 35;
+        a 41 b 34, a 42 b 33, a 43 b 32, a 44 b 31;
+        a 45 b 30, a 46 b 29, a 47 b 28, a 48 b 27;
+        a 49 b 26, a 50 b 25
+    );
+    products!(mn, pin;
+        m 25 n 50, m 26 n 49, m 27 n 48, m 28 n 47;
+        m 29 n 46, m 30 n 45, m 31 n 44, m 32 n 43;
+        m 33 n 42, m 34 n 41, m 35 n 40, m 36 n 39;
+        m 37 n 38, m 38 n 37, m 39 n 36, m 40 n 35;
+        m 41 n 34, m 42 n 33, m 43 n 32, m 44 n 31;
+        m 45 n 30, m 46 n 29, m 47 n 28, m 48 n 27;
+        m 49 n 26, m 50 n 25
+    );
+    split_digit!(ab, mn, out, 61, 24);
+    products!(ab, pin;
+        a 26 b 50, a 27 b 49, a 28 b 48, a 29 b 47;
+        a 30 b 46, a 31 b 45, a 32 b 44, a 33 b 43;
+        a 34 b 42, a 35 b 41, a 36 b 40, a 37 b 39;
+        a 38 b 38, a 39 b 37, a 40 b 36, a 41 b 35;
+        a 42 b 34, a 43 b 33, a 44 b 32, a 45 b 31;
+        a 46 b 30, a 47 b 29, a 48 b 28, a 49 b 27;
+        a 50 b 26
+    );
+    products!(mn, pin;
+        m 26 n 50, m 27 n 49, m 28 n 48, m 29 n 47;
+        m 30 n 46, m 31 n 45, m 32 n 44, m 33 n 43;
+        m 34 n 42, m 35 n 41, m 36 n 40, m 37 n 39;
+        m 38 n 38, m 39 n 37, m 40 n 36, m 41 n 35;
+        m 42 n 34, m 43 n 33, m 44 n 32, m 45 n 31;
+        m 46 n 30, m 47 n 29, m 48 n 28, m 49 n 27;
+        m 50 n 26
+    );
+    split_digit!(ab, mn, out, 61, 25);
+    products!(ab, pin;
+        a 27 b 50, a 28 b 49, a 29 b 48, a 30 b 47;
+        a 31 b 46, a 32 b 45, a 33 b 44, a 34 b 43;
+        a 35 b 42, a 36 b 41, a 37 b 40, a 38 b 39;
+        a 39 b 38, a 40 b 37, a 41 b 36, a 42 b 35;
+        a 43 b 34, a 44 b 33, a 45 b 32, a 46 b 31;
+        a 47 b 30, a 48 b 29, a 49 b 28, a 50 b 27
+    );
+    products!(mn, pin;
+        m 27 n 50, m 28 n 49, m 29 n 48, m 30 n 47;
+        m 31 n 46, m 32 n 45, m 33 n 44, m 34 n 43;
+        m 35 n 42, m 36 n 41, m 37 n 40, m 38 n 39;
+        m 39 n 38, m 40 n 37, m 41 n 36, m 42 n 35;
+        m 43 n 34, m 44 n 33, m 45 n 32, m 46 n 31;
+        m 47 n 30, m 48 n 29, m 49 n 28, m 50 n 27
+    );
+    split_digit!(ab, mn, out, 61, 26);
+    products!(ab, pin;
+        a 28 b 50, a 29 b 49, a 30 b 48, a 31 b 47;
+        a 32 b 46, a 33 b 45, a 34 b 44, a 35 b 43;
+        a 36 b 42, a 37 b 41, a 38 b 40, a 39 b 39;
+        a 40 b 38, a 41 b 37, a 42 b 36, a 43 b 35;
+        a 44 b 34, a 45 b 33, a 46 b 32, a 47 b 31;
+        a 48 b 30, a 49 b 29, a 50 b 28
+    );
+    products!(mn, pin;
+        m 28 n 50, m 29 n 49, m 30 n 48, m 31 n 47;
+        m 32 n 46, m 33 n 45, m 34 n 44, m 35 n 43;
+        m 36 n 42, m 37 n 41, m 38 n 40, m 39 n 39;
+        m 40 n 38, m 41 n 37, m 42 n 36, m 43 n 35;
+        m 44 n 34, m 45 n 33, m 46 n 32, m 47 n 31;
+        m 48 n 30, m 49 n 29, m 50 n 28
+    );
+    split_digit!(ab, mn, out, 61, 27);
+    products!(ab, pin;
+        a 29 b 50, a 30 b 49, a 31 b 48, a 32 b 47;
+        a 33 b 46, a 34 b 45, a 35 b 44, a 36 b 43;
+        a 37 b 42, a 38 b 41, a 39 b 40, a 40 b 39;
+        a 41 b 38, a 42 b 37, a 43 b 36, a 44 b 35;
+        a 45 b 34, a 46 b 33, a 47 b 32, a 48 b 31;
+        a 49 b 30, a 50 b 29
+    );
+    products!(mn, pin;
+        m 29 n 50, m 30 n 49, m 31 n 48, m 32 n 47;
+        m 33 n 46, m 34 n 45, m 35 n 44, m 36 n 43;
+        m 37 n 42, m 38 n 41, m 39 n 40, m 40 n 39;
+        m 41 n 38, m 42 n 37, m 43 n 36, m 44 n 35;
+        m 45 n 34, m 46 n 33, m 47 n 32, m 48 n 31;
+        m 49 n 30, m 50 n 29
+    );
+    split_digit!(ab, mn, out, 61, 28);
+    products!(ab, pin;
+        a 30 b 50, a 31 b 49, a 32 b 48, a 33 b 47;
+        a 34 b 46, a 35 b 45, a 36 b 44, a 37 b 43;
+        a 38 b 42, a 39 b 41, a 40 b 40, a 41 b 39;
+        a 42 b 38, a 43 b 37, a 44 b 36, a 45 b 35;
+        a 46 b 34, a 47 b 33, a 48 b 32, a 49 b 31;
+        a 50 b 30
+    );
+    products!(mn, pin;
+        m 30 n 50, m 31 n 49, m 32 n 48, m 33 n 47;
+        m 34 n 46, m 35 n 45, m 36 n 44, m 37 n 43;
+        m 38 n 42, m 39 n 41, m 40 n 40, m 41 n 39;
+        m 42 n 38, m 43 n 37, m 44 n 36, m 45 n 35;
+        m 46 n 34, m 47 n 33, m 48 n 32, m 49 n 31;
+        m 50 n 30
+    );
+    split_digit!(ab, mn, out, 61, 29);
+    products!(ab, pin;
+        a 31 b 50, a 32 b 49, a 33 b 48, a 34 b 47;
+        a 35 b 46, a 36 b 45, a 37 b 44, a 38 b 43;
+        a 39 b 42, a 40 b 41, a 41 b 40, a 42 b 39;
+        a 43 b 38, a 44 b 37, a 45 b 36, a 46 b 35;
+        a 47 b 34, a 48 b 33, a 49 b 32, a 50 b 31
+    );
+    products!(mn, pin;
+        m 31 n 50, m 32 n 49, m 33 n 48, m 34 n 47;
+        m 35 n 46, m 36 n 45, m 37 n 44, m 38 n 43;
+        m 39 n 42, m 40 n 41, m 41 n 40, m 42 n 39;
+        m 43 n 38, m 44 n 37, m 45 n 36, m 46 n 35;
+        m 47 n 34, m 48 n 33, m 49 n 32, m 50 n 31
+    );
+    split_digit!(ab, mn, out, 61, 30);
+    products!(ab, pin;
+        a 32 b 50, a 33 b 49, a 34 b 48, a 35 b 47;
+        a 36 b 46, a 37 b 45, a 38 b 44, a 39 b 43;
+        a 40 b 42, a 41 b 41, a 42 b 40, a 43 b 39;
+        a 44 b 38, a 45 b 37, a 46 b 36, a 47 b 35;
+        a 48 b 34, a 49 b 33, a 50 b 32
+    );
+    products!(mn, pin;
+        m 32 n 50, m 33 n 49, m 34 n 48, m 35 n 47;
+        m 36 n 46, m 37 n 45, m 38 n 44, m 39 n 43;
+        m 40 n 42, m 41 n 41, m 42 n 40, m 43 n 39;
+        m 44 n 38, m 45 n 37, m 46 n 36, m 47 n 35;
+        m 48 n 34, m 49 n 33, m 50 n 32
+    );
+    split_digit!(ab, mn, out, 61, 31);
+    products!(ab, pin;
+        a 33 b 50, a 34 b 49, a 35 b 48, a 36 b 47;
+        a 37 b 46, a 38 b 45, a 39 b 44, a 40 b 43;
+        a 41 b 42, a 42 b 41, a 43 b 40, a 44 b 39;
+        a 45 b 38, a 46 b 37, a 47 b 36, a 48 b 35;
+        a 49 b 34, a 50 b 33
+    );
+    products!(mn, pin;
+        m 33 n 50, m 34 n 49, m 35 n 48, m 36 n 47;
+        m 37 n 46, m 38 n 45, m 39 n 44, m 40 n 43;
+        m 41 n 42, m 42 n 41, m 43 n 40, m 44 n 39;
+        m 45 n 38, m 46 n 37, m 47 n 36, m 48 n 35;
+        m 49 n 34, m 50 n 33
+    );
+    split_digit!(ab, mn, out, 61, 32);
+    products!(ab, pin;
+        a 34 b 50, a 35 b 49, a 36 b 48, a 37 b 47;
+        a 38 b 46, a 39 b 45, a 40 b 44, a 41 b 43;
+        a 42 b 42, a 43 b 41, a 44 b 40, a 45 b 39;
+        a 46 b 38, a 47 b 37, a 48 b 36, a 49 b 35;
+        a 50 b 34
+    );
+    products!(mn, pin;
+        m 34 n 50, m 35 n 49, m 36 n 48, m 37 n 47;
+        m 38 n 46, m 39 n 45, m 40 n 44, m 41 n 43;
+        m 42 n 42, m 43 n 41, m 44 n 40, m 45 n 39;
+        m 46 n 38, m 47 n 37, m 48 n 36, m 49 n 35;
+        m 50 n 34
+    );
+    split_digit!(ab, mn, out, 61, 33);
+    products!(ab, pin;
+        a 35 b 50, a 36 b 49, a 37 b 48, a 38 b 47;
+        a 39 b 46, a 40 b 45, a 41 b 44, a 42 b 43;
+        a 43 b 42, a 44 b 41, a 45 b 40, a 46 b 39;
+        a 47 b 38, a 48 b 37, a 49 b 36, a 50 b 35
+    );
+    products!(mn, pin;
+        m 35 n 50, m 36 n 49, m 37 n 48, m 38 n 47;
+        m 39 n 46, m 40 n 45, m 41 n 44, m 42 n 43;
+        m 43 n 42, m 44 n 41, m 45 n 40, m 46 n 39;
+        m 47 n 38, m 48 n 37, m 49 n 36, m 50 n 35
+    );
+    split_digit!(ab, mn, out, 61, 34);
+    products!(ab, pin;
+        a 36 b 50, a 37 b 49, a 38 b 48, a 39 b 47;
+        a 40 b 46, a 41 b 45, a 42 b 44, a 43 b 43;
+        a 44 b 42, a 45 b 41, a 46 b 40, a 47 b 39;
+        a 48 b 38, a 49 b 37, a 50 b 36
+    );
+    products!(mn, pin;
+        m 36 n 50, m 37 n 49, m 38 n 48, m 39 n 47;
+        m 40 n 46, m 41 n 45, m 42 n 44, m 43 n 43;
+        m 44 n 42, m 45 n 41, m 46 n 40, m 47 n 39;
+        m 48 n 38, m 49 n 37, m 50 n 36
+    );
+    split_digit!(ab, mn, out, 61, 35);
+    products!(ab, pin;
+        a 37 b 50, a 38 b 49, a 39 b 48, a 40 b 47;
+        a 41 b 46, a 42 b 45, a 43 b 44, a 44 b 43;
+        a 45 b 42, a 46 b 41, a 47 b 40, a 48 b 39;
+        a 49 b 38, a 50 b 37
+    );
+    products!(mn, pin;
+        m 37 n 50, m 38 n 49, m 39 n 48, m 40 n 47;
+        m 41 n 46, m 42 n 45, m 43 n 44, m 44 n 43;
+        m 45 n 42, m 46 n 41, m 47 n 40, m 48 n 39;
+        m 49 n 38, m 50 n 37
+    );
+    split_digit!(ab, mn, out, 61, 36);
+    products!(ab, pin;
+        a 38 b 50, a 39 b 49, a 40 b 48, a 41 b 47;
+        a 42 b 46, a 43 b 45, a 44 b 44, a 45 b 43;
+        a 46 b 42, a 47 b 41, a 48 b 40, a 49 b 39;
+        a 50 b 38
+    );
+    products!(mn, pin;
+        m 38 n 50, m 39 n 49, m 40 n 48, m 41 n 47;
+        m 42 n 46, m 43 n 45, m 44 n 44, m 45 n 43;
+        m 46 n 42, m 47 n 41, m 48 n 40, m 49 n 39;
+        m 50 n 38
+    );
+    split_digit!(ab, mn, out, 61, 37);
+    products!(ab, pin;
+        a 39 b 50, a 40 b 49, a 41 b 48, a 42 b 47;
+        a 43 b 46, a 44 b 45, a 45 b 44, a 46 b 43;
+        a 47 b 42, a 48 b 41, a 49 b 40, a 50 b 39
+    );
+    products!(mn, pin;
+        m 39 n 50, m 40 n 49, m 41 n 48, m 42 n 47;
+        m 43 n 46, m 44 n 45, m 45 n 44, m 46 n 43;
+        m 47 n 42, m 48 n 41, m 49 n 40, m 50 n 39
+    );
+    split_digit!(ab, mn, out, 61, 38);
+    products!(ab, pin;
+        a 40 b 50, a 41 b 49, a 42 b 48, a 43 b 47;
+        a 44 b 46, a 45 b 45, a 46 b 44, a 47 b 43;
+        a 48 b 42, a 49 b 41, a 50 b 40
+    );
+    products!(mn, pin;
+        m 40 n 50, m 41 n 49, m 42 n 48, m 43 n 47;
+        m 44 n 46, m 45 n 45, m 46 n 44, m 47 n 43;
+        m 48 n 42, m 49 n 41, m 50 n 40
+    );
+    split_digit!(ab, mn, out, 61, 39);
+    products!(ab, pin;
+        a 41 b 50, a 42 b 49, a 43 b 48, a 44 b 47;
+        a 45 b 46, a 46 b 45, a 47 b 44, a 48 b 43;
+        a 49 b 42, a 50 b 41
+    );
+    products!(mn, pin;
+        m 41 n 50, m 42 n 49, m 43 n 48, m 44 n 47;
+        m 45 n 46, m 46 n 45, m 47 n 44, m 48 n 43;
+        m 49 n 42, m 50 n 41
+    );
+    split_digit!(ab, mn, out, 61, 40);
+    products!(ab, pin;
+        a 42 b 50, a 43 b 49, a 44 b 48, a 45 b 47;
+        a 46 b 46, a 47 b 45, a 48 b 44, a 49 b 43;
+        a 50 b 42
+    );
+    products!(mn, pin;
+        m 42 n 50, m 43 n 49, m 44 n 48, m 45 n 47;
+        m 46 n 46, m 47 n 45, m 48 n 44, m 49 n 43;
+        m 50 n 42
+    );
+    split_digit!(ab, mn, out, 61, 41);
+    products!(ab, pin;
+        a 43 b 50, a 44 b 49, a 45 b 48, a 46 b 47;
+        a 47 b 46, a 48 b 45, a 49 b 44, a 50 b 43
+    );
+    products!(mn, pin;
+        m 43 n 50, m 44 n 49, m 45 n 48, m 46 n 47;
+        m 47 n 46, m 48 n 45, m 49 n 44, m 50 n 43
+    );
+    split_digit!(ab, mn, out, 61, 42);
+    products!(ab, pin;
+        a 44 b 50, a 45 b 49, a 46 b 48, a 47 b 47;
+        a 48 b 46, a 49 b 45, a 50 b 44
+    );
+    products!(mn, pin;
+        m 44 n 50, m 45 n 49, m 46 n 48, m 47 n 47;
+        m 48 n 46, m 49 n 45, m 50 n 44
+    );
+    split_digit!(ab, mn, out, 61, 43);
+    products!(ab, pin;
+        a 45 b 50, a 46 b 49, a 47 b 48, a 48 b 47;
+        a 49 b 46, a 50 b 45
+    );
+    products!(mn, pin;
+        m 45 n 50, m 46 n 49, m 47 n 48, m 48 n 47;
+        m 49 n 46, m 50 n 45
+    );
+    split_digit!(ab, mn, out, 61, 44);
+    products!(ab, pin;
+        a 46 b 50, a 47 b 49, a 48 b 48, a 49 b 47;
+        a 50 b 46
+    );
+    products!(mn, pin;
+        m 46 n 50, m 47 n 49, m 48 n 48, m 49 n 47;
+        m 50 n 46
+    );
+    split_digit!(ab, mn, out, 61, 45);
+    products!(ab, pin; a 47 b 50, a 48 b 49, a 49 b 48, a 50 b 47);
+    products!(mn, pin; m 47 n 50, m 48 n 49, m 49 n 48, m 50 n 47);
+    split_digit!(ab, mn, out, 61, 46);
+    products!(ab, pin; a 48 b 50, a 49 b 49, a 50 b 48);
+    products!(mn, pin; m 48 n 50, m 49 n 49, m 50 n 48);
+    split_digit!(ab, mn, out, 61, 47);
+    products!(ab, pin; a 49 b 50, a 50 b 49);
+    products!(mn, pin; m 49 n 50, m 50 n 49);
+    split_digit!(ab, mn, out, 61, 48);
+    products!(ab, pin; a 50 b 50);
+    products!(mn, pin; m 50 n 50);
+    split_last!(ab, mn, out, 61, 49);
+}
+
+/// `out = a^2 / R mod n`, below `2 n`, for `a < 2 n`, in 51 digits
+/// of 61 bits (`R = 2^3111`): the moduli of 3072 bits.
+pub(super) fn sqr51(n: &[u64; 51], n0inv: u64, out: &mut [u64; 51], a: &[u64; 51]) {
+    let pin = pin();
+    let (mut ab, mut mn) = (0u128, 0u128);
+    let mut m = [0u64; 51];
+    products!(ab, pin; a 0 a 0);
+    split_multiplier!(ab, mn, m, n, n0inv, 61, 0);
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 0 a 1);
+        ab += cross << 1;
+        products!(mn, pin; m 0 n 1);
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 1);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 0 a 2);
+        ab += cross << 1;
+        products!(ab, pin; a 1 a 1);
+        products!(mn, pin; m 0 n 2, m 1 n 1);
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 2);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 0 a 3, a 1 a 2);
+        ab += cross << 1;
+        products!(mn, pin; m 0 n 3, m 1 n 2, m 2 n 1);
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 3);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 0 a 4, a 1 a 3);
+        ab += cross << 1;
+        products!(ab, pin; a 2 a 2);
+        products!(mn, pin; m 0 n 4, m 1 n 3, m 2 n 2, m 3 n 1);
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 4);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 0 a 5, a 1 a 4, a 2 a 3);
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 5, m 1 n 4, m 2 n 3, m 3 n 2;
+            m 4 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 5);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 0 a 6, a 1 a 5, a 2 a 4);
+        ab += cross << 1;
+        products!(ab, pin; a 3 a 3);
+        products!(mn, pin;
+            m 0 n 6, m 1 n 5, m 2 n 4, m 3 n 3;
+            m 4 n 2, m 5 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 6);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 0 a 7, a 1 a 6, a 2 a 5, a 3 a 4);
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 7, m 1 n 6, m 2 n 5, m 3 n 4;
+            m 4 n 3, m 5 n 2, m 6 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 7);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 0 a 8, a 1 a 7, a 2 a 6, a 3 a 5);
+        ab += cross << 1;
+        products!(ab, pin; a 4 a 4);
+        products!(mn, pin;
+            m 0 n 8, m 1 n 7, m 2 n 6, m 3 n 5;
+            m 4 n 4, m 5 n 3, m 6 n 2, m 7 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 8);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 9, a 1 a 8, a 2 a 7, a 3 a 6;
+            a 4 a 5
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 9, m 1 n 8, m 2 n 7, m 3 n 6;
+            m 4 n 5, m 5 n 4, m 6 n 3, m 7 n 2;
+            m 8 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 9);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 10, a 1 a 9, a 2 a 8, a 3 a 7;
+            a 4 a 6
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 5 a 5);
+        products!(mn, pin;
+            m 0 n 10, m 1 n 9, m 2 n 8, m 3 n 7;
+            m 4 n 6, m 5 n 5, m 6 n 4, m 7 n 3;
+            m 8 n 2, m 9 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 10);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 11, a 1 a 10, a 2 a 9, a 3 a 8;
+            a 4 a 7, a 5 a 6
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 11, m 1 n 10, m 2 n 9, m 3 n 8;
+            m 4 n 7, m 5 n 6, m 6 n 5, m 7 n 4;
+            m 8 n 3, m 9 n 2, m 10 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 11);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 12, a 1 a 11, a 2 a 10, a 3 a 9;
+            a 4 a 8, a 5 a 7
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 6 a 6);
+        products!(mn, pin;
+            m 0 n 12, m 1 n 11, m 2 n 10, m 3 n 9;
+            m 4 n 8, m 5 n 7, m 6 n 6, m 7 n 5;
+            m 8 n 4, m 9 n 3, m 10 n 2, m 11 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 12);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 13, a 1 a 12, a 2 a 11, a 3 a 10;
+            a 4 a 9, a 5 a 8, a 6 a 7
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 13, m 1 n 12, m 2 n 11, m 3 n 10;
+            m 4 n 9, m 5 n 8, m 6 n 7, m 7 n 6;
+            m 8 n 5, m 9 n 4, m 10 n 3, m 11 n 2;
+            m 12 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 13);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 14, a 1 a 13, a 2 a 12, a 3 a 11;
+            a 4 a 10, a 5 a 9, a 6 a 8
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 7 a 7);
+        products!(mn, pin;
+            m 0 n 14, m 1 n 13, m 2 n 12, m 3 n 11;
+            m 4 n 10, m 5 n 9, m 6 n 8, m 7 n 7;
+            m 8 n 6, m 9 n 5, m 10 n 4, m 11 n 3;
+            m 12 n 2, m 13 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 14);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 15, a 1 a 14, a 2 a 13, a 3 a 12;
+            a 4 a 11, a 5 a 10, a 6 a 9, a 7 a 8
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 15, m 1 n 14, m 2 n 13, m 3 n 12;
+            m 4 n 11, m 5 n 10, m 6 n 9, m 7 n 8;
+            m 8 n 7, m 9 n 6, m 10 n 5, m 11 n 4;
+            m 12 n 3, m 13 n 2, m 14 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 15);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 16, a 1 a 15, a 2 a 14, a 3 a 13;
+            a 4 a 12, a 5 a 11, a 6 a 10, a 7 a 9
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 8 a 8);
+        products!(mn, pin;
+            m 0 n 16, m 1 n 15, m 2 n 14, m 3 n 13;
+            m 4 n 12, m 5 n 11, m 6 n 10, m 7 n 9;
+            m 8 n 8, m 9 n 7, m 10 n 6, m 11 n 5;
+            m 12 n 4, m 13 n 3, m 14 n 2, m 15 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 16);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 17, a 1 a 16, a 2 a 15, a 3 a 14;
+            a 4 a 13, a 5 a 12, a 6 a 11, a 7 a 10;
+            a 8 a 9
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 17, m 1 n 16, m 2 n 15, m 3 n 14;
+            m 4 n 13, m 5 n 12, m 6 n 11, m 7 n 10;
+            m 8 n 9, m 9 n 8, m 10 n 7, m 11 n 6;
+            m 12 n 5, m 13 n 4, m 14 n 3, m 15 n 2;
+            m 16 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 17);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 18, a 1 a 17, a 2 a 16, a 3 a 15;
+            a 4 a 14, a 5 a 13, a 6 a 12, a 7 a 11;
+            a 8 a 10
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 9 a 9);
+        products!(mn, pin;
+            m 0 n 18, m 1 n 17, m 2 n 16, m 3 n 15;
+            m 4 n 14, m 5 n 13, m 6 n 12, m 7 n 11;
+            m 8 n 10, m 9 n 9, m 10 n 8, m 11 n 7;
+            m 12 n 6, m 13 n 5, m 14 n 4, m 15 n 3;
+            m 16 n 2, m 17 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 18);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 19, a 1 a 18, a 2 a 17, a 3 a 16;
+            a 4 a 15, a 5 a 14, a 6 a 13, a 7 a 12;
+            a 8 a 11, a 9 a 10
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 19, m 1 n 18, m 2 n 17, m 3 n 16;
+            m 4 n 15, m 5 n 14, m 6 n 13, m 7 n 12;
+            m 8 n 11, m 9 n 10, m 10 n 9, m 11 n 8;
+            m 12 n 7, m 13 n 6, m 14 n 5, m 15 n 4;
+            m 16 n 3, m 17 n 2, m 18 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 19);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 20, a 1 a 19, a 2 a 18, a 3 a 17;
+            a 4 a 16, a 5 a 15, a 6 a 14, a 7 a 13;
+            a 8 a 12, a 9 a 11
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 10 a 10);
+        products!(mn, pin;
+            m 0 n 20, m 1 n 19, m 2 n 18, m 3 n 17;
+            m 4 n 16, m 5 n 15, m 6 n 14, m 7 n 13;
+            m 8 n 12, m 9 n 11, m 10 n 10, m 11 n 9;
+            m 12 n 8, m 13 n 7, m 14 n 6, m 15 n 5;
+            m 16 n 4, m 17 n 3, m 18 n 2, m 19 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 20);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 21, a 1 a 20, a 2 a 19, a 3 a 18;
+            a 4 a 17, a 5 a 16, a 6 a 15, a 7 a 14;
+            a 8 a 13, a 9 a 12, a 10 a 11
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 21, m 1 n 20, m 2 n 19, m 3 n 18;
+            m 4 n 17, m 5 n 16, m 6 n 15, m 7 n 14;
+            m 8 n 13, m 9 n 12, m 10 n 11, m 11 n 10;
+            m 12 n 9, m 13 n 8, m 14 n 7, m 15 n 6;
+            m 16 n 5, m 17 n 4, m 18 n 3, m 19 n 2;
+            m 20 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 21);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 22, a 1 a 21, a 2 a 20, a 3 a 19;
+            a 4 a 18, a 5 a 17, a 6 a 16, a 7 a 15;
+            a 8 a 14, a 9 a 13, a 10 a 12
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 11 a 11);
+        products!(mn, pin;
+            m 0 n 22, m 1 n 21, m 2 n 20, m 3 n 19;
+            m 4 n 18, m 5 n 17, m 6 n 16, m 7 n 15;
+            m 8 n 14, m 9 n 13, m 10 n 12, m 11 n 11;
+            m 12 n 10, m 13 n 9, m 14 n 8, m 15 n 7;
+            m 16 n 6, m 17 n 5, m 18 n 4, m 19 n 3;
+            m 20 n 2, m 21 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 22);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 23, a 1 a 22, a 2 a 21, a 3 a 20;
+            a 4 a 19, a 5 a 18, a 6 a 17, a 7 a 16;
+            a 8 a 15, a 9 a 14, a 10 a 13, a 11 a 12
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 23, m 1 n 22, m 2 n 21, m 3 n 20;
+            m 4 n 19, m 5 n 18, m 6 n 17, m 7 n 16;
+            m 8 n 15, m 9 n 14, m 10 n 13, m 11 n 12;
+            m 12 n 11, m 13 n 10, m 14 n 9, m 15 n 8;
+            m 16 n 7, m 17 n 6, m 18 n 5, m 19 n 4;
+            m 20 n 3, m 21 n 2, m 22 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 23);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 24, a 1 a 23, a 2 a 22, a 3 a 21;
+            a 4 a 20, a 5 a 19, a 6 a 18, a 7 a 17;
+            a 8 a 16, a 9 a 15, a 10 a 14, a 11 a 13
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 12 a 12);
+        products!(mn, pin;
+            m 0 n 24, m 1 n 23, m 2 n 22, m 3 n 21;
+            m 4 n 20, m 5 n 19, m 6 n 18, m 7 n 17;
+            m 8 n 16, m 9 n 15, m 10 n 14, m 11 n 13;
+            m 12 n 12, m 13 n 11, m 14 n 10, m 15 n 9;
+            m 16 n 8, m 17 n 7, m 18 n 6, m 19 n 5;
+            m 20 n 4, m 21 n 3, m 22 n 2, m 23 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 24);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 25, a 1 a 24, a 2 a 23, a 3 a 22;
+            a 4 a 21, a 5 a 20, a 6 a 19, a 7 a 18;
+            a 8 a 17, a 9 a 16, a 10 a 15, a 11 a 14;
+            a 12 a 13
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 25, m 1 n 24, m 2 n 23, m 3 n 22;
+            m 4 n 21, m 5 n 20, m 6 n 19, m 7 n 18;
+            m 8 n 17, m 9 n 16, m 10 n 15, m 11 n 14;
+            m 12 n 13, m 13 n 12, m 14 n 11, m 15 n 10;
+            m 16 n 9, m 17 n 8, m 18 n 7, m 19 n 6;
+            m 20 n 5, m 21 n 4, m 22 n 3, m 23 n 2;
+            m 24 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 25);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 26, a 1 a 25, a 2 a 24, a 3 a 23;
+            a 4 a 22, a 5 a 21, a 6 a 20, a 7 a 19;
+            a 8 a 18, a 9 a 17, a 10 a 16, a 11 a 15;
+            a 12 a 14
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 13 a 13);
+        products!(mn, pin;
+            m 0 n 26, m 1 n 25, m 2 n 24, m 3 n 23;
+            m 4 n 22, m 5 n 21, m 6 n 20, m 7 n 19;
+            m 8 n 18, m 9 n 17, m 10 n 16, m 11 n 15;
+            m 12 n 14, m 13 n 13, m 14 n 12, m 15 n 11;
+            m 16 n 10, m 17 n 9, m 18 n 8, m 19 n 7;
+            m 20 n 6, m 21 n 5, m 22 n 4, m 23 n 3;
+            m 24 n 2, m 25 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 26);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 27, a 1 a 26, a 2 a 25, a 3 a 24;
+            a 4 a 23, a 5 a 22, a 6 a 21, a 7 a 20;
+            a 8 a 19, a 9 a 18, a 10 a 17, a 11 a 16;
+            a 12 a 15, a 13 a 14
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 27, m 1 n 26, m 2 n 25, m 3 n 24;
+            m 4 n 23, m 5 n 22, m 6 n 21, m 7 n 20;
+            m 8 n 19, m 9 n 18, m 10 n 17, m 11 n 16;
+            m 12 n 15, m 13 n 14, m 14 n 13, m 15 n 12;
+            m 16 n 11, m 17 n 10, m 18 n 9, m 19 n 8;
+            m 20 n 7, m 21 n 6, m 22 n 5, m 23 n 4;
+            m 24 n 3, m 25 n 2, m 26 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 27);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 28, a 1 a 27, a 2 a 26, a 3 a 25;
+            a 4 a 24, a 5 a 23, a 6 a 22, a 7 a 21;
+            a 8 a 20, a 9 a 19, a 10 a 18, a 11 a 17;
+            a 12 a 16, a 13 a 15
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 14 a 14);
+        products!(mn, pin;
+            m 0 n 28, m 1 n 27, m 2 n 26, m 3 n 25;
+            m 4 n 24, m 5 n 23, m 6 n 22, m 7 n 21;
+            m 8 n 20, m 9 n 19, m 10 n 18, m 11 n 17;
+            m 12 n 16, m 13 n 15, m 14 n 14, m 15 n 13;
+            m 16 n 12, m 17 n 11, m 18 n 10, m 19 n 9;
+            m 20 n 8, m 21 n 7, m 22 n 6, m 23 n 5;
+            m 24 n 4, m 25 n 3, m 26 n 2, m 27 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 28);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 29, a 1 a 28, a 2 a 27, a 3 a 26;
+            a 4 a 25, a 5 a 24, a 6 a 23, a 7 a 22;
+            a 8 a 21, a 9 a 20, a 10 a 19, a 11 a 18;
+            a 12 a 17, a 13 a 16, a 14 a 15
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 29, m 1 n 28, m 2 n 27, m 3 n 26;
+            m 4 n 25, m 5 n 24, m 6 n 23, m 7 n 22;
+            m 8 n 21, m 9 n 20, m 10 n 19, m 11 n 18;
+            m 12 n 17, m 13 n 16, m 14 n 15, m 15 n 14;
+            m 16 n 13, m 17 n 12, m 18 n 11, m 19 n 10;
+            m 20 n 9, m 21 n 8, m 22 n 7, m 23 n 6;
+            m 24 n 5, m 25 n 4, m 26 n 3, m 27 n 2;
+            m 28 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 29);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 30, a 1 a 29, a 2 a 28, a 3 a 27;
+            a 4 a 26, a 5 a 25, a 6 a 24, a 7 a 23;
+            a 8 a 22, a 9 a 21, a 10 a 20, a 11 a 19;
+            a 12 a 18, a 13 a 17, a 14 a 16
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 15 a 15);
+        products!(mn, pin;
+            m 0 n 30, m 1 n 29, m 2 n 28, m 3 n 27;
+            m 4 n 26, m 5 n 25, m 6 n 24, m 7 n 23;
+            m 8 n 22, m 9 n 21, m 10 n 20, m 11 n 19;
+            m 12 n 18, m 13 n 17, m 14 n 16, m 15 n 15;
+            m 16 n 14, m 17 n 13, m 18 n 12, m 19 n 11;
+            m 20 n 10, m 21 n 9, m 22 n 8, m 23 n 7;
+            m 24 n 6, m 25 n 5, m 26 n 4, m 27 n 3;
+            m 28 n 2, m 29 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 30);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 31, a 1 a 30, a 2 a 29, a 3 a 28;
+            a 4 a 27, a 5 a 26, a 6 a 25, a 7 a 24;
+            a 8 a 23, a 9 a 22, a 10 a 21, a 11 a 20;
+            a 12 a 19, a 13 a 18, a 14 a 17, a 15 a 16
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 31, m 1 n 30, m 2 n 29, m 3 n 28;
+            m 4 n 27, m 5 n 26, m 6 n 25, m 7 n 24;
+            m 8 n 23, m 9 n 22, m 10 n 21, m 11 n 20;
+            m 12 n 19, m 13 n 18, m 14 n 17, m 15 n 16;
+            m 16 n 15, m 17 n 14, m 18 n 13, m 19 n 12;
+            m 20 n 11, m 21 n 10, m 22 n 9, m 23 n 8;
+            m 24 n 7, m 25 n 6, m 26 n 5, m 27 n 4;
+            m 28 n 3, m 29 n 2, m 30 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 31);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 32, a 1 a 31, a 2 a 30, a 3 a 29;
+            a 4 a 28, a 5 a 27, a 6 a 26, a 7 a 25;
+            a 8 a 24, a 9 a 23, a 10 a 22, a 11 a 21;
+            a 12 a 20, a 13 a 19, a 14 a 18, a 15 a 17
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 16 a 16);
+        products!(mn, pin;
+            m 0 n 32, m 1 n 31, m 2 n 30, m 3 n 29;
+            m 4 n 28, m 5 n 27, m 6 n 26, m 7 n 25;
+            m 8 n 24, m 9 n 23, m 10 n 22, m 11 n 21;
+            m 12 n 20, m 13 n 19, m 14 n 18, m 15 n 17;
+            m 16 n 16, m 17 n 15, m 18 n 14, m 19 n 13;
+            m 20 n 12, m 21 n 11, m 22 n 10, m 23 n 9;
+            m 24 n 8, m 25 n 7, m 26 n 6, m 27 n 5;
+            m 28 n 4, m 29 n 3, m 30 n 2, m 31 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 32);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 33, a 1 a 32, a 2 a 31, a 3 a 30;
+            a 4 a 29, a 5 a 28, a 6 a 27, a 7 a 26;
+            a 8 a 25, a 9 a 24, a 10 a 23, a 11 a 22;
+            a 12 a 21, a 13 a 20, a 14 a 19, a 15 a 18;
+            a 16 a 17
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 33, m 1 n 32, m 2 n 31, m 3 n 30;
+            m 4 n 29, m 5 n 28, m 6 n 27, m 7 n 26;
+            m 8 n 25, m 9 n 24, m 10 n 23, m 11 n 22;
+            m 12 n 21, m 13 n 20, m 14 n 19, m 15 n 18;
+            m 16 n 17, m 17 n 16, m 18 n 15, m 19 n 14;
+            m 20 n 13, m 21 n 12, m 22 n 11, m 23 n 10;
+            m 24 n 9, m 25 n 8, m 26 n 7, m 27 n 6;
+            m 28 n 5, m 29 n 4, m 30 n 3, m 31 n 2;
+            m 32 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 33);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 34, a 1 a 33, a 2 a 32, a 3 a 31;
+            a 4 a 30, a 5 a 29, a 6 a 28, a 7 a 27;
+            a 8 a 26, a 9 a 25, a 10 a 24, a 11 a 23;
+            a 12 a 22, a 13 a 21, a 14 a 20, a 15 a 19;
+            a 16 a 18
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 17 a 17);
+        products!(mn, pin;
+            m 0 n 34, m 1 n 33, m 2 n 32, m 3 n 31;
+            m 4 n 30, m 5 n 29, m 6 n 28, m 7 n 27;
+            m 8 n 26, m 9 n 25, m 10 n 24, m 11 n 23;
+            m 12 n 22, m 13 n 21, m 14 n 20, m 15 n 19;
+            m 16 n 18, m 17 n 17, m 18 n 16, m 19 n 15;
+            m 20 n 14, m 21 n 13, m 22 n 12, m 23 n 11;
+            m 24 n 10, m 25 n 9, m 26 n 8, m 27 n 7;
+            m 28 n 6, m 29 n 5, m 30 n 4, m 31 n 3;
+            m 32 n 2, m 33 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 34);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 35, a 1 a 34, a 2 a 33, a 3 a 32;
+            a 4 a 31, a 5 a 30, a 6 a 29, a 7 a 28;
+            a 8 a 27, a 9 a 26, a 10 a 25, a 11 a 24;
+            a 12 a 23, a 13 a 22, a 14 a 21, a 15 a 20;
+            a 16 a 19, a 17 a 18
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 35, m 1 n 34, m 2 n 33, m 3 n 32;
+            m 4 n 31, m 5 n 30, m 6 n 29, m 7 n 28;
+            m 8 n 27, m 9 n 26, m 10 n 25, m 11 n 24;
+            m 12 n 23, m 13 n 22, m 14 n 21, m 15 n 20;
+            m 16 n 19, m 17 n 18, m 18 n 17, m 19 n 16;
+            m 20 n 15, m 21 n 14, m 22 n 13, m 23 n 12;
+            m 24 n 11, m 25 n 10, m 26 n 9, m 27 n 8;
+            m 28 n 7, m 29 n 6, m 30 n 5, m 31 n 4;
+            m 32 n 3, m 33 n 2, m 34 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 35);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 36, a 1 a 35, a 2 a 34, a 3 a 33;
+            a 4 a 32, a 5 a 31, a 6 a 30, a 7 a 29;
+            a 8 a 28, a 9 a 27, a 10 a 26, a 11 a 25;
+            a 12 a 24, a 13 a 23, a 14 a 22, a 15 a 21;
+            a 16 a 20, a 17 a 19
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 18 a 18);
+        products!(mn, pin;
+            m 0 n 36, m 1 n 35, m 2 n 34, m 3 n 33;
+            m 4 n 32, m 5 n 31, m 6 n 30, m 7 n 29;
+            m 8 n 28, m 9 n 27, m 10 n 26, m 11 n 25;
+            m 12 n 24, m 13 n 23, m 14 n 22, m 15 n 21;
+            m 16 n 20, m 17 n 19, m 18 n 18, m 19 n 17;
+            m 20 n 16, m 21 n 15, m 22 n 14, m 23 n 13;
+            m 24 n 12, m 25 n 11, m 26 n 10, m 27 n 9;
+            m 28 n 8, m 29 n 7, m 30 n 6, m 31 n 5;
+            m 32 n 4, m 33 n 3, m 34 n 2, m 35 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 36);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 37, a 1 a 36, a 2 a 35, a 3 a 34;
+            a 4 a 33, a 5 a 32, a 6 a 31, a 7 a 30;
+            a 8 a 29, a 9 a 28, a 10 a 27, a 11 a 26;
+            a 12 a 25, a 13 a 24, a 14 a 23, a 15 a 22;
+            a 16 a 21, a 17 a 20, a 18 a 19
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 37, m 1 n 36, m 2 n 35, m 3 n 34;
+            m 4 n 33, m 5 n 32, m 6 n 31, m 7 n 30;
+            m 8 n 29, m 9 n 28, m 10 n 27, m 11 n 26;
+            m 12 n 25, m 13 n 24, m 14 n 23, m 15 n 22;
+            m 16 n 21, m 17 n 20, m 18 n 19, m 19 n 18;
+            m 20 n 17, m 21 n 16, m 22 n 15, m 23 n 14;
+            m 24 n 13, m 25 n 12, m 26 n 11, m 27 n 10;
+            m 28 n 9, m 29 n 8, m 30 n 7, m 31 n 6;
+            m 32 n 5, m 33 n 4, m 34 n 3, m 35 n 2;
+            m 36 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 37);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 38, a 1 a 37, a 2 a 36, a 3 a 35;
+            a 4 a 34, a 5 a 33, a 6 a 32, a 7 a 31;
+            a 8 a 30, a 9 a 29, a 10 a 28, a 11 a 27;
+            a 12 a 26, a 13 a 25, a 14 a 24, a 15 a 23;
+            a 16 a 22, a 17 a 21, a 18 a 20
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 19 a 19);
+        products!(mn, pin;
+            m 0 n 38, m 1 n 37, m 2 n 36, m 3 n 35;
+            m 4 n 34, m 5 n 33, m 6 n 32, m 7 n 31;
+            m 8 n 30, m 9 n 29, m 10 n 28, m 11 n 27;
+            m 12 n 26, m 13 n 25, m 14 n 24, m 15 n 23;
+            m 16 n 22, m 17 n 21, m 18 n 20, m 19 n 19;
+            m 20 n 18, m 21 n 17, m 22 n 16, m 23 n 15;
+            m 24 n 14, m 25 n 13, m 26 n 12, m 27 n 11;
+            m 28 n 10, m 29 n 9, m 30 n 8, m 31 n 7;
+            m 32 n 6, m 33 n 5, m 34 n 4, m 35 n 3;
+            m 36 n 2, m 37 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 38);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 39, a 1 a 38, a 2 a 37, a 3 a 36;
+            a 4 a 35, a 5 a 34, a 6 a 33, a 7 a 32;
+            a 8 a 31, a 9 a 30, a 10 a 29, a 11 a 28;
+            a 12 a 27, a 13 a 26, a 14 a 25, a 15 a 24;
+            a 16 a 23, a 17 a 22, a 18 a 21, a 19 a 20
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 39, m 1 n 38, m 2 n 37, m 3 n 36;
+            m 4 n 35, m 5 n 34, m 6 n 33, m 7 n 32;
+            m 8 n 31, m 9 n 30, m 10 n 29, m 11 n 28;
+            m 12 n 27, m 13 n 26, m 14 n 25, m 15 n 24;
+            m 16 n 23, m 17 n 22, m 18 n 21, m 19 n 20;
+            m 20 n 19, m 21 n 18, m 22 n 17, m 23 n 16;
+            m 24 n 15, m 25 n 14, m 26 n 13, m 27 n 12;
+            m 28 n 11, m 29 n 10, m 30 n 9, m 31 n 8;
+            m 32 n 7, m 33 n 6, m 34 n 5, m 35 n 4;
+            m 36 n 3, m 37 n 2, m 38 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 39);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 40, a 1 a 39, a 2 a 38, a 3 a 37;
+            a 4 a 36, a 5 a 35, a 6 a 34, a 7 a 33;
+            a 8 a 32, a 9 a 31, a 10 a 30, a 11 a 29;
+            a 12 a 28, a 13 a 27, a 14 a 26, a 15 a 25;
+            a 16 a 24, a 17 a 23, a 18 a 22, a 19 a 21
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 20 a 20);
+        products!(mn, pin;
+            m 0 n 40, m 1 n 39, m 2 n 38, m 3 n 37;
+            m 4 n 36, m 5 n 35, m 6 n 34, m 7 n 33;
+            m 8 n 32, m 9 n 31, m 10 n 30, m 11 n 29;
+            m 12 n 28, m 13 n 27, m 14 n 26, m 15 n 25;
+            m 16 n 24, m 17 n 23, m 18 n 22, m 19 n 21;
+            m 20 n 20, m 21 n 19, m 22 n 18, m 23 n 17;
+            m 24 n 16, m 25 n 15, m 26 n 14, m 27 n 13;
+            m 28 n 12, m 29 n 11, m 30 n 10, m 31 n 9;
+            m 32 n 8, m 33 n 7, m 34 n 6, m 35 n 5;
+            m 36 n 4, m 37 n 3, m 38 n 2, m 39 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 40);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 41, a 1 a 40, a 2 a 39, a 3 a 38;
+            a 4 a 37, a 5 a 36, a 6 a 35, a 7 a 34;
+            a 8 a 33, a 9 a 32, a 10 a 31, a 11 a 30;
+            a 12 a 29, a 13 a 28, a 14 a 27, a 15 a 26;
+            a 16 a 25, a 17 a 24, a 18 a 23, a 19 a 22;
+            a 20 a 21
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 41, m 1 n 40, m 2 n 39, m 3 n 38;
+            m 4 n 37, m 5 n 36, m 6 n 35, m 7 n 34;
+            m 8 n 33, m 9 n 32, m 10 n 31, m 11 n 30;
+            m 12 n 29, m 13 n 28, m 14 n 27, m 15 n 26;
+            m 16 n 25, m 17 n 24, m 18 n 23, m 19 n 22;
+            m 20 n 21, m 21 n 20, m 22 n 19, m 23 n 18;
+            m 24 n 17, m 25 n 16, m 26 n 15, m 27 n 14;
+            m 28 n 13, m 29 n 12, m 30 n 11, m 31 n 10;
+            m 32 n 9, m 33 n 8, m 34 n 7, m 35 n 6;
+            m 36 n 5, m 37 n 4, m 38 n 3, m 39 n 2;
+            m 40 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 41);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 42, a 1 a 41, a 2 a 40, a 3 a 39;
+            a 4 a 38, a 5 a 37, a 6 a 36, a 7 a 35;
+            a 8 a 34, a 9 a 33, a 10 a 32, a 11 a 31;
+            a 12 a 30, a 13 a 29, a 14 a 28, a 15 a 27;
+            a 16 a 26, a 17 a 25, a 18 a 24, a 19 a 23;
+            a 20 a 22
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 21 a 21);
+        products!(mn, pin;
+            m 0 n 42, m 1 n 41, m 2 n 40, m 3 n 39;
+            m 4 n 38, m 5 n 37, m 6 n 36, m 7 n 35;
+            m 8 n 34, m 9 n 33, m 10 n 32, m 11 n 31;
+            m 12 n 30, m 13 n 29, m 14 n 28, m 15 n 27;
+            m 16 n 26, m 17 n 25, m 18 n 24, m 19 n 23;
+            m 20 n 22, m 21 n 21, m 22 n 20, m 23 n 19;
+            m 24 n 18, m 25 n 17, m 26 n 16, m 27 n 15;
+            m 28 n 14, m 29 n 13, m 30 n 12, m 31 n 11;
+            m 32 n 10, m 33 n 9, m 34 n 8, m 35 n 7;
+            m 36 n 6, m 37 n 5, m 38 n 4, m 39 n 3;
+            m 40 n 2, m 41 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 42);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 43, a 1 a 42, a 2 a 41, a 3 a 40;
+            a 4 a 39, a 5 a 38, a 6 a 37, a 7 a 36;
+            a 8 a 35, a 9 a 34, a 10 a 33, a 11 a 32;
+            a 12 a 31, a 13 a 30, a 14 a 29, a 15 a 28;
+            a 16 a 27, a 17 a 26, a 18 a 25, a 19 a 24;
+            a 20 a 23, a 21 a 22
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 43, m 1 n 42, m 2 n 41, m 3 n 40;
+            m 4 n 39, m 5 n 38, m 6 n 37, m 7 n 36;
+            m 8 n 35, m 9 n 34, m 10 n 33, m 11 n 32;
+            m 12 n 31, m 13 n 30, m 14 n 29, m 15 n 28;
+            m 16 n 27, m 17 n 26, m 18 n 25, m 19 n 24;
+            m 20 n 23, m 21 n 22, m 22 n 21, m 23 n 20;
+            m 24 n 19, m 25 n 18, m 26 n 17, m 27 n 16;
+            m 28 n 15, m 29 n 14, m 30 n 13, m 31 n 12;
+            m 32 n 11, m 33 n 10, m 34 n 9, m 35 n 8;
+            m 36 n 7, m 37 n 6, m 38 n 5, m 39 n 4;
+            m 40 n 3, m 41 n 2, m 42 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 43);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 44, a 1 a 43, a 2 a 42, a 3 a 41;
+            a 4 a 40, a 5 a 39, a 6 a 38, a 7 a 37;
+            a 8 a 36, a 9 a 35, a 10 a 34, a 11 a 33;
+            a 12 a 32, a 13 a 31, a 14 a 30, a 15 a 29;
+            a 16 a 28, a 17 a 27, a 18 a 26, a 19 a 25;
+            a 20 a 24, a 21 a 23
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 22 a 22);
+        products!(mn, pin;
+            m 0 n 44, m 1 n 43, m 2 n 42, m 3 n 41;
+            m 4 n 40, m 5 n 39, m 6 n 38, m 7 n 37;
+            m 8 n 36, m 9 n 35, m 10 n 34, m 11 n 33;
+            m 12 n 32, m 13 n 31, m 14 n 30, m 15 n 29;
+            m 16 n 28, m 17 n 27, m 18 n 26, m 19 n 25;
+            m 20 n 24, m 21 n 23, m 22 n 22, m 23 n 21;
+            m 24 n 20, m 25 n 19, m 26 n 18, m 27 n 17;
+            m 28 n 16, m 29 n 15, m 30 n 14, m 31 n 13;
+            m 32 n 12, m 33 n 11, m 34 n 10, m 35 n 9;
+            m 36 n 8, m 37 n 7, m 38 n 6, m 39 n 5;
+            m 40 n 4, m 41 n 3, m 42 n 2, m 43 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 44);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 45, a 1 a 44, a 2 a 43, a 3 a 42;
+            a 4 a 41, a 5 a 40, a 6 a 39, a 7 a 38;
+            a 8 a 37, a 9 a 36, a 10 a 35, a 11 a 34;
+            a 12 a 33, a 13 a 32, a 14 a 31, a 15 a 30;
+            a 16 a 29, a 17 a 28, a 18 a 27, a 19 a 26;
+            a 20 a 25, a 21 a 24, a 22 a 23
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 45, m 1 n 44, m 2 n 43, m 3 n 42;
+            m 4 n 41, m 5 n 40, m 6 n 39, m 7 n 38;
+            m 8 n 37, m 9 n 36, m 10 n 35, m 11 n 34;
+            m 12 n 33, m 13 n 32, m 14 n 31, m 15 n 30;
+            m 16 n 29, m 17 n 28, m 18 n 27, m 19 n 26;
+            m 20 n 25, m 21 n 24, m 22 n 23, m 23 n 22;
+            m 24 n 21, m 25 n 20, m 26 n 19, m 27 n 18;
+            m 28 n 17, m 29 n 16, m 30 n 15, m 31 n 14;
+            m 32 n 13, m 33 n 12, m 34 n 11, m 35 n 10;
+            m 36 n 9, m 37 n 8, m 38 n 7, m 39 n 6;
+            m 40 n 5, m 41 n 4, m 42 n 3, m 43 n 2;
+            m 44 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 45);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 46, a 1 a 45, a 2 a 44, a 3 a 43;
+            a 4 a 42, a 5 a 41, a 6 a 40, a 7 a 39;
+            a 8 a 38, a 9 a 37, a 10 a 36, a 11 a 35;
+            a 12 a 34, a 13 a 33, a 14 a 32, a 15 a 31;
+            a 16 a 30, a 17 a 29, a 18 a 28, a 19 a 27;
+            a 20 a 26, a 21 a 25, a 22 a 24
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 23 a 23);
+        products!(mn, pin;
+            m 0 n 46, m 1 n 45, m 2 n 44, m 3 n 43;
+            m 4 n 42, m 5 n 41, m 6 n 40, m 7 n 39;
+            m 8 n 38, m 9 n 37, m 10 n 36, m 11 n 35;
+            m 12 n 34, m 13 n 33, m 14 n 32, m 15 n 31;
+            m 16 n 30, m 17 n 29, m 18 n 28, m 19 n 27;
+            m 20 n 26, m 21 n 25, m 22 n 24, m 23 n 23;
+            m 24 n 22, m 25 n 21, m 26 n 20, m 27 n 19;
+            m 28 n 18, m 29 n 17, m 30 n 16, m 31 n 15;
+            m 32 n 14, m 33 n 13, m 34 n 12, m 35 n 11;
+            m 36 n 10, m 37 n 9, m 38 n 8, m 39 n 7;
+            m 40 n 6, m 41 n 5, m 42 n 4, m 43 n 3;
+            m 44 n 2, m 45 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 46);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 47, a 1 a 46, a 2 a 45, a 3 a 44;
+            a 4 a 43, a 5 a 42, a 6 a 41, a 7 a 40;
+            a 8 a 39, a 9 a 38, a 10 a 37, a 11 a 36;
+            a 12 a 35, a 13 a 34, a 14 a 33, a 15 a 32;
+            a 16 a 31, a 17 a 30, a 18 a 29, a 19 a 28;
+            a 20 a 27, a 21 a 26, a 22 a 25, a 23 a 24
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 47, m 1 n 46, m 2 n 45, m 3 n 44;
+            m 4 n 43, m 5 n 42, m 6 n 41, m 7 n 40;
+            m 8 n 39, m 9 n 38, m 10 n 37, m 11 n 36;
+            m 12 n 35, m 13 n 34, m 14 n 33, m 15 n 32;
+            m 16 n 31, m 17 n 30, m 18 n 29, m 19 n 28;
+            m 20 n 27, m 21 n 26, m 22 n 25, m 23 n 24;
+            m 24 n 23, m 25 n 22, m 26 n 21, m 27 n 20;
+            m 28 n 19, m 29 n 18, m 30 n 17, m 31 n 16;
+            m 32 n 15, m 33 n 14, m 34 n 13, m 35 n 12;
+            m 36 n 11, m 37 n 10, m 38 n 9, m 39 n 8;
+            m 40 n 7, m 41 n 6, m 42 n 5, m 43 n 4;
+            m 44 n 3, m 45 n 2, m 46 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 47);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 48, a 1 a 47, a 2 a 46, a 3 a 45;
+            a 4 a 44, a 5 a 43, a 6 a 42, a 7 a 41;
+            a 8 a 40, a 9 a 39, a 10 a 38, a 11 a 37;
+            a 12 a 36, a 13 a 35, a 14 a 34, a 15 a 33;
+            a 16 a 32, a 17 a 31, a 18 a 30, a 19 a 29;
+            a 20 a 28, a 21 a 27, a 22 a 26, a 23 a 25
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 24 a 24);
+        products!(mn, pin;
+            m 0 n 48, m 1 n 47, m 2 n 46, m 3 n 45;
+            m 4 n 44, m 5 n 43, m 6 n 42, m 7 n 41;
+            m 8 n 40, m 9 n 39, m 10 n 38, m 11 n 37;
+            m 12 n 36, m 13 n 35, m 14 n 34, m 15 n 33;
+            m 16 n 32, m 17 n 31, m 18 n 30, m 19 n 29;
+            m 20 n 28, m 21 n 27, m 22 n 26, m 23 n 25;
+            m 24 n 24, m 25 n 23, m 26 n 22, m 27 n 21;
+            m 28 n 20, m 29 n 19, m 30 n 18, m 31 n 17;
+            m 32 n 16, m 33 n 15, m 34 n 14, m 35 n 13;
+            m 36 n 12, m 37 n 11, m 38 n 10, m 39 n 9;
+            m 40 n 8, m 41 n 7, m 42 n 6, m 43 n 5;
+            m 44 n 4, m 45 n 3, m 46 n 2, m 47 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 48);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 49, a 1 a 48, a 2 a 47, a 3 a 46;
+            a 4 a 45, a 5 a 44, a 6 a 43, a 7 a 42;
+            a 8 a 41, a 9 a 40, a 10 a 39, a 11 a 38;
+            a 12 a 37, a 13 a 36, a 14 a 35, a 15 a 34;
+            a 16 a 33, a 17 a 32, a 18 a 31, a 19 a 30;
+            a 20 a 29, a 21 a 28, a 22 a 27, a 23 a 26;
+            a 24 a 25
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 0 n 49, m 1 n 48, m 2 n 47, m 3 n 46;
+            m 4 n 45, m 5 n 44, m 6 n 43, m 7 n 42;
+            m 8 n 41, m 9 n 40, m 10 n 39, m 11 n 38;
+            m 12 n 37, m 13 n 36, m 14 n 35, m 15 n 34;
+            m 16 n 33, m 17 n 32, m 18 n 31, m 19 n 30;
+            m 20 n 29, m 21 n 28, m 22 n 27, m 23 n 26;
+            m 24 n 25, m 25 n 24, m 26 n 23, m 27 n 22;
+            m 28 n 21, m 29 n 20, m 30 n 19, m 31 n 18;
+            m 32 n 17, m 33 n 16, m 34 n 15, m 35 n 14;
+            m 36 n 13, m 37 n 12, m 38 n 11, m 39 n 10;
+            m 40 n 9, m 41 n 8, m 42 n 7, m 43 n 6;
+            m 44 n 5, m 45 n 4, m 46 n 3, m 47 n 2;
+            m 48 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 49);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 0 a 50, a 1 a 49, a 2 a 48, a 3 a 47;
+            a 4 a 46, a 5 a 45, a 6 a 44, a 7 a 43;
+            a 8 a 42, a 9 a 41, a 10 a 40, a 11 a 39;
+            a 12 a 38, a 13 a 37, a 14 a 36, a 15 a 35;
+            a 16 a 34, a 17 a 33, a 18 a 32, a 19 a 31;
+            a 20 a 30, a 21 a 29, a 22 a 28, a 23 a 27;
+            a 24 a 26
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 25 a 25);
+        products!(mn, pin;
+            m 0 n 50, m 1 n 49, m 2 n 48, m 3 n 47;
+            m 4 n 46, m 5 n 45, m 6 n 44, m 7 n 43;
+            m 8 n 42, m 9 n 41, m 10 n 40, m 11 n 39;
+            m 12 n 38, m 13 n 37, m 14 n 36, m 15 n 35;
+            m 16 n 34, m 17 n 33, m 18 n 32, m 19 n 31;
+            m 20 n 30, m 21 n 29, m 22 n 28, m 23 n 27;
+            m 24 n 26, m 25 n 25, m 26 n 24, m 27 n 23;
+            m 28 n 22, m 29 n 21, m 30 n 20, m 31 n 19;
+            m 32 n 18, m 33 n 17, m 34 n 16, m 35 n 15;
+            m 36 n 14, m 37 n 13, m 38 n 12, m 39 n 11;
+            m 40 n 10, m 41 n 9, m 42 n 8, m 43 n 7;
+            m 44 n 6, m 45 n 5, m 46 n 4, m 47 n 3;
+            m 48 n 2, m 49 n 1
+        );
+        split_multiplier!(ab, mn, m, n, n0inv, 61, 50);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 1 a 50, a 2 a 49, a 3 a 48, a 4 a 47;
+            a 5 a 46, a 6 a 45, a 7 a 44, a 8 a 43;
+            a 9 a 42, a 10 a 41, a 11 a 40, a 12 a 39;
+            a 13 a 38, a 14 a 37, a 15 a 36, a 16 a 35;
+            a 17 a 34, a 18 a 33, a 19 a 32, a 20 a 31;
+            a 21 a 30, a 22 a 29, a 23 a 28, a 24 a 27;
+            a 25 a 26
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 1 n 50, m 2 n 49, m 3 n 48, m 4 n 47;
+            m 5 n 46, m 6 n 45, m 7 n 44, m 8 n 43;
+            m 9 n 42, m 10 n 41, m 11 n 40, m 12 n 39;
+            m 13 n 38, m 14 n 37, m 15 n 36, m 16 n 35;
+            m 17 n 34, m 18 n 33, m 19 n 32, m 20 n 31;
+            m 21 n 30, m 22 n 29, m 23 n 28, m 24 n 27;
+            m 25 n 26, m 26 n 25, m 27 n 24, m 28 n 23;
+            m 29 n 22, m 30 n 21, m 31 n 20, m 32 n 19;
+            m 33 n 18, m 34 n 17, m 35 n 16, m 36 n 15;
+            m 37 n 14, m 38 n 13, m 39 n 12, m 40 n 11;
+            m 41 n 10, m 42 n 9, m 43 n 8, m 44 n 7;
+            m 45 n 6, m 46 n 5, m 47 n 4, m 48 n 3;
+            m 49 n 2, m 50 n 1
+        );
+        split_digit!(ab, mn, out, 61, 0);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 2 a 50, a 3 a 49, a 4 a 48, a 5 a 47;
+            a 6 a 46, a 7 a 45, a 8 a 44, a 9 a 43;
+            a 10 a 42, a 11 a 41, a 12 a 40, a 13 a 39;
+            a 14 a 38, a 15 a 37, a 16 a 36, a 17 a 35;
+            a 18 a 34, a 19 a 33, a 20 a 32, a 21 a 31;
+            a 22 a 30, a 23 a 29, a 24 a 28, a 25 a 27
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 26 a 26);
+        products!(mn, pin;
+            m 2 n 50, m 3 n 49, m 4 n 48, m 5 n 47;
+            m 6 n 46, m 7 n 45, m 8 n 44, m 9 n 43;
+            m 10 n 42, m 11 n 41, m 12 n 40, m 13 n 39;
+            m 14 n 38, m 15 n 37, m 16 n 36, m 17 n 35;
+            m 18 n 34, m 19 n 33, m 20 n 32, m 21 n 31;
+            m 22 n 30, m 23 n 29, m 24 n 28, m 25 n 27;
+            m 26 n 26, m 27 n 25, m 28 n 24, m 29 n 23;
+            m 30 n 22, m 31 n 21, m 32 n 20, m 33 n 19;
+            m 34 n 18, m 35 n 17, m 36 n 16, m 37 n 15;
+            m 38 n 14, m 39 n 13, m 40 n 12, m 41 n 11;
+            m 42 n 10, m 43 n 9, m 44 n 8, m 45 n 7;
+            m 46 n 6, m 47 n 5, m 48 n 4, m 49 n 3;
+            m 50 n 2
+        );
+        split_digit!(ab, mn, out, 61, 1);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 3 a 50, a 4 a 49, a 5 a 48, a 6 a 47;
+            a 7 a 46, a 8 a 45, a 9 a 44, a 10 a 43;
+            a 11 a 42, a 12 a 41, a 13 a 40, a 14 a 39;
+            a 15 a 38, a 16 a 37, a 17 a 36, a 18 a 35;
+            a 19 a 34, a 20 a 33, a 21 a 32, a 22 a 31;
+            a 23 a 30, a 24 a 29, a 25 a 28, a 26 a 27
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 3 n 50, m 4 n 49, m 5 n 48, m 6 n 47;
+            m 7 n 46, m 8 n 45, m 9 n 44, m 10 n 43;
+            m 11 n 42, m 12 n 41, m 13 n 40, m 14 n 39;
+            m 15 n 38, m 16 n 37, m 17 n 36, m 18 n 35;
+            m 19 n 34, m 20 n 33, m 21 n 32, m 22 n 31;
+            m 23 n 30, m 24 n 29, m 25 n 28, m 26 n 27;
+            m 27 n 26, m 28 n 25, m 29 n 24, m 30 n 23;
+            m 31 n 22, m 32 n 21, m 33 n 20, m 34 n 19;
+            m 35 n 18, m 36 n 17, m 37 n 16, m 38 n 15;
+            m 39 n 14, m 40 n 13, m 41 n 12, m 42 n 11;
+            m 43 n 10, m 44 n 9, m 45 n 8, m 46 n 7;
+            m 47 n 6, m 48 n 5, m 49 n 4, m 50 n 3
+        );
+        split_digit!(ab, mn, out, 61, 2);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 4 a 50, a 5 a 49, a 6 a 48, a 7 a 47;
+            a 8 a 46, a 9 a 45, a 10 a 44, a 11 a 43;
+            a 12 a 42, a 13 a 41, a 14 a 40, a 15 a 39;
+            a 16 a 38, a 17 a 37, a 18 a 36, a 19 a 35;
+            a 20 a 34, a 21 a 33, a 22 a 32, a 23 a 31;
+            a 24 a 30, a 25 a 29, a 26 a 28
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 27 a 27);
+        products!(mn, pin;
+            m 4 n 50, m 5 n 49, m 6 n 48, m 7 n 47;
+            m 8 n 46, m 9 n 45, m 10 n 44, m 11 n 43;
+            m 12 n 42, m 13 n 41, m 14 n 40, m 15 n 39;
+            m 16 n 38, m 17 n 37, m 18 n 36, m 19 n 35;
+            m 20 n 34, m 21 n 33, m 22 n 32, m 23 n 31;
+            m 24 n 30, m 25 n 29, m 26 n 28, m 27 n 27;
+            m 28 n 26, m 29 n 25, m 30 n 24, m 31 n 23;
+            m 32 n 22, m 33 n 21, m 34 n 20, m 35 n 19;
+            m 36 n 18, m 37 n 17, m 38 n 16, m 39 n 15;
+            m 40 n 14, m 41 n 13, m 42 n 12, m 43 n 11;
+            m 44 n 10, m 45 n 9, m 46 n 8, m 47 n 7;
+            m 48 n 6, m 49 n 5, m 50 n 4
+        );
+        split_digit!(ab, mn, out, 61, 3);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 5 a 50, a 6 a 49, a 7 a 48, a 8 a 47;
+            a 9 a 46, a 10 a 45, a 11 a 44, a 12 a 43;
+            a 13 a 42, a 14 a 41, a 15 a 40, a 16 a 39;
+            a 17 a 38, a 18 a 37, a 19 a 36, a 20 a 35;
+            a 21 a 34, a 22 a 33, a 23 a 32, a 24 a 31;
+            a 25 a 30, a 26 a 29, a 27 a 28
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 5 n 50, m 6 n 49, m 7 n 48, m 8 n 47;
+            m 9 n 46, m 10 n 45, m 11 n 44, m 12 n 43;
+            m 13 n 42, m 14 n 41, m 15 n 40, m 16 n 39;
+            m 17 n 38, m 18 n 37, m 19 n 36, m 20 n 35;
+            m 21 n 34, m 22 n 33, m 23 n 32, m 24 n 31;
+            m 25 n 30, m 26 n 29, m 27 n 28, m 28 n 27;
+            m 29 n 26, m 30 n 25, m 31 n 24, m 32 n 23;
+            m 33 n 22, m 34 n 21, m 35 n 20, m 36 n 19;
+            m 37 n 18, m 38 n 17, m 39 n 16, m 40 n 15;
+            m 41 n 14, m 42 n 13, m 43 n 12, m 44 n 11;
+            m 45 n 10, m 46 n 9, m 47 n 8, m 48 n 7;
+            m 49 n 6, m 50 n 5
+        );
+        split_digit!(ab, mn, out, 61, 4);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 6 a 50, a 7 a 49, a 8 a 48, a 9 a 47;
+            a 10 a 46, a 11 a 45, a 12 a 44, a 13 a 43;
+            a 14 a 42, a 15 a 41, a 16 a 40, a 17 a 39;
+            a 18 a 38, a 19 a 37, a 20 a 36, a 21 a 35;
+            a 22 a 34, a 23 a 33, a 24 a 32, a 25 a 31;
+            a 26 a 30, a 27 a 29
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 28 a 28);
+        products!(mn, pin;
+            m 6 n 50, m 7 n 49, m 8 n 48, m 9 n 47;
+            m 10 n 46, m 11 n 45, m 12 n 44, m 13 n 43;
+            m 14 n 42, m 15 n 41, m 16 n 40, m 17 n 39;
+            m 18 n 38, m 19 n 37, m 20 n 36, m 21 n 35;
+            m 22 n 34, m 23 n 33, m 24 n 32, m 25 n 31;
+            m 26 n 30, m 27 n 29, m 28 n 28, m 29 n 27;
+            m 30 n 26, m 31 n 25, m 32 n 24, m 33 n 23;
+            m 34 n 22, m 35 n 21, m 36 n 20, m 37 n 19;
+            m 38 n 18, m 39 n 17, m 40 n 16, m 41 n 15;
+            m 42 n 14, m 43 n 13, m 44 n 12, m 45 n 11;
+            m 46 n 10, m 47 n 9, m 48 n 8, m 49 n 7;
+            m 50 n 6
+        );
+        split_digit!(ab, mn, out, 61, 5);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 7 a 50, a 8 a 49, a 9 a 48, a 10 a 47;
+            a 11 a 46, a 12 a 45, a 13 a 44, a 14 a 43;
+            a 15 a 42, a 16 a 41, a 17 a 40, a 18 a 39;
+            a 19 a 38, a 20 a 37, a 21 a 36, a 22 a 35;
+            a 23 a 34, a 24 a 33, a 25 a 32, a 26 a 31;
+            a 27 a 30, a 28 a 29
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 7 n 50, m 8 n 49, m 9 n 48, m 10 n 47;
+            m 11 n 46, m 12 n 45, m 13 n 44, m 14 n 43;
+            m 15 n 42, m 16 n 41, m 17 n 40, m 18 n 39;
+            m 19 n 38, m 20 n 37, m 21 n 36, m 22 n 35;
+            m 23 n 34, m 24 n 33, m 25 n 32, m 26 n 31;
+            m 27 n 30, m 28 n 29, m 29 n 28, m 30 n 27;
+            m 31 n 26, m 32 n 25, m 33 n 24, m 34 n 23;
+            m 35 n 22, m 36 n 21, m 37 n 20, m 38 n 19;
+            m 39 n 18, m 40 n 17, m 41 n 16, m 42 n 15;
+            m 43 n 14, m 44 n 13, m 45 n 12, m 46 n 11;
+            m 47 n 10, m 48 n 9, m 49 n 8, m 50 n 7
+        );
+        split_digit!(ab, mn, out, 61, 6);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 8 a 50, a 9 a 49, a 10 a 48, a 11 a 47;
+            a 12 a 46, a 13 a 45, a 14 a 44, a 15 a 43;
+            a 16 a 42, a 17 a 41, a 18 a 40, a 19 a 39;
+            a 20 a 38, a 21 a 37, a 22 a 36, a 23 a 35;
+            a 24 a 34, a 25 a 33, a 26 a 32, a 27 a 31;
+            a 28 a 30
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 29 a 29);
+        products!(mn, pin;
+            m 8 n 50, m 9 n 49, m 10 n 48, m 11 n 47;
+            m 12 n 46, m 13 n 45, m 14 n 44, m 15 n 43;
+            m 16 n 42, m 17 n 41, m 18 n 40, m 19 n 39;
+            m 20 n 38, m 21 n 37, m 22 n 36, m 23 n 35;
+            m 24 n 34, m 25 n 33, m 26 n 32, m 27 n 31;
+            m 28 n 30, m 29 n 29, m 30 n 28, m 31 n 27;
+            m 32 n 26, m 33 n 25, m 34 n 24, m 35 n 23;
+            m 36 n 22, m 37 n 21, m 38 n 20, m 39 n 19;
+            m 40 n 18, m 41 n 17, m 42 n 16, m 43 n 15;
+            m 44 n 14, m 45 n 13, m 46 n 12, m 47 n 11;
+            m 48 n 10, m 49 n 9, m 50 n 8
+        );
+        split_digit!(ab, mn, out, 61, 7);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 9 a 50, a 10 a 49, a 11 a 48, a 12 a 47;
+            a 13 a 46, a 14 a 45, a 15 a 44, a 16 a 43;
+            a 17 a 42, a 18 a 41, a 19 a 40, a 20 a 39;
+            a 21 a 38, a 22 a 37, a 23 a 36, a 24 a 35;
+            a 25 a 34, a 26 a 33, a 27 a 32, a 28 a 31;
+            a 29 a 30
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 9 n 50, m 10 n 49, m 11 n 48, m 12 n 47;
+            m 13 n 46, m 14 n 45, m 15 n 44, m 16 n 43;
+            m 17 n 42, m 18 n 41, m 19 n 40, m 20 n 39;
+            m 21 n 38, m 22 n 37, m 23 n 36, m 24 n 35;
+            m 25 n 34, m 26 n 33, m 27 n 32, m 28 n 31;
+            m 29 n 30, m 30 n 29, m 31 n 28, m 32 n 27;
+            m 33 n 26, m 34 n 25, m 35 n 24, m 36 n 23;
+            m 37 n 22, m 38 n 21, m 39 n 20, m 40 n 19;
+            m 41 n 18, m 42 n 17, m 43 n 16, m 44 n 15;
+            m 45 n 14, m 46 n 13, m 47 n 12, m 48 n 11;
+            m 49 n 10, m 50 n 9
+        );
+        split_digit!(ab, mn, out, 61, 8);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 10 a 50, a 11 a 49, a 12 a 48, a 13 a 47;
+            a 14 a 46, a 15 a 45, a 16 a 44, a 17 a 43;
+            a 18 a 42, a 19 a 41, a 20 a 40, a 21 a 39;
+            a 22 a 38, a 23 a 37, a 24 a 36, a 25 a 35;
+            a 26 a 34, a 27 a 33, a 28 a 32, a 29 a 31
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 30 a 30);
+        products!(mn, pin;
+            m 10 n 50, m 11 n 49, m 12 n 48, m 13 n 47;
+            m 14 n 46, m 15 n 45, m 16 n 44, m 17 n 43;
+            m 18 n 42, m 19 n 41, m 20 n 40, m 21 n 39;
+            m 22 n 38, m 23 n 37, m 24 n 36, m 25 n 35;
+            m 26 n 34, m 27 n 33, m 28 n 32, m 29 n 31;
+            m 30 n 30, m 31 n 29, m 32 n 28, m 33 n 27;
+            m 34 n 26, m 35 n 25, m 36 n 24, m 37 n 23;
+            m 38 n 22, m 39 n 21, m 40 n 20, m 41 n 19;
+            m 42 n 18, m 43 n 17, m 44 n 16, m 45 n 15;
+            m 46 n 14, m 47 n 13, m 48 n 12, m 49 n 11;
+            m 50 n 10
+        );
+        split_digit!(ab, mn, out, 61, 9);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 11 a 50, a 12 a 49, a 13 a 48, a 14 a 47;
+            a 15 a 46, a 16 a 45, a 17 a 44, a 18 a 43;
+            a 19 a 42, a 20 a 41, a 21 a 40, a 22 a 39;
+            a 23 a 38, a 24 a 37, a 25 a 36, a 26 a 35;
+            a 27 a 34, a 28 a 33, a 29 a 32, a 30 a 31
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 11 n 50, m 12 n 49, m 13 n 48, m 14 n 47;
+            m 15 n 46, m 16 n 45, m 17 n 44, m 18 n 43;
+            m 19 n 42, m 20 n 41, m 21 n 40, m 22 n 39;
+            m 23 n 38, m 24 n 37, m 25 n 36, m 26 n 35;
+            m 27 n 34, m 28 n 33, m 29 n 32, m 30 n 31;
+            m 31 n 30, m 32 n 29, m 33 n 28, m 34 n 27;
+            m 35 n 26, m 36 n 25, m 37 n 24, m 38 n 23;
+            m 39 n 22, m 40 n 21, m 41 n 20, m 42 n 19;
+            m 43 n 18, m 44 n 17, m 45 n 16, m 46 n 15;
+            m 47 n 14, m 48 n 13, m 49 n 12, m 50 n 11
+        );
+        split_digit!(ab, mn, out, 61, 10);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 12 a 50, a 13 a 49, a 14 a 48, a 15 a 47;
+            a 16 a 46, a 17 a 45, a 18 a 44, a 19 a 43;
+            a 20 a 42, a 21 a 41, a 22 a 40, a 23 a 39;
+            a 24 a 38, a 25 a 37, a 26 a 36, a 27 a 35;
+            a 28 a 34, a 29 a 33, a 30 a 32
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 31 a 31);
+        products!(mn, pin;
+            m 12 n 50, m 13 n 49, m 14 n 48, m 15 n 47;
+            m 16 n 46, m 17 n 45, m 18 n 44, m 19 n 43;
+            m 20 n 42, m 21 n 41, m 22 n 40, m 23 n 39;
+            m 24 n 38, m 25 n 37, m 26 n 36, m 27 n 35;
+            m 28 n 34, m 29 n 33, m 30 n 32, m 31 n 31;
+            m 32 n 30, m 33 n 29, m 34 n 28, m 35 n 27;
+            m 36 n 26, m 37 n 25, m 38 n 24, m 39 n 23;
+            m 40 n 22, m 41 n 21, m 42 n 20, m 43 n 19;
+            m 44 n 18, m 45 n 17, m 46 n 16, m 47 n 15;
+            m 48 n 14, m 49 n 13, m 50 n 12
+        );
+        split_digit!(ab, mn, out, 61, 11);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 13 a 50, a 14 a 49, a 15 a 48, a 16 a 47;
+            a 17 a 46, a 18 a 45, a 19 a 44, a 20 a 43;
+            a 21 a 42, a 22 a 41, a 23 a 40, a 24 a 39;
+            a 25 a 38, a 26 a 37, a 27 a 36, a 28 a 35;
+            a 29 a 34, a 30 a 33, a 31 a 32
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 13 n 50, m 14 n 49, m 15 n 48, m 16 n 47;
+            m 17 n 46, m 18 n 45, m 19 n 44, m 20 n 43;
+            m 21 n 42, m 22 n 41, m 23 n 40, m 24 n 39;
+            m 25 n 38, m 26 n 37, m 27 n 36, m 28 n 35;
+            m 29 n 34, m 30 n 33, m 31 n 32, m 32 n 31;
+            m 33 n 30, m 34 n 29, m 35 n 28, m 36 n 27;
+            m 37 n 26, m 38 n 25, m 39 n 24, m 40 n 23;
+            m 41 n 22, m 42 n 21, m 43 n 20, m 44 n 19;
+            m 45 n 18, m 46 n 17, m 47 n 16, m 48 n 15;
+            m 49 n 14, m 50 n 13
+        );
+        split_digit!(ab, mn, out, 61, 12);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 14 a 50, a 15 a 49, a 16 a 48, a 17 a 47;
+            a 18 a 46, a 19 a 45, a 20 a 44, a 21 a 43;
+            a 22 a 42, a 23 a 41, a 24 a 40, a 25 a 39;
+            a 26 a 38, a 27 a 37, a 28 a 36, a 29 a 35;
+            a 30 a 34, a 31 a 33
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 32 a 32);
+        products!(mn, pin;
+            m 14 n 50, m 15 n 49, m 16 n 48, m 17 n 47;
+            m 18 n 46, m 19 n 45, m 20 n 44, m 21 n 43;
+            m 22 n 42, m 23 n 41, m 24 n 40, m 25 n 39;
+            m 26 n 38, m 27 n 37, m 28 n 36, m 29 n 35;
+            m 30 n 34, m 31 n 33, m 32 n 32, m 33 n 31;
+            m 34 n 30, m 35 n 29, m 36 n 28, m 37 n 27;
+            m 38 n 26, m 39 n 25, m 40 n 24, m 41 n 23;
+            m 42 n 22, m 43 n 21, m 44 n 20, m 45 n 19;
+            m 46 n 18, m 47 n 17, m 48 n 16, m 49 n 15;
+            m 50 n 14
+        );
+        split_digit!(ab, mn, out, 61, 13);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 15 a 50, a 16 a 49, a 17 a 48, a 18 a 47;
+            a 19 a 46, a 20 a 45, a 21 a 44, a 22 a 43;
+            a 23 a 42, a 24 a 41, a 25 a 40, a 26 a 39;
+            a 27 a 38, a 28 a 37, a 29 a 36, a 30 a 35;
+            a 31 a 34, a 32 a 33
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 15 n 50, m 16 n 49, m 17 n 48, m 18 n 47;
+            m 19 n 46, m 20 n 45, m 21 n 44, m 22 n 43;
+            m 23 n 42, m 24 n 41, m 25 n 40, m 26 n 39;
+            m 27 n 38, m 28 n 37, m 29 n 36, m 30 n 35;
+            m 31 n 34, m 32 n 33, m 33 n 32, m 34 n 31;
+            m 35 n 30, m 36 n 29, m 37 n 28, m 38 n 27;
+            m 39 n 26, m 40 n 25, m 41 n 24, m 42 n 23;
+            m 43 n 22, m 44 n 21, m 45 n 20, m 46 n 19;
+            m 47 n 18, m 48 n 17, m 49 n 16, m 50 n 15
+        );
+        split_digit!(ab, mn, out, 61, 14);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 16 a 50, a 17 a 49, a 18 a 48, a 19 a 47;
+            a 20 a 46, a 21 a 45, a 22 a 44, a 23 a 43;
+            a 24 a 42, a 25 a 41, a 26 a 40, a 27 a 39;
+            a 28 a 38, a 29 a 37, a 30 a 36, a 31 a 35;
+            a 32 a 34
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 33 a 33);
+        products!(mn, pin;
+            m 16 n 50, m 17 n 49, m 18 n 48, m 19 n 47;
+            m 20 n 46, m 21 n 45, m 22 n 44, m 23 n 43;
+            m 24 n 42, m 25 n 41, m 26 n 40, m 27 n 39;
+            m 28 n 38, m 29 n 37, m 30 n 36, m 31 n 35;
+            m 32 n 34, m 33 n 33, m 34 n 32, m 35 n 31;
+            m 36 n 30, m 37 n 29, m 38 n 28, m 39 n 27;
+            m 40 n 26, m 41 n 25, m 42 n 24, m 43 n 23;
+            m 44 n 22, m 45 n 21, m 46 n 20, m 47 n 19;
+            m 48 n 18, m 49 n 17, m 50 n 16
+        );
+        split_digit!(ab, mn, out, 61, 15);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 17 a 50, a 18 a 49, a 19 a 48, a 20 a 47;
+            a 21 a 46, a 22 a 45, a 23 a 44, a 24 a 43;
+            a 25 a 42, a 26 a 41, a 27 a 40, a 28 a 39;
+            a 29 a 38, a 30 a 37, a 31 a 36, a 32 a 35;
+            a 33 a 34
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 17 n 50, m 18 n 49, m 19 n 48, m 20 n 47;
+            m 21 n 46, m 22 n 45, m 23 n 44, m 24 n 43;
+            m 25 n 42, m 26 n 41, m 27 n 40, m 28 n 39;
+            m 29 n 38, m 30 n 37, m 31 n 36, m 32 n 35;
+            m 33 n 34, m 34 n 33, m 35 n 32, m 36 n 31;
+            m 37 n 30, m 38 n 29, m 39 n 28, m 40 n 27;
+            m 41 n 26, m 42 n 25, m 43 n 24, m 44 n 23;
+            m 45 n 22, m 46 n 21, m 47 n 20, m 48 n 19;
+            m 49 n 18, m 50 n 17
+        );
+        split_digit!(ab, mn, out, 61, 16);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 18 a 50, a 19 a 49, a 20 a 48, a 21 a 47;
+            a 22 a 46, a 23 a 45, a 24 a 44, a 25 a 43;
+            a 26 a 42, a 27 a 41, a 28 a 40, a 29 a 39;
+            a 30 a 38, a 31 a 37, a 32 a 36, a 33 a 35
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 34 a 34);
+        products!(mn, pin;
+            m 18 n 50, m 19 n 49, m 20 n 48, m 21 n 47;
+            m 22 n 46, m 23 n 45, m 24 n 44, m 25 n 43;
+            m 26 n 42, m 27 n 41, m 28 n 40, m 29 n 39;
+            m 30 n 38, m 31 n 37, m 32 n 36, m 33 n 35;
+            m 34 n 34, m 35 n 33, m 36 n 32, m 37 n 31;
+            m 38 n 30, m 39 n 29, m 40 n 28, m 41 n 27;
+            m 42 n 26, m 43 n 25, m 44 n 24, m 45 n 23;
+            m 46 n 22, m 47 n 21, m 48 n 20, m 49 n 19;
+            m 50 n 18
+        );
+        split_digit!(ab, mn, out, 61, 17);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 19 a 50, a 20 a 49, a 21 a 48, a 22 a 47;
+            a 23 a 46, a 24 a 45, a 25 a 44, a 26 a 43;
+            a 27 a 42, a 28 a 41, a 29 a 40, a 30 a 39;
+            a 31 a 38, a 32 a 37, a 33 a 36, a 34 a 35
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 19 n 50, m 20 n 49, m 21 n 48, m 22 n 47;
+            m 23 n 46, m 24 n 45, m 25 n 44, m 26 n 43;
+            m 27 n 42, m 28 n 41, m 29 n 40, m 30 n 39;
+            m 31 n 38, m 32 n 37, m 33 n 36, m 34 n 35;
+            m 35 n 34, m 36 n 33, m 37 n 32, m 38 n 31;
+            m 39 n 30, m 40 n 29, m 41 n 28, m 42 n 27;
+            m 43 n 26, m 44 n 25, m 45 n 24, m 46 n 23;
+            m 47 n 22, m 48 n 21, m 49 n 20, m 50 n 19
+        );
+        split_digit!(ab, mn, out, 61, 18);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 20 a 50, a 21 a 49, a 22 a 48, a 23 a 47;
+            a 24 a 46, a 25 a 45, a 26 a 44, a 27 a 43;
+            a 28 a 42, a 29 a 41, a 30 a 40, a 31 a 39;
+            a 32 a 38, a 33 a 37, a 34 a 36
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 35 a 35);
+        products!(mn, pin;
+            m 20 n 50, m 21 n 49, m 22 n 48, m 23 n 47;
+            m 24 n 46, m 25 n 45, m 26 n 44, m 27 n 43;
+            m 28 n 42, m 29 n 41, m 30 n 40, m 31 n 39;
+            m 32 n 38, m 33 n 37, m 34 n 36, m 35 n 35;
+            m 36 n 34, m 37 n 33, m 38 n 32, m 39 n 31;
+            m 40 n 30, m 41 n 29, m 42 n 28, m 43 n 27;
+            m 44 n 26, m 45 n 25, m 46 n 24, m 47 n 23;
+            m 48 n 22, m 49 n 21, m 50 n 20
+        );
+        split_digit!(ab, mn, out, 61, 19);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 21 a 50, a 22 a 49, a 23 a 48, a 24 a 47;
+            a 25 a 46, a 26 a 45, a 27 a 44, a 28 a 43;
+            a 29 a 42, a 30 a 41, a 31 a 40, a 32 a 39;
+            a 33 a 38, a 34 a 37, a 35 a 36
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 21 n 50, m 22 n 49, m 23 n 48, m 24 n 47;
+            m 25 n 46, m 26 n 45, m 27 n 44, m 28 n 43;
+            m 29 n 42, m 30 n 41, m 31 n 40, m 32 n 39;
+            m 33 n 38, m 34 n 37, m 35 n 36, m 36 n 35;
+            m 37 n 34, m 38 n 33, m 39 n 32, m 40 n 31;
+            m 41 n 30, m 42 n 29, m 43 n 28, m 44 n 27;
+            m 45 n 26, m 46 n 25, m 47 n 24, m 48 n 23;
+            m 49 n 22, m 50 n 21
+        );
+        split_digit!(ab, mn, out, 61, 20);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 22 a 50, a 23 a 49, a 24 a 48, a 25 a 47;
+            a 26 a 46, a 27 a 45, a 28 a 44, a 29 a 43;
+            a 30 a 42, a 31 a 41, a 32 a 40, a 33 a 39;
+            a 34 a 38, a 35 a 37
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 36 a 36);
+        products!(mn, pin;
+            m 22 n 50, m 23 n 49, m 24 n 48, m 25 n 47;
+            m 26 n 46, m 27 n 45, m 28 n 44, m 29 n 43;
+            m 30 n 42, m 31 n 41, m 32 n 40, m 33 n 39;
+            m 34 n 38, m 35 n 37, m 36 n 36, m 37 n 35;
+            m 38 n 34, m 39 n 33, m 40 n 32, m 41 n 31;
+            m 42 n 30, m 43 n 29, m 44 n 28, m 45 n 27;
+            m 46 n 26, m 47 n 25, m 48 n 24, m 49 n 23;
+            m 50 n 22
+        );
+        split_digit!(ab, mn, out, 61, 21);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 23 a 50, a 24 a 49, a 25 a 48, a 26 a 47;
+            a 27 a 46, a 28 a 45, a 29 a 44, a 30 a 43;
+            a 31 a 42, a 32 a 41, a 33 a 40, a 34 a 39;
+            a 35 a 38, a 36 a 37
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 23 n 50, m 24 n 49, m 25 n 48, m 26 n 47;
+            m 27 n 46, m 28 n 45, m 29 n 44, m 30 n 43;
+            m 31 n 42, m 32 n 41, m 33 n 40, m 34 n 39;
+            m 35 n 38, m 36 n 37, m 37 n 36, m 38 n 35;
+            m 39 n 34, m 40 n 33, m 41 n 32, m 42 n 31;
+            m 43 n 30, m 44 n 29, m 45 n 28, m 46 n 27;
+            m 47 n 26, m 48 n 25, m 49 n 24, m 50 n 23
+        );
+        split_digit!(ab, mn, out, 61, 22);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 24 a 50, a 25 a 49, a 26 a 48, a 27 a 47;
+            a 28 a 46, a 29 a 45, a 30 a 44, a 31 a 43;
+            a 32 a 42, a 33 a 41, a 34 a 40, a 35 a 39;
+            a 36 a 38
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 37 a 37);
+        products!(mn, pin;
+            m 24 n 50, m 25 n 49, m 26 n 48, m 27 n 47;
+            m 28 n 46, m 29 n 45, m 30 n 44, m 31 n 43;
+            m 32 n 42, m 33 n 41, m 34 n 40, m 35 n 39;
+            m 36 n 38, m 37 n 37, m 38 n 36, m 39 n 35;
+            m 40 n 34, m 41 n 33, m 42 n 32, m 43 n 31;
+            m 44 n 30, m 45 n 29, m 46 n 28, m 47 n 27;
+            m 48 n 26, m 49 n 25, m 50 n 24
+        );
+        split_digit!(ab, mn, out, 61, 23);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 25 a 50, a 26 a 49, a 27 a 48, a 28 a 47;
+            a 29 a 46, a 30 a 45, a 31 a 44, a 32 a 43;
+            a 33 a 42, a 34 a 41, a 35 a 40, a 36 a 39;
+            a 37 a 38
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 25 n 50, m 26 n 49, m 27 n 48, m 28 n 47;
+            m 29 n 46, m 30 n 45, m 31 n 44, m 32 n 43;
+            m 33 n 42, m 34 n 41, m 35 n 40, m 36 n 39;
+            m 37 n 38, m 38 n 37, m 39 n 36, m 40 n 35;
+            m 41 n 34, m 42 n 33, m 43 n 32, m 44 n 31;
+            m 45 n 30, m 46 n 29, m 47 n 28, m 48 n 27;
+            m 49 n 26, m 50 n 25
+        );
+        split_digit!(ab, mn, out, 61, 24);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 26 a 50, a 27 a 49, a 28 a 48, a 29 a 47;
+            a 30 a 46, a 31 a 45, a 32 a 44, a 33 a 43;
+            a 34 a 42, a 35 a 41, a 36 a 40, a 37 a 39
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 38 a 38);
+        products!(mn, pin;
+            m 26 n 50, m 27 n 49, m 28 n 48, m 29 n 47;
+            m 30 n 46, m 31 n 45, m 32 n 44, m 33 n 43;
+            m 34 n 42, m 35 n 41, m 36 n 40, m 37 n 39;
+            m 38 n 38, m 39 n 37, m 40 n 36, m 41 n 35;
+            m 42 n 34, m 43 n 33, m 44 n 32, m 45 n 31;
+            m 46 n 30, m 47 n 29, m 48 n 28, m 49 n 27;
+            m 50 n 26
+        );
+        split_digit!(ab, mn, out, 61, 25);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 27 a 50, a 28 a 49, a 29 a 48, a 30 a 47;
+            a 31 a 46, a 32 a 45, a 33 a 44, a 34 a 43;
+            a 35 a 42, a 36 a 41, a 37 a 40, a 38 a 39
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 27 n 50, m 28 n 49, m 29 n 48, m 30 n 47;
+            m 31 n 46, m 32 n 45, m 33 n 44, m 34 n 43;
+            m 35 n 42, m 36 n 41, m 37 n 40, m 38 n 39;
+            m 39 n 38, m 40 n 37, m 41 n 36, m 42 n 35;
+            m 43 n 34, m 44 n 33, m 45 n 32, m 46 n 31;
+            m 47 n 30, m 48 n 29, m 49 n 28, m 50 n 27
+        );
+        split_digit!(ab, mn, out, 61, 26);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 28 a 50, a 29 a 49, a 30 a 48, a 31 a 47;
+            a 32 a 46, a 33 a 45, a 34 a 44, a 35 a 43;
+            a 36 a 42, a 37 a 41, a 38 a 40
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 39 a 39);
+        products!(mn, pin;
+            m 28 n 50, m 29 n 49, m 30 n 48, m 31 n 47;
+            m 32 n 46, m 33 n 45, m 34 n 44, m 35 n 43;
+            m 36 n 42, m 37 n 41, m 38 n 40, m 39 n 39;
+            m 40 n 38, m 41 n 37, m 42 n 36, m 43 n 35;
+            m 44 n 34, m 45 n 33, m 46 n 32, m 47 n 31;
+            m 48 n 30, m 49 n 29, m 50 n 28
+        );
+        split_digit!(ab, mn, out, 61, 27);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 29 a 50, a 30 a 49, a 31 a 48, a 32 a 47;
+            a 33 a 46, a 34 a 45, a 35 a 44, a 36 a 43;
+            a 37 a 42, a 38 a 41, a 39 a 40
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 29 n 50, m 30 n 49, m 31 n 48, m 32 n 47;
+            m 33 n 46, m 34 n 45, m 35 n 44, m 36 n 43;
+            m 37 n 42, m 38 n 41, m 39 n 40, m 40 n 39;
+            m 41 n 38, m 42 n 37, m 43 n 36, m 44 n 35;
+            m 45 n 34, m 46 n 33, m 47 n 32, m 48 n 31;
+            m 49 n 30, m 50 n 29
+        );
+        split_digit!(ab, mn, out, 61, 28);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 30 a 50, a 31 a 49, a 32 a 48, a 33 a 47;
+            a 34 a 46, a 35 a 45, a 36 a 44, a 37 a 43;
+            a 38 a 42, a 39 a 41
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 40 a 40);
+        products!(mn, pin;
+            m 30 n 50, m 31 n 49, m 32 n 48, m 33 n 47;
+            m 34 n 46, m 35 n 45, m 36 n 44, m 37 n 43;
+            m 38 n 42, m 39 n 41, m 40 n 40, m 41 n 39;
+            m 42 n 38, m 43 n 37, m 44 n 36, m 45 n 35;
+            m 46 n 34, m 47 n 33, m 48 n 32, m 49 n 31;
+            m 50 n 30
+        );
+        split_digit!(ab, mn, out, 61, 29);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 31 a 50, a 32 a 49, a 33 a 48, a 34 a 47;
+            a 35 a 46, a 36 a 45, a 37 a 44, a 38 a 43;
+            a 39 a 42, a 40 a 41
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 31 n 50, m 32 n 49, m 33 n 48, m 34 n 47;
+            m 35 n 46, m 36 n 45, m 37 n 44, m 38 n 43;
+            m 39 n 42, m 40 n 41, m 41 n 40, m 42 n 39;
+            m 43 n 38, m 44 n 37, m 45 n 36, m 46 n 35;
+            m 47 n 34, m 48 n 33, m 49 n 32, m 50 n 31
+        );
+        split_digit!(ab, mn, out, 61, 30);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 32 a 50, a 33 a 49, a 34 a 48, a 35 a 47;
+            a 36 a 46, a 37 a 45, a 38 a 44, a 39 a 43;
+            a 40 a 42
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 41 a 41);
+        products!(mn, pin;
+            m 32 n 50, m 33 n 49, m 34 n 48, m 35 n 47;
+            m 36 n 46, m 37 n 45, m 38 n 44, m 39 n 43;
+            m 40 n 42, m 41 n 41, m 42 n 40, m 43 n 39;
+            m 44 n 38, m 45 n 37, m 46 n 36, m 47 n 35;
+            m 48 n 34, m 49 n 33, m 50 n 32
+        );
+        split_digit!(ab, mn, out, 61, 31);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 33 a 50, a 34 a 49, a 35 a 48, a 36 a 47;
+            a 37 a 46, a 38 a 45, a 39 a 44, a 40 a 43;
+            a 41 a 42
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 33 n 50, m 34 n 49, m 35 n 48, m 36 n 47;
+            m 37 n 46, m 38 n 45, m 39 n 44, m 40 n 43;
+            m 41 n 42, m 42 n 41, m 43 n 40, m 44 n 39;
+            m 45 n 38, m 46 n 37, m 47 n 36, m 48 n 35;
+            m 49 n 34, m 50 n 33
+        );
+        split_digit!(ab, mn, out, 61, 32);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 34 a 50, a 35 a 49, a 36 a 48, a 37 a 47;
+            a 38 a 46, a 39 a 45, a 40 a 44, a 41 a 43
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 42 a 42);
+        products!(mn, pin;
+            m 34 n 50, m 35 n 49, m 36 n 48, m 37 n 47;
+            m 38 n 46, m 39 n 45, m 40 n 44, m 41 n 43;
+            m 42 n 42, m 43 n 41, m 44 n 40, m 45 n 39;
+            m 46 n 38, m 47 n 37, m 48 n 36, m 49 n 35;
+            m 50 n 34
+        );
+        split_digit!(ab, mn, out, 61, 33);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 35 a 50, a 36 a 49, a 37 a 48, a 38 a 47;
+            a 39 a 46, a 40 a 45, a 41 a 44, a 42 a 43
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 35 n 50, m 36 n 49, m 37 n 48, m 38 n 47;
+            m 39 n 46, m 40 n 45, m 41 n 44, m 42 n 43;
+            m 43 n 42, m 44 n 41, m 45 n 40, m 46 n 39;
+            m 47 n 38, m 48 n 37, m 49 n 36, m 50 n 35
+        );
+        split_digit!(ab, mn, out, 61, 34);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 36 a 50, a 37 a 49, a 38 a 48, a 39 a 47;
+            a 40 a 46, a 41 a 45, a 42 a 44
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 43 a 43);
+        products!(mn, pin;
+            m 36 n 50, m 37 n 49, m 38 n 48, m 39 n 47;
+            m 40 n 46, m 41 n 45, m 42 n 44, m 43 n 43;
+            m 44 n 42, m 45 n 41, m 46 n 40, m 47 n 39;
+            m 48 n 38, m 49 n 37, m 50 n 36
+        );
+        split_digit!(ab, mn, out, 61, 35);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 37 a 50, a 38 a 49, a 39 a 48, a 40 a 47;
+            a 41 a 46, a 42 a 45, a 43 a 44
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 37 n 50, m 38 n 49, m 39 n 48, m 40 n 47;
+            m 41 n 46, m 42 n 45, m 43 n 44, m 44 n 43;
+            m 45 n 42, m 46 n 41, m 47 n 40, m 48 n 39;
+            m 49 n 38, m 50 n 37
+        );
+        split_digit!(ab, mn, out, 61, 36);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 38 a 50, a 39 a 49, a 40 a 48, a 41 a 47;
+            a 42 a 46, a 43 a 45
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 44 a 44);
+        products!(mn, pin;
+            m 38 n 50, m 39 n 49, m 40 n 48, m 41 n 47;
+            m 42 n 46, m 43 n 45, m 44 n 44, m 45 n 43;
+            m 46 n 42, m 47 n 41, m 48 n 40, m 49 n 39;
+            m 50 n 38
+        );
+        split_digit!(ab, mn, out, 61, 37);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 39 a 50, a 40 a 49, a 41 a 48, a 42 a 47;
+            a 43 a 46, a 44 a 45
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 39 n 50, m 40 n 49, m 41 n 48, m 42 n 47;
+            m 43 n 46, m 44 n 45, m 45 n 44, m 46 n 43;
+            m 47 n 42, m 48 n 41, m 49 n 40, m 50 n 39
+        );
+        split_digit!(ab, mn, out, 61, 38);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 40 a 50, a 41 a 49, a 42 a 48, a 43 a 47;
+            a 44 a 46
+        );
+        ab += cross << 1;
+        products!(ab, pin; a 45 a 45);
+        products!(mn, pin;
+            m 40 n 50, m 41 n 49, m 42 n 48, m 43 n 47;
+            m 44 n 46, m 45 n 45, m 46 n 44, m 47 n 43;
+            m 48 n 42, m 49 n 41, m 50 n 40
+        );
+        split_digit!(ab, mn, out, 61, 39);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin;
+            a 41 a 50, a 42 a 49, a 43 a 48, a 44 a 47;
+            a 45 a 46
+        );
+        ab += cross << 1;
+        products!(mn, pin;
+            m 41 n 50, m 42 n 49, m 43 n 48, m 44 n 47;
+            m 45 n 46, m 46 n 45, m 47 n 44, m 48 n 43;
+            m 49 n 42, m 50 n 41
+        );
+        split_digit!(ab, mn, out, 61, 40);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 42 a 50, a 43 a 49, a 44 a 48, a 45 a 47);
+        ab += cross << 1;
+        products!(ab, pin; a 46 a 46);
+        products!(mn, pin;
+            m 42 n 50, m 43 n 49, m 44 n 48, m 45 n 47;
+            m 46 n 46, m 47 n 45, m 48 n 44, m 49 n 43;
+            m 50 n 42
+        );
+        split_digit!(ab, mn, out, 61, 41);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 43 a 50, a 44 a 49, a 45 a 48, a 46 a 47);
+        ab += cross << 1;
+        products!(mn, pin;
+            m 43 n 50, m 44 n 49, m 45 n 48, m 46 n 47;
+            m 47 n 46, m 48 n 45, m 49 n 44, m 50 n 43
+        );
+        split_digit!(ab, mn, out, 61, 42);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 44 a 50, a 45 a 49, a 46 a 48);
+        ab += cross << 1;
+        products!(ab, pin; a 47 a 47);
+        products!(mn, pin;
+            m 44 n 50, m 45 n 49, m 46 n 48, m 47 n 47;
+            m 48 n 46, m 49 n 45, m 50 n 44
+        );
+        split_digit!(ab, mn, out, 61, 43);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 45 a 50, a 46 a 49, a 47 a 48);
+        ab += cross << 1;
+        products!(mn, pin;
+            m 45 n 50, m 46 n 49, m 47 n 48, m 48 n 47;
+            m 49 n 46, m 50 n 45
+        );
+        split_digit!(ab, mn, out, 61, 44);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 46 a 50, a 47 a 49);
+        ab += cross << 1;
+        products!(ab, pin; a 48 a 48);
+        products!(mn, pin;
+            m 46 n 50, m 47 n 49, m 48 n 48, m 49 n 47;
+            m 50 n 46
+        );
+        split_digit!(ab, mn, out, 61, 45);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 47 a 50, a 48 a 49);
+        ab += cross << 1;
+        products!(mn, pin; m 47 n 50, m 48 n 49, m 49 n 48, m 50 n 47);
+        split_digit!(ab, mn, out, 61, 46);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 48 a 50);
+        ab += cross << 1;
+        products!(ab, pin; a 49 a 49);
+        products!(mn, pin; m 48 n 50, m 49 n 49, m 50 n 48);
+        split_digit!(ab, mn, out, 61, 47);
+    }
+    {
+        let mut cross = 0u128;
+        products!(cross, pin; a 49 a 50);
+        ab += cross << 1;
+        products!(mn, pin; m 49 n 50, m 50 n 49);
+        split_digit!(ab, mn, out, 61, 48);
+    }
+    products!(ab, pin; a 50 a 50);
+    products!(mn, pin; m 50 n 50);
+    split_last!(ab, mn, out, 61, 49);
+}

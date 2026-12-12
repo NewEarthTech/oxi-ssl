@@ -48,7 +48,7 @@ pub(crate) struct Shape {
 /// The widths with kernels in digits: the primes of RSA-2048, 3072, and
 /// 4096 and RSA-2048's and DH-2048's moduli. Each has the fewest digits
 /// [`Shape::fits`] allows, unsplit where splitting saves none.
-pub(crate) const SHAPES: [Shape; 3] = [
+pub(crate) const SHAPES: [Shape; 4] = [
     Shape {
         words: 16,
         bits: 61,
@@ -65,6 +65,12 @@ pub(crate) const SHAPES: [Shape; 3] = [
         words: 32,
         bits: 61,
         digits: 34,
+        split: true,
+    },
+    Shape {
+        words: 48,
+        bits: 61,
+        digits: 51,
         split: true,
     },
 ];
@@ -212,7 +218,7 @@ pub(crate) fn mont_mul(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], b: &[u
             })*
         };
     }
-    shapes!(17 mul17 26 mul26 34 mul34);
+    shapes!(17 mul17 26 mul26 34 mul34 51 mul51);
 }
 
 /// `out = a^2 / R mod n`, below `2 n`, for `a < 2 n`; otherwise as
@@ -232,7 +238,7 @@ pub(crate) fn mont_sqr(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64]) {
             })*
         };
     }
-    shapes!(17 sqr17 26 sqr26 34 sqr34);
+    shapes!(17 sqr17 26 sqr26 34 sqr34 51 sqr51);
 }
 
 /// `words` in digits of `bits` bits, as many as `out` holds; bits past the

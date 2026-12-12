@@ -849,7 +849,8 @@ fn select(out: &mut [u64], table: &[u64], digit: u64) {
         || select_fixed::<26, 16>(out, table, digit)
         || select_fixed::<26, 32>(out, table, digit)
         || select_fixed::<34, 16>(out, table, digit)
-        || select_fixed::<34, 32>(out, table, digit);
+        || select_fixed::<34, 32>(out, table, digit)
+        || select_fixed::<51, 16>(out, table, digit);
     if !fixed {
         out.fill(0);
         for (index, entry) in (0u64..).zip(table.chunks_exact(out.len().max(1))) {

@@ -19,7 +19,7 @@ import subprocess
 
 # (64-bit words of the modulus, bits per digit, digits, split): digits.rs's
 # SHAPES, in the same order.
-SHAPES = [(16, 61, 17, False), (24, 61, 26, False), (32, 61, 34, True)]
+SHAPES = [(16, 61, 17, False), (24, 61, 26, False), (32, 61, 34, True), (48, 61, 51, True)]
 
 # Products summed between two pins of a column's sum.
 GROUP = 4
