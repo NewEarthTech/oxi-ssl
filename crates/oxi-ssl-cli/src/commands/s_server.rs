@@ -48,12 +48,13 @@ use crate::net::address::{self, Family, HostPort, Unparsed};
 use crate::net::chains::{self, Chains, Given};
 use crate::net::files::{self, Answer, Root};
 use crate::net::hello::{self, Listed, Offer};
-use crate::net::input::{self, Event};
+use crate::net::input;
 use crate::net::keylog::KeyLogFile;
-use crate::net::link::{self, Link};
+use crate::net::link::{Arrival, Link};
 use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
+use crate::net::output;
 use crate::net::session::{self, MAX_ID};
 use crate::net::socket::Listener;
 use crate::net::status::{Source, Stapler};
@@ -1604,9 +1605,15 @@ fn serve(request: &Request<'_>, setup: &Setup, listener: &Listener, io: &mut Io<
             break 1;
         };
         let ended = std::thread::scope(|scope| {
-            let stop = Arc::new(input::StopReading::default());
-            input::pump_socket(scope, id, reader, events.clone(), Arc::clone(&stop));
-            let mut link = Link::new(id, socket, &received, std::mem::take(&mut pending), stop);
+            let reader = input::pump_socket(scope, id, reader, events.clone());
+            let mut link = Link::new(
+                id,
+                socket,
+                &received,
+                std::mem::take(&mut pending),
+                reader,
+                request.tls.nbio,
+            );
             link.capture_hello();
             let ended = connection(request, setup, &mut link, &mut counters, io);
             pending = link.into_pending();
@@ -2204,9 +2211,9 @@ fn exchange(
 ) -> Ended {
     let mut lines = Lines::new(LINE);
     let mut stdin_open = !request.rev;
+    let mut buffer = vec![0u8; input::CHUNK];
     loop {
         msg::drain(log, io.stdout);
-        let mut buffer = vec![0u8; input::CHUNK];
         loop {
             let read = connection.read(&mut buffer);
             if read == 0 {
@@ -2227,7 +2234,7 @@ fn exchange(
                     }
                 }
             } else {
-                let _ = io.stdout.write_all(data);
+                let _ = output::write_whole(io.stdout, data);
             }
         }
         let _ = io.stdout.flush();
@@ -2236,24 +2243,23 @@ fn exchange(
         }
         // A record that has come is read before the next event, as the
         // oracle reads one record at a time.
-        if let Some(record) = link.next_record() {
-            let result = connection.receive(&record, link::now());
+        if let Some(result) = link.receive_record(connection) {
             if link.flush(connection).is_err() || result.is_err() {
                 return finish(request, connection, link, log, io, Ended::Next, true);
             }
             continue;
         }
         match link.next(stdin_open) {
-            Event::Net(_, bytes) => link.push(&bytes),
+            Arrival::Net(_) => {}
             // A read that failed, as on a reset, is no close, which
             // `-ignore_unexpected_eof` forgives in both oracles alone.
-            Event::NetEnd(_, read_failed) => {
+            Arrival::NetEnd(read_failed) => {
                 let ended = connection.end_of_input().is_err();
                 let failed = !connection.peer_closed()
                     && (read_failed || (ended && !request.tls.ignore_unexpected_eof));
                 return finish(request, connection, link, log, io, Ended::Next, failed);
             }
-            Event::Input(bytes) => match command(&bytes, connection, link, log, io) {
+            Arrival::Input(bytes) => match command(&bytes, connection, link, log, io) {
                 Command::End(ended) => {
                     return finish(request, connection, link, log, io, ended, false);
                 }
@@ -2267,7 +2273,7 @@ fn exchange(
             },
             // Stdin has ended: the oracle stops reading it and goes on
             // serving.
-            Event::InputEnd => stdin_open = false,
+            Arrival::InputEnd => stdin_open = false,
         }
     }
 }
@@ -2443,16 +2449,14 @@ fn www(
         if connection.peer_closed() {
             break;
         }
-        if let Some(record) = link.next_record() {
-            let result = connection.receive(&record, link::now());
+        if let Some(result) = link.receive_record(connection) {
             if link.flush(connection).is_err() || result.is_err() {
                 return www_end(output, log, io);
             }
             continue;
         }
-        match link.next(false) {
-            Event::Net(_, bytes) => link.push(&bytes),
-            _ => return www_end(output, log, io),
+        if !matches!(link.next(false), Arrival::Net(_)) {
+            return www_end(output, log, io);
         }
     }
     if asked {
@@ -2509,20 +2513,16 @@ fn serve_file(
         if connection.peer_closed() {
             break;
         }
-        if let Some(record) = link.next_record() {
-            let result = connection.receive(&record, link::now());
+        if let Some(result) = link.receive_record(connection) {
             if link.flush(connection).is_err() || result.is_err() {
                 msg::drain(log, io.stdout);
                 return Ended::Next;
             }
             continue;
         }
-        match link.next(false) {
-            Event::Net(_, bytes) => link.push(&bytes),
-            _ => {
-                msg::drain(log, io.stdout);
-                return Ended::Next;
-            }
+        if !matches!(link.next(false), Arrival::Net(_)) {
+            msg::drain(log, io.stdout);
+            return Ended::Next;
         }
     }
     if let Some(line) = asked {
@@ -2575,9 +2575,9 @@ fn linger(link: &mut Link<'_>) {
     link.stop_reading_at(std::time::Instant::now() + LINGER);
     let mut left = LINGER_BYTES;
     while left > 0
-        && let Event::Net(_, bytes) = link.next(false)
+        && let Arrival::Net(read) = link.next(false)
     {
-        left = left.saturating_sub(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        left = left.saturating_sub(u64::try_from(read).unwrap_or(u64::MAX));
     }
 }
 

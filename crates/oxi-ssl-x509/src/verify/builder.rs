@@ -418,6 +418,13 @@ impl<'a> Builder<'a> {
         builder
     }
 
+    /// Takes `key` for the target's public key; see [`Facts::take_key`].
+    pub(crate) fn take_target_key(&mut self, key: &'a PublicKey) {
+        if let Some(target) = self.nodes.first_mut() {
+            target.take_key(key);
+        }
+    }
+
     /// Adds a node with its key class, and gives its index.
     fn push(&mut self, facts: Facts<'a>) -> usize {
         let node = self.nodes.len();

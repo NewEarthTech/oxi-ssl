@@ -1103,7 +1103,7 @@ impl WaitClientCertificate {
             return Err(Error::UnsupportedCertificate);
         }
         self.verifier
-            .verify(end_entity, intermediates, &[], None, cx.now)?;
+            .verify_with_key(end_entity, &key, intermediates, &[], None, cx.now)?;
         self.exchange.core.messages.extend_from_slice(encoded);
         self.exchange.client = Some(ClientIdentity {
             chain,

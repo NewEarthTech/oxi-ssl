@@ -20,6 +20,22 @@ use crate::{
 /// `unexpected_message`.
 const MAX_CHANGE_CIPHER_SPECS: u8 = 32;
 
+/// Wipes every byte of `buffer`'s allocation, its spare capacity included,
+/// and empties it, keeping the allocation.
+pub(crate) fn wipe(buffer: &mut Vec<u8>) {
+    zero_allocation(buffer);
+    buffer.clear();
+}
+
+/// Zeroes the whole of `buffer`'s allocation as one slice, which `zeroize`
+/// writes with a `memset` behind its optimization barrier (`zeroize` on the
+/// `Vec` writes one volatile byte at a time), and leaves `buffer` as long
+/// as its capacity.
+fn zero_allocation(buffer: &mut Vec<u8>) {
+    buffer.resize(buffer.capacity(), 0);
+    buffer.as_mut_slice().zeroize();
+}
+
 /// Drops the bytes of `buffer` before `start`, wiping them, and appends
 /// `bytes`. A buffer that must grow moves to a new allocation and wipes
 /// the old one, so no freed block keeps a byte that was received.
@@ -29,7 +45,7 @@ pub(crate) fn append_wiping(buffer: &mut Vec<u8>, start: &mut usize, bytes: &[u8
     if needed > buffer.capacity() {
         let mut grown = Vec::with_capacity(needed.max(2 * buffer.capacity()));
         grown.extend_from_slice(&buffer[*start..]);
-        buffer.zeroize();
+        wipe(buffer);
         *buffer = grown;
     } else if *start > 0 {
         buffer.copy_within(*start.., 0);
@@ -272,7 +288,7 @@ impl Deframer {
 
 impl Drop for Deframer {
     fn drop(&mut self) {
-        self.buffer.zeroize();
+        wipe(&mut self.buffer);
     }
 }
 
@@ -1211,6 +1227,27 @@ mod tests {
         let mut deframer = Deframer::new();
         deframer.push(&[23, 3, 3, 0x41, 0x01]);
         assert_eq!(deframer.next_record().err(), Some(Error::RecordOverflow));
+    }
+
+    /// The wipe reaches every byte of the allocation, the spare capacity
+    /// past the length included, without moving it.
+    #[test]
+    fn a_wipe_zeroes_the_whole_allocation_in_place() {
+        let mut buffer = vec![0xa5u8; 64];
+        buffer.truncate(40);
+        let (at, capacity) = (buffer.as_ptr(), buffer.capacity());
+        super::zero_allocation(&mut buffer);
+        assert_eq!(
+            (buffer.as_ptr(), buffer.capacity(), buffer.len()),
+            (at, capacity, capacity)
+        );
+        assert!(buffer.iter().all(|&byte| byte == 0), "{buffer:?}");
+        buffer.fill(0xa5);
+        super::wipe(&mut buffer);
+        assert_eq!(
+            (buffer.as_ptr(), buffer.capacity(), buffer.len()),
+            (at, capacity, 0)
+        );
     }
 
     #[test]

@@ -219,27 +219,27 @@ sig/SLH-DSA-SHAKE-256f/keygen	97542059
 sig/SLH-DSA-SHAKE-256f/sign	1958952991
 sig/SLH-DSA-SHAKE-256f/verify	52297908
 sig/SLH-DSA-SHAKE-256s/verify	25699698
-tls-record/AES-128-GCM/receive/1024	135394
-tls-record/AES-128-GCM/receive/16384	2041529
-tls-record/AES-128-GCM/send/1024	130461
-tls-record/AES-128-GCM/send/16384	1966527
-tls-record/AES-256-GCM/receive/1024	164098
-tls-record/AES-256-GCM/receive/16384	2475655
-tls-record/AES-256-GCM/send/1024	159173
-tls-record/AES-256-GCM/send/16384	2400631
-tls-record/ChaCha20-Poly1305/receive/1024	21554	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4), and the content type found 64 bytes at a time (rank 2)
-tls-record/ChaCha20-Poly1305/receive/16384	281936	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4), and the content type found 64 bytes at a time (rank 2)
-tls-record/ChaCha20-Poly1305/send/1024	16570	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
-tls-record/ChaCha20-Poly1305/send/16384	206942	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
-tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/client	1943084
-tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/server	1375270
-tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client	1824773
-tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server	12974593
-tls/tls13-X25519-P-256/client	2085671
-tls/tls13-X25519-P-256/server	1501626
-tls/tls13-X25519-RSA-2048/client	1931294
-tls/tls13-X25519-RSA-2048/server	13073846
-tls/tls13-X25519MLKEM768-ML-DSA-65/client	5358007
-tls/tls13-X25519MLKEM768-ML-DSA-65/server	5367021
-tls/tls13-X25519MLKEM768-P-256/client	3068790
-tls/tls13-X25519MLKEM768-P-256/server	2108549
+tls-record/AES-128-GCM/receive/1024	134117
+tls-record/AES-128-GCM/receive/16384	2035496
+tls-record/AES-128-GCM/send/1024	130496
+tls-record/AES-128-GCM/send/16384	1966594
+tls-record/AES-256-GCM/receive/1024	162823
+tls-record/AES-256-GCM/receive/16384	2469536
+tls-record/AES-256-GCM/send/1024	159208
+tls-record/AES-256-GCM/send/16384	2400634
+tls-record/ChaCha20-Poly1305/receive/1024	20293	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4), and the content type found 64 bytes at a time (rank 2)
+tls-record/ChaCha20-Poly1305/receive/16384	275839	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4), and the content type found 64 bytes at a time (rank 2)
+tls-record/ChaCha20-Poly1305/send/1024	16605	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls-record/ChaCha20-Poly1305/send/16384	207009	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/client	1936013
+tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/server	1408873
+tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client	1660914
+tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server	13007665
+tls/tls13-X25519-P-256/client	2077146
+tls/tls13-X25519-P-256/server	1506991
+tls/tls13-X25519-RSA-2048/client	1765860
+tls/tls13-X25519-RSA-2048/server	13077726
+tls/tls13-X25519MLKEM768-ML-DSA-65/client	4208862
+tls/tls13-X25519MLKEM768-ML-DSA-65/server	5364938
+tls/tls13-X25519MLKEM768-P-256/client	3060861
+tls/tls13-X25519MLKEM768-P-256/server	2113994

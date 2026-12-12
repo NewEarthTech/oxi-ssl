@@ -465,9 +465,14 @@ impl WaitCertificate {
         let config = &self.shared.config;
         // The CertificateStatus comes after this message, so the chain is
         // checked without it, as OpenSSL checks it.
-        config
-            .verifier()
-            .verify(end_entity, intermediates, &[], config.server_name(), cx.now)?;
+        config.verifier().verify_with_key(
+            end_entity,
+            &key,
+            intermediates,
+            &[],
+            config.server_name(),
+            cx.now,
+        )?;
         // A key that signs the share must be one its certificate lets sign,
         // which both oracles' clients check after the chain.
         if self.shared.suite.authentication() == Tls12Authentication::Ecdsa

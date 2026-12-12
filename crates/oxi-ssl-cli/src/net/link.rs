@@ -1,18 +1,27 @@
 //! One TLS connection over a socket: the sans-I/O [`Connection`] fed the
 //! socket's bytes and stdin's from the event channel, with the byte
 //! counts `s_client` prints.
+//!
+//! A link reads its socket on the command's own thread while the command
+//! waits on the socket alone: through the handshake, and in a transfer
+//! once stdin has ended, as many records as have come in one read, with no
+//! thread in between. The first time the command waits on the socket and
+//! stdin both, the link starts the socket's reader thread
+//! ([`super::input::pump_socket`]), whose bytes come on the event channel
+//! beside stdin's from then on: std has no `poll`, so a thread per stream
+//! is how a command waits on two.
 
 use std::collections::VecDeque;
-use std::io::Write;
+use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
-use std::sync::Arc;
+use std::ops::Range;
 use std::sync::mpsc::Receiver;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use oxi_ssl::tls::{Connection, Error, UnixTime};
 
 use super::hello::{Capture, Offer};
-use super::input::{Event, StopReading};
+use super::input::{Event, READ, SocketReader, TICK};
 use super::socket::Socket;
 
 /// The record header: type, version, and length (RFC 9846 §5.1).
@@ -39,6 +48,21 @@ pub enum Failure {
     Socket,
 }
 
+/// What a link waited for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Arrival {
+    /// This many bytes from the socket, which the link keeps for
+    /// [`Link::receive_record`].
+    Net(usize),
+    /// The socket ended: the peer closed it, or, with `true`, a read
+    /// failed, as on a connection the peer reset.
+    NetEnd(bool),
+    /// A chunk of stdin.
+    Input(Vec<u8>),
+    /// Stdin ended.
+    InputEnd,
+}
+
 /// A connection's socket and the events it waits on.
 pub struct Link<'e> {
     /// Which connection the socket's events belong to.
@@ -47,8 +71,11 @@ pub struct Link<'e> {
     events: &'e Receiver<Event>,
     /// Stdin events that came while the connection was not reading stdin.
     pending: VecDeque<Event>,
-    /// Bytes from the socket that do not yet make a whole record.
-    partial: Vec<u8>,
+    /// What the socket gave: the bytes the connection has not taken are
+    /// `inbox[taken..filled]`, and a read lands at `inbox[filled..]`.
+    inbox: Vec<u8>,
+    taken: usize,
+    filled: usize,
     /// The bytes read and written up to the end of the handshake.
     pub handshake_read: usize,
     /// See [`Link::handshake_read`].
@@ -60,34 +87,47 @@ pub struct Link<'e> {
     net_failed: bool,
     /// The client's first ClientHello, on a server that asked for it.
     capture: Option<Capture>,
-    /// When the socket's reader stops.
-    stop: Arc<StopReading>,
+    /// The socket's reader thread.
+    reader: SocketReader,
+    /// Whether this thread reads the socket, the reader thread not started.
+    reading_here: bool,
+    /// Whether the socket is non-blocking (`-nbio`).
+    nonblocking: bool,
 }
 
 impl<'e> Link<'e> {
-    /// A link for connection `id` over `socket`; the socket's bytes come
-    /// to `events` from [`super::input::pump_socket`], which stops at
-    /// `stop`.
+    /// A link for connection `id` over `socket`, which this thread reads
+    /// until it must wait on stdin as well and starts `reader`, a thread
+    /// [`super::input::pump_socket`] made, whose events come on `events`.
+    /// `nonblocking` says the socket is non-blocking (`-nbio`).
     pub fn new(
         id: u64,
         socket: Socket,
         events: &'e Receiver<Event>,
         pending: VecDeque<Event>,
-        stop: Arc<StopReading>,
+        reader: SocketReader,
+        nonblocking: bool,
     ) -> Self {
+        // Each read here waits a tick at most, as the reader thread's do,
+        // so it looks at the stop while the peer is silent.
+        let _ = socket.set_read_timeout(Some(TICK));
         Self {
             id,
             socket,
             events,
             pending,
-            partial: Vec::new(),
+            inbox: Vec::new(),
+            taken: 0,
+            filled: 0,
             handshake_read: 0,
             handshake_written: 0,
             written: 0,
             net_ended: false,
             net_failed: false,
             capture: None,
-            stop,
+            reader,
+            reading_here: true,
+            nonblocking,
         }
     }
 
@@ -101,21 +141,25 @@ impl<'e> Link<'e> {
         self.capture.as_ref().and_then(Capture::offer)
     }
 
-    /// Has the socket's reader stop at `at` and say the connection ended,
+    /// Stops reading the socket at `at` and says the connection ended,
     /// whatever the peer does.
     pub fn stop_reading_at(&self, at: Instant) {
-        self.stop.at(at);
+        self.reader.stop().at(at);
     }
 
     /// The stdin events this link has not handed out, for the next one.
-    /// The reader is stopped, and the socket's events taken until it ends:
-    /// a reader waiting on a full channel would keep the scope that joins
-    /// it from ending. The shutdown wakes a read at once where the system
-    /// lets it, and on Windows the reader stops within its tick.
+    /// Reading stops, and the reader thread's events are taken until it
+    /// ends: a reader waiting on a full channel would keep the scope that
+    /// joins it from ending. The shutdown wakes a read at once where the
+    /// system lets it, and on Windows the reader stops within its tick. A
+    /// reader thread never started ends unread when the link is gone, and
+    /// the stdin events still on the channel wait there for the next link.
     pub fn into_pending(mut self) -> VecDeque<Event> {
-        self.stop.at(Instant::now());
+        self.reader.stop().at(Instant::now());
         let _ = self.socket.shutdown(Shutdown::Both);
-        while self.wait_net().is_some() {}
+        if !self.reading_here {
+            while self.wait_net().is_some() {}
+        }
         self.pending
     }
 
@@ -160,9 +204,9 @@ impl<'e> Link<'e> {
     }
 
     /// Runs the handshake to its end, a record at a time as
-    /// [`Link::next_record`] takes them, so the bytes it read are counted
-    /// as the oracle counts them. What came after its last record waits
-    /// for [`Link::next_record`].
+    /// [`Link::receive_record`] hands them over, so the bytes it read are
+    /// counted as the oracle counts them. What came after its last record
+    /// waits for [`Link::receive_record`].
     ///
     /// # Errors
     ///
@@ -176,23 +220,22 @@ impl<'e> Link<'e> {
     fn run_handshake(&mut self, connection: &mut Connection) -> Result<(), Failure> {
         self.flush(connection)?;
         while connection.is_handshaking() {
-            let Some(bytes) = self.wait_net() else {
+            if self.wait_net().is_none() {
                 let result = connection.end_of_input();
                 self.flush(connection)?;
                 return Err(Failure::Tls(
                     result.err().unwrap_or(Error::ConnectionClosed),
                 ));
-            };
-            self.partial.extend_from_slice(&bytes);
+            }
             while connection.is_handshaking() {
-                let Some(record) = take_record(&mut self.partial) else {
+                let Some(record) = self.take_record() else {
                     break;
                 };
                 if let Some(capture) = &mut self.capture {
-                    capture.record(&record);
+                    capture.record(&self.inbox[record.clone()]);
                 }
                 self.handshake_read += record.len();
-                let result = connection.receive(&record, now());
+                let result = connection.receive(&self.inbox[record.clone()], now());
                 // A record of a type the connection takes nowhere here, such
                 // as an alert in the clear once records are protected, is
                 // refused at its header, as the oracle refuses it, so its
@@ -207,15 +250,12 @@ impl<'e> Link<'e> {
         Ok(())
     }
 
-    /// Keeps bytes from the socket for [`Link::next_record`].
-    pub fn push(&mut self, bytes: &[u8]) {
-        self.partial.extend_from_slice(bytes);
-    }
-
-    /// The next whole record the socket has given, the bytes that came with
-    /// the handshake's last included: after the handshake the commands hand
-    /// the connection one record at a time, as the oracle reads them, and
-    /// print what each gave before the next.
+    /// Hands `connection` the next whole record the socket has given, the
+    /// bytes that came with the handshake's last included, and gives what
+    /// the connection made of it; `None` until a whole record has come.
+    /// After the handshake the commands hand the connection one record at a
+    /// time, as the oracle reads them, and print what each gave before the
+    /// next.
     ///
     /// A header that starts no record (a type TLS does not define, a
     /// version that is not 3.x, such as the start of an HTTP request, or a
@@ -223,19 +263,106 @@ impl<'e> Link<'e> {
     /// bytes have come, so the connection refuses it at once, as the oracle
     /// does after reading those five bytes, rather than waiting for a
     /// record that never ends.
-    pub fn next_record(&mut self) -> Option<Vec<u8>> {
-        take_record(&mut self.partial)
+    pub fn receive_record(&mut self, connection: &mut Connection) -> Option<Result<(), Error>> {
+        let record = self.take_record()?;
+        Some(connection.receive(&self.inbox[record], now()))
     }
 
-    /// The next bytes from the socket, keeping stdin events for later;
-    /// `None` once the socket has ended.
-    fn wait_net(&mut self) -> Option<Vec<u8>> {
-        if self.net_ended {
-            return None;
+    /// Where the next whole record lies in the inbox, taken out of what is
+    /// unread; see [`Link::receive_record`].
+    fn take_record(&mut self) -> Option<Range<usize>> {
+        let len = record_len(&self.inbox[self.taken..self.filled])?;
+        let record = self.taken..self.taken + len;
+        self.taken = record.end;
+        Some(record)
+    }
+
+    /// The next event for this connection: what the socket holds already,
+    /// then a stdin event kept earlier, then whatever comes. With `stdin`
+    /// false, stdin events are kept for later and only the socket's are
+    /// handed out.
+    pub fn next(&mut self, stdin: bool) -> Arrival {
+        if self.reading_here {
+            if !stdin || self.net_ended {
+                return arrival_of_net(self.wait_net(), self.net_failed);
+            }
+            while let Ok(event) = self.events.try_recv() {
+                if matches!(event, Event::Input(_) | Event::InputEnd) {
+                    self.pending.push_back(event);
+                }
+            }
+            if !self.pending.is_empty() {
+                // The socket goes first, as in the oracle's loop: what has
+                // come from the peer is handled before the next chunk of
+                // stdin.
+                if let Some(arrived) = self.read_ready() {
+                    return arrived;
+                }
+                return self
+                    .pending
+                    .pop_front()
+                    .map_or(Arrival::InputEnd, arrival_of_stdin);
+            }
+            self.reading_here = false;
+            self.reader.start();
+        }
+        // The socket goes first here too: its events that have come are
+        // handled before stdin's. Events of earlier connections are dropped.
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                Event::Net(id, bytes) if id == self.id => {
+                    self.keep(&bytes);
+                    return Arrival::Net(bytes.len());
+                }
+                Event::NetEnd(id, failed) if id == self.id => {
+                    self.net_ended = true;
+                    self.net_failed |= failed;
+                    return Arrival::NetEnd(failed);
+                }
+                Event::Net(..) | Event::NetEnd(..) => {}
+                event => self.pending.push_back(event),
+            }
+        }
+        if stdin && let Some(event) = self.pending.pop_front() {
+            return arrival_of_stdin(event);
+        }
+        if !stdin {
+            return arrival_of_net(self.wait_net(), self.net_failed);
         }
         loop {
             match self.events.recv() {
-                Ok(Event::Net(id, bytes)) if id == self.id => return Some(bytes),
+                Ok(Event::Net(id, bytes)) if id == self.id => {
+                    self.keep(&bytes);
+                    return Arrival::Net(bytes.len());
+                }
+                Ok(Event::NetEnd(id, failed)) if id == self.id => {
+                    self.net_ended = true;
+                    self.net_failed |= failed;
+                    return Arrival::NetEnd(failed);
+                }
+                Ok(Event::Net(..) | Event::NetEnd(..)) => {}
+                Ok(event) => return arrival_of_stdin(event),
+                Err(_) => return Arrival::InputEnd,
+            }
+        }
+    }
+
+    /// Waits for bytes from the socket, keeping them for
+    /// [`Link::receive_record`] and stdin events for later, and gives how
+    /// many came; `None` once the socket has ended.
+    fn wait_net(&mut self) -> Option<usize> {
+        if self.net_ended {
+            return None;
+        }
+        if self.reading_here {
+            return self.read_here();
+        }
+        loop {
+            match self.events.recv() {
+                Ok(Event::Net(id, bytes)) if id == self.id => {
+                    self.keep(&bytes);
+                    return Some(bytes.len());
+                }
                 Ok(Event::NetEnd(id, failed)) if id == self.id => {
                     self.net_ended = true;
                     self.net_failed |= failed;
@@ -251,62 +378,119 @@ impl<'e> Link<'e> {
         }
     }
 
-    /// The next event for this connection: a stdin event kept earlier,
-    /// then whatever comes. Events of earlier connections are dropped.
-    /// With `stdin` false, stdin events are kept for later and only the
-    /// socket's are handed out.
-    pub fn next(&mut self, stdin: bool) -> Event {
-        // The socket goes first, as in the oracle's loop: what has come
-        // from the peer is handled before the next chunk of stdin.
-        while let Ok(event) = self.events.try_recv() {
-            match event {
-                Event::Net(id, bytes) if id == self.id => return Event::Net(id, bytes),
-                Event::NetEnd(id, failed) if id == self.id => {
-                    self.net_ended = true;
-                    self.net_failed |= failed;
-                    return Event::NetEnd(id, failed);
-                }
-                Event::Net(..) | Event::NetEnd(..) => {}
-                event => self.pending.push_back(event),
+    /// One read of the socket on this thread, as the reader thread reads
+    /// it: waiting for bytes, and ending at the peer's end, a failed read,
+    /// or the stop.
+    fn read_here(&mut self) -> Option<usize> {
+        self.make_room(READ);
+        let stop = self.reader.stop();
+        let read = self
+            .socket
+            .receive_until(&mut self.inbox[self.filled..], &|| stop.passed());
+        match read {
+            Ok(Some(read)) if read > 0 => {
+                self.filled += read;
+                Some(read)
+            }
+            Ok(_) => {
+                self.net_ended = true;
+                None
+            }
+            Err(_) => {
+                self.net_ended = true;
+                self.net_failed = true;
+                None
             }
         }
-        if stdin && let Some(event) = self.pending.pop_front() {
-            return event;
+    }
+
+    /// What the socket holds already, read on this thread without waiting
+    /// for more; `None` when it holds nothing yet.
+    fn read_ready(&mut self) -> Option<Arrival> {
+        self.make_room(READ);
+        if !self.nonblocking && self.socket.set_nonblocking(true).is_err() {
+            return None;
         }
-        if !stdin {
-            return match self.wait_net() {
-                Some(bytes) => Event::Net(self.id, bytes),
-                None => Event::NetEnd(self.id, self.net_failed),
-            };
+        let read = self.socket.read(&mut self.inbox[self.filled..]);
+        if !self.nonblocking {
+            let _ = self.socket.set_nonblocking(false);
         }
-        loop {
-            match self.events.recv() {
-                Ok(Event::Net(id, bytes)) if id == self.id => return Event::Net(id, bytes),
-                Ok(Event::NetEnd(id, failed)) if id == self.id => {
-                    self.net_ended = true;
-                    self.net_failed |= failed;
-                    return Event::NetEnd(id, failed);
-                }
-                Ok(Event::Net(..) | Event::NetEnd(..)) => {}
-                Ok(event) => return event,
-                Err(_) => return Event::InputEnd,
+        match read {
+            Ok(0) => {
+                self.net_ended = true;
+                Some(Arrival::NetEnd(false))
             }
+            Ok(read) => {
+                self.filled += read;
+                Some(Arrival::Net(read))
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::Interrupted | ErrorKind::TimedOut
+                ) =>
+            {
+                None
+            }
+            Err(_) => {
+                self.net_ended = true;
+                self.net_failed = true;
+                Some(Arrival::NetEnd(true))
+            }
+        }
+    }
+
+    /// Keeps bytes the reader thread read.
+    fn keep(&mut self, bytes: &[u8]) {
+        self.make_room(bytes.len());
+        self.inbox[self.filled..self.filled + bytes.len()].copy_from_slice(bytes);
+        self.filled += bytes.len();
+    }
+
+    /// Makes room for `wanted` bytes after what is unread, moving that to
+    /// the front of the inbox, which grows only past the most a read takes
+    /// and a record.
+    fn make_room(&mut self, wanted: usize) {
+        if self.taken == self.filled {
+            self.taken = 0;
+            self.filled = 0;
+        }
+        if self.inbox.len() - self.filled < wanted && self.taken > 0 {
+            self.inbox.copy_within(self.taken..self.filled, 0);
+            self.filled -= self.taken;
+            self.taken = 0;
+        }
+        if self.inbox.len() - self.filled < wanted {
+            self.inbox.resize(self.filled + wanted, 0);
         }
     }
 }
 
-/// The whole record at the start of `buffered`, taken out of it, or its
-/// header alone when the header starts no record; see
-/// [`Link::next_record`].
-fn take_record(buffered: &mut Vec<u8>) -> Option<Vec<u8>> {
-    let header = buffered.get(..HEADER)?;
+/// What [`Link::wait_net`]'s result says arrived.
+fn arrival_of_net(read: Option<usize>, failed: bool) -> Arrival {
+    read.map_or(Arrival::NetEnd(failed), Arrival::Net)
+}
+
+/// A stdin event as what arrived.
+fn arrival_of_stdin(event: Event) -> Arrival {
+    match event {
+        Event::Input(bytes) => Arrival::Input(bytes),
+        _ => Arrival::InputEnd,
+    }
+}
+
+/// The length of the whole record at the start of `unread`, or of its
+/// header alone when the header starts no record; `None` until it has all
+/// come. See [`Link::receive_record`].
+fn record_len(unread: &[u8]) -> Option<usize> {
+    let header = unread.get(..HEADER)?;
     let claimed = usize::from(u16::from_be_bytes([header[3], header[4]]));
     let len = if !(20..=23).contains(&header[0]) || header[1] != 3 || claimed > MAX_RECORD {
         HEADER
     } else {
         HEADER + claimed
     };
-    (buffered.len() >= len).then(|| buffered.drain(..len).collect())
+    (unread.len() >= len).then_some(len)
 }
 
 #[cfg(test)]
@@ -314,26 +498,21 @@ mod tests {
     use std::collections::VecDeque;
     use std::io::Write;
     use std::net::{TcpListener, TcpStream};
-    use std::sync::Arc;
     use std::time::Duration;
 
-    use super::super::input::{self, StopReading};
+    use super::super::input::{self, Event};
     use super::super::socket::Socket;
-    use super::{Link, take_record};
+    use super::{Arrival, Link, record_len};
 
     #[test]
     fn records_are_taken_one_at_a_time_and_headers_that_start_none_at_once() {
-        let mut buffered = vec![23, 3, 3, 0, 1, 7, 21, 3, 3, 0, 2, 1];
-        assert_eq!(take_record(&mut buffered), Some(vec![23, 3, 3, 0, 1, 7]));
-        assert_eq!(take_record(&mut buffered), None, "half a record waits");
-        buffered.push(0);
-        assert_eq!(take_record(&mut buffered), Some(vec![21, 3, 3, 0, 2, 1, 0]));
-        assert_eq!(take_record(&mut buffered), None);
-        assert_eq!(take_record(&mut vec![22, 3, 1, 0]), None, "half a header");
-        assert_eq!(
-            take_record(&mut vec![21, 3, 3, 0, 0]),
-            Some(vec![21, 3, 3, 0, 0])
-        );
+        let buffered = [23, 3, 3, 0, 1, 7, 21, 3, 3, 0, 2, 1];
+        assert_eq!(record_len(&buffered), Some(6));
+        assert_eq!(record_len(&buffered[6..]), None, "half a record waits");
+        assert_eq!(record_len(&[21, 3, 3, 0, 2, 1, 0]), Some(7));
+        assert_eq!(record_len(&[]), None);
+        assert_eq!(record_len(&[22, 3, 1, 0]), None, "half a header");
+        assert_eq!(record_len(&[21, 3, 3, 0, 0]), Some(5));
         for (bytes, why) in [
             (&b"GET / HTTP/1.1\r\n"[..], "an HTTP request"),
             (b"Lets print some clear text\n", "text"),
@@ -341,58 +520,129 @@ mod tests {
             (&[23, 3, 3, 0x48, 0x01, 0], "over 2^14 + 2048"),
             (&[24, 3, 3, 0, 9], "type 24"),
         ] {
-            let mut buffered = bytes.to_vec();
-            assert_eq!(
-                take_record(&mut buffered).as_deref(),
-                Some(&bytes[..5]),
-                "{why}"
-            );
-            assert_eq!(buffered, bytes[5..], "{why}");
+            assert_eq!(record_len(bytes), Some(5), "{why}");
         }
-        let mut longest = vec![23, 3, 3, 0x48, 0x00, 0];
-        assert_eq!(take_record(&mut longest), None, "2^14 + 2048 waits");
+        assert_eq!(
+            record_len(&[23, 3, 3, 0x48, 0x00, 0]),
+            None,
+            "2^14 + 2048 waits"
+        );
+    }
+
+    /// A connected pair of TCP streams: the peer's end, and the link's.
+    fn connected() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let peer = TcpStream::connect(listener.local_addr().expect("address")).expect("connects");
+        let (socket, _) = listener.accept().expect("accepts");
+        (peer, socket)
+    }
+
+    /// Runs `body` on a thread, failing the test unless it ends within 60
+    /// seconds.
+    fn within_a_minute<T: Send + 'static>(body: impl FnOnce() -> T + Send + 'static) -> T {
+        let (done, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(body());
+        });
+        ended
+            .recv_timeout(Duration::from_secs(60))
+            .expect("ends within 60 seconds")
+    }
+
+    /// A link waiting on its socket alone reads the socket itself; waiting
+    /// on stdin as well, it hands out what the socket holds first, then the
+    /// stdin kept, and only then starts the reader thread, whose bytes come
+    /// the same way.
+    #[test]
+    fn a_link_reads_its_socket_until_it_must_wait_on_stdin_too() {
+        let arrivals = within_a_minute(|| {
+            let (mut peer, socket) = connected();
+            let reader = socket.try_clone().expect("clones");
+            let watcher = socket.try_clone().expect("clones");
+            let (events, received) = input::channel();
+            std::thread::scope(|scope| {
+                let pump = input::pump_socket(scope, 1, Socket::Tcp(reader), events.clone());
+                let mut link = Link::new(
+                    1,
+                    Socket::Tcp(socket),
+                    &received,
+                    VecDeque::new(),
+                    pump,
+                    false,
+                );
+                let mut arrivals = Vec::new();
+                peer.write_all(&[23, 3, 3, 0, 2, 1, 2]).expect("writes");
+                arrivals.push(link.next(false));
+                events
+                    .send(Event::Input(b"line\n".to_vec()))
+                    .expect("queues");
+                peer.write_all(&[21, 3, 3, 0, 1, 2]).expect("writes");
+                // The bytes have come once a peek sees them; it waits a tick
+                // at a time, the link's read timeout.
+                while watcher.peek(&mut [0]).is_err() {}
+                arrivals.push(link.next(true));
+                arrivals.push(link.next(true));
+                assert!(link.reading_here, "nothing waited on both yet");
+                peer.write_all(&[23, 3, 3, 0, 1, 9]).expect("writes");
+                arrivals.push(link.next(true));
+                assert!(!link.reading_here, "the reader thread reads now");
+                drop(peer);
+                arrivals.push(link.next(true));
+                assert!(link.into_pending().is_empty());
+                arrivals
+            })
+        });
+        assert_eq!(
+            arrivals,
+            [
+                Arrival::Net(7),
+                Arrival::Net(6),
+                Arrival::Input(b"line\n".to_vec()),
+                Arrival::Net(6),
+                Arrival::NetEnd(false),
+            ]
+        );
     }
 
     /// A peer that sends and never reads stalls once the channel and the
     /// sockets' buffers are full, and the link still ends.
     #[test]
     fn a_full_channel_stops_reading_the_socket() {
-        let (done, ended) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
-            let address = listener.local_addr().expect("address");
-            let mut peer = TcpStream::connect(address).expect("connects");
-            let (socket, _) = listener.accept().expect("accepts");
+        let sent = within_a_minute(|| {
+            let (mut peer, socket) = connected();
             let reader = socket.try_clone().expect("clones");
             let (events, received) = input::channel();
-            let stop = Arc::new(StopReading::default());
-            let sent = std::thread::scope(|scope| {
-                input::pump_socket(
-                    scope,
+            std::thread::scope(|scope| {
+                let pump = input::pump_socket(scope, 1, Socket::Tcp(reader), events.clone());
+                let mut link = Link::new(
                     1,
-                    Socket::Tcp(reader),
-                    events.clone(),
-                    Arc::clone(&stop),
+                    Socket::Tcp(socket),
+                    &received,
+                    VecDeque::new(),
+                    pump,
+                    false,
                 );
-                peer.set_write_timeout(Some(Duration::from_secs(2)))
-                    .expect("timeout");
-                let chunk = vec![b'x'; 1 << 16];
-                let mut sent = 0usize;
-                while sent < 128 << 20 {
-                    match peer.write(&chunk) {
-                        Ok(written) => sent += written,
-                        Err(_) => break,
+                let writer = scope.spawn(move || {
+                    peer.set_write_timeout(Some(Duration::from_secs(2)))
+                        .expect("timeout");
+                    let chunk = vec![b'x'; 1 << 16];
+                    let mut sent = 0usize;
+                    while sent < 128 << 20 {
+                        match peer.write(&chunk) {
+                            Ok(written) => sent += written,
+                            Err(_) => break,
+                        }
                     }
-                }
-                Link::new(1, Socket::Tcp(socket), &received, VecDeque::new(), stop).into_pending();
+                    (sent, peer)
+                });
+                // Waiting on stdin too starts the reader thread.
+                assert!(matches!(link.next(true), Arrival::Net(_)));
+                let (sent, _peer) = writer.join().expect("writer");
+                link.into_pending();
                 sent
-            });
-            let _ = done.send(sent);
+            })
         });
-        let sent = ended
-            .recv_timeout(Duration::from_secs(60))
-            .expect("the link ends within 60 seconds");
-        // The channel holds some 70 KiB, the sockets' buffers a few MiB.
+        // The channel holds 256 KiB, the sockets' buffers a few MiB.
         assert!(sent < 64 << 20, "{sent} bytes went in");
     }
 }
