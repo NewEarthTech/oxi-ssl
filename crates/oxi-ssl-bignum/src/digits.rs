@@ -77,7 +77,24 @@ pub(crate) const SHAPES: [Shape; 4] = [
     },
 ];
 
+/// The plain products and squares written out, for the halves of the
+/// Montgomery products that take Karatsuba's step in [`crate::kernel`]:
+/// 6144-bit moduli, whose 48-word halves take 51 digits. A column sums at
+/// most `D` products and a carry in one `u128`, as each sum of a split
+/// Montgomery shape does, so its digits are checked as a split shape's.
+pub(crate) const PLAIN_SHAPES: [Shape; 1] = [Shape {
+    words: 48,
+    bits: 61,
+    digits: 51,
+    split: true,
+}];
+
 const _: () = {
+    let mut index = 0;
+    while index < PLAIN_SHAPES.len() {
+        assert!(PLAIN_SHAPES[index].fits());
+        index += 1;
+    }
     let mut index = 0;
     while index < SHAPES.len() {
         assert!(SHAPES[index].fits());
@@ -223,6 +240,15 @@ struct Scan<const D: usize> {
     n0inv: u64,
 }
 
+/// The factors of a plain product of `D` digits (the same twice for a
+/// square) and the [`pin`].
+#[derive(Clone, Copy)]
+struct Factors<'a, const D: usize> {
+    a: &'a [u64; D],
+    b: &'a [u64; D],
+    pin: u128,
+}
+
 /// Zero, which the optimizer cannot see is zero. A kernel ORs it into a
 /// column's sum between groups of products, so the additions keep their
 /// order: ORing a value is not an addition, so the optimizer cannot move
@@ -272,6 +298,25 @@ pub(crate) fn mont_sqr(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64]) {
         };
     }
     shapes!(17 sqr17 26 sqr26 34 sqr34 51 sqr51);
+}
+
+/// `out = a b` in `2 D` digits for factors of `D` digits in a plain
+/// shape. Factors of another length leave `out` unchanged.
+pub(crate) fn plain_mul(out: &mut [u64], a: &[u64], b: &[u64]) {
+    if let (Ok(out), Ok(a), Ok(b)) = (
+        <&mut [u64; 102]>::try_from(out),
+        <&[u64; 51]>::try_from(a),
+        <&[u64; 51]>::try_from(b),
+    ) {
+        kernels::plain_mul51(out, a, b);
+    }
+}
+
+/// `out = a^2`, each cross product once; otherwise as [`plain_mul`].
+pub(crate) fn plain_sqr(out: &mut [u64], a: &[u64]) {
+    if let (Ok(out), Ok(a)) = (<&mut [u64; 102]>::try_from(out), <&[u64; 51]>::try_from(a)) {
+        kernels::plain_sqr51(out, a);
+    }
 }
 
 /// `words` in digits of `bits` bits, as many as `out` holds; bits past the

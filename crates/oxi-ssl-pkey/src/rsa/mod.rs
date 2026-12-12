@@ -137,17 +137,18 @@ pub const F4: [u8; 3] = [0x01, 0x00, 0x01];
 /// operation on a private key, by a static bound over the compiled call graph
 /// (each function's frame from its pushes and stack adjustments, summed along
 /// its deepest chain of direct calls; panics and calls through a `dyn` are left
-/// out). With optimization that is 4560 bytes, for loading a key, whose CRT
-/// constants go through the 64-bit Montgomery kernels (4232 for key generation,
-/// through the 51-digit product of Miller-Rabin's tests; painting the stack
-/// found 3.94 KiB for key generation before the kernels in digits); with debug
-/// assertions, whose builds are unoptimized by default and keep every temporary
-/// in its own slot, 30360 bytes, for OAEP decryption (painting found 37.6 KiB
-/// for PKCS#1 v1.5 decryption with implicit rejection, which the debug wipe
-/// still covers). Both are the same at 2048 and 4096 bits, since every number
-/// lives on the heap. A debug-assertions build with optimization on, such as
-/// this repository's test profile, wipes more than it needs.
-const STACK_WORDS: usize = if cfg!(debug_assertions) { 7168 } else { 856 };
+/// out). With optimization that is 8544 bytes, for loading a 6144-bit key,
+/// whose CRT constants go through the Karatsuba step of the 96-word Montgomery
+/// products (7616 for key generation; 4560 for loading a key before the step;
+/// painting the stack found 3.94 KiB for key generation before the kernels in
+/// digits); with debug assertions, whose builds are unoptimized by default and
+/// keep every temporary in its own slot, 30360 bytes, for OAEP decryption
+/// (painting found 37.6 KiB for PKCS#1 v1.5 decryption with implicit rejection,
+/// which the debug wipe still covers). Both are the same at 2048 and 4096 bits,
+/// since every number lives on the heap. A debug-assertions build with
+/// optimization on, such as this repository's test profile, wipes more than it
+/// needs.
+const STACK_WORDS: usize = if cfg!(debug_assertions) { 7168 } else { 1608 };
 
 /// Runs `f`, which computes with a private key, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).

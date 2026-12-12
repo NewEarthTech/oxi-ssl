@@ -94,8 +94,9 @@ pub const MAX_MODULUS_BITS: usize = 10_000;
 /// operation, by a static bound over the compiled call graph (each function's
 /// frame from its pushes and stack adjustments, summed along its deepest chain
 /// of direct calls; panics and calls through a `dyn` are left out). With
-/// optimization that is 3144 bytes, for agreement in ffdhe3072, whose 51-digit
-/// Montgomery product takes a 1608-byte frame (3064 for key generation; 1984
+/// optimization that is 6032 bytes, for agreement in ffdhe6144, whose Karatsuba
+/// step, its product of halves, and their 51-digit product take 1624-, 1640-
+/// and 1104-byte frames (5952 for key generation; 3144 before the step, 1984
 /// before the kernels in digits, where painting the stack found 1600 and 1856
 /// for ffdhe2048); with debug assertions, whose builds are unoptimized by
 /// default and keep every temporary in its own slot, 12048 bytes, for agreement
@@ -103,7 +104,7 @@ pub const MAX_MODULUS_BITS: usize = 10_000;
 /// 7744 before). Every number lives on the heap, so the depth barely grows with
 /// `p`. A debug-assertions build with optimization on, such as this
 /// repository's test profile, wipes more than it needs.
-pub const STACK_WORDS: usize = if cfg!(debug_assertions) { 2264 } else { 590 };
+pub const STACK_WORDS: usize = if cfg!(debug_assertions) { 2264 } else { 1136 };
 
 /// Runs `f`, which computes with a private value, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).

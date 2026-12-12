@@ -24,10 +24,14 @@
 //! up it took 1.05 to 1.5 times less time than the operand scanning loops
 //! below, more the wider the operands, though it runs more instructions;
 //! at 16 to 32 words the unrolled columns take 1.1 to 1.6 times less time
-//! than it. The widths of 3072-, 4096-, 6144-, and 8192-bit moduli (48,
-//! 64, 96, and 128 words) get their own copies of the loops, in which
-//! every length is a constant: 2 to 4% fewer instructions, for 31 KiB of
-//! code.
+//! than it. The widths of 3072-, 4096-, and 8192-bit moduli (48, 64, and
+//! 128 words) get their own copies of the loops, in which every length is
+//! a constant: 2 to 4% fewer instructions, for 31 KiB of code.
+//!
+//! At 96 words, the width of a 6144-bit modulus, a product or square takes
+//! one step of Karatsuba's method over its halves, whose products are
+//! written out in digits below 2^64 (`crate::digits`), then the reduction
+//! alone in the column loops.
 //!
 //! Below 16 words, products follow the separated operand scanning (SOS)
 //! method of the same paper, which is faster there: the double-width
@@ -38,7 +42,7 @@
 //!
 //! Every loop runs a number of times set by the width alone.
 
-use crate::limb;
+use crate::{digits, limb};
 
 /// Words per unrolled block of a multiply-accumulate row, and products per
 /// unrolled block of a column.
@@ -46,6 +50,11 @@ const BLOCK: usize = 8;
 
 /// The narrowest width that takes the column loops rather than the rows.
 const COLUMNS_FROM: usize = 16;
+
+/// The width whose products and squares take one step of Karatsuba's
+/// method over plain products of their halves in digits
+/// ([`digits::PLAIN_SHAPES`]): that of a 6144-bit modulus.
+const KARATSUBA: usize = 96;
 
 /// `out = a b / R mod n` for `a < R` and `b < n`, all `L` words, with
 /// `n0inv = -n^-1 mod 2^64` and `t` scratch of at least `2 L` words.
@@ -142,12 +151,146 @@ fn columns_at<const SQUARE: bool>(
     macro_rules! widths {
         ($($width:literal)*) => {
             match n.len() {
+                KARATSUBA => karatsuba::<SQUARE>(n, n0inv, out, a, b, t),
                 $($width => columns_fixed::<$width, SQUARE>(n, n0inv, out, a, b, t),)*
                 _ => columns::<SQUARE>(n, n0inv, out, a, b, t),
             }
         };
     }
-    widths!(48 64 96 128);
+    widths!(48 64 128);
+}
+
+/// [`mont_mul`], or [`mont_sqr`] when `SQUARE` (with `b` = `a`), at
+/// [`KARATSUBA`] words: the product first, by one step of Karatsuba's
+/// method (Knuth, The Art of Computer Programming, vol. 2, section 4.3.3),
+/// then its Montgomery reduction by product scanning ([`reduce_scanned`]).
+/// With `a = a1 B + a0` and `b = b1 B + b0` for `B` the halves' radix, `a b
+/// = a1 b1 B^2 + (a0 b0 + a1 b1 - (a0 - a1)(b0 - b1)) B + a0 b0`: three
+/// products of halves where the schoolbook takes four, each in 61-bit
+/// digits written out ([`digits::plain_mul`]), which took 1.1 times less
+/// time than these loops at 48 words, and for a square three squares. The differences are taken as magnitudes and signs, in constant
+/// time. `t` holds the product. Never inlined, so its frame is not added
+/// to the other widths' kernels'.
+#[inline(never)]
+fn karatsuba<const SQUARE: bool>(
+    n: &[u64],
+    n0inv: u64,
+    out: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    t: &mut [u64],
+) {
+    const HALF: usize = KARATSUBA / 2;
+    let Some(product) = t.get_mut(..2 * KARATSUBA) else {
+        return;
+    };
+    #[cfg(test)]
+    tally::record(SQUARE, tally::Kernel::Karatsuba(KARATSUBA));
+    // The halves' differences, then the reduction's spare result.
+    let mut differences = [0u64; KARATSUBA];
+    // The middle product, then the sum it becomes, a word wider, then the
+    // reduction's multipliers.
+    let mut middle = [0u64; KARATSUBA + 1];
+    let (da, db) = differences.split_at_mut(HALF);
+    let (a0, a1) = a.split_at(HALF);
+    let (b0, b1) = b.split_at(HALF);
+    let mut add_middle = limb::choice(difference(da, a0, a1));
+    let (low, high) = product.split_at_mut(KARATSUBA);
+    if SQUARE {
+        half_product::<true>(low, a0, a0);
+        half_product::<true>(high, a1, a1);
+        half_product::<true>(&mut middle[..KARATSUBA], da, da);
+        add_middle = subtle::Choice::from(0);
+    } else {
+        add_middle ^= limb::choice(difference(db, b0, b1));
+        half_product::<false>(low, a0, b0);
+        half_product::<false>(high, a1, b1);
+        half_product::<false>(&mut middle[..KARATSUBA], da, db);
+    }
+    // middle = z0 + z2 - (a0 - a1)(b0 - b1), below 2^(64 L + 1): the
+    // product of the differences' magnitudes is negated unless their signs
+    // differ, and the sum taken modulo 2^(64 (L + 1)).
+    limb::cond_negate(&mut middle, !add_middle);
+    let carry = limb::add_assign(&mut middle[..KARATSUBA], low)
+        + limb::add_assign(&mut middle[..KARATSUBA], high);
+    middle[KARATSUBA] = middle[KARATSUBA].wrapping_add(carry);
+    let mut carry = 0;
+    for (word, &add) in product[HALF..].iter_mut().zip(&middle) {
+        (*word, carry) = limb::adc(*word, add, carry);
+    }
+    for word in &mut product[HALF + KARATSUBA + 1..] {
+        (*word, carry) = limb::adc(*word, 0, carry);
+    }
+    reduce_scanned(
+        n,
+        n0inv,
+        out,
+        product,
+        &mut middle[..KARATSUBA],
+        &mut differences,
+    );
+}
+
+/// `out = x y` for `x` and `y` of half a [`KARATSUBA`] width, `out` of the
+/// width, in 61-bit digits ([`digits::plain_mul`], or
+/// [`digits::plain_sqr`] when `SQUARE`, with `y` = `x`). Never inlined,
+/// so the three calls of a product share one frame on the stack.
+#[inline(never)]
+fn half_product<const SQUARE: bool>(out: &mut [u64], x: &[u64], y: &[u64]) {
+    const SHAPE: digits::Shape = digits::PLAIN_SHAPES[0];
+    let mut xd = [0u64; SHAPE.digits];
+    let mut yd = [0u64; SHAPE.digits];
+    let mut wide = [0u64; 2 * SHAPE.digits];
+    digits::from_words(&mut xd, x, SHAPE.bits);
+    if SQUARE {
+        digits::plain_sqr(&mut wide, &xd);
+    } else {
+        digits::from_words(&mut yd, y, SHAPE.bits);
+        digits::plain_mul(&mut wide, &xd, &yd);
+    }
+    digits::to_words(out, &wide, SHAPE.bits);
+}
+
+/// `out = |x - y|` over equal lengths; returns 1 when `x < y`.
+fn difference(out: &mut [u64], x: &[u64], y: &[u64]) -> u64 {
+    let mut borrow = 0;
+    for ((o, &a), &b) in out.iter_mut().zip(x).zip(y) {
+        (*o, borrow) = limb::sbb(a, b, borrow);
+    }
+    limb::cond_negate(out, limb::choice(borrow));
+    borrow
+}
+
+/// `out = t / R mod n` for `t < n R` of twice `n`'s width, by product
+/// scanning: column `k` adds word `k` of `t` and the products `m_j
+/// n_(k-j)`, below `n`'s width finds `m_k`, and from it gives the result's
+/// words. `m` and `spare` are scratch of `n`'s width, whatever they hold.
+fn reduce_scanned(
+    n: &[u64],
+    n0inv: u64,
+    out: &mut [u64],
+    t: &[u64],
+    m: &mut [u64],
+    spare: &mut [u64],
+) {
+    let len = n.len();
+    let mut sum = Column::ZERO;
+    for k in 0..len {
+        sum.add(t[k]);
+        sum.dot(&m[..k], &n[1..=k]);
+        let multiplier = sum.w0.wrapping_mul(n0inv);
+        m[k] = multiplier;
+        sum.mac(multiplier, n[0]);
+        sum.shift();
+    }
+    for k in len..2 * len - 1 {
+        let low = k + 1 - len;
+        sum.add(t[k]);
+        sum.dot(&m[low..], &n[low..]);
+        out[k - len] = sum.shift();
+    }
+    sum.add(t[2 * len - 1]);
+    finish(sum, n, out, spare);
 }
 
 /// [`columns`] at `N` words, a constant.
@@ -337,6 +480,16 @@ impl Column {
             .w2
             .wrapping_add(other.w2 << 1 | other.w1 >> 63)
             .wrapping_add((high >> 64) as u64);
+    }
+
+    /// Adds `x`.
+    #[inline(always)]
+    fn add(&mut self, x: u64) {
+        let low = u128::from(self.w0) + u128::from(x);
+        self.w0 = low as u64;
+        let high = u128::from(self.w1) + (low >> 64);
+        self.w1 = high as u64;
+        self.w2 = self.w2.wrapping_add((high >> 64) as u64);
     }
 
     /// Takes the low word out and moves the rest down a word.
@@ -604,6 +757,8 @@ pub(crate) mod tally {
         /// The kernels in digits of one shape, by its digit count
         /// ([`crate::digits`]).
         Digits(usize),
+        /// Karatsuba's step over plain products in digits, by width.
+        Karatsuba(usize),
     }
 
     /// The calls one piece of work made.
@@ -751,7 +906,7 @@ mod tests {
     #[test]
     fn a_product_takes_any_first_operand_below_r() {
         let mut rng = Xorshift(0x5eed);
-        for len in [1, 7, 16, 17, 32, 64] {
+        for len in [1, 7, 16, 17, 32, 64, KARATSUBA] {
             let n = modulus(&mut rng, len, false);
             let a = vec![u64::MAX; len];
             let b = below(&mut rng, &n, 2);
@@ -759,6 +914,39 @@ mod tests {
             let mut out = vec![0u64; len];
             mont_mul(&n, n0inv(&n), &mut out, &a, &b, &mut t);
             assert_eq!(out, reference(&n, &a, &b), "{len} words");
+        }
+    }
+
+    /// Karatsuba's step takes the halves' differences as magnitudes and
+    /// signs: equal halves, and each half above the other, in either factor.
+    #[test]
+    fn the_karatsuba_step_takes_each_sign_of_the_halves_differences() {
+        let mut rng = Xorshift(0x6b61_7261);
+        let half = KARATSUBA / 2;
+        let n = modulus(&mut rng, KARATSUBA, false);
+        // Below `n` whatever the low half holds, the top word being below
+        // `n`'s: halves equal, the low one below the high, then above it.
+        let shaped = |rng: &mut Xorshift, order: usize| {
+            let mut x = below(rng, &n, 0);
+            let (low, high) = x.split_at_mut(half);
+            match order {
+                0 => low.copy_from_slice(high),
+                1 => low.fill(0),
+                _ => low.fill(u64::MAX),
+            }
+            x
+        };
+        let mut t = vec![0u64; 2 * KARATSUBA];
+        let mut out = vec![0u64; KARATSUBA];
+        for i in 0..3 {
+            for j in 0..3 {
+                let (a, b) = (shaped(&mut rng, i), shaped(&mut rng, j));
+                mont_mul(&n, n0inv(&n), &mut out, &a, &b, &mut t);
+                assert_eq!(out, reference(&n, &a, &b), "mul, halves {i} and {j}");
+            }
+            let a = shaped(&mut rng, i);
+            mont_sqr(&n, n0inv(&n), &mut out, &a, &mut t);
+            assert_eq!(out, reference(&n, &a, &a), "sqr, halves {i}");
         }
     }
 
@@ -776,7 +964,7 @@ mod tests {
             (40, Kernel::Columns),
             (48, Kernel::ColumnsAt(48)),
             (64, Kernel::ColumnsAt(64)),
-            (96, Kernel::ColumnsAt(96)),
+            (96, Kernel::Karatsuba(96)),
             (128, Kernel::ColumnsAt(128)),
             (1, Kernel::Rows),
             (15, Kernel::Rows),
