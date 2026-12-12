@@ -17,9 +17,8 @@
 //! A pass costs the same however few of its lanes hold blocks, and the
 //! chained modes (CBC encryption, CFB, OFB, CMAC) give the cipher one block
 //! at a time. Fewer than [`LANES_FROM`] blocks therefore run one at a time
-//! through the [`single`] module, which evaluates the eight S-boxes of one
-//! block together as a multiplexer tree over their tables, 64 lanes to a
-//! word.
+//! through the [`single`] module, which takes each output bit of each S-box
+//! by rotating a 64-bit table of it by the S-box's input.
 //!
 //! # Keys
 //!
@@ -32,9 +31,10 @@
 //!
 //! Every function here is a fixed sequence of AND, OR, XOR, NOT, shifts by
 //! constant amounts, and loads and stores at indices that depend only on loop
-//! counters. The key schedule takes each bit of the key by a constant shift,
-//! and turns each round key into whole-word masks by the same transpose that
-//! moves blocks, so no mask is computed from a secret bit.
+//! counters; the [`single`] module adds rotations by secret amounts, which
+//! its docs cover. The key schedule takes each bit of the key by a constant
+//! shift, and turns each bit of each round key into a whole-word mask
+//! through `subtle`'s select (CONTRIBUTING.md, rule 1).
 
 mod sbox;
 mod single;
@@ -42,12 +42,13 @@ mod single;
 use alloc::boxed::Box;
 use core::fmt;
 
+use subtle::{Choice, ConditionallySelectable};
 use zeroize::Zeroize;
 
 use crate::BlockCipher;
 use crate::block_cipher::sealed;
 use crate::stack::wiping_stack;
-use single::SelectKey;
+use single::RoundTables;
 
 /// The size of a DES block in bytes.
 const BLOCK: usize = 8;
@@ -66,9 +67,10 @@ const LANES_FROM: usize = 6;
 const STACK_WORDS: usize = 339;
 
 /// The same for fewer than [`LANES_FROM`] blocks, which run one at a time
-/// (120 bytes, to encrypt a block, from the method's frame down through
-/// [`single`]'s, read from the compiled frames).
-const ONE_BLOCK_STACK_WORDS: usize = 23;
+/// (200 bytes, to encrypt or decrypt a block, from the method's frame down
+/// through [`single`]'s, its red zone included, read from the compiled
+/// frames).
+const ONE_BLOCK_STACK_WORDS: usize = 38;
 
 /// Rounds of one DES operation, and of the three of TDEA.
 const ROUNDS: usize = 16;
@@ -138,9 +140,9 @@ const PC2: [u8; 48] = [
     31, 37, 47, 55, 30, 40, 51, 45, 33, 48, 44, 49, 39, 56, 34, 53, 46, 42, 50, 36, 29, 32,
 ];
 
-/// S1 to S8 of FIPS 46-3, Appendix 1: row, then column. Only compile-time
-/// code reads it, to build the one-block path's tables; the unit tests check
-/// the circuits of [`sbox`] against it.
+/// S1 to S8 of FIPS 46-3, Appendix 1: row, then column. The unit tests
+/// check the circuits of [`sbox`], which both paths run, against it.
+#[cfg(test)]
 const S: [[[u8; 16]; 4]; 8] = [
     [
         [14, 4, 13, 1, 2, 15, 11, 8, 3, 10, 6, 12, 5, 9, 0, 7],
@@ -314,16 +316,13 @@ fn round_keys(key: u64, out: &mut [u64; ROUNDS]) {
     d.zeroize();
 }
 
-/// The round key `bits` (bit 1 at bit 47) as 48 masks: copied into every
-/// row and transposed, so each column becomes a word of all ones or all
-/// zeros.
+/// The round key `bits` (bit 1 at bit 47) as 48 masks, each a word of all
+/// ones or all zeros, made through `subtle`'s select.
 fn masks(bits: u64, out: &mut RoundKey) {
-    let mut rows = [bits << 16; LANES];
-    transpose(&mut rows);
     for (j, mask) in out.iter_mut().enumerate() {
-        *mask = rows[63 - j];
+        let bit = Choice::from(((bits >> (47 - j)) & 1) as u8);
+        *mask = u64::conditional_select(&0, &u64::MAX, bit);
     }
-    rows.zeroize();
 }
 
 /// The 48 round keys of a TDEA key bundle, in the order encryption uses
@@ -331,8 +330,8 @@ fn masks(bits: u64, out: &mut RoundKey) {
 struct Keys {
     /// As masks, for the 64-lane path.
     masks: [RoundKey; TDEA_ROUNDS],
-    /// As the S-box input words of the one-block path.
-    selects: [SelectKey; TDEA_ROUNDS],
+    /// As the one-block path's tables.
+    tables: [RoundTables; TDEA_ROUNDS],
 }
 
 /// The round keys in one heap allocation that is zeroized on drop; moving a
@@ -350,7 +349,7 @@ impl KeySchedule {
         let mut schedule = Self {
             keys: Box::new(Keys {
                 masks: [[0; 48]; TDEA_ROUNDS],
-                selects: [[0; 6]; TDEA_ROUNDS],
+                tables: [[0; 32]; TDEA_ROUNDS],
             }),
         };
         let keys = &mut *schedule.keys;
@@ -362,13 +361,13 @@ impl KeySchedule {
                 bits.reverse();
             }
             let at = ROUNDS * stage..ROUNDS * (stage + 1);
-            for ((mask, select), &k) in keys.masks[at.clone()]
+            for ((mask, tables), &k) in keys.masks[at.clone()]
                 .iter_mut()
-                .zip(&mut keys.selects[at])
+                .zip(&mut keys.tables[at])
                 .zip(&bits)
             {
                 masks(k, mask);
-                single::select_key(mask, select);
+                single::round_tables(mask, tables);
             }
         }
         bits.zeroize();
@@ -388,7 +387,7 @@ impl KeySchedule {
 
     fn crypt_each<const DECRYPT: bool>(&self, blocks: &mut [[u8; BLOCK]]) {
         for block in blocks {
-            single::crypt_block::<DECRYPT>(&self.keys.selects, block);
+            single::crypt_block::<DECRYPT>(&self.keys.tables, block);
         }
     }
 
@@ -416,7 +415,7 @@ impl KeySchedule {
 impl Drop for KeySchedule {
     fn drop(&mut self) {
         self.keys.masks.zeroize();
-        self.keys.selects.zeroize();
+        self.keys.tables.zeroize();
     }
 }
 
