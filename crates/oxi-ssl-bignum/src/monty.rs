@@ -290,7 +290,8 @@ impl Modulus {
     /// depends on it and on the width of `n` only.
     pub fn pow_bounded(&self, base: &Residue, exp: &Uint, bits: usize) -> Residue {
         let bits = bits.min(64 * exp.nlimbs());
-        self.pow_window(base, exp.as_limbs(), bits, window_for(bits))
+        let window = window_for(bits);
+        self.pow_window(base, exp.as_limbs(), bits, window)
     }
 
     /// [`Modulus::pow_bounded`] with windows of `window` bits, at most 6.
