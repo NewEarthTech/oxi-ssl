@@ -37,7 +37,9 @@
 //! All three are bitsliced and run in constant time: Camellia's and ARIA's
 //! S-boxes are the AES module's Boyar–Peralta circuits between affine maps,
 //! and Triple DES runs 64 blocks at a time through S-box circuits derived
-//! from FIPS 46-3's tables. `scripts/symm-sbox-circuits.py` derives the maps
+//! from FIPS 46-3's tables, or, below six blocks (CBC encryption's one at a
+//! time among them), one block through a multiplexer tree over those
+//! tables. `scripts/symm-sbox-circuits.py` derives the maps
 //! and circuits, and the private modules' docs name the papers. The modes
 //! below run over each of them as `openssl enc` does.
 //!

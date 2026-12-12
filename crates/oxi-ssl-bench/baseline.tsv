@@ -29,7 +29,7 @@ cipher/AES-256-CBC/encrypt/16384	6607862
 cipher/AES-256-CTR/16384	1646491
 cipher/ChaCha20/16384	143569	new row; ChaCha20 vectorized across blocks (rank 4)
 cipher/DES-EDE3-CBC/decrypt/16384	2208736
-cipher/DES-EDE3-CBC/encrypt/16384	138623382
+cipher/DES-EDE3-CBC/encrypt/16384	15264150
 cms/decrypt/AES-256-CBC/16384	2106553
 cms/decrypt/DES-EDE3-CBC/16384	2614086
 digest/BLAKE2B-512/16384	277021
