@@ -2,366 +2,386 @@
 //! CFB, OFB, and CMAC need each block's output before the next block's
 //! input, so a 64-lane pass would carry a single block.
 //!
-//! # Halves
-//!
-//! A half of the block is four words, [`Copies`]: word `k` holds bit `k` of
-//! each of the half's eight nibbles, nibble `t` at bit `LANE[t]`, in every
-//! byte. E gives S-box `s` nibble `s` of R as its inputs 2 to 5, and the last
-//! bit of nibble `s - 1` and the first of nibble `s + 1` as inputs 1 and 6.
-//! So input 2 of all eight S-boxes is word 0 of R, input 5 is word 3, and
-//! inputs 1 and 6 are words 3 and 0 rotated by one bit; XORed with the round
-//! key, held the same way ([`SelectKey`]), they are the S-boxes' inputs.
-//!
 //! # S-boxes
 //!
-//! The eight S-boxes run together as one multiplexer tree over their tables,
-//! 64 lanes to a word: bit `LANE[s]` of each byte is a lane of S-box `s`, so
-//! an input word gives each lane its own S-box's input. Output bit `o` of
-//! S-box `s` has two lanes, in byte `OUT_BYTE[4s + o]` and the byte `DELTA`
-//! above it, which hold that output for input 1 clear and set. The tree's 32
-//! words are the tables: word `e`, lane by lane, is the output for inputs 2
-//! to 6 spelling `e`. Five levels of `a ^ (x & (a ^ b))` pick a word by
-//! inputs 2 to 6, and a rotation by `DELTA` bytes and one more such step pick
-//! by input 1, leaving each output in its first lane.
+//! Each output bit of each S-box is a table of one `u64`, bit `x` its value
+//! for input `x`. Rotated right by the S-box's six input bits, the table
+//! brings that value to a fixed bit, and a constant mask keeps that bit
+//! alone: a round is 32 rotations, 32 ANDs, and the ORs and XORs that join
+//! them. Each round's tables have its round key folded in, so the inputs
+//! come straight from the other half, and each table is turned in advance
+//! so its bit lands where P sends it in f.
 //!
-//! # P
+//! # Halves
 //!
-//! P sends each output to a bit of f. `GATHER[k]` collects bit `k` of each
-//! of f's nibbles into the lowest byte, with one rotation and one mask for
-//! the outputs that move the same distance, and multiplying by `REPEAT`
-//! copies that byte into every byte, ready to XOR into word `k` of the other
-//! half. `LANE` and `OUT_BYTE` were picked by a search over the lane orders
-//! that keep inputs 1 and 6 one rotation away (`LANE[t]` is `r + t` or
-//! `r - t`, modulo 8) and over the bytes each output can take, for the fewest
-//! rotations: 15 for the four bytes. Any choice computes the same cipher.
+//! A half is a `u32` with FIPS bit `n` at bit `(37 - n) % 32`. Rotated left
+//! by `4s`, it holds the six inputs of S-box `s` in its low six bits, the
+//! first input at bit 5; a 64-bit rotation reads only those six bits of its
+//! amount.
 //!
-//! IP and the final permutation move a block's bits the same way, through
-//! the half packed into one word, byte `k` holding the byte of word `k`.
+//! # Overlap
+//!
+//! S-box `s` of a round takes no input from S-box `s` or S-box `X[s]` of the
+//! round before. So a round whose last two S-boxes are 0 and 2 leaves the
+//! inputs of the next round's S-box 0 complete before either runs, and those
+//! of its S-box 2 complete before S-box 2 runs. A half is kept as three
+//! values: before the round's last two S-boxes, before its last, and whole,
+//! and the next round takes its first two S-boxes' inputs from the first
+//! two. Rounds of order A run S-boxes 1 and 3 first and 0 and 2 last, rounds
+//! of order B the other way round, and each round takes the order the round
+//! that made its other half did not.
 //!
 //! # Constant time
 //!
-//! Every function here is a fixed sequence of AND, OR, XOR, rotations and
-//! shifts by constant amounts, and multiplications by `REPEAT`, on words
-//! that hold the block. No mask comes from a single secret bit: a
-//! multiplication copies a whole byte of eight secret bits, and the round
-//! keys come from the 64-lane schedule's masks by AND and OR. The tables and
-//! masks are constants built at compile time from FIPS 46-3's, and no index
-//! depends on the block or the key.
+//! Every function here is a fixed sequence of AND, OR, XOR, byte swaps,
+//! shifts and rotations by constant amounts, and rotations by S-box inputs.
+//! A rotation by a secret amount is no branch, memory index, or division
+//! (CONTRIBUTING.md, rule 1), and takes the same time whatever the amount on
+//! x86-64, aarch64, and riscv64; on i686 a 64-bit rotation is two double
+//! shifts and a conditional move on bit 5 of the amount. The round keys
+//! reach the tables as the key schedule's masks, made through `subtle`,
+//! XORed into the circuits' inputs. The tables are read at offsets fixed by
+//! the round counter.
 
-use super::{FP, IP, P, ROUNDS, RoundKey, S, TDEA_ROUNDS};
+use super::{E, P_INVERSE, ROUNDS, RoundKey, TDEA_ROUNDS, sbox};
 
-/// A round key as the six input words of the S-box tree: word `j` holds, at
-/// bit `LANE[s]` of every byte, the key bit S-box `s` takes as input `j + 1`.
-pub(super) type SelectKey = [u64; 6];
+/// A round's tables: table `4s + o` is output bit `o + 1` of S-box `s`, with
+/// the round key folded in, turned for f's bit.
+pub(super) type RoundTables = [u64; 32];
 
-/// A half of the block: word `k` holds bit `k` of each nibble, nibble `t` at
-/// bit `LANE[t]`, in every byte.
-type Copies = [u64; 4];
+/// A half as three values: before the round's last two S-boxes, before its
+/// last, and whole.
+type Half = [u32; 3];
 
-/// One in the lowest bit of each byte: multiplying a byte by it copies the
-/// byte into every byte of a word.
-const REPEAT: u64 = 0x0101_0101_0101_0101;
-
-/// The bit of each byte that holds nibble `t` of a half, and the lane of
-/// S-box `t`.
-const LANE: [u32; 8] = [2, 1, 0, 7, 6, 5, 4, 3];
-
-/// How far up, within a byte, the lane of S-box `s` is from that of S-box
-/// `s + 1`.
-const UP: u32 = (LANE[0] + 8 - LANE[1]) % 8;
-
-/// The byte of output bit `m` of the S-boxes (bit `o` of S-box `s` at
-/// `m = 4s + o`) for input 1 clear; the byte `DELTA` above it, wrapping,
-/// holds it for input 1 set.
-const OUT_BYTE: [u32; 32] = [
-    0, 1, 2, 7, 1, 0, 6, 3, 7, 0, 1, 6, 2, 7, 5, 0, 7, 6, 0, 5, 6, 0, 1, 7, 7, 0, 6, 1, 0, 7, 6, 5,
-];
-
-/// How many bytes apart the two lanes of an output are.
-const DELTA: u32 = 4;
-
-/// Output bits 1 to 4 of S-box `s` for the six-bit input `x` (input 1 the
-/// most significant): row from inputs 1 and 6, column from inputs 2 to 5.
-const fn sbox(s: usize, x: usize) -> u8 {
-    S[s][((x >> 4) & 2) | (x & 1)][(x >> 1) & 15]
+/// The bit of a half that holds FIPS bit `n` (1 to 32).
+const fn bit_of(n: usize) -> u32 {
+    (37 - n as u32) % 32
 }
 
-/// The tree's tables: word `e` holds each output for inputs 2 to 6 spelling
-/// `e` (input 2 the most significant), in its first lane with input 1 clear
-/// and its second with input 1 set.
-const TABLE: [u64; 32] = {
-    let mut table = [0u64; 32];
-    let mut e = 0;
-    while e < 32 {
-        let mut m = 0;
-        while m < 32 {
-            let (s, o) = (m / 4, m % 4);
-            let first = 8 * OUT_BYTE[m] + LANE[s];
-            let second = 8 * ((OUT_BYTE[m] + DELTA) % 8) + LANE[s];
-            table[e] |= (((sbox(s, e) >> (3 - o)) & 1) as u64) << first;
-            table[e] |= (((sbox(s, 32 | e) >> (3 - o)) & 1) as u64) << second;
-            m += 1;
-        }
-        e += 1;
-    }
-    table
-};
-
-/// The tree's first level picks `TABLE[i]` or `TABLE[i + 16]` by input 2, as
-/// `LOW[i] ^ (input & FLIP[i])`.
-const LOW: [u64; 16] = {
-    let mut low = [0u64; 16];
-    let mut i = 0;
-    while i < 16 {
-        low[i] = TABLE[i];
-        i += 1;
-    }
-    low
-};
-
-const FLIP: [u64; 16] = {
-    let mut flip = [0u64; 16];
-    let mut i = 0;
-    while i < 16 {
-        flip[i] = TABLE[i] ^ TABLE[i + 16];
-        i += 1;
-    }
-    flip
-};
-
-/// A fixed move of bits from one word to another, as a mask for each
-/// rotation: bit `b` of `masks[r]` set means bit `b` of the result is bit
-/// `b - r` (wrapping) of the input.
-struct Moves {
-    masks: [u64; 64],
+/// The bit of f that output `i % 4 + 1` of S-box `i / 4` becomes.
+const fn place(i: usize) -> u32 {
+    bit_of(P_INVERSE[i] + 1)
 }
 
-impl Moves {
-    const fn new() -> Self {
-        Self { masks: [0; 64] }
-    }
-
-    /// Bit `from` of the input goes to bit `to` of the result.
-    const fn add(mut self, from: u32, to: u32) -> Self {
-        self.masks[((to + 64 - from) % 64) as usize] |= 1 << to;
-        self
-    }
-
-    /// How many rotations the move takes.
-    const fn count(&self) -> usize {
-        let mut count = 0;
-        let mut r = 0;
-        while r < 64 {
-            if self.masks[r] != 0 {
-                count += 1;
-            }
-            r += 1;
-        }
-        count
-    }
-
-    /// Each rotation the move takes, with its mask; `N` is [`Moves::count`].
-    const fn compact<const N: usize>(&self) -> [(u32, u64); N] {
-        let mut out = [(0, 0); N];
-        let mut n = 0;
-        let mut r = 0;
-        while r < 64 {
-            if self.masks[r] != 0 {
-                out[n] = (r as u32, self.masks[r]);
-                n += 1;
-            }
-            r += 1;
-        }
-        out
-    }
-}
-
-/// Apply a move given as its rotations and masks, joining the parts in
-/// pairs.
-#[inline(always)]
-fn apply<const N: usize>(moves: &[(u32, u64); N], x: u64) -> u64 {
-    let mut parts: [u64; N] = core::array::from_fn(|i| x.rotate_left(moves[i].0) & moves[i].1);
-    let mut len = N;
-    while len > 1 {
-        let half = len / 2;
-        for i in 0..half {
-            parts[i] ^= parts[len - 1 - i];
-        }
-        len -= half;
-    }
-    parts[0]
-}
-
-/// P for one byte of f: from the S-boxes' outputs, each in its first lane,
-/// to bit `k` of each of f's nibbles, nibble `t` at bit `LANE[t]` of the
-/// lowest byte.
-const fn gather(k: usize) -> Moves {
-    let mut moves = Moves::new();
-    let mut t = 0;
-    while t < 8 {
-        let m = P[4 * t + k] as usize - 1;
-        moves = moves.add(8 * OUT_BYTE[m] + LANE[m / 4], LANE[t]);
-        t += 1;
-    }
-    moves
-}
-const GATHER: [Moves; 4] = [gather(0), gather(1), gather(2), gather(3)];
-const F0: [(u32, u64); GATHER[0].count()] = GATHER[0].compact();
-const F1: [(u32, u64); GATHER[1].count()] = GATHER[1].compact();
-const F2: [(u32, u64); GATHER[2].count()] = GATHER[2].compact();
-const F3: [(u32, u64); GATHER[3].count()] = GATHER[3].compact();
-
-/// Where bit `i` of a half (counted from 0 at FIPS bit 1) sits in the half
-/// packed into one word: byte `i % 4`, bit `LANE[i / 4]`.
-const fn packed_bit(i: usize) -> u32 {
-    8 * (i % 4) as u32 + LANE[i / 4]
-}
-
-/// The bit of a block's `u64` (FIPS bit 1 the most significant) that holds
-/// FIPS bit `n`.
-const fn block_bit(n: u8) -> u32 {
-    64 - n as u32
-}
-
-/// IP, from a block to L0 (or R0), packed.
-const fn initial(right: bool) -> Moves {
-    let offset = if right { 32 } else { 0 };
-    let mut moves = Moves::new();
+/// The bit each table's output lands on.
+const MASKS: RoundTables = {
+    let mut masks = [0u64; 32];
     let mut i = 0;
     while i < 32 {
-        moves = moves.add(block_bit(IP[offset + i]), packed_bit(i));
+        masks[i] = 1 << place(i);
         i += 1;
     }
-    moves
-}
-const IP_LEFT_MOVES: Moves = initial(false);
-const IP_LEFT: [(u32, u64); IP_LEFT_MOVES.count()] = IP_LEFT_MOVES.compact();
-const IP_RIGHT_MOVES: Moves = initial(true);
-const IP_RIGHT: [(u32, u64); IP_RIGHT_MOVES.count()] = IP_RIGHT_MOVES.compact();
+    masks
+};
 
-/// The final permutation, from L16 (or R16), packed, to the bits of the
-/// block it fills: the preoutput is R16 L16.
-const fn last(left: bool) -> Moves {
-    let mut moves = Moves::new();
-    let mut n = 0;
-    while n < 64 {
-        let bit = FP[n] as usize - 1;
-        if (bit >= 32) == left {
-            moves = moves.add(packed_bit(bit % 32), block_bit(n as u8 + 1));
+/// Lane `x` of word `j` holds input `j + 1` of S-box input `x`, the first
+/// input the most significant.
+const INPUTS: [u64; 6] = [
+    0xffff_ffff_0000_0000,
+    0xffff_0000_ffff_0000,
+    0xff00_ff00_ff00_ff00,
+    0xf0f0_f0f0_f0f0_f0f0,
+    0xcccc_cccc_cccc_cccc,
+    0xaaaa_aaaa_aaaa_aaaa,
+];
+
+/// Whether an output of S-box `s` is an input of S-box `c` in the next round.
+const fn feeds(s: usize, c: usize) -> bool {
+    let mut j = 6 * c;
+    while j < 6 * c + 6 {
+        let mut m = 4 * s;
+        while m < 4 * s + 4 {
+            if P_INVERSE[m] + 1 == E[j] as usize {
+                return true;
+            }
+            m += 1;
         }
-        n += 1;
+        j += 1;
     }
-    moves
+    false
 }
-const FP_LEFT_MOVES: Moves = last(true);
-const FP_LEFT: [(u32, u64); FP_LEFT_MOVES.count()] = FP_LEFT_MOVES.compact();
-const FP_RIGHT_MOVES: Moves = last(false);
-const FP_RIGHT: [(u32, u64); FP_RIGHT_MOVES.count()] = FP_RIGHT_MOVES.compact();
 
-/// A packed half as [`Copies`].
+/// The S-box besides `s` itself that gives S-box `s` no input.
+const X: [usize; 8] = [2, 3, 7, 5, 6, 1, 0, 4];
+
+const _: () = {
+    let mut c = 0;
+    while c < 8 {
+        let mut s = 0;
+        while s < 8 {
+            assert!(feeds(s, c) == (s != c && s != X[c]));
+            s += 1;
+        }
+        c += 1;
+    }
+};
+
+/// A round's tables for a round key given as the 64-lane path's masks: the
+/// 64-lane path's S-box circuits ([`sbox`]) run on the 64 inputs at once,
+/// lane `x` holding input `x` XOR the key's six bits, and each output word,
+/// a table, is turned for f's bit.
+pub(super) fn round_tables(key: &RoundKey, out: &mut RoundTables) {
+    macro_rules! tables {
+        ($s:literal, $f:path) => {{
+            let input: [u64; 6] = core::array::from_fn(|j| INPUTS[j] ^ key[6 * $s + j]);
+            for (o, word) in $f(input).into_iter().enumerate() {
+                out[4 * $s + o] = word.rotate_left(place(4 * $s + o));
+            }
+        }};
+    }
+    tables!(0, sbox::s1);
+    tables!(1, sbox::s2);
+    tables!(2, sbox::s3);
+    tables!(3, sbox::s4);
+    tables!(4, sbox::s5);
+    tables!(5, sbox::s6);
+    tables!(6, sbox::s7);
+    tables!(7, sbox::s8);
+}
+
+/// One round of order A (`A`) or B: `into` becomes `into ^ f(from)`.
 #[inline(always)]
-fn copies(packed: u64) -> Copies {
-    core::array::from_fn(|k| ((packed >> (8 * k)) & 0xff).wrapping_mul(REPEAT))
+fn round<const A: bool>(into: &mut Half, from: &Half, tables: &RoundTables) {
+    let term = |i: usize, x: u32| tables[i].rotate_right(x) & MASKS[i];
+    let sbox = |s: usize, half: u32| {
+        let x = half.rotate_left(4 * s as u32);
+        (term(4 * s, x) | term(4 * s + 1, x)) | (term(4 * s + 2, x) | term(4 * s + 3, x))
+    };
+    let (first, last) = if A {
+        ([1, 3], [0, 2])
+    } else {
+        ([0, 2], [1, 3])
+    };
+    let early = sbox(first[0], from[0]) | sbox(first[1], from[1]);
+    let middle = (sbox(4, from[2]) | sbox(5, from[2])) | (sbox(6, from[2]) | sbox(7, from[2]));
+    let before_last_two = into[2] ^ (early | middle) as u32;
+    let before_last = before_last_two ^ sbox(last[0], from[2]) as u32;
+    *into = [
+        before_last_two,
+        before_last,
+        before_last ^ sbox(last[1], from[2]) as u32,
+    ];
 }
 
-/// [`Copies`] packed into one word.
+/// Two rounds, the first of order A when `FIRST_A`.
 #[inline(always)]
-fn packed(copies: &Copies) -> u64 {
-    (0..4).fold(0, |packed, k| packed | (copies[k] & (0xff << (8 * k))))
-}
-
-/// The tree's input words for a round key given as the 64-lane path's masks.
-pub(super) fn select_key(masks: &RoundKey, out: &mut SelectKey) {
-    for (j, word) in out.iter_mut().enumerate() {
-        *word = (0..8).fold(0, |word, s| word | (masks[6 * s + j] & (REPEAT << LANE[s])));
+fn pair<const FIRST_A: bool>(
+    left: &mut Half,
+    right: &mut Half,
+    first: &RoundTables,
+    second: &RoundTables,
+) {
+    if FIRST_A {
+        round::<true>(left, right, first);
+        round::<false>(right, left, second);
+    } else {
+        round::<false>(left, right, first);
+        round::<true>(right, left, second);
     }
-}
-
-/// f(R, K) of FIPS 46-3 XORed into `into`, with R in `from`.
-#[inline(always)]
-fn feistel(into: &mut Copies, from: &Copies, key: &SelectKey) {
-    let a1 = from[3].rotate_right(UP) ^ key[0];
-    let a2 = from[0] ^ key[1];
-    let a3 = from[1] ^ key[2];
-    let a4 = from[2] ^ key[3];
-    let a5 = from[3] ^ key[4];
-    let a6 = from[0].rotate_left(UP) ^ key[5];
-    let mut v: [u64; 16] = core::array::from_fn(|i| LOW[i] ^ (a2 & FLIP[i]));
-    for i in 0..8 {
-        v[i] ^= a3 & (v[i] ^ v[i + 8]);
-    }
-    for i in 0..4 {
-        v[i] ^= a4 & (v[i] ^ v[i + 4]);
-    }
-    for i in 0..2 {
-        v[i] ^= a5 & (v[i] ^ v[i + 2]);
-    }
-    let w = v[0] ^ (a6 & (v[0] ^ v[1]));
-    let out = w ^ (a1 & (w ^ w.rotate_right(8 * DELTA)));
-    into[0] ^= apply(&F0, out).wrapping_mul(REPEAT);
-    into[1] ^= apply(&F1, out).wrapping_mul(REPEAT);
-    into[2] ^= apply(&F2, out).wrapping_mul(REPEAT);
-    into[3] ^= apply(&F3, out).wrapping_mul(REPEAT);
 }
 
 /// The 16 rounds of one DES operation on (`left`, `right`), as the 64-lane
-/// path's `des_rounds` runs them; `REVERSE` takes the keys last to first.
-#[inline(always)]
-fn des_rounds<const REVERSE: bool>(left: &mut Copies, right: &mut Copies, keys: &[SelectKey]) {
-    for pair in 0..ROUNDS / 2 {
-        let at = |i: usize| {
-            if REVERSE {
-                &keys[ROUNDS - 1 - i]
-            } else {
-                &keys[i]
-            }
-        };
-        feistel(left, right, at(2 * pair));
-        feistel(right, left, at(2 * pair + 1));
+/// path's `des_rounds` runs them, the first of order A when `FIRST_A`;
+/// `REVERSE` takes the keys last to first. Four rounds to a pass of the
+/// loop: with both orders' copies of this function in use, more code ran
+/// slower, by 1.3 times for eight rounds a pass in both.
+#[inline(never)]
+fn des_rounds<const FIRST_A: bool, const REVERSE: bool>(
+    left: &mut Half,
+    right: &mut Half,
+    keys: &[RoundTables; ROUNDS],
+) {
+    let at = |i: usize| {
+        if REVERSE {
+            &keys[ROUNDS - 1 - i]
+        } else {
+            &keys[i]
+        }
+    };
+    for quarter in 0..ROUNDS / 4 {
+        let i = 4 * quarter;
+        pair::<FIRST_A>(left, right, at(i), at(i + 1));
+        pair::<FIRST_A>(left, right, at(i + 2), at(i + 3));
     }
 }
 
+/// Bits at `mask` trade places with the bits `shift` above them.
+#[derive(Clone, Copy)]
+struct Swap {
+    shift: u32,
+    mask: u64,
+}
+
+impl Swap {
+    #[inline(always)]
+    fn apply(self, x: u64) -> u64 {
+        let t = ((x >> self.shift) ^ x) & self.mask;
+        x ^ t ^ (t << self.shift)
+    }
+}
+
+/// IP after the block's bytes are reversed: the first three transpose the
+/// block as an 8 x 8 bit matrix, a byte to a row, and the last two gather
+/// its even bytes into the high half (R0) and its odd ones into the low
+/// half (L0).
+const IP_SWAPS: [Swap; 5] = [
+    Swap {
+        shift: 7,
+        mask: 0x00aa_00aa_00aa_00aa,
+    },
+    Swap {
+        shift: 14,
+        mask: 0x0000_cccc_0000_cccc,
+    },
+    Swap {
+        shift: 28,
+        mask: 0x0000_0000_f0f0_f0f0,
+    },
+    Swap {
+        shift: 8,
+        mask: 0x0000_ff00_0000_ff00,
+    },
+    Swap {
+        shift: 16,
+        mask: 0x0000_0000_ffff_0000,
+    },
+];
+
+/// How far a half is rotated left from FIPS order.
+const TURN: u32 = bit_of(32);
+
+/// IP, from a block to (L0, R0).
+#[inline(always)]
+fn initial(block: u64) -> (u32, u32) {
+    let y = IP_SWAPS
+        .iter()
+        .fold(block.swap_bytes(), |y, swap| swap.apply(y));
+    (
+        (y as u32).rotate_left(TURN),
+        ((y >> 32) as u32).rotate_left(TURN),
+    )
+}
+
+/// The final permutation of the preoutput R16 L16, given (L16, R16): IP's
+/// steps undone in reverse.
+#[inline(always)]
+fn last(left: u32, right: u32) -> u64 {
+    let y = (u64::from(left.rotate_right(TURN)) << 32) | u64::from(right.rotate_right(TURN));
+    IP_SWAPS
+        .iter()
+        .rev()
+        .fold(y, |y, swap| swap.apply(y))
+        .swap_bytes()
+}
+
 /// TDEA encryption, or with `DECRYPT` decryption, of one block. `keys` holds
-/// the 48 round keys in the order encryption uses them, as the 64-lane
+/// the 48 rounds' tables in the order encryption uses them, as the 64-lane
 /// path's `crypt` takes its masks.
 pub(super) fn crypt_block<const DECRYPT: bool>(
-    keys: &[SelectKey; TDEA_ROUNDS],
+    keys: &[RoundTables; TDEA_ROUNDS],
     block: &mut [u8; 8],
 ) {
-    let x = u64::from_be_bytes(*block);
-    let mut a = copies(apply(&IP_LEFT, x));
-    let mut b = copies(apply(&IP_RIGHT, x));
-    let stage = |i: usize| {
-        let i = if DECRYPT { 2 - i } else { i };
-        &keys[ROUNDS * i..ROUNDS * (i + 1)]
-    };
-    des_rounds::<DECRYPT>(&mut a, &mut b, stage(0));
-    des_rounds::<DECRYPT>(&mut b, &mut a, stage(1));
-    des_rounds::<DECRYPT>(&mut a, &mut b, stage(2));
-    *block = (apply(&FP_RIGHT, packed(&b)) | apply(&FP_LEFT, packed(&a))).to_be_bytes();
+    let (l0, r0) = initial(u64::from_be_bytes(*block));
+    let mut a = [l0; 3];
+    let mut b = [r0; 3];
+    let stages = keys.as_chunks::<ROUNDS>().0;
+    let stage = |i: usize| &stages[if DECRYPT { 2 - i } else { i }];
+    // The second operation's first round, like the first operation's last,
+    // takes the half the first operation's second-to-last round (order A)
+    // made, so it is of order B; the third operation's first round takes
+    // the half the second's second-to-last round (order B) made.
+    des_rounds::<true, DECRYPT>(&mut a, &mut b, stage(0));
+    des_rounds::<false, DECRYPT>(&mut b, &mut a, stage(1));
+    des_rounds::<true, DECRYPT>(&mut a, &mut b, stage(2));
+    // The preoutput is R16 L16 = b a.
+    *block = last(a[2], b[2]).to_be_bytes();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::des::{FP, IP, P, S};
+    use crate::testing::TestRng;
 
-    /// f, run on all eight S-boxes at once with input `x` in each, matches
-    /// P(S1(x) ... S8(x)) from FIPS 46-3's tables, for every input; so each
-    /// table bit and each of P's moves is checked.
+    /// A round key whose six bits are `x` for every S-box, as masks.
+    fn key_of(x: u64) -> RoundKey {
+        core::array::from_fn(|j| 0u64.wrapping_sub((x >> (5 - j % 6)) & 1))
+    }
+
+    /// f, with input `x` at all eight S-boxes (R zero, every S-box's key
+    /// bits `x`), matches P(S1(x) ... S8(x)) from FIPS 46-3's tables, for
+    /// every input and both orders; so each table bit, each key bit, and
+    /// each of P's moves is checked.
     #[test]
     fn round_function_matches_fips_46_3_for_every_s_box_input() {
         for x in 0..64 {
-            let key: SelectKey = core::array::from_fn(|j| 0u64.wrapping_sub((x >> (5 - j)) & 1));
-            let mut f = [0u64; 4];
-            feistel(&mut f, &[0; 4], &key);
-            for n in 0..32 {
-                let m = P[n] as usize - 1;
-                let expected = (sbox(m / 4, x as usize) >> (3 - m % 4)) & 1;
-                let word = f[n % 4];
-                assert_eq!(word, (word & 0xff).wrapping_mul(REPEAT), "copies, x {x}");
-                let got = (word >> LANE[n / 4]) & 1;
-                assert_eq!(got, u64::from(expected), "x {x}, f bit {}", n + 1);
+            let mut tables = [0u64; 32];
+            round_tables(&key_of(x), &mut tables);
+            let column = (x as usize >> 1) & 15;
+            let row = ((x as usize >> 4) & 2) | (x as usize & 1);
+            let mut expected = 0u32;
+            for (n, &output) in P.iter().enumerate() {
+                let m = output as usize - 1;
+                let entry = S[m / 4][row][column];
+                expected |= u32::from((entry >> (3 - m % 4)) & 1) << bit_of(n + 1);
             }
+            let mut a = [0u32; 3];
+            round::<true>(&mut a, &[0; 3], &tables);
+            let mut b = [0u32; 3];
+            round::<false>(&mut b, &[0; 3], &tables);
+            assert_eq!(a[2], expected, "order A, x {x}");
+            assert_eq!(b[2], expected, "order B, x {x}");
+        }
+    }
+
+    /// After a round of one order, the values before its last two S-boxes
+    /// and before its last hold the whole inputs of the S-boxes the other
+    /// order runs first, for random keys and halves.
+    #[test]
+    fn early_values_hold_the_next_rounds_first_inputs() {
+        let mut rng = TestRng(14);
+        for _ in 0..1000 {
+            let key: RoundKey = core::array::from_fn(|_| 0u64.wrapping_sub(rng.next_u64() & 1));
+            let mut tables = [0u64; 32];
+            round_tables(&key, &mut tables);
+            let from = [rng.next_u64() as u32; 3];
+            let start = rng.next_u64() as u32;
+            for (order_a, first) in [(true, [0u32, 2]), (false, [1, 3])] {
+                let mut into = [start; 3];
+                if order_a {
+                    round::<true>(&mut into, &from, &tables);
+                } else {
+                    round::<false>(&mut into, &from, &tables);
+                }
+                for (k, s) in first.into_iter().enumerate() {
+                    let differ = (into[k] ^ into[2]).rotate_left(4 * s);
+                    assert_eq!(differ & 63, 0, "order A {order_a}, S-box {s}");
+                }
+            }
+        }
+    }
+
+    /// IP and the final permutation, as swaps, match FIPS 46-3's tables.
+    #[test]
+    fn permutations_match_fips_46_3() {
+        let fips = |table: &[u8; 64], x: u64| {
+            (0..64).fold(0u64, |out, i| {
+                out | (((x >> (64 - u32::from(table[i]))) & 1) << (63 - i))
+            })
+        };
+        let fips_order = |h: u32| {
+            (0..32).fold(0u32, |out, n| {
+                out | (((h >> bit_of(n + 1)) & 1) << (31 - n))
+            })
+        };
+        let mut rng = TestRng(46);
+        for _ in 0..1000 {
+            let block = rng.next_u64();
+            let (l, r) = initial(block);
+            let ip = fips(&IP, block);
+            assert_eq!(fips_order(l), (ip >> 32) as u32, "L0");
+            assert_eq!(fips_order(r), ip as u32, "R0");
+            assert_eq!(last(l, r), fips(&FP, ip.rotate_left(32)), "FP");
         }
     }
 }
