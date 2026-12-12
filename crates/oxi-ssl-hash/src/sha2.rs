@@ -275,10 +275,19 @@ const LANES256_STACK_WORDS: usize = if cfg!(target_feature = "avx2") {
     362
 };
 
-/// The stack [`compress512`] uses below it for blocks it compresses one at a
-/// time, in 64-bit words: one and a half times the 448 bytes an x86-64-v3
-/// release build reaches, and the 432 of the default build.
+/// The stack [`compress512`] uses below it for a block it compresses alone,
+/// in 64-bit words: at least one and a half times the 368 bytes a release
+/// build on x86-64 reaches through [`compress_block512`], and the 336 of an
+/// x86-64-v3 build. At 84 words the wipe compiles to single stores, 87
+/// instructions; at 90 it was a loop of 183, which HMAC of a short message
+/// runs twice.
 const COMPRESS512_STACK_WORDS: usize = 84;
+
+/// The stack [`compress512`] uses below it for the blocks of a longer run,
+/// in 64-bit words: one and a half times the 592 bytes a release build on
+/// x86-64 can reach through [`compress_block512_paired`], whose frame is
+/// realigned to 64 bytes for [`ScheduleLine`], 56 of them at most.
+const PAIRED512_STACK_WORDS: usize = 111;
 
 /// The stack [`compress512`] uses below it when it schedules [`LANES512`]
 /// blocks at once, in 64-bit words: one and a half times the 4,568 bytes an
@@ -327,13 +336,22 @@ const SIDE_BY_SIDE: bool = cfg!(target_feature = "bmi2");
 /// block's words in its frame; the wipe clears both, so no word of a block
 /// or the state stays behind on the stack. With [`LANES512`] blocks or more
 /// and more than one lane, the schedules of that many blocks are computed
-/// at once, and the wipe covers them. Out of line, so the constant-time
-/// scan (scripts/ct-scans/hash-cores.scan) roots it.
+/// at once, and the wipe covers them. Otherwise a block alone goes through
+/// [`compress_block512`], under the smaller wipe, and the blocks of a
+/// longer run through [`compress_block512_paired`]: on a block alone, as in
+/// HMAC of a short message, the first ran 1.05 to 1.10 times as fast as the
+/// second under the same wipe, and on a run of blocks the second 1.11 times
+/// as fast as the first. Out of line, so the constant-time scan
+/// (scripts/ct-scans/hash-cores.scan) roots it.
 #[inline(never)]
 fn compress512(h: &mut [u64; 8], blocks: &[[u8; 128]]) {
-    if LANES512 == 1 || blocks.len() < LANES512 {
-        wiping_stack::<COMPRESS512_STACK_WORDS, _>(|| {
-            blocks.iter().for_each(|block| compress_block512(h, block));
+    if let [block] = blocks {
+        wiping_stack::<COMPRESS512_STACK_WORDS, _>(|| compress_block512(h, block));
+    } else if LANES512 == 1 || blocks.len() < LANES512 {
+        wiping_stack::<PAIRED512_STACK_WORDS, _>(|| {
+            blocks
+                .iter()
+                .for_each(|block| compress_block512_paired(h, block));
         });
     } else {
         wiping_stack::<LANES512_STACK_WORDS, _>(|| compress_blocks512::<LANES512>(h, blocks));
@@ -360,21 +378,91 @@ fn compress_blocks512<const L: usize>(h: &mut [u64; 8], blocks: &[[u8; 128]]) {
 /// run in place in the block's 16 words, as [`sha256::compress`] runs
 /// SHA-256's: W_t replaces W_{t-16}, which no later round reads, in the
 /// round that reads it.
+///
+/// The first sixteen rounds read the block's words, and the other 64 run
+/// one body of sixteen rounds that compute their schedule words, in a loop
+/// of four. Written out as 80 rounds, the block was 13.6 KB of code and a
+/// Zen 3 core ran it at 4.1 instructions a cycle; the loop, 5.1 KB, ran
+/// about as many at 4.8, which points at the core's cache of decoded
+/// instructions.
 fn compress_block512(h: &mut [u64; 8], block: &[u8; 128]) {
     let mut w = [0u64; 16];
     for (word, bytes) in w.iter_mut().zip(block.as_chunks::<8>().0) {
         *word = u64::from_be_bytes(*bytes);
     }
-    rounds512::<false>(h, |t| {
-        let j = t % 16;
-        if t >= 16 {
+    let mut v = *h;
+    sixteen_rounds512::<false>(&mut v, |j| w[j].wrapping_add(K512[j]));
+    for k in &K512.as_chunks::<16>().0[1..] {
+        sixteen_rounds512::<false>(&mut v, |j| {
             w[j] = w[j]
                 .wrapping_add(small_sigma0(w[(j + 1) % 16]))
                 .wrapping_add(w[(j + 9) % 16])
                 .wrapping_add(small_sigma1(w[(j + 14) % 16]));
-        }
-        w[j].wrapping_add(K512[t])
-    });
+            w[j].wrapping_add(k[j])
+        });
+    }
+    for (word, value) in h.iter_mut().zip(v) {
+        *word = word.wrapping_add(value);
+    }
+}
+
+/// The words [`compress_block512_paired`] schedules, from the start of a
+/// 64-byte line. A step loads two words from an odd position, and how many
+/// of those loads straddle two lines depends on where the buffer starts:
+/// one, two, three, five, or seven words past a line, the block took 1.01
+/// to 1.12 times as long as from the line's start.
+#[repr(align(64))]
+struct ScheduleLine([u64; 26]);
+
+/// One SHA-512 block as [`compress_block512`] computes it, with the
+/// schedule two words at a time. Before each even round of the body the
+/// schedule computes W_t and W_{t+1} together, since neither reads the
+/// other, so each step is one operation on two lanes, which LLVM's SLP
+/// vectorizer puts in SSE2 registers, and the integer units are left to
+/// the rounds, which take Sigma side by side. `w` holds W_t at t mod 16 and,
+/// for t mod 16 up to 9, again at t mod 16 + 16, since a step reads words up
+/// to 10 places on, so the two words it reads lie side by side; it passes
+/// through `black_box` before each body, so they are loads the vectorizer
+/// pairs, and the previous step's two words, which sigma_1 reads, stay in
+/// registers. The first sixteen rounds, which compute no schedule, take
+/// Sigma nested: side by side, the loop's first instruction fell 32 bytes
+/// into a 64-byte line instead of at its start, and a 16 KiB digest took
+/// 1.09 times as long.
+fn compress_block512_paired(h: &mut [u64; 8], block: &[u8; 128]) {
+    let mut line = ScheduleLine([0u64; 26]);
+    let w = &mut line.0;
+    for (j, bytes) in block.as_chunks::<8>().0.iter().enumerate() {
+        w[j] = u64::from_be_bytes(*bytes);
+    }
+    w.copy_within(..10, 16);
+    let mut v = *h;
+    sixteen_rounds512::<false>(&mut v, |j| w[j].wrapping_add(K512[j]));
+    let mut last = [w[14], w[15]];
+    for k in &K512.as_chunks::<16>().0[1..] {
+        let w = core::hint::black_box(&mut *w);
+        let mut kw = [0u64; 2];
+        sixteen_rounds512::<true>(&mut v, |j| {
+            if j % 2 == 0 {
+                let lane = |l: usize| {
+                    w[j + l]
+                        .wrapping_add(small_sigma0_shifts(w[j + 1 + l]))
+                        .wrapping_add(w[j + 9 + l])
+                        .wrapping_add(small_sigma1_shifts(last[l]))
+                };
+                let new = [lane(0), lane(1)];
+                w[j..j + 2].copy_from_slice(&new);
+                if j <= 8 {
+                    w[j + 16..j + 18].copy_from_slice(&new);
+                }
+                last = new;
+                kw = [new[0].wrapping_add(k[j]), new[1].wrapping_add(k[j + 1])];
+            }
+            kw[j % 2]
+        });
+    }
+    for (word, value) in h.iter_mut().zip(v) {
+        *word = word.wrapping_add(value);
+    }
 }
 
 /// W_t + K_t for `L` blocks at once, lane `i` holding block `i` (FIPS 180-4
@@ -425,15 +513,17 @@ fn big_sigma0<const SIDE_BY_SIDE: bool>(a: u64) -> u64 {
 }
 
 /// Sigma_1 of SHA-512 (FIPS 180-4 section 4.1.3), ROTR^14 ^ ROTR^18 ^
-/// ROTR^41. The rotations side by side when `SIDE_BY_SIDE`, else
-/// nested. Without BMI2, x86-64 rotates a register in place, so each
-/// rotation of the same word costs a copy, and nesting them as
-/// ROTR^14(ROTR^4(ROTR^23(e) ^ e) ^ e) takes two copies fewer. With BMI2's
-/// `rorx` the side-by-side form costs no copy either and is two steps
-/// shorter on the round's critical path. That paid where the rounds read
-/// schedules computed ahead (1.15 to 1.17 times faster at 16 KiB in an
-/// x86-64-v3 build); where they compute the schedule themselves, one block
-/// at a time, the nested form still took 6% fewer instructions there.
+/// ROTR^41. The rotations side by side when `SIDE_BY_SIDE`, else nested.
+/// Without BMI2, x86-64 rotates a register in place, so each rotation of
+/// the same word costs a copy, and nesting them as ROTR^14(ROTR^4(ROTR^23(e)
+/// ^ e) ^ e) takes two copies fewer. With BMI2's `rorx` the side-by-side
+/// form costs no copy either and is two steps shorter on the round's
+/// critical path. That paid where the rounds read schedules computed ahead
+/// (1.15 to 1.17 times faster at 16 KiB in an x86-64-v3 build), and in
+/// [`compress_block512_paired`], whose schedule runs in vector registers
+/// (1.05 times faster without BMI2, 1.07 with it); where the rounds compute
+/// the schedule themselves, one block at a time, the nested form took 6%
+/// fewer instructions without BMI2.
 #[inline(always)]
 fn big_sigma1<const SIDE_BY_SIDE: bool>(e: u64) -> u64 {
     if SIDE_BY_SIDE {
@@ -443,26 +533,64 @@ fn big_sigma1<const SIDE_BY_SIDE: bool>(e: u64) -> u64 {
     }
 }
 
-/// sigma_0 of SHA-512's message schedule (FIPS 180-4 section 4.1.3).
+/// sigma_0 of SHA-512's message schedule (FIPS 180-4 section 4.1.3),
+/// ROTR^1 ^ ROTR^8 ^ SHR^7, with the rotations nested as
+/// ROTR^1(ROTR^7(x) ^ x): each rotation of the same word costs a copy, as
+/// in [`big_sigma1`].
 fn small_sigma0(x: u64) -> u64 {
-    x.rotate_right(1) ^ x.rotate_right(8) ^ (x >> 7)
+    (x.rotate_right(7) ^ x).rotate_right(1) ^ (x >> 7)
 }
 
-/// sigma_1 of SHA-512's message schedule (FIPS 180-4 section 4.1.3).
+/// sigma_1 of SHA-512's message schedule (FIPS 180-4 section 4.1.3),
+/// ROTR^19 ^ ROTR^61 ^ SHR^6, nested as ROTR^19(ROTR^42(x) ^ x).
 fn small_sigma1(x: u64) -> u64 {
-    x.rotate_right(19) ^ x.rotate_right(61) ^ (x >> 6)
+    (x.rotate_right(42) ^ x).rotate_right(19) ^ (x >> 6)
+}
+
+/// [`small_sigma0`] in shifts alone, ((x ^ x >> 6 ^ x >> 7) >> 1) ^ ((x ^
+/// x << 7) << 56), grouped so that no two shifts of `x` make a rotation
+/// for LLVM to rebuild: SSE2 has no 64-bit rotate, and the SLP vectorizer
+/// takes [`compress_block512_paired`]'s schedule only without one.
+#[inline(always)]
+fn small_sigma0_shifts(x: u64) -> u64 {
+    ((x ^ (x >> 6) ^ (x >> 7)) >> 1) ^ ((x ^ (x << 7)) << 56)
+}
+
+/// [`small_sigma1`] in shifts alone, as [`small_sigma0_shifts`]: ((x ^ x >>
+/// 13 ^ x >> 55) >> 6) ^ ((x ^ x << 42) << 3).
+#[inline(always)]
+fn small_sigma1_shifts(x: u64) -> u64 {
+    ((x ^ (x >> 13) ^ (x >> 55)) >> 6) ^ ((x ^ (x << 42)) << 3)
 }
 
 /// The 80 rounds of FIPS 180-4 section 6.4.2 step 3 on `h`, and the
 /// chaining value's update of step 4, where `kw(t)` is W_t + K_t and is
+/// called once per round, in order. Written out: as a loop over the five
+/// sixteen-round groups, an x86-64-v3 build took 24% more instructions and
+/// 1.10 times as long on these rounds.
+#[inline(always)]
+fn rounds512<const SIDE_BY_SIDE: bool>(h: &mut [u64; 8], mut kw: impl FnMut(usize) -> u64) {
+    let mut v = *h;
+    sixteen_rounds512::<SIDE_BY_SIDE>(&mut v, &mut kw);
+    sixteen_rounds512::<SIDE_BY_SIDE>(&mut v, |j| kw(16 + j));
+    sixteen_rounds512::<SIDE_BY_SIDE>(&mut v, |j| kw(32 + j));
+    sixteen_rounds512::<SIDE_BY_SIDE>(&mut v, |j| kw(48 + j));
+    sixteen_rounds512::<SIDE_BY_SIDE>(&mut v, |j| kw(64 + j));
+    for (word, value) in h.iter_mut().zip(v) {
+        *word = word.wrapping_add(value);
+    }
+}
+
+/// Sixteen rounds of FIPS 180-4 section 6.4.2 step 3 on the working
+/// variables `v`, where `kw(j)` is W_t + K_t of the `j`-th of them and is
 /// called once per round, in order.
 ///
 /// Sigma is [`big_sigma0`] and [`big_sigma1`], in the form `SIDE_BY_SIDE` names. Maj is
 /// ((a ^ b) & (b ^ c)) ^ b, the same value on every input as section 4.1.3's
 /// form, and the next round's b ^ c is this round's a ^ b.
 #[inline(always)]
-fn rounds512<const SIDE_BY_SIDE: bool>(h: &mut [u64; 8], mut kw: impl FnMut(usize) -> u64) {
-    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *h;
+fn sixteen_rounds512<const SIDE_BY_SIDE: bool>(v: &mut [u64; 8], mut kw: impl FnMut(usize) -> u64) {
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *v;
     // Round t, with the variables named in their roles for that round: the
     // eight rotate through the roles instead of moving, so eight rounds
     // bring them back.
@@ -492,10 +620,8 @@ fn rounds512<const SIDE_BY_SIDE: bool>(h: &mut [u64; 8], mut kw: impl FnMut(usiz
             round!($t + 7, b c d e f g hh a);
         )*};
     }
-    eight_rounds!(0, 8, 16, 24, 32, 40, 48, 56, 64, 72);
-    for (word, value) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
-        *word = word.wrapping_add(value);
-    }
+    eight_rounds!(0, 8);
+    *v = [a, b, c, d, e, f, g, hh];
 }
 
 /// Defines a public SHA-2 hash over a shared state, with its initial value,
@@ -609,7 +735,8 @@ mod tests {
     use super::{
         SHA224_IV, SHA256_IV, SHA384_IV, SHA512_224_IV, SHA512_256_IV, SHA512_IV, Sha224, Sha256,
         Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256, State256, State512, big_sigma0,
-        big_sigma1, compress_block512, compress_blocks512, compress256, compress512,
+        big_sigma1, compress_block512, compress_block512_paired, compress_blocks512, compress256,
+        compress512, small_sigma0, small_sigma0_shifts, small_sigma1, small_sigma1_shifts,
     };
     use crate::Digest;
     use crate::block::write_words;
@@ -748,6 +875,33 @@ mod tests {
             x = x.wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(11) ^ 0x5bd1_e995;
             assert_eq!(big_sigma0::<true>(x), big_sigma0::<false>(x), "{x:#x}");
             assert_eq!(big_sigma1::<true>(x), big_sigma1::<false>(x), "{x:#x}");
+        }
+    }
+
+    /// One block through the two-lane schedule, from a state that is not the
+    /// initial value, against one block through the scalar one.
+    #[test]
+    fn sha512_paired_schedule_compresses_as_the_scalar_one() {
+        let message: Vec<u8> = (0..5 * 128).map(|i| (i * 167 + 5) as u8).collect();
+        let mut scalar = SHA512_IV.map(|word| word.rotate_left(17) ^ 0x0123_4567_89ab_cdef);
+        let mut paired = scalar;
+        for block in message.as_chunks::<128>().0 {
+            compress_block512(&mut scalar, block);
+            compress_block512_paired(&mut paired, block);
+            assert_eq!(paired, scalar);
+        }
+    }
+
+    /// SHA-512's schedule sigmas in shifts alone agree with FIPS 180-4's
+    /// rotations on every input: both forms XOR shifts and rotations of
+    /// `x`, so each is linear over GF(2), and agreeing on the 64 one-bit
+    /// words they agree on every word.
+    #[test]
+    fn sha512_small_sigmas_in_shifts_agree_with_their_rotations() {
+        for bit in 0..64 {
+            let x = 1u64 << bit;
+            assert_eq!(small_sigma0_shifts(x), small_sigma0(x), "bit {bit}");
+            assert_eq!(small_sigma1_shifts(x), small_sigma1(x), "bit {bit}");
         }
     }
 
