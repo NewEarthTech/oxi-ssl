@@ -275,13 +275,19 @@ const LANES256_STACK_WORDS: usize = if cfg!(target_feature = "avx2") {
     362
 };
 
-/// The stack [`compress512`] uses below it for blocks it compresses one at a
-/// time, in 64-bit words: at least one and a half times the 416 bytes a
-/// release build on x86-64 reaches, the default build and the x86-64-v3
-/// build alike. At 84 words the wipe compiles to single stores, 87
+/// The stack [`compress512`] uses below it for a block it compresses alone,
+/// in 64-bit words: at least one and a half times the 368 bytes a release
+/// build on x86-64 reaches through [`compress_block512`], and the 336 of an
+/// x86-64-v3 build. At 84 words the wipe compiles to single stores, 87
 /// instructions; at 90 it was a loop of 183, which HMAC of a short message
 /// runs twice.
 const COMPRESS512_STACK_WORDS: usize = 84;
+
+/// The stack [`compress512`] uses below it for the blocks of a longer run,
+/// in 64-bit words: one and a half times the 592 bytes a release build on
+/// x86-64 can reach through [`compress_block512_paired`], whose frame is
+/// realigned to 64 bytes for [`ScheduleLine`], 56 of them at most.
+const PAIRED512_STACK_WORDS: usize = 111;
 
 /// The stack [`compress512`] uses below it when it schedules [`LANES512`]
 /// blocks at once, in 64-bit words: one and a half times the 4,568 bytes an
@@ -331,20 +337,21 @@ const SIDE_BY_SIDE: bool = cfg!(target_feature = "bmi2");
 /// or the state stays behind on the stack. With [`LANES512`] blocks or more
 /// and more than one lane, the schedules of that many blocks are computed
 /// at once, and the wipe covers them. Otherwise a block alone goes through
-/// [`compress_block512`] and the blocks of a longer run through
-/// [`compress_block512_paired`]: on a block alone, as in HMAC of a short
-/// message, the first ran 1.06 to 1.10 times as fast as the second, and on
-/// a run of blocks the second 1.11 times as fast as the first. Out of
-/// line, so the constant-time scan (scripts/ct-scans/hash-cores.scan) roots
-/// it.
+/// [`compress_block512`], under the smaller wipe, and the blocks of a
+/// longer run through [`compress_block512_paired`]: on a block alone, as in
+/// HMAC of a short message, the first ran 1.06 to 1.10 times as fast as the
+/// second under the same wipe, and on a run of blocks the second 1.11 times
+/// as fast as the first. Out of line, so the constant-time scan
+/// (scripts/ct-scans/hash-cores.scan) roots it.
 #[inline(never)]
 fn compress512(h: &mut [u64; 8], blocks: &[[u8; 128]]) {
-    if LANES512 == 1 || blocks.len() < LANES512 {
-        wiping_stack::<COMPRESS512_STACK_WORDS, _>(|| match blocks {
-            [block] => compress_block512(h, block),
-            _ => blocks
+    if let [block] = blocks {
+        wiping_stack::<COMPRESS512_STACK_WORDS, _>(|| compress_block512(h, block));
+    } else if LANES512 == 1 || blocks.len() < LANES512 {
+        wiping_stack::<PAIRED512_STACK_WORDS, _>(|| {
+            blocks
                 .iter()
-                .for_each(|block| compress_block512_paired(h, block)),
+                .for_each(|block| compress_block512_paired(h, block));
         });
     } else {
         wiping_stack::<LANES512_STACK_WORDS, _>(|| compress_blocks512::<LANES512>(h, blocks));
@@ -399,6 +406,14 @@ fn compress_block512(h: &mut [u64; 8], block: &[u8; 128]) {
     }
 }
 
+/// The words [`compress_block512_paired`] schedules, from the start of a
+/// 64-byte line. A step loads two words from an odd position, and how many
+/// of those loads straddle two lines depends on where the buffer starts:
+/// one, two, three, five, or seven words past a line, the block took 1.01
+/// to 1.12 times as long as from the line's start.
+#[repr(align(64))]
+struct ScheduleLine([u64; 26]);
+
 /// One SHA-512 block as [`compress_block512`] computes it, with the
 /// schedule two words at a time. Before each even round of the body the
 /// schedule computes W_t and W_{t+1} together, since neither reads the
@@ -409,18 +424,22 @@ fn compress_block512(h: &mut [u64; 8], block: &[u8; 128]) {
 /// to 10 places on, so the two words it reads lie side by side; it passes
 /// through `black_box` before each body, so they are loads the vectorizer
 /// pairs, and the previous step's two words, which sigma_1 reads, stay in
-/// registers.
+/// registers. The first sixteen rounds, which compute no schedule, take
+/// Sigma nested: side by side, the loop's first instruction fell 32 bytes
+/// into a 64-byte line instead of at its start, and a 16 KiB digest took
+/// 1.09 times as long.
 fn compress_block512_paired(h: &mut [u64; 8], block: &[u8; 128]) {
-    let mut w = [0u64; 26];
+    let mut line = ScheduleLine([0u64; 26]);
+    let w = &mut line.0;
     for (j, bytes) in block.as_chunks::<8>().0.iter().enumerate() {
         w[j] = u64::from_be_bytes(*bytes);
     }
     w.copy_within(..10, 16);
     let mut v = *h;
-    sixteen_rounds512::<true>(&mut v, |j| w[j].wrapping_add(K512[j]));
+    sixteen_rounds512::<false>(&mut v, |j| w[j].wrapping_add(K512[j]));
     let mut last = [w[14], w[15]];
     for k in &K512.as_chunks::<16>().0[1..] {
-        let w = core::hint::black_box(&mut w);
+        let w = core::hint::black_box(&mut *w);
         let mut kw = [0u64; 2];
         sixteen_rounds512::<true>(&mut v, |j| {
             if j % 2 == 0 {
