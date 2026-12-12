@@ -6,7 +6,7 @@ Never read OpenSSL's source code to write oxi-ssl code, and that includes its he
 
 ## No unsafe code
 
-`unsafe` appears nowhere in this tree: not in library crates, tests, benches, examples, scripts, or tools. There is no exception for speed or for verification. CPU instructions such as SHA-NI and AES-NI need an `unsafe` call, so oxi-ssl goes without them. A test that scans freed memory for leftover secrets needs `unsafe` too, so wiping is made structural by rule 2 instead. Every crate root has `#![forbid(unsafe_code)]`, every crate inherits the workspace lint that forbids it, and `scripts/policy-gates.sh` refuses the keyword in any Rust file.
+`unsafe` appears nowhere in this tree: not in library crates, tests, benches, examples, scripts, or tools. There is no exception for speed or for verification. CPU instructions such as SHA-NI and AES-NI need an `unsafe` call, so oxi-ssl goes without them. A test that scans freed memory for leftover secrets from inside the process needs `unsafe` too, so wiping is made structural by rule 2 instead, and residue is checked from outside: a parent process reads a stopped child's memory through `/proc/<pid>/mem` with `std::fs`. The rule holds outside the tree as well: no probe, harness, scratch crate, or measurement written for oxi-ssl uses `unsafe`, `asm!` included, and no claim rests on one. Every crate root has `#![forbid(unsafe_code)]`, every crate inherits the workspace lint that forbids it, and `scripts/policy-gates.sh` refuses the keyword in any Rust file.
 
 ## Rules for cryptographic code
 
