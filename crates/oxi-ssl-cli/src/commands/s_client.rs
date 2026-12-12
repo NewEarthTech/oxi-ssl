@@ -45,12 +45,13 @@ use crate::keys::pass;
 use crate::net::address::{self, Family, HostPort, Unparsed};
 use crate::net::chains::{self, Chains};
 use crate::net::hello;
-use crate::net::input::{self, Event};
+use crate::net::input;
 use crate::net::keylog::KeyLogFile;
-use crate::net::link::{self, Link};
+use crate::net::link::{self, Arrival, Link};
 use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
+use crate::net::output;
 use crate::net::proxy;
 use crate::net::session::{self, Arrivals, Session};
 use crate::net::socket::Socket;
@@ -1343,9 +1344,15 @@ fn session(request: &Request<'_>, setup: &Setup, io: &mut Io<'_>) -> u8 {
         };
         let last = id + 1 >= connections;
         let ended = std::thread::scope(|scope| {
-            let stop = Arc::new(input::StopReading::default());
-            input::pump_socket(scope, id, reader, events.clone(), Arc::clone(&stop));
-            let mut link = Link::new(id, socket, &received, std::mem::take(&mut pending), stop);
+            let reader = input::pump_socket(scope, id, reader, events.clone());
+            let mut link = Link::new(
+                id,
+                socket,
+                &received,
+                std::mem::take(&mut pending),
+                reader,
+                request.tls.nbio,
+            );
             link.count_before_tls(counts.0, counts.1);
             let ended = connection(request, setup, &mut link, id, last, &echo, io);
             pending = link.into_pending();
@@ -2197,21 +2204,19 @@ fn data(
         let _ = connection.close();
         let _ = link.flush(connection);
     }
+    let mut plain = vec![0u8; input::CHUNK];
     tickets(request, setup, io);
-    deliver(connection, io);
+    deliver(connection, &mut plain, io);
     loop {
         // A record that has come is read before the next event, as the
         // oracle reads one record at a time.
-        let next = match link.next_record() {
-            Some(record) => received(request, setup, connection, link, &record, io),
+        let next = match link.receive_record(connection) {
+            Some(result) => received(request, setup, connection, link, result, &mut plain, io),
             None => match link.next(stdin_open) {
-                Event::Net(_, bytes) => {
-                    link.push(&bytes);
-                    Next::Go
-                }
-                Event::NetEnd(..) => net_end(request, connection, io),
-                Event::Input(bytes) => input_chunk(request, connection, link, &bytes, io),
-                Event::InputEnd => {
+                Arrival::Net(_) => Next::Go,
+                Arrival::NetEnd(_) => net_end(request, connection, io),
+                Arrival::Input(bytes) => input_chunk(request, connection, link, &bytes, io),
+                Arrival::InputEnd => {
                     stdin_open = false;
                     if request.ign_eof() {
                         Next::Go
@@ -2258,24 +2263,24 @@ fn net_end(request: &Request<'_>, connection: &mut Connection, io: &mut Io<'_>) 
     server_closed(request, io)
 }
 
-/// One record from the server: its `-msg` lines, the tickets it carried,
-/// and its data.
+/// One record from the server, which the connection took with `result`:
+/// its `-msg` lines, the tickets it carried, and its data, through `plain`.
 fn received(
     request: &Request<'_>,
     setup: &Setup,
     connection: &mut Connection,
     link: &mut Link<'_>,
-    record: &[u8],
+    result: Result<(), oxi_ssl::tls::Error>,
+    plain: &mut [u8],
     io: &mut Io<'_>,
 ) -> Next {
-    let result = connection.receive(record, link::now());
     let flushed = link.flush(connection);
     drain(setup, io);
     if flushed.is_err() {
         return Next::stop(1);
     }
     tickets(request, setup, io);
-    deliver(connection, io);
+    deliver(connection, plain, io);
     match result {
         Err(_) => Next::stop(1),
         Ok(()) if connection.peer_closed() => {
@@ -2302,15 +2307,15 @@ fn tickets(request: &Request<'_>, setup: &Setup, io: &mut Io<'_>) {
     }
 }
 
-/// Prints the data the server sent.
-fn deliver(connection: &mut Connection, io: &mut Io<'_>) {
-    let mut buffer = vec![0u8; input::CHUNK];
+/// Prints the data the server sent, read through `plain`, each piece in
+/// one write ([`output::write_whole`]).
+fn deliver(connection: &mut Connection, plain: &mut [u8], io: &mut Io<'_>) {
     loop {
-        let read = connection.read(&mut buffer);
+        let read = connection.read(plain);
         if read == 0 {
             break;
         }
-        let _ = io.stdout.write_all(buffer.get(..read).unwrap_or_default());
+        let _ = output::write_whole(io.stdout, plain.get(..read).unwrap_or_default());
     }
     let _ = io.stdout.flush();
 }

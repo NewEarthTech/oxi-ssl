@@ -1,6 +1,9 @@
 //! What a connection waits on: bytes from the peer and lines from stdin,
 //! as events on one channel, so a command reacts to whichever comes first
-//! as the oracle's `select` loop does.
+//! as the oracle's `select` loop does. A connection reads its socket on
+//! its own thread while it waits on the socket alone, and starts the
+//! socket's reader thread here only once it must wait on both
+//! ([`super::link`]).
 //!
 //! The channel holds [`QUEUE`] events at most. Once it is full, the thread
 //! reading the socket waits to hand over what it read and reads no more,
@@ -28,9 +31,14 @@ use crate::Io;
 /// counts only at the start of a chunk, as in the oracle.
 pub const CHUNK: usize = 16 * 1024;
 
-/// The most events the channel holds: with reads of a socket's
-/// [`CHUNK`] bytes and a little more, some 70 KiB.
+/// The most events the channel holds: with reads of a socket's [`READ`]
+/// bytes, 256 KiB.
 pub const QUEUE: usize = 4;
+
+/// The most bytes one read of a socket takes: four records of 2^14 bytes,
+/// or more of smaller ones, when the peer sends faster than the command
+/// takes them in.
+pub const READ: usize = 64 * 1024;
 
 /// Something a connection waits for.
 #[derive(Debug)]
@@ -142,7 +150,8 @@ impl StopReading {
         }
     }
 
-    fn passed(&self) -> bool {
+    /// Whether the instant set has passed.
+    pub fn passed(&self) -> bool {
         self.0
             .lock()
             .ok()
@@ -151,24 +160,55 @@ impl StopReading {
     }
 }
 
-/// Starts reading connection `id` from a thread of `scope`, which sends
-/// what it reads to `events`, waiting while the channel is full, and ends
-/// when the socket does or at the instant `stop` is given, then saying the
+/// The thread [`pump_socket`] made to read a connection's socket, which
+/// waits to be started.
+#[derive(Debug)]
+pub struct SocketReader {
+    stop: std::sync::Arc<StopReading>,
+    start: SyncSender<()>,
+}
+
+impl SocketReader {
+    /// Has the thread read the socket from now on. A thread never started
+    /// ends unread once this is dropped.
+    pub fn start(&self) {
+        let _ = self.start.try_send(());
+    }
+
+    /// When the reading stops, short of the peer's end; see
+    /// [`StopReading`].
+    pub fn stop(&self) -> &StopReading {
+        &self.stop
+    }
+}
+
+/// Starts a thread of `scope` for reading connection `id`, which waits
+/// until [`SocketReader::start`]. From then on it sends what it reads to
+/// `events`, waiting while the channel is full, and ends when the socket
+/// does or at the instant [`SocketReader::stop`] is given, then saying the
 /// connection ended. Each read waits [`TICK`] at most, so the thread looks
-/// at `stop` while the peer is silent; the caller sets `stop` and takes the
-/// events left to end it ([`super::link::Link::into_pending`]).
+/// at the stop while the peer is silent; the caller sets it and takes the
+/// events left to end the thread ([`super::link::Link::into_pending`]).
 pub fn pump_socket<'scope>(
     scope: &'scope std::thread::Scope<'scope, '_>,
     id: u64,
     socket: Socket,
     events: SyncSender<Event>,
-    stop: std::sync::Arc<StopReading>,
-) {
+) -> SocketReader {
+    let stop = std::sync::Arc::new(StopReading::default());
+    let (start, started) = sync_channel(1);
+    let reader = SocketReader {
+        stop: std::sync::Arc::clone(&stop),
+        start,
+    };
     scope.spawn(move || {
+        if started.recv().is_err() {
+            return;
+        }
         let mut socket = socket;
         // A non-blocking socket (`-nbio`) has no use for it.
         let _ = socket.set_read_timeout(Some(TICK));
-        let mut buffer = vec![0u8; CHUNK + 512];
+        let mut buffer = vec![0u8; READ];
         loop {
             match socket.receive_until(&mut buffer, &|| stop.passed()) {
                 Ok(None | Some(0)) => {
@@ -188,4 +228,5 @@ pub fn pump_socket<'scope>(
             }
         }
     });
+    reader
 }
