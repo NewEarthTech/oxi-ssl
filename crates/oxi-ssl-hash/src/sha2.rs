@@ -339,7 +339,7 @@ const SIDE_BY_SIDE: bool = cfg!(target_feature = "bmi2");
 /// at once, and the wipe covers them. Otherwise a block alone goes through
 /// [`compress_block512`], under the smaller wipe, and the blocks of a
 /// longer run through [`compress_block512_paired`]: on a block alone, as in
-/// HMAC of a short message, the first ran 1.06 to 1.10 times as fast as the
+/// HMAC of a short message, the first ran 1.05 to 1.10 times as fast as the
 /// second under the same wipe, and on a run of blocks the second 1.11 times
 /// as fast as the first. Out of line, so the constant-time scan
 /// (scripts/ct-scans/hash-cores.scan) roots it.
