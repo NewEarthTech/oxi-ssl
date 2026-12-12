@@ -153,7 +153,9 @@ fn secret_draws(reported: &Reported, public: &[u8]) -> Vec<Secret> {
     reported
         .iter()
         .filter(|(name, value)| {
-            name.starts_with("draw ") && !public.windows(value.len()).any(|w| w == value)
+            name.starts_with("draw ")
+                && !value.is_empty()
+                && !public.windows(value.len()).any(|w| w == value)
         })
         .map(|(name, value)| secret(name.clone(), value))
         .collect()
@@ -738,6 +740,114 @@ pub static CASES: &[Case] = &[
         160,
         tls::tls12,
         tls::tls12_secrets,
+    ),
+    case(
+        "TLS 1.2 with ECDHE-ECDSA-AES256-GCM-SHA384",
+        232,
+        tls_modes::run::<0>,
+        tls_modes::secrets::<0>,
+    ),
+    case(
+        "TLS 1.2 with ECDHE-ECDSA-CHACHA20-POLY1305",
+        232,
+        tls_modes::run::<1>,
+        tls_modes::secrets::<1>,
+    ),
+    case(
+        "TLS 1.2 with ECDHE-ECDSA-AES256-SHA384, MAC then encrypt",
+        232,
+        tls_modes::run::<2>,
+        tls_modes::secrets::<2>,
+    ),
+    case(
+        "TLS 1.2 with ECDHE-ECDSA-AES128-SHA256, MAC then encrypt",
+        232,
+        tls_modes::run::<3>,
+        tls_modes::secrets::<3>,
+    ),
+    case(
+        "TLS 1.2 with ECDHE-ECDSA-AES128-SHA, encrypt then MAC",
+        232,
+        tls_modes::run::<4>,
+        tls_modes::secrets::<4>,
+    ),
+    case(
+        "TLS 1.2 with AES128-GCM-SHA256",
+        232,
+        tls_modes::run::<5>,
+        tls_modes::secrets::<5>,
+    ),
+    case(
+        "TLS 1.2 with AES256-SHA",
+        232,
+        tls_modes::run::<6>,
+        tls_modes::secrets::<6>,
+    ),
+    case(
+        "TLS 1.2 with PSK-AES128-CCM8",
+        232,
+        tls_modes::run::<7>,
+        tls_modes::secrets::<7>,
+    ),
+    case(
+        "TLS 1.2 with ECDHE-PSK-CHACHA20-POLY1305",
+        232,
+        tls_modes::run::<8>,
+        tls_modes::secrets::<8>,
+    ),
+    case(
+        "TLS 1.2 with RSA-PSK-AES256-CBC-SHA384",
+        232,
+        tls_modes::run::<9>,
+        tls_modes::secrets::<9>,
+    ),
+    case(
+        "TLS 1.2 with DHE-RSA-AES128-GCM-SHA256",
+        232,
+        tls_modes::run::<10>,
+        tls_modes::secrets::<10>,
+    ),
+    case(
+        "TLS 1.2 with DHE-PSK-AES256-CBC-SHA384",
+        232,
+        tls_modes::run::<11>,
+        tls_modes::secrets::<11>,
+    ),
+    case(
+        "TLS 1.2 resumed by ticket, ECDHE-ECDSA-AES256-GCM-SHA384",
+        232,
+        tls_modes::run::<12>,
+        tls_modes::secrets::<12>,
+    ),
+    case(
+        "TLS 1.2 resumed by session ID, AES128-SHA256",
+        232,
+        tls_modes::run::<13>,
+        tls_modes::secrets::<13>,
+    ),
+    case(
+        "TLS 1.2 resumed by ticket, DHE-RSA-AES256-SHA",
+        232,
+        tls_modes::run::<14>,
+        tls_modes::secrets::<14>,
+    ),
+    case(
+        "TLS 1.3 with TLS_AES_128_CCM_SHA256",
+        232,
+        tls_modes::run::<15>,
+        tls_modes::secrets::<15>,
+    ),
+    case(
+        "TLS 1.3 with TLS_AES_128_CCM_8_SHA256",
+        232,
+        tls_modes::run::<16>,
+        tls_modes::secrets::<16>,
+    ),
+    case(
+        "TLS 1.3 resumed with 0-RTT data, TLS_AES_128_GCM_SHA256",
+        232,
+        tls_modes::run::<17>,
+        tls_modes::secrets::<17>,
     ),
     case(
         "PKCS #8 encryption and decryption",
@@ -3552,5 +3662,647 @@ mod pkcs12 {
             }
         }
         secrets
+    }
+}
+
+/// TLS 1.2 under each key exchange, record protection, and resumption the
+/// TLS notes name, and TLS 1.3 under AES-CCM and with resumption and 0-RTT
+/// data, between two connections in one process. The client logs its
+/// secrets for the parent, the child records every value either side's
+/// generator draws, and every byte that passes between them, with the
+/// handshake messages the client sends and receives, goes to the parent as
+/// public. The input is the ticket key, the application data each way, the
+/// PSK, and the 0-RTT data.
+mod tls_modes {
+    use oxi_ssl::hash::{Algorithm, tls1_prf};
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::x25519;
+    use oxi_ssl::tls::{
+        CertifiedKey, CipherSuite, ClientConfig, ClientConfigBuilder, Connection, ExternalPsk,
+        KeyLog, MemorySessionStore, Message, MessageCallback, MessageKind, PathVerifier,
+        ProtocolVersion, ServerConfig, ServerConfigBuilder, TicketKey, Tls12CipherSuite, UnixTime,
+        hkdf_expand_label,
+    };
+    use oxi_ssl::x509::{Certificate, TrustStore};
+
+    use super::{
+        Arc, Mutex, Outcome, Recorder, Reported, Secret, Zeroizing, array, black_box, digest,
+        hmac_key_secrets, reported, secret, secret_draws, to_hex,
+    };
+    use crate::kat;
+
+    const NOW: UnixTime = UnixTime(1_796_400_000);
+    const EXPORT_LABEL: &[u8] = b"EXPERIMENTAL residue";
+    const EXPORT_CONTEXT: &[u8] = b"a context";
+
+    /// How a TLS 1.2 suite's key block is cut: the MAC key, the write key,
+    /// and the fixed IV, each in bytes, then the PRF's hash and the MAC's
+    /// block, 0 for an AEAD.
+    #[derive(Clone, Copy)]
+    struct Block12 {
+        mac: usize,
+        key: usize,
+        iv: usize,
+        prf: Algorithm,
+        mac_block: usize,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Resume {
+        No,
+        Ticket,
+        SessionId,
+        EarlyData,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Version {
+        Tls12(Tls12CipherSuite, Block12),
+        Tls13(CipherSuite, Algorithm, usize),
+    }
+
+    /// One mode: the server's certificate, the version and suite, whether
+    /// encrypt-then-MAC is on, whether both sides hold the PSK, and how the
+    /// second handshake, if any, resumes.
+    #[derive(Clone, Copy)]
+    struct Mode {
+        certificate: &'static str,
+        version: Version,
+        encrypt_then_mac: bool,
+        psk: bool,
+        resume: Resume,
+    }
+
+    const fn aead(key: usize, iv: usize, prf: Algorithm) -> Block12 {
+        Block12 {
+            mac: 0,
+            key,
+            iv,
+            prf,
+            mac_block: 0,
+        }
+    }
+
+    const fn cbc(mac: usize, key: usize, prf: Algorithm, mac_block: usize) -> Block12 {
+        Block12 {
+            mac,
+            key,
+            iv: 0,
+            prf,
+            mac_block,
+        }
+    }
+
+    const ECDSA: &str = "ecdsa_secp256r1_sha256";
+    const RSA: &str = "rsa_pss_rsae";
+
+    const fn tls12(
+        certificate: &'static str,
+        suite: Tls12CipherSuite,
+        block: Block12,
+        encrypt_then_mac: bool,
+        psk: bool,
+        resume: Resume,
+    ) -> Mode {
+        Mode {
+            certificate,
+            version: Version::Tls12(suite, block),
+            encrypt_then_mac,
+            psk,
+            resume,
+        }
+    }
+
+    const fn tls13(suite: CipherSuite, key: usize, resume: Resume) -> Mode {
+        Mode {
+            certificate: "ed25519",
+            version: Version::Tls13(suite, Algorithm::Sha256, key),
+            encrypt_then_mac: true,
+            psk: false,
+            resume,
+        }
+    }
+
+    use Algorithm::{Sha256, Sha384};
+    use Resume::{EarlyData, No, SessionId, Ticket};
+    use Tls12CipherSuite as S;
+
+    const MODES: [Mode; 18] = [
+        tls12(
+            ECDSA,
+            S::EcdheEcdsaAes256GcmSha384,
+            aead(32, 4, Sha384),
+            true,
+            false,
+            No,
+        ),
+        tls12(
+            ECDSA,
+            S::EcdheEcdsaChaCha20Poly1305,
+            aead(32, 12, Sha256),
+            true,
+            false,
+            No,
+        ),
+        tls12(
+            ECDSA,
+            S::EcdheEcdsaAes256CbcSha384,
+            cbc(48, 32, Sha384, 128),
+            false,
+            false,
+            No,
+        ),
+        tls12(
+            ECDSA,
+            S::EcdheEcdsaAes128CbcSha256,
+            cbc(32, 16, Sha256, 64),
+            false,
+            false,
+            No,
+        ),
+        tls12(
+            ECDSA,
+            S::EcdheEcdsaAes128CbcSha,
+            cbc(20, 16, Sha256, 64),
+            true,
+            false,
+            No,
+        ),
+        tls12(
+            RSA,
+            S::RsaAes128GcmSha256,
+            aead(16, 4, Sha256),
+            true,
+            false,
+            No,
+        ),
+        tls12(
+            RSA,
+            S::RsaAes256CbcSha,
+            cbc(20, 32, Sha256, 64),
+            true,
+            false,
+            No,
+        ),
+        tls12(ECDSA, S::PskAes128Ccm8, aead(16, 4, Sha256), true, true, No),
+        tls12(
+            ECDSA,
+            S::EcdhePskChaCha20Poly1305,
+            aead(32, 12, Sha256),
+            true,
+            true,
+            No,
+        ),
+        tls12(
+            RSA,
+            S::RsaPskAes256CbcSha384,
+            cbc(48, 32, Sha384, 128),
+            true,
+            true,
+            No,
+        ),
+        tls12(
+            RSA,
+            S::DheRsaAes128GcmSha256,
+            aead(16, 4, Sha256),
+            true,
+            false,
+            No,
+        ),
+        tls12(
+            ECDSA,
+            S::DhePskAes256CbcSha384,
+            cbc(48, 32, Sha384, 128),
+            true,
+            true,
+            No,
+        ),
+        tls12(
+            ECDSA,
+            S::EcdheEcdsaAes256GcmSha384,
+            aead(32, 4, Sha384),
+            true,
+            false,
+            Ticket,
+        ),
+        tls12(
+            RSA,
+            S::RsaAes128CbcSha256,
+            cbc(32, 16, Sha256, 64),
+            true,
+            false,
+            SessionId,
+        ),
+        tls12(
+            RSA,
+            S::DheRsaAes256CbcSha,
+            cbc(20, 32, Sha256, 64),
+            true,
+            false,
+            Ticket,
+        ),
+        tls13(CipherSuite::Aes128CcmSha256, 16, No),
+        tls13(CipherSuite::Aes128Ccm8Sha256, 16, No),
+        tls13(CipherSuite::Aes128GcmSha256, 16, EarlyData),
+    ];
+
+    /// The secrets the client logs, each named by its label and the client
+    /// random of the handshake that made it.
+    #[derive(Default)]
+    struct Log(Mutex<Vec<(String, String)>>);
+
+    impl KeyLog for Log {
+        fn log(&self, label: &str, client_random: &[u8; 32], secret: &[u8]) {
+            let name = format!("log {label} {}", to_hex(client_random));
+            self.0.lock().expect("the log").push((name, to_hex(secret)));
+        }
+    }
+
+    /// The handshake messages the client sends and receives, decrypted:
+    /// nothing in them is secret from the peer, whose copy holds the same
+    /// bytes, and a ticket a TLS 1.3 server sends goes back in the clear
+    /// when the client resumes with it.
+    #[derive(Default)]
+    struct Messages(Mutex<Vec<u8>>);
+
+    impl MessageCallback for Messages {
+        fn message(&self, message: &Message<'_>) {
+            if matches!(message.kind, MessageKind::Handshake) {
+                let mut messages = self.0.lock().expect("the messages");
+                messages.extend_from_slice(message.bytes);
+            }
+        }
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        let path = kat::vectors_dir()
+            .join("oracle")
+            .join("4.1.1")
+            .join("tls")
+            .join("self")
+            .join(name);
+        std::fs::read(path).expect("a fixture")
+    }
+
+    fn psk(input: &[u8]) -> ExternalPsk {
+        ExternalPsk::new(b"residue", &input[160..192]).expect("a PSK")
+    }
+
+    fn configs(
+        mode: Mode,
+        input: &[u8],
+        log: Arc<Log>,
+        messages: Arc<Messages>,
+    ) -> (Arc<ClientConfig>, Arc<ServerConfig>) {
+        let certificate = Certificate::from_pem(&fixture(&format!("{}.pem", mode.certificate)))
+            .expect("a certificate");
+        let key =
+            PrivateKey::from_pem(&fixture(&format!("{}.key", mode.certificate))).expect("a key");
+        let mut store = TrustStore::new();
+        store.add(certificate.clone());
+        let mut client: ClientConfigBuilder =
+            ClientConfig::builder(Arc::new(PathVerifier::for_servers(store)))
+                .server_name("localhost")
+                .key_log(log)
+                .message_callback(messages);
+        let mut server: ServerConfigBuilder = ServerConfig::builder(vec![
+            CertifiedKey::new(vec![certificate], key).expect("pair"),
+        ])
+        .ticket_key(TicketKey::new(*array(&input[..16]), array(&input[16..48])));
+        match mode.version {
+            Version::Tls12(suite, _) => {
+                client = client
+                    .protocol_versions(&[ProtocolVersion::Tls12])
+                    .tls12_cipher_suites(&[suite])
+                    .encrypt_then_mac(mode.encrypt_then_mac);
+                server = server
+                    .protocol_versions(&[ProtocolVersion::Tls12])
+                    .tls12_cipher_suites(&[suite])
+                    .encrypt_then_mac(mode.encrypt_then_mac);
+            }
+            Version::Tls13(suite, _, _) => {
+                client = client
+                    .protocol_versions(&[ProtocolVersion::Tls13])
+                    .cipher_suites(&[suite]);
+                server = server
+                    .protocol_versions(&[ProtocolVersion::Tls13])
+                    .cipher_suites(&[suite]);
+            }
+        }
+        if mode.psk {
+            client = client.psk(psk(input));
+            server = server.psk(psk(input));
+        }
+        if mode.resume != Resume::No {
+            client = client.session_store(Arc::new(MemorySessionStore::new(8)));
+        }
+        if mode.resume == Resume::SessionId {
+            client = client.tls12_session_tickets(false);
+        }
+        if mode.resume == Resume::EarlyData {
+            client = client.early_data(true);
+            server = server.max_early_data(16_384);
+        }
+        (
+            Arc::new(client.build().expect("client config")),
+            Arc::new(server.build().expect("server config")),
+        )
+    }
+
+    /// One handshake, the application data each way, an export, and a
+    /// close, every byte between the two sides added to `wire`. The second
+    /// handshake of a mode resumes the first's session, with the 0-RTT data
+    /// when `early` is set.
+    fn connect(
+        configs: &(Arc<ClientConfig>, Arc<ServerConfig>),
+        recorder: &Recorder,
+        input: &[u8],
+        (index, early): (usize, bool),
+        wire: &mut Vec<u8>,
+        outcome: &mut Outcome,
+    ) {
+        let rng = Box::new(recorder.clone());
+        let mut client = Connection::client(Arc::clone(&configs.0), rng, NOW).expect("client");
+        let mut server = Connection::server(Arc::clone(&configs.1), Box::new(recorder.clone()));
+        if early {
+            client
+                .send_early_data(&input[192..232])
+                .expect("0-RTT data");
+        }
+        let mut received = Zeroizing::new(vec![0u8; 56]);
+        let mut first = true;
+        while client.is_handshaking() || server.is_handshaking() {
+            let flight = client.take_output();
+            wire.extend_from_slice(&flight);
+            server.receive(&flight, NOW).expect("server");
+            let answer = server.take_output();
+            wire.extend_from_slice(&answer);
+            if first {
+                // Each hello's random follows the record header, the
+                // handshake header, and the version.
+                for (side, hello) in [("client", &flight), ("server", &answer)] {
+                    let random = to_hex(&hello[11..43]);
+                    outcome
+                        .reported
+                        .push((format!("public {side} random {index}"), random));
+                }
+                first = false;
+            }
+            client.receive(&answer, NOW).expect("client");
+        }
+        assert_eq!(client.is_resumed(), index > 0, "resumption");
+        if early {
+            assert_eq!(server.read_early_data(&mut received), 40, "0-RTT data");
+        }
+        client.send(&input[48..104]).expect("sends");
+        let flight = client.take_output();
+        wire.extend_from_slice(&flight);
+        server.receive(&flight, NOW).expect("server");
+        assert_eq!(server.read(&mut received), 56);
+        server.send(&input[104..160]).expect("sends");
+        let flight = server.take_output();
+        wire.extend_from_slice(&flight);
+        client.receive(&flight, NOW).expect("client");
+        assert_eq!(client.read(&mut received), 56);
+        let mut exported = Zeroizing::new([0u8; 32]);
+        client
+            .export_keying_material(EXPORT_LABEL, Some(EXPORT_CONTEXT), &mut *exported)
+            .expect("exports");
+        outcome
+            .reported
+            .push((format!("check exporter {index}"), to_hex(&*exported)));
+        client.close().expect("closes");
+        let flight = client.take_output();
+        wire.extend_from_slice(&flight);
+        server.receive(&flight, NOW).expect("server");
+        black_box((&client, &server));
+    }
+
+    pub fn run<const MODE: usize>(input: &[u8], outcome: &mut Outcome) {
+        let mode = MODES[MODE];
+        let log = Arc::new(Log::default());
+        let messages = Arc::new(Messages::default());
+        let recorder = Recorder::default();
+        let mut wire = Vec::new();
+        {
+            let configs = configs(mode, input, Arc::clone(&log), Arc::clone(&messages));
+            connect(&configs, &recorder, input, (0, false), &mut wire, outcome);
+            if mode.resume != Resume::No {
+                let early = mode.resume == Resume::EarlyData;
+                connect(&configs, &recorder, input, (1, early), &mut wire, outcome);
+            }
+        }
+        outcome
+            .reported
+            .extend(core::mem::take(&mut *log.0.lock().expect("the log")));
+        wire.extend_from_slice(&messages.0.lock().expect("the messages"));
+        outcome
+            .reported
+            .push(("public wire".to_string(), to_hex(&wire)));
+        recorder.report(outcome);
+    }
+
+    /// `key` XOR ipad and XOR opad in a block of `block_len` bytes, with
+    /// SHA-256's chaining values when the hash is SHA-256.
+    fn keying(name: &str, key: &[u8], block_len: usize, sha256: bool) -> Vec<Secret> {
+        if sha256 {
+            return hmac_key_secrets(name, key, 64);
+        }
+        let mut block = key.to_vec();
+        block.resize(block_len, 0);
+        [(0x36u8, "ipad"), (0x5c, "opad")]
+            .into_iter()
+            .map(|(pad, label)| {
+                let padded: Vec<u8> = block.iter().map(|byte| byte ^ pad).collect();
+                secret(format!("{name} XOR {label}"), padded)
+            })
+            .collect()
+    }
+
+    /// The application data, the 0-RTT data, the ticket key, the PSK and
+    /// the pre-master secret it makes alone, every draw neither the wire
+    /// nor a handshake message shows, the X25519 shared secret of the
+    /// shares the wire shows, and for each handshake every secret the
+    /// client logged with what the record layer and the exporter derive
+    /// from it: TLS 1.2's key block and the HMAC keying of the master
+    /// secret and the MAC keys, TLS 1.3's keys, IVs, and Finished keys with
+    /// their HMAC keying. Each exporter output is checked against the
+    /// child's.
+    pub fn secrets<const MODE: usize>(input: &[u8], values: &Reported) -> Vec<Secret> {
+        let mode = MODES[MODE];
+        let wire = reported(values, "public wire");
+        let mut secrets = vec![
+            secret("ticket key", &input[16..48]),
+            secret("client's application data", &input[48..104]),
+            secret("server's application data", &input[104..160]),
+        ];
+        if mode.psk {
+            secrets.push(secret("PSK", &input[160..192]));
+        }
+        if let Version::Tls12(S::PskAes128Ccm8, block) = mode.version {
+            // RFC 4279 section 2: N zero bytes, then the PSK, each with its
+            // length.
+            let mut premaster = vec![0, 32];
+            premaster.extend_from_slice(&[0; 32]);
+            premaster.extend_from_slice(&[0, 32]);
+            premaster.extend_from_slice(&input[160..192]);
+            let sha256 = block.prf == Sha256;
+            let block_len = block.prf.block_len();
+            secrets.extend(keying(
+                "PSK pre-master secret",
+                &premaster,
+                block_len,
+                sha256,
+            ));
+            secrets.push(secret("PSK pre-master secret", premaster));
+        }
+        if mode.resume == Resume::EarlyData {
+            secrets.push(secret("0-RTT data", &input[192..232]));
+        }
+        secrets.extend(secret_draws(values, wire));
+        let shares: Vec<x25519::PrivateKey> = values
+            .iter()
+            .filter(|(name, value)| name.starts_with("draw ") && value.len() == 32)
+            .map(|(_, value)| x25519::PrivateKey::from_bytes(array(value)))
+            .filter(|key| {
+                let public = key.public_key();
+                wire.windows(32).any(|w| w == public.as_bytes())
+            })
+            .collect();
+        // Every pair: those of one handshake agree on its secret, and the
+        // rest are needles that match nothing.
+        for (index, a) in shares.iter().enumerate() {
+            for b in &shares[index + 1..] {
+                let shared = a.diffie_hellman(&b.public_key()).expect("agrees");
+                secrets.push(secret("X25519 shared secret", shared.as_bytes()));
+            }
+        }
+        let mut index = 0;
+        while let Some((_, client_random)) = values
+            .iter()
+            .find(|(name, _)| *name == format!("public client random {index}"))
+        {
+            let server_random = reported(values, &format!("public server random {index}"));
+            let check = reported(values, &format!("check exporter {index}"));
+            let suffix = format!(" {}", to_hex(client_random));
+            let logged: Vec<(&str, &[u8])> = values
+                .iter()
+                .filter_map(|(name, value)| {
+                    let label = name.strip_prefix("log ")?.strip_suffix(suffix.as_str())?;
+                    Some((label, value.as_slice()))
+                })
+                .collect();
+            assert!(!logged.is_empty(), "handshake {index} logged its secrets");
+            let exported = match mode.version {
+                Version::Tls12(_, block) => {
+                    let [("CLIENT_RANDOM", master)] = logged[..] else {
+                        panic!("one master secret")
+                    };
+                    tls12_secrets(block, master, client_random, server_random, &mut secrets)
+                }
+                Version::Tls13(_, hash, key_len) => {
+                    tls13_secrets(hash, key_len, &logged, &mut secrets)
+                }
+            };
+            assert_eq!(exported, check, "the exporter of handshake {index}");
+            secrets.push(secret(format!("exporter output {index}"), exported));
+            index += 1;
+        }
+        assert_eq!(
+            index,
+            1 + usize::from(mode.resume != Resume::No),
+            "handshakes"
+        );
+        secrets
+    }
+
+    /// The master secret, its HMAC keying, and the key block (RFC 5246
+    /// section 6.3), then the exporter's output (RFC 5705).
+    fn tls12_secrets(
+        block: Block12,
+        master: &[u8],
+        client_random: &[u8],
+        server_random: &[u8],
+        secrets: &mut Vec<Secret>,
+    ) -> Vec<u8> {
+        let sha256 = block.prf == Sha256;
+        secrets.extend(keying(
+            "master secret",
+            master,
+            block.prf.block_len(),
+            sha256,
+        ));
+        secrets.push(secret("master secret", master));
+        let mut seed = b"key expansion".to_vec();
+        seed.extend_from_slice(server_random);
+        seed.extend_from_slice(client_random);
+        let mut key_block = vec![0u8; 2 * (block.mac + block.key + block.iv)];
+        tls1_prf::derive_dyn(block.prf, master, &seed, &mut key_block).expect("derives");
+        let (macs, rest) = key_block.split_at(2 * block.mac);
+        let (keys, ivs) = rest.split_at(2 * block.key);
+        for (side, index) in [("client", 0), ("server", 1)] {
+            if block.mac > 0 {
+                let mac = &macs[index * block.mac..(index + 1) * block.mac];
+                let name = format!("{side} MAC key");
+                secrets.extend(keying(&name, mac, block.mac_block, block.mac == 32));
+                secrets.push(secret(name, mac));
+            }
+            let key = &keys[index * block.key..(index + 1) * block.key];
+            secrets.push(secret(format!("{side} write key"), key));
+            if block.iv > 0 {
+                let iv = &ivs[index * block.iv..(index + 1) * block.iv];
+                secrets.push(secret(format!("{side} write IV"), iv));
+            }
+        }
+        let mut seed = EXPORT_LABEL.to_vec();
+        seed.extend_from_slice(client_random);
+        seed.extend_from_slice(server_random);
+        seed.extend_from_slice(&(EXPORT_CONTEXT.len() as u16).to_be_bytes());
+        seed.extend_from_slice(EXPORT_CONTEXT);
+        let mut exported = vec![0u8; 32];
+        tls1_prf::derive_dyn(block.prf, master, &seed, &mut exported).expect("derives");
+        exported
+    }
+
+    /// Each logged secret, each traffic secret's key and IV, each handshake
+    /// traffic secret's Finished key with its HMAC keying, then the
+    /// exporter's output (RFC 8446 section 7.5).
+    fn tls13_secrets(
+        hash: Algorithm,
+        key_len: usize,
+        logged: &[(&str, &[u8])],
+        secrets: &mut Vec<Secret>,
+    ) -> Vec<u8> {
+        let mut exported = Vec::new();
+        for &(label, value) in logged {
+            secrets.push(secret(label, value));
+            if label.contains("TRAFFIC_SECRET") {
+                let mut key = vec![0u8; key_len];
+                hkdf_expand_label(hash, value, b"key", b"", &mut key).expect("derives");
+                let mut iv = [0u8; 12];
+                hkdf_expand_label(hash, value, b"iv", b"", &mut iv).expect("derives");
+                secrets.push(secret(format!("{label} key"), key));
+                secrets.push(secret(format!("{label} IV"), iv));
+            }
+            if label.contains("HANDSHAKE_TRAFFIC_SECRET") {
+                let mut finished = vec![0u8; hash.output_len()];
+                hkdf_expand_label(hash, value, b"finished", b"", &mut finished).expect("derives");
+                let name = format!("{label} Finished key");
+                secrets.extend(keying(&name, &finished, hash.block_len(), hash == Sha256));
+                secrets.push(secret(name, finished));
+            }
+            if label == "EXPORTER_SECRET" {
+                let empty = digest::<oxi_ssl::hash::Sha256>(&[]);
+                let context = digest::<oxi_ssl::hash::Sha256>(&[EXPORT_CONTEXT]);
+                let mut derived = vec![0u8; hash.output_len()];
+                hkdf_expand_label(hash, value, EXPORT_LABEL, &empty, &mut derived)
+                    .expect("derives");
+                exported = vec![0u8; 32];
+                hkdf_expand_label(hash, &derived, b"exporter", &context, &mut exported)
+                    .expect("derives");
+                secrets.push(secret("exporter's derived secret", derived));
+            }
+        }
+        exported
     }
 }
