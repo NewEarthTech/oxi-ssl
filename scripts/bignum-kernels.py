@@ -17,9 +17,9 @@ compiler's unrolling limits; the macros it calls are in digits.rs.
 import os
 import subprocess
 
-# (64-bit words of the modulus, bits per digit, digits): digits.rs's
+# (64-bit words of the modulus, bits per digit, digits, split): digits.rs's
 # SHAPES, in the same order.
-SHAPES = [(16, 61, 17), (24, 61, 26), (32, 60, 35)]
+SHAPES = [(16, 61, 17, False), (24, 61, 26, False), (32, 61, 34, True)]
 
 # Products summed between two pins of a column's sum.
 GROUP = 4
@@ -44,23 +44,34 @@ def products(acc, terms):
             + [f'    {chunks[-1]}', ');'])
 
 
-def column(digits, bits, k, square):
-    """Column k's statements: its products, then the end of the column."""
-    lines, terms = [], []
+def column(digits, bits, split, k, square):
+    """Column k's statements: its products, then the end of the column. A
+    split column sums the operands' products in `ab` and the modulus's in
+    `mn`; an unsplit one sums both in `acc`."""
+    ab, mn = ('ab', 'mn') if split else ('acc', 'acc')
+    lines, operands, reduction = [], [], []
     if square:
         cross = [f'a {i} a {j}' for (i, j) in pairs(digits, k) if i < j]
         if cross:
-            lines += ['let mut cross = 0u128;', *products('cross', cross), 'acc += cross << 1;']
+            lines += ['let mut cross = 0u128;', *products('cross', cross), f'{ab} += cross << 1;']
         if k % 2 == 0:
-            terms.append(f'a {k // 2} a {k // 2}')
+            operands.append(f'a {k // 2} a {k // 2}')
     else:
-        terms += [f'a {i} b {j}' for (i, j) in pairs(digits, k)]
+        operands += [f'a {i} b {j}' for (i, j) in pairs(digits, k)]
     # Below column `digits`, m_k n_0 is added once m_k is found.
-    terms += [f'm {i} n {j}' for (i, j) in pairs(digits, k) if k >= digits or i < k]
-    if terms:
-        lines += products('acc', terms)
+    reduction += [f'm {i} n {j}' for (i, j) in pairs(digits, k) if k >= digits or i < k]
+    if split:
+        for acc, terms in ((ab, operands), (mn, reduction)):
+            if terms:
+                lines += products(acc, terms)
+    elif operands + reduction:
+        lines += products('acc', operands + reduction)
     if k < digits:
-        lines.append(f'multiplier!(acc, m, n, n0inv, {bits}, {k});')
+        lines.append(f'split_multiplier!(ab, mn, m, n, n0inv, {bits}, {k});' if split
+                     else f'multiplier!(acc, m, n, n0inv, {bits}, {k});')
+    elif split:
+        last = 'split_last' if k == 2 * digits - 2 else 'split_digit'
+        lines.append(f'{last}!(ab, mn, out, {bits}, {k - digits});')
     else:
         lines.append(f'digit!(acc, out, {bits}, {k - digits});')
     if square and lines[0].startswith('let mut cross'):
@@ -68,7 +79,7 @@ def column(digits, bits, k, square):
     return lines
 
 
-def kernel(words, bits, digits, square):
+def kernel(words, bits, digits, split, square):
     """The product, or the square, of a shape."""
     name = f'{"sqr" if square else "mul"}{digits}'
     operands = [f'    a: &[u64; {digits}],'] + ([] if square else [f'    b: &[u64; {digits}],'])
@@ -83,11 +94,12 @@ def kernel(words, bits, digits, square):
              *operands,
              ') {',
              '    let pin = pin();',
-             '    let mut acc = 0u128;',
+             *(['    let (mut ab, mut mn) = (0u128, 0u128);'] if split else ['    let mut acc = 0u128;']),
              f'    let mut m = [0u64; {digits}];']
     for k in range(2 * digits - 1):
-        lines += ['    ' + line for line in column(digits, bits, k, square)]
-    lines += [f'    out[{digits - 1}] = acc as u64;', '}']
+        lines += ['    ' + line for line in column(digits, bits, split, k, square)]
+    lines += [] if split else [f'    out[{digits - 1}] = acc as u64;']
+    lines.append('}')
     return '\n'.join(lines)
 
 
@@ -98,9 +110,9 @@ def main():
              '',
              'use super::pin;',
              '']
-    for (words, bits, digits) in SHAPES:
+    for (words, bits, digits, split) in SHAPES:
         for square in (False, True):
-            parts.append(kernel(words, bits, digits, square))
+            parts.append(kernel(words, bits, digits, split, square))
             parts.append('')
     with open(OUT, 'w') as f:
         f.write('\n'.join(parts))

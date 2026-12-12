@@ -7,10 +7,12 @@
 //! product scanning method of Koç, Acar, and Kaliski ("Analyzing and
 //! Comparing Montgomery Multiplication Algorithms", IEEE Micro, 1996), with
 //! `R = 2^(B D)`. A column of a product of `D` digits sums at most `2 D`
-//! products below `2^(2 B)` and a carry below `2^(128 - B)`, which a shape
-//! keeps below `2^128` ([`Shape::fits`]): the sum is one `u128`, and each
-//! product costs a multiplication and a two-word addition, where the 64-bit
-//! kernels of [`crate::kernel`] carry into a third word. On the x86-64
+//! products below `2^(2 B)` and a carry, which a shape keeps below `2^128`
+//! ([`Shape::fits`]): the sum is one `u128`, or two when the shape is
+//! split, one for the products of the operands and one for those of the
+//! modulus, and each product costs a multiplication and a two-word
+//! addition, where the 64-bit kernels of [`crate::kernel`] carry into a
+//! third word. On the x86-64
 //! machine of docs/PERFORMANCE.md a 64-bit multiplication with a 128-bit
 //! result issues about once every two cycles, and these kernels run near
 //! that, so the shape that wins is the one with the fewest digits.
@@ -38,26 +40,32 @@ pub(crate) struct Shape {
     pub(crate) bits: u32,
     /// Digits per value.
     pub(crate) digits: usize,
+    /// Whether a column sums the products of the operands and those of the
+    /// modulus apart, each in a `u128`, which lets the digits be wider.
+    pub(crate) split: bool,
 }
 
 /// The widths with kernels in digits: the primes of RSA-2048, 3072, and
-/// 4096 and RSA-2048's and DH-2048's moduli. Each has the most bits per
-/// digit that [`Shape::fits`] allows, and so the fewest digits.
+/// 4096 and RSA-2048's and DH-2048's moduli. Each has the fewest digits
+/// [`Shape::fits`] allows, unsplit where splitting saves none.
 pub(crate) const SHAPES: [Shape; 3] = [
     Shape {
         words: 16,
         bits: 61,
         digits: 17,
+        split: false,
     },
     Shape {
         words: 24,
         bits: 61,
         digits: 26,
+        split: false,
     },
     Shape {
         words: 32,
-        bits: 60,
-        digits: 35,
+        bits: 61,
+        digits: 34,
+        split: true,
     },
 ];
 
@@ -86,15 +94,21 @@ impl Shape {
     }
 
     /// Whether the shape holds: `R >= 4 n` for every `n` of `W` words, and
-    /// a column's sum of `2 D` products of digits and a carry is below
-    /// `2^128`.
+    /// a column's sums fit in 128 bits. Unsplit, a column sums `2 D`
+    /// products of digits and a carry below `2^(128 - B)`; split, each sum
+    /// takes `D` products, and the one for the modulus's products also the
+    /// carry, which is below `2^(129 - B)` since it comes from both.
     pub(crate) const fn fits(self) -> bool {
         if self.bits >= 64 || self.bits as usize * self.digits < 64 * self.words + 2 {
             return false;
         }
         let largest = (1u128 << self.bits) - 1;
-        let carry = 1u128 << (128 - self.bits);
-        match (2 * self.digits as u128).checked_mul(largest) {
+        let (products, carry) = if self.split {
+            (self.digits as u128, 1u128 << (129 - self.bits))
+        } else {
+            (2 * self.digits as u128, 1u128 << (128 - self.bits))
+        };
+        match products.checked_mul(largest) {
             Some(sum) => match sum.checked_mul(largest) {
                 Some(sum) => sum <= u128::MAX - carry,
                 None => false,
@@ -136,6 +150,38 @@ macro_rules! digit {
     };
 }
 
+/// [`multiplier!`] for a split column: the sums `$ab` of the operands'
+/// products and `$mn` of the modulus's. Their low digits together give
+/// `m_k`; the carry out of the column goes into `$mn`.
+macro_rules! split_multiplier {
+    ($ab:ident, $mn:ident, $m:ident, $n:ident, $n0inv:ident, $bits:literal, $k:literal) => {
+        $m[$k] = ($ab as u64).wrapping_add($mn as u64).wrapping_mul($n0inv) & ((1 << $bits) - 1);
+        $mn += u128::from($m[$k]) * u128::from($n[0]);
+        let low = ($ab as u64 & ((1 << $bits) - 1)) + ($mn as u64 & ((1 << $bits) - 1));
+        $mn = ($ab >> $bits) + ($mn >> $bits) + u128::from(low >> $bits);
+        $ab = 0;
+    };
+}
+
+/// [`digit!`] for a split column.
+macro_rules! split_digit {
+    ($ab:ident, $mn:ident, $out:ident, $bits:literal, $d:literal) => {
+        let low = ($ab as u64 & ((1 << $bits) - 1)) + ($mn as u64 & ((1 << $bits) - 1));
+        $out[$d] = low & ((1 << $bits) - 1);
+        $mn = ($ab >> $bits) + ($mn >> $bits) + u128::from(low >> $bits);
+        $ab = 0;
+    };
+}
+
+/// [`split_digit!`] for the last column, which also gives the top digit.
+macro_rules! split_last {
+    ($ab:ident, $mn:ident, $out:ident, $bits:literal, $d:literal) => {
+        let low = ($ab as u64 & ((1 << $bits) - 1)) + ($mn as u64 & ((1 << $bits) - 1));
+        $out[$d] = low & ((1 << $bits) - 1);
+        $out[$d + 1] = (($ab >> $bits) + ($mn >> $bits) + u128::from(low >> $bits)) as u64;
+    };
+}
+
 mod kernels;
 
 /// Zero, which the optimizer cannot see is zero. A kernel ORs it into a
@@ -166,7 +212,7 @@ pub(crate) fn mont_mul(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], b: &[u
             })*
         };
     }
-    shapes!(17 mul17 26 mul26 35 mul35);
+    shapes!(17 mul17 26 mul26 34 mul34);
 }
 
 /// `out = a^2 / R mod n`, below `2 n`, for `a < 2 n`; otherwise as
@@ -186,7 +232,7 @@ pub(crate) fn mont_sqr(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64]) {
             })*
         };
     }
-    shapes!(17 sqr17 26 sqr26 35 sqr35);
+    shapes!(17 sqr17 26 sqr26 34 sqr34);
 }
 
 /// `words` in digits of `bits` bits, as many as `out` holds; bits past the
@@ -322,15 +368,23 @@ mod tests {
     fn every_shape_fits_and_a_wider_digit_would_not_or_would_take_as_many() {
         for shape in SHAPES {
             assert!(shape.fits(), "{shape:?}");
-            let wider = Shape {
-                bits: shape.bits + 1,
-                digits: (64 * shape.words + 2).div_ceil(shape.bits as usize + 1),
+            for split in [false, true] {
+                let wider = Shape {
+                    bits: shape.bits + 1,
+                    digits: (64 * shape.words + 2).div_ceil(shape.bits as usize + 1),
+                    split,
+                    ..shape
+                };
+                assert!(
+                    !wider.fits() || wider.digits == shape.digits,
+                    "{shape:?} could take {wider:?}"
+                );
+            }
+            let unsplit = Shape {
+                split: false,
                 ..shape
             };
-            assert!(
-                !wider.fits() || wider.digits == shape.digits,
-                "{shape:?} could take {wider:?}"
-            );
+            assert!(!shape.split || !unsplit.fits(), "{shape:?} needs no split");
         }
     }
 

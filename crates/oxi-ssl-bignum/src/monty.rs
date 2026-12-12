@@ -840,15 +840,15 @@ fn digit(exp: &[u64], bit: usize, window: usize) -> u64 {
 /// `out.len()` limbs: every entry is read, and each is kept or dropped by
 /// a mask that is all ones for the entry `digit` names and zero for every
 /// other. The digits of RSA's primes with the table sizes of their windows
-/// (4 bits, and 5 from 1280 exponent bits, which only 26 and 35 digits
+/// (4 bits, and 5 from 1280 exponent bits, which only 26 and 34 digits
 /// reach) get their own copies, in which the table is an array of arrays
 /// that the compiler reads a vector at a time.
 fn select(out: &mut [u64], table: &[u64], digit: u64) {
     let fixed = select_fixed::<17, 16>(out, table, digit)
         || select_fixed::<26, 16>(out, table, digit)
         || select_fixed::<26, 32>(out, table, digit)
-        || select_fixed::<35, 16>(out, table, digit)
-        || select_fixed::<35, 32>(out, table, digit);
+        || select_fixed::<34, 16>(out, table, digit)
+        || select_fixed::<34, 32>(out, table, digit);
     if !fixed {
         out.fill(0);
         for (index, entry) in (0u64..).zip(table.chunks_exact(out.len().max(1))) {
@@ -1408,7 +1408,7 @@ mod tests {
         let expected = Tally {
             products: 2,
             squares: 16,
-            kernel: Kernel::Digits(35),
+            kernel: Kernel::Digits(34),
         };
         assert_eq!(calls, expected);
         assert_eq!(power, m.to_uint(&m.pow_vartime(&m.to_residue(&x), &e)));
@@ -1431,8 +1431,8 @@ mod tests {
             (16, 4, Some((17, 16))),
             (24, 4, Some((26, 16))),
             (24, 5, Some((26, 32))),
-            (32, 4, Some((35, 16))),
-            (32, 5, Some((35, 32))),
+            (32, 4, Some((34, 16))),
+            (32, 5, Some((34, 32))),
             (16, 5, None),
             (18, 4, None),
         ] {
