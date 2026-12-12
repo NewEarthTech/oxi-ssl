@@ -18,7 +18,10 @@ use std::hint::black_box;
 use std::sync::{Arc, Mutex};
 
 use oxi_ssl::hash::sha256;
-use oxi_ssl::hash::{Digest, Hmac, Sha256, Sha512, Shake256, Xof, XofReader};
+use oxi_ssl::hash::{
+    Blake2b512, Blake2s256, Digest, Hmac, Md5, Ripemd160, Sha3_256, Sha256, Sha512, Shake256, Xof,
+    XofReader,
+};
 use oxi_ssl::rand::{CtrDrbg, EntropySource};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -710,6 +713,54 @@ pub static CASES: &[Case] = &[
         80,
         pkcs::pkcs12,
         pkcs::pkcs12_secrets,
+    ),
+    case(
+        "MAC BLAKE2b, keyed and unkeyed",
+        264,
+        macs::blake2b,
+        macs::blake2b_secrets,
+    ),
+    case(
+        "MAC BLAKE2s, keyed and unkeyed",
+        132,
+        macs::blake2s,
+        macs::blake2s_secrets,
+    ),
+    case("MAC KMAC128", 132, macs::kmac::<0>, macs::kmac_secrets::<0>),
+    case("MAC KMAC256", 132, macs::kmac::<1>, macs::kmac_secrets::<1>),
+    case("MAC SipHash", 77, macs::siphash, macs::siphash_secrets),
+    case("Argon2d", 64, argon2::derive::<0>, argon2::secrets::<0>),
+    case("Argon2i", 64, argon2::derive::<1>, argon2::secrets::<1>),
+    case("Argon2id", 64, argon2::derive::<2>, argon2::secrets::<2>),
+    case(
+        "KDF over MD5",
+        32,
+        digests::derive::<Md5>,
+        digests::secrets::<Md5>,
+    ),
+    case(
+        "KDF over RIPEMD-160",
+        32,
+        digests::derive::<Ripemd160>,
+        digests::secrets::<Ripemd160>,
+    ),
+    case(
+        "KDF over BLAKE2b-512",
+        32,
+        digests::derive::<Blake2b512>,
+        digests::secrets::<Blake2b512>,
+    ),
+    case(
+        "KDF over BLAKE2s-256",
+        32,
+        digests::derive::<Blake2s256>,
+        digests::secrets::<Blake2s256>,
+    ),
+    case(
+        "KDF over SHA3-256",
+        32,
+        digests::derive::<Sha3_256>,
+        digests::secrets::<Sha3_256>,
     ),
 ];
 
@@ -2097,6 +2148,650 @@ mod pkcs {
             secret("password as a BMPString", bmp),
         ];
         secrets.extend(hmac_key_secrets("password", &password, 64));
+        secrets
+    }
+}
+
+/// Keyed and unkeyed BLAKE2, KMAC, and SipHash. The input is the key, then
+/// the message. The library keeps each state on the heap and does not
+/// expose it, so the parent computes the states from the specifications
+/// (RFC 7693, SP 800-185, and SipHash's paper) and checks each against the
+/// library's output first.
+mod macs {
+    use oxi_ssl::hash::{
+        Blake2b, Blake2b512, Blake2bMac, Blake2s, Blake2s256, Blake2sMac, Digest, Kmac128, Kmac256,
+        SipHash, keccak_f1600, sha256,
+    };
+
+    use super::{Outcome, Reported, Secret, Zeroizing, black_box, secret};
+
+    /// BLAKE2b's initial value, SHA-512's.
+    const BLAKE2B_IV: [u64; 8] = [
+        0x6a09_e667_f3bc_c908,
+        0xbb67_ae85_84ca_a73b,
+        0x3c6e_f372_fe94_f82b,
+        0xa54f_f53a_5f1d_36f1,
+        0x510e_527f_ade6_82d1,
+        0x9b05_688c_2b3e_6c1f,
+        0x1f83_d9ab_fb41_bd6b,
+        0x5be0_cd19_137e_2179,
+    ];
+
+    /// The message schedule's permutations (RFC 7693 section 2.7).
+    const SIGMA: [[usize; 16]; 10] = [
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+        [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+        [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
+        [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
+        [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
+        [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
+        [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
+        [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+        [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+        [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
+    ];
+
+    /// The columns and diagonals G mixes, in order.
+    const MIXES: [[usize; 4]; 8] = [
+        [0, 4, 8, 12],
+        [1, 5, 9, 13],
+        [2, 6, 10, 14],
+        [3, 7, 11, 15],
+        [0, 5, 10, 15],
+        [1, 6, 11, 12],
+        [2, 7, 8, 13],
+        [3, 4, 9, 14],
+    ];
+
+    /// Defines `$name(key, message, out_len)`: the chaining value of
+    /// BLAKE2 with `$word` words after each block it compresses, the key's
+    /// block first, as little-endian bytes. The last is the output.
+    macro_rules! blake2_chain {
+        ($name:ident, $word:ty, $rounds:literal, [$r1:literal, $r2:literal, $r3:literal, $r4:literal]) => {
+            fn $name(iv: [$word; 8], key: &[u8], message: &[u8], out_len: usize) -> Vec<Vec<u8>> {
+                const WORD: usize = core::mem::size_of::<$word>();
+                const BLOCK: usize = 16 * WORD;
+                let mut h = iv;
+                h[0] ^= 0x0101_0000 ^ ((key.len() as $word) << 8) ^ out_len as $word;
+                let mut data = Vec::new();
+                if !key.is_empty() {
+                    data.extend_from_slice(key);
+                    data.resize(BLOCK, 0);
+                }
+                data.extend_from_slice(message);
+                let blocks = data.len().div_ceil(BLOCK).max(1);
+                let mut states = Vec::new();
+                for index in 0..blocks {
+                    let start = index * BLOCK;
+                    let end = data.len().min(start + BLOCK);
+                    let mut block = [0u8; BLOCK];
+                    block[..end - start].copy_from_slice(&data[start..end]);
+                    let m: [$word; 16] = core::array::from_fn(|i| {
+                        <$word>::from_le_bytes(*super::array(&block[WORD * i..WORD * (i + 1)]))
+                    });
+                    let mut v = [0; 16];
+                    v[..8].copy_from_slice(&h);
+                    v[8..].copy_from_slice(&iv);
+                    let count = end as u128;
+                    v[12] ^= count as $word;
+                    v[13] ^= (count >> (8 * WORD)) as $word;
+                    if index + 1 == blocks {
+                        v[14] = !v[14];
+                    }
+                    for round in 0..$rounds {
+                        let s = &SIGMA[round % 10];
+                        for (i, [a, b, c, d]) in MIXES.into_iter().enumerate() {
+                            v[a] = v[a].wrapping_add(v[b]).wrapping_add(m[s[2 * i]]);
+                            v[d] = (v[d] ^ v[a]).rotate_right($r1);
+                            v[c] = v[c].wrapping_add(v[d]);
+                            v[b] = (v[b] ^ v[c]).rotate_right($r2);
+                            v[a] = v[a].wrapping_add(v[b]).wrapping_add(m[s[2 * i + 1]]);
+                            v[d] = (v[d] ^ v[a]).rotate_right($r3);
+                            v[c] = v[c].wrapping_add(v[d]);
+                            v[b] = (v[b] ^ v[c]).rotate_right($r4);
+                        }
+                    }
+                    for i in 0..8 {
+                        h[i] ^= v[i] ^ v[i + 8];
+                    }
+                    states.push(h.iter().flat_map(|word| word.to_le_bytes()).collect());
+                }
+                states
+            }
+        };
+    }
+
+    blake2_chain!(blake2b_chain, u64, 12, [32, 24, 16, 63]);
+    blake2_chain!(blake2s_chain, u32, 10, [16, 12, 8, 7]);
+
+    /// The keyed MAC (tag and verify), the fixed-length digest, and the
+    /// half-length digest of the message, as one BLAKE2 variant runs them.
+    macro_rules! blake2_run {
+        ($mac:ty, $fixed:ty, $var:ty, $full:literal, $input:expr) => {{
+            let (key, message) = $input.split_at($full);
+            let mut mac = <$mac>::new(key, $full, &[], &[]).expect("a key");
+            mac.update(message);
+            let mut tag = Zeroizing::new([0u8; $full]);
+            mac.finalize_into(&mut *tag).expect("a tag");
+            mac.update(message);
+            assert!(mac.verify(&*tag), "the tag verifies");
+            let mut hash = <$fixed>::default();
+            hash.update(message);
+            let mut out = Zeroizing::new(<$fixed>::ZEROED_OUTPUT);
+            hash.finalize_into(&mut out);
+            let mut half = <$var>::new($full / 2).expect("a length");
+            half.update(message);
+            let mut half_out = Zeroizing::new([0u8; $full / 2]);
+            half.finalize_into(&mut *half_out).expect("an output");
+            black_box((&mac, &tag, &hash, &out, &half, &half_out));
+            [
+                Zeroizing::new(tag.to_vec()),
+                Zeroizing::new(AsRef::<[u8]>::as_ref(&*out).to_vec()),
+                Zeroizing::new(half_out.to_vec()),
+            ]
+        }};
+    }
+
+    /// The key, the message, and every chaining value of the three runs,
+    /// each run's last checked against the library's output.
+    fn blake2_secrets(
+        key: &[u8],
+        message: &[u8],
+        chain: impl Fn(&[u8], &[u8], usize) -> Vec<Vec<u8>>,
+        full: usize,
+        outputs: [Zeroizing<Vec<u8>>; 3],
+    ) -> Vec<Secret> {
+        let mut secrets = vec![secret("key", key), secret("message", message)];
+        let runs = [
+            ("keyed", key, full),
+            ("unkeyed", &[][..], full),
+            ("half-length", &[][..], full / 2),
+        ];
+        for ((label, key, len), output) in runs.into_iter().zip(outputs) {
+            let states = chain(key, message, len);
+            let last = states.last().expect("a block");
+            assert_eq!(last[..len], **output, "the {label} chaining values");
+            for (index, state) in states.iter().enumerate() {
+                secrets.push(secret(format!("{label} chaining value {index}"), state));
+            }
+        }
+        secrets
+    }
+
+    pub fn blake2b(input: &[u8], _: &mut Outcome) {
+        blake2_run!(Blake2bMac, Blake2b512, Blake2b, 64, input);
+    }
+
+    pub fn blake2b_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let outputs = blake2_run!(Blake2bMac, Blake2b512, Blake2b, 64, input);
+        let (key, message) = input.split_at(64);
+        let chain = |key: &[u8], message: &[u8], len| blake2b_chain(BLAKE2B_IV, key, message, len);
+        blake2_secrets(key, message, chain, 64, outputs)
+    }
+
+    pub fn blake2s(input: &[u8], _: &mut Outcome) {
+        blake2_run!(Blake2sMac, Blake2s256, Blake2s, 32, input);
+    }
+
+    pub fn blake2s_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let outputs = blake2_run!(Blake2sMac, Blake2s256, Blake2s, 32, input);
+        let (key, message) = input.split_at(32);
+        let chain = |key: &[u8], message: &[u8], len| blake2s_chain(sha256::IV, key, message, len);
+        blake2_secrets(key, message, chain, 32, outputs)
+    }
+
+    /// The customization string the KMAC cases use.
+    const CUSTOM: &[u8] = b"a customization string";
+
+    /// left_encode (SP 800-185 section 2.3.1).
+    fn left_encode(x: usize) -> Vec<u8> {
+        let bytes = (x as u64).to_be_bytes();
+        let skip = bytes.iter().take_while(|&&byte| byte == 0).count().min(7);
+        let mut out = vec![(8 - skip) as u8];
+        out.extend_from_slice(&bytes[skip..]);
+        out
+    }
+
+    /// right_encode (SP 800-185 section 2.3.1).
+    fn right_encode(x: usize) -> Vec<u8> {
+        let mut out = left_encode(x);
+        out.rotate_left(1);
+        out
+    }
+
+    /// encode_string (SP 800-185 section 2.3.2).
+    fn encode_string(bytes: &[u8]) -> Vec<u8> {
+        let mut out = left_encode(8 * bytes.len());
+        out.extend_from_slice(bytes);
+        out
+    }
+
+    /// bytepad (SP 800-185 section 2.3.3).
+    fn bytepad(parts: &[&[u8]], rate: usize) -> Vec<u8> {
+        let mut out = left_encode(rate);
+        for part in parts {
+            out.extend_from_slice(part);
+        }
+        out.resize(out.len().next_multiple_of(rate), 0);
+        out
+    }
+
+    /// Absorbs whole `rate`-byte blocks into `lanes`, and returns the lanes
+    /// as they were before the last permutation.
+    fn absorb(lanes: &mut [u64; 25], data: &[u8], rate: usize) -> [u64; 25] {
+        let mut before = *lanes;
+        for block in data.chunks(rate) {
+            for (lane, word) in lanes.iter_mut().zip(block.chunks(8)) {
+                *lane ^= u64::from_le_bytes(*super::array(word));
+            }
+            before = *lanes;
+            keccak_f1600(lanes);
+        }
+        before
+    }
+
+    fn lane_bytes(lanes: &[u64; 25]) -> Vec<u8> {
+        lanes.iter().flat_map(|lane| lane.to_le_bytes()).collect()
+    }
+
+    const KMAC_RATES: [usize; 2] = [168, 136];
+
+    /// KMAC's tag, then its XOF output, and the tag verified, under the
+    /// input's key.
+    fn kmac_run<const SET: usize>(input: &[u8]) -> [Zeroizing<Vec<u8>>; 2] {
+        let (key, message) = input.split_at(32);
+        let mut tag = Zeroizing::new(vec![0u8; 32 * (SET + 1)]);
+        let mut xof = Zeroizing::new(vec![0u8; 64]);
+        if SET == 0 {
+            let mut mac = Kmac128::new(key, CUSTOM).expect("a key");
+            mac.update(message);
+            mac.finalize_into(&mut tag);
+            mac.update(message);
+            assert!(mac.verify(&tag), "the tag verifies");
+            mac.update(message);
+            mac.finalize_xof_into(&mut xof);
+            black_box(&mac);
+        } else {
+            let mut mac = Kmac256::new(key, CUSTOM).expect("a key");
+            mac.update(message);
+            mac.finalize_into(&mut tag);
+            mac.update(message);
+            assert!(mac.verify(&tag), "the tag verifies");
+            mac.update(message);
+            mac.finalize_xof_into(&mut xof);
+            black_box(&mac);
+        }
+        [tag, xof]
+    }
+
+    pub fn kmac<const SET: usize>(input: &[u8], _: &mut Outcome) {
+        black_box(kmac_run::<SET>(input));
+    }
+
+    /// The key, the message, the keyed state before and after its last
+    /// permutation, and the outputs; the keyed state is checked by
+    /// finishing it to the library's tag.
+    pub fn kmac_secrets<const SET: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let rate = KMAC_RATES[SET];
+        let (key, message) = input.split_at(32);
+        let [tag, xof] = kmac_run::<SET>(input);
+        let mut keyed = [0u64; 25];
+        let mut prefix = bytepad(&[&encode_string(b"KMAC"), &encode_string(CUSTOM)], rate);
+        prefix.extend(bytepad(&[&encode_string(key)], rate));
+        let before = absorb(&mut keyed, &prefix, rate);
+        let mut rest = message.to_vec();
+        rest.extend(right_encode(8 * tag.len()));
+        rest.push(0x04);
+        rest.resize(rest.len().next_multiple_of(rate), 0);
+        *rest.last_mut().expect("a byte") |= 0x80;
+        let mut finished = keyed;
+        absorb(&mut finished, &rest, rate);
+        assert_eq!(lane_bytes(&finished)[..tag.len()], **tag, "the keyed state");
+        vec![
+            secret("key", key),
+            secret("message", message),
+            secret("keyed state", lane_bytes(&keyed)),
+            secret("keyed state before its permutation", lane_bytes(&before)),
+            secret("tag", &*tag),
+            secret("XOF output", &*xof),
+        ]
+    }
+
+    /// SipHash's four words after the key, after each message word, and
+    /// before finalization, with the output: SipHash-2-4 with a 16-byte or
+    /// an 8-byte output.
+    fn siphash_states(key: &[u8], message: &[u8], out_len: usize) -> (Vec<Vec<u8>>, Vec<u8>) {
+        fn round(v: &mut [u64; 4]) {
+            v[0] = v[0].wrapping_add(v[1]);
+            v[1] = v[1].rotate_left(13) ^ v[0];
+            v[0] = v[0].rotate_left(32);
+            v[2] = v[2].wrapping_add(v[3]);
+            v[3] = v[3].rotate_left(16) ^ v[2];
+            v[0] = v[0].wrapping_add(v[3]);
+            v[3] = v[3].rotate_left(21) ^ v[0];
+            v[2] = v[2].wrapping_add(v[1]);
+            v[1] = v[1].rotate_left(17) ^ v[2];
+            v[2] = v[2].rotate_left(32);
+        }
+        let bytes = |v: &[u64; 4]| v.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let k0 = u64::from_le_bytes(*super::array(&key[..8]));
+        let k1 = u64::from_le_bytes(*super::array(&key[8..]));
+        let mut v = [
+            k0 ^ 0x736f_6d65_7073_6575,
+            k1 ^ 0x646f_7261_6e64_6f6d,
+            k0 ^ 0x6c79_6765_6e65_7261,
+            k1 ^ 0x7465_6462_7974_6573,
+        ];
+        if out_len == 16 {
+            v[1] ^= 0xee;
+        }
+        let mut states = vec![bytes(&v)];
+        let (words, rest) = message.as_chunks::<8>();
+        let mut last = [0u8; 8];
+        last[..rest.len()].copy_from_slice(rest);
+        last[7] = message.len() as u8;
+        for word in words.iter().chain([&last]) {
+            let m = u64::from_le_bytes(*word);
+            v[3] ^= m;
+            round(&mut v);
+            round(&mut v);
+            v[0] ^= m;
+            states.push(bytes(&v));
+        }
+        v[2] ^= if out_len == 16 { 0xee } else { 0xff };
+        let mut out = Vec::new();
+        for half in 0..out_len / 8 {
+            if half == 1 {
+                v[1] ^= 0xdd;
+            }
+            for _ in 0..4 {
+                round(&mut v);
+            }
+            out.extend_from_slice(&(v[0] ^ v[1] ^ v[2] ^ v[3]).to_le_bytes());
+        }
+        (states, out)
+    }
+
+    /// SipHash-2-4 of the message with a 16-byte and an 8-byte output.
+    fn siphash_run(input: &[u8]) -> Vec<Zeroizing<Vec<u8>>> {
+        let (key, message) = input.split_at(16);
+        let mut outputs = Vec::new();
+        for len in [16, 8] {
+            let mut mac = SipHash::new(key, len, 0, 0).expect("a key");
+            mac.update(&message[..20]);
+            mac.update(&message[20..]);
+            let mut out = Zeroizing::new(vec![0u8; len]);
+            mac.finalize_into(&mut out).expect("an output");
+            mac.update(message);
+            assert!(mac.verify(&out), "the output verifies");
+            black_box(&mac);
+            outputs.push(out);
+        }
+        outputs
+    }
+
+    pub fn siphash(input: &[u8], _: &mut Outcome) {
+        black_box(siphash_run(input));
+    }
+
+    /// The key, the message, and each state of both output lengths, checked
+    /// against the library's outputs.
+    pub fn siphash_secrets(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let (key, message) = input.split_at(16);
+        let outputs = siphash_run(input);
+        let mut secrets = vec![secret("key", key), secret("message", message)];
+        for (len, output) in [16, 8].into_iter().zip(outputs) {
+            let (states, out) = siphash_states(key, message, len);
+            assert_eq!(out, **output, "the {len}-byte states");
+            for (index, state) in states.iter().enumerate() {
+                secrets.push(secret(format!("{len}-byte state {index}"), state));
+            }
+            secrets.push(secret(format!("{len}-byte output"), out));
+        }
+        secrets
+    }
+}
+
+/// Argon2 (RFC 9106) over two lanes of 16 KiB each, two passes. The input
+/// is the password, then the secret value K.
+mod argon2 {
+    use oxi_ssl::hash::argon2::{self, Limits, Params, Variant, Version};
+    use oxi_ssl::hash::{Blake2b, Blake2b512};
+
+    use super::{Outcome, Reported, Secret, Zeroizing, black_box, digest, secret};
+
+    const SALT: &[u8] = b"a public salt";
+    const AD: &[u8] = b"associated data";
+    const TAG_LEN: usize = 32;
+
+    const VARIANTS: [Variant; 3] = [Variant::Argon2d, Variant::Argon2i, Variant::Argon2id];
+
+    fn params<const V: usize>() -> Params {
+        Params {
+            variant: VARIANTS[V],
+            passes: 2,
+            memory_kib: 32,
+            lanes: 2,
+            version: Version::V0x13,
+        }
+    }
+
+    fn tag<const V: usize>(input: &[u8]) -> Zeroizing<Vec<u8>> {
+        let mut out = Zeroizing::new(vec![0u8; TAG_LEN]);
+        argon2::derive(
+            &input[..32],
+            SALT,
+            &input[32..],
+            AD,
+            &params::<V>(),
+            &Limits::default(),
+            &mut out,
+        )
+        .expect("derives");
+        out
+    }
+
+    pub fn derive<const V: usize>(input: &[u8], _: &mut Outcome) {
+        black_box(tag::<V>(input));
+    }
+
+    /// BLAKE2b with a `len`-byte output of `parts`, concatenated.
+    fn blake2b(len: usize, parts: &[&[u8]]) -> Vec<u8> {
+        let mut hash = Blake2b::new(len).expect("a length");
+        for part in parts {
+            hash.update(part);
+        }
+        let mut out = vec![0u8; len];
+        hash.finalize_into(&mut out).expect("an output");
+        out
+    }
+
+    /// H' (RFC 9106 section 3.3) of `parts` for a 1 KiB block: the block,
+    /// and each V_i it is cut from.
+    fn h_prime(parts: &[&[u8]]) -> (Vec<u8>, Vec<Vec<u8>>) {
+        let length = 1024u32.to_le_bytes();
+        let mut first: Vec<&[u8]> = vec![&length];
+        first.extend_from_slice(parts);
+        let mut vs = vec![blake2b(64, &first)];
+        for _ in 2..=31 {
+            let next = blake2b(64, &[vs.last().expect("a V")]);
+            vs.push(next);
+        }
+        let mut block: Vec<u8> = vs[..30].iter().flat_map(|v| v[..32].to_vec()).collect();
+        block.extend_from_slice(&vs[30]);
+        (block, vs)
+    }
+
+    /// The password, K, H_0, the first two blocks of each lane with the
+    /// values of H' they come from, and the tag.
+    pub fn secrets<const V: usize>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let params = params::<V>();
+        let (password, key) = input.split_at(32);
+        let mut h0_input = Vec::new();
+        let y = V as u32;
+        for word in [
+            params.lanes,
+            TAG_LEN as u32,
+            params.memory_kib,
+            params.passes,
+            0x13,
+            y,
+        ] {
+            h0_input.extend_from_slice(&word.to_le_bytes());
+        }
+        for part in [password, SALT, key, AD] {
+            h0_input.extend_from_slice(&(part.len() as u32).to_le_bytes());
+            h0_input.extend_from_slice(part);
+        }
+        let h0 = digest::<Blake2b512>(&[&h0_input]);
+        let mut secrets = vec![
+            secret("password", password),
+            secret("K", key),
+            secret("H_0", &h0),
+            secret("tag", &*tag::<V>(input)),
+        ];
+        for lane in 0..params.lanes {
+            for column in 0u32..2 {
+                let (block, vs) = h_prime(&[&h0, &column.to_le_bytes(), &lane.to_le_bytes()]);
+                secrets.push(secret(format!("B[{lane}][{column}]"), block));
+                for (index, v) in vs.iter().enumerate() {
+                    secrets.push(secret(format!("V_{} of B[{lane}][{column}]", index + 1), v));
+                }
+            }
+        }
+        secrets
+    }
+}
+
+/// The key derivation functions that run under the hash crate's
+/// `KDF_STACK_WORDS`, over each digest that came with them: MD5,
+/// RIPEMD-160, BLAKE2b-512, BLAKE2s-256, and SHA3-256 for Keccak. The input
+/// is the secret Z every one of them takes.
+mod digests {
+    use oxi_ssl::hash::sshkdf::KeyType;
+    use oxi_ssl::hash::{Digest, hkdf, hmac_drbg, kbkdf, pbkdf2, sshkdf, sskdf, tls1_prf, x963kdf};
+
+    use super::{Outcome, Reported, Secret, Zeroizing, black_box, hmac, secret};
+
+    const SALT: &[u8] = b"a public salt";
+    const INFO: &[u8] = b"public fixed information";
+    const SEED: &[u8] = b"a public seed of the TLS PRF";
+    const EXCHANGE_HASH: &[u8] = b"a public SSH exchange hash";
+    const SESSION_ID: &[u8] = b"a public SSH session id";
+    const NONCE: &[u8] = b"a public nonce";
+    const OUT: usize = 48;
+
+    const NAMES: [&str; 9] = [
+        "PBKDF2",
+        "HKDF",
+        "SSKDF hash",
+        "SSKDF HMAC",
+        "X9.63",
+        "TLS1-PRF",
+        "KBKDF",
+        "SSHKDF",
+        "HMAC-DRBG-KDF",
+    ];
+
+    /// Each KDF's output over `D`, in `NAMES`' order.
+    fn outputs<D: Digest>(z: &[u8]) -> Zeroizing<Vec<[u8; OUT]>> {
+        let mut out = Zeroizing::new(vec![[0u8; OUT]; 9]);
+        let [
+            pbkdf2,
+            hkdf,
+            sskdf_hash,
+            sskdf_hmac,
+            x963,
+            prf,
+            kbkdf,
+            sshkdf,
+            drbg,
+        ] = &mut out[..]
+        else {
+            unreachable!("nine outputs")
+        };
+        pbkdf2::derive::<D>(z, SALT, 2, pbkdf2).expect("PBKDF2");
+        hkdf::derive::<D>(SALT, z, INFO, hkdf).expect("HKDF");
+        sskdf::derive_hash::<D>(z, INFO, sskdf_hash).expect("SSKDF hash");
+        sskdf::derive_hmac::<D>(z, INFO, SALT, sskdf_hmac).expect("SSKDF HMAC");
+        x963kdf::derive::<D>(z, INFO, x963).expect("X9.63");
+        tls1_prf::derive::<D>(z, SEED, prf).expect("TLS1-PRF");
+        let params = kbkdf::Params {
+            label: SALT,
+            context: INFO,
+            ..kbkdf::Params::default()
+        };
+        kbkdf::derive_hmac::<D>(z, &params, kbkdf).expect("KBKDF");
+        let key_type = KeyType::EncryptionKeyClientToServer;
+        sshkdf::derive::<D>(z, EXCHANGE_HASH, SESSION_ID, key_type, sshkdf);
+        hmac_drbg::derive::<D>(z, NONCE, drbg).expect("HMAC-DRBG-KDF");
+        out
+    }
+
+    pub fn derive<D: Digest>(input: &[u8], _: &mut Outcome) {
+        black_box(outputs::<D>(input));
+    }
+
+    /// `key` XOR ipad and XOR opad, in `D`'s block.
+    fn keying<D: Digest>(name: &str, key: &[u8]) -> Vec<Secret> {
+        let mut block = key.to_vec();
+        block.resize(D::BLOCK_LEN, 0);
+        [(0x36u8, "ipad"), (0x5c, "opad")]
+            .into_iter()
+            .map(|(pad, label)| {
+                let padded: Vec<u8> = block.iter().map(|byte| byte ^ pad).collect();
+                secret(format!("{name} XOR {label}"), padded)
+            })
+            .collect()
+    }
+
+    /// Z and its HMAC keying, every output, HKDF's PRK and its keying,
+    /// PBKDF2's U_1, the TLS PRF's A(1) and A(2), and HMAC_DRBG's every K
+    /// and V, checked against the library's output.
+    pub fn secrets<D: Digest>(input: &[u8], _: &Reported) -> Vec<Secret> {
+        let z = input;
+        let outputs = outputs::<D>(z);
+        let mut secrets = vec![secret("Z", z)];
+        secrets.extend(keying::<D>("Z", z));
+        for (name, output) in NAMES.iter().zip(outputs.iter()) {
+            secrets.push(secret(format!("{name} output"), output));
+        }
+        let prk = hmac::<D>(SALT, &[z]);
+        secrets.extend(keying::<D>("PRK", &prk));
+        secrets.push(secret("PRK", prk));
+        secrets.push(secret(
+            "PBKDF2 U_1",
+            hmac::<D>(z, &[SALT, &1u32.to_be_bytes()]),
+        ));
+        let a1 = hmac::<D>(z, &[SEED]);
+        let a2 = hmac::<D>(z, &[&a1]);
+        secrets.push(secret("TLS1-PRF A(1)", &a1));
+        secrets.push(secret("TLS1-PRF A(2)", &a2));
+        // HMAC_DRBG (SP 800-90A section 10.1.2): instantiate, one request,
+        // and the update that ends it.
+        let mut k = vec![0u8; D::OUTPUT_LEN];
+        let mut v = vec![1u8; D::OUTPUT_LEN];
+        let mut states = Vec::new();
+        for round in [0u8, 1] {
+            k = hmac::<D>(&k, &[&v, &[round], z, NONCE]);
+            v = hmac::<D>(&k, &[&v]);
+            states.push((k.clone(), v.clone()));
+        }
+        let mut generated = Vec::new();
+        while generated.len() < OUT {
+            v = hmac::<D>(&k, &[&v]);
+            generated.extend_from_slice(&v);
+            states.push((k.clone(), v.clone()));
+        }
+        k = hmac::<D>(&k, &[&v, &[0]]);
+        v = hmac::<D>(&k, &[&v]);
+        states.push((k, v));
+        assert_eq!(generated[..OUT], outputs[8], "HMAC_DRBG's states");
+        for (index, (k, v)) in states.into_iter().enumerate() {
+            secrets.extend(keying::<D>(&format!("HMAC_DRBG K {index}"), &k));
+            secrets.push(secret(format!("HMAC_DRBG K {index}"), k));
+            secrets.push(secret(format!("HMAC_DRBG V {index}"), v));
+        }
         secrets
     }
 }
