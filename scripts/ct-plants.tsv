@@ -94,6 +94,7 @@ B16	rsa-bignum	bignum	oxi-ssl-bignum/src/kernel.rs	after	1	let mut add_middle = 
 B17	rsa-bignum	bignum	oxi-ssl-bignum/src/kernel.rs	after	1	digits::from_words(&mut xd, x, SHAPE.bits);	x[0] as u8
 B11	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let is_some = x.value.inv_mod_odd(&self.n, &mut inverse);	inverse.as_limbs()[0] as u8
 B12	rsa-bignum	bignum	oxi-ssl-bignum/src/prime.rs	after	1	let left = barrett(sum, prime, multiplier);	left as u8
+B18	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let m = x.first().copied().unwrap_or(0).wrapping_mul(inverse) & mask;	m as u8
 DH1	dh	pkey/dh	oxi-ssl-pkey/src/dh/key.rs	before	1	p.to_uint(&p.pow_bounded(&p.to_residue(g), x, bits))	x.as_limbs()[0] as u8
 DH2	dh	pkey/dh	oxi-ssl-pkey/src/dh/key.rs	after	1	let z = p.to_uint(&p.pow_bounded(y, x, bits));	z.as_limbs()[0] as u8
 DH3	dh	pkey/dh	oxi-ssl-pkey/src/dh/key.rs	after	1	write_be(&z, out);	out[0]
