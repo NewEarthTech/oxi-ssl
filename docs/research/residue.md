@@ -62,7 +62,7 @@ The wipe removal shows nothing for ML-KEM (which has no stack wipe), ML-DSA, Ed2
 
 Every case above the tier 3 hash families ran on 2a30a1c5 plus the harness alone, with no library change, in the release build, in `cargo test`'s build (optimized, with debug assertions), and in the x86-64-v3 build. No case left a secret behind in any of them, so there was nothing to fix and the results before and after are the same.
 
-The tier 3 hash families and ciphers, CMS, the two PKCS #12 cases outside ASCII, and the TLS modes were added on 3bf79ebe (2026-12-12) and ran in the same three builds. Two left a secret behind, and the library now wipes it, keeping every output byte for byte:
+The tier 3 hash families and ciphers, CMS, the two PKCS #12 cases outside ASCII, and the TLS modes were added on 3bf79ebe (2026-12-12), with the GHASH and Finished keys of the TLS row. On the final tree all 131 cases ran three times in each of the three builds, and none found anything. Two families had left a secret behind, and the library now wipes it, keeping every output byte for byte:
 
 - TLS 1.2 CBC records: `Cbc::seal` in `oxi-ssl-tls` appended the content to the output and then the MAC and the padding, and when an append grew the output the old buffer, plaintext and all, was freed unwiped. The test found 8 to 56 bytes of the application data in freed blocks in most runs of AES256-SHA, RSA-PSK-AES256-CBC-SHA384, DHE-PSK-AES256-CBC-SHA384, and AES128-SHA256 resumed by session ID. The seal now reserves the record's room first, as the TLS 1.3 sealer does, and 15 runs find nothing.
 - CMS's Triple DES key wrap: its IV, above.
