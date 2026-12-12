@@ -9512,3 +9512,30 @@
 {"name": "req-propquery-digest-passin-missing", "args": ["req", "-propquery", "fips=yes", "-sha256", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-noout", "-passin", "file:nosuch"]}
 {"name": "crl-digest-extra", "args": ["crl", "-in", "verify/crl/int.crl.der", "-inform", "DER", "-noout", "-fingerprint", "-sha256", "extra"]}
 {"name": "crl-unknown-extra", "args": ["crl", "-bogus", "-in", "verify/crl/int.crl.der", "-inform", "DER", "-noout", "extra"]}
+{"name": "pkcs8-scrypt-memory-at-limit", "args": ["pkcs8", "-topk8", "-in", "keys/ED25519.pem", "-scrypt", "-scrypt_N", "4", "-scrypt_r", "32768", "-scrypt_p", "2", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-memory-over-limit", "args": ["pkcs8", "-topk8", "-in", "keys/ED25519.pem", "-scrypt", "-scrypt_N", "2", "-scrypt_r", "52429", "-scrypt_p", "1", "-passout", "pass:x", "-out", "/dev/null"]}
+{"name": "pkcs8-scrypt-memory-read-at", "args": ["pkcs8", "-in", "keys/ED25519.scrypt-at.pem", "-passin", "pass:secret"]}
+{"name": "pkey-scrypt-memory-at", "args": ["pkey", "-in", "keys/ED25519.scrypt-at.pem", "-passin", "pass:secret"]}
+{"name": "ec-scrypt-memory-at", "args": ["ec", "-in", "keys/P-256.scrypt-at.pem", "-passin", "pass:secret"]}
+{"name": "rsa-scrypt-memory-at", "args": ["rsa", "-in", "keys/RSA.scrypt-at.pem", "-passin", "pass:secret"]}
+{"name": "req-scrypt-memory-at", "args": ["req", "-new", "-key", "keys/ED25519.scrypt-at.pem", "-passin", "pass:secret", "-subj", "/CN=x"]}
+{"name": "dgst-scrypt-memory-at", "args": ["dgst", "-sign", "keys/ED25519.scrypt-at.pem", "-passin", "pass:secret", "keys/msg.txt"]}
+{"name": "pkeyutl-scrypt-memory-at", "args": ["pkeyutl", "-sign", "-rawin", "-inkey", "keys/ED25519.scrypt-at.pem", "-passin", "pass:secret", "-in", "keys/msg.txt"]}
+{"name": "cms-sign-scrypt-memory-at", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "k.pem", "-passin", "pass:secret", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "PEM"], "files": {"k.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIGcMFgGCSqGSIb3DQEFDTBLMCoGCSsGAQQB2kcECzAdBBAhrAW/s5UaPyqVOkKJ\nGF6WAgEEAgMAgAACAQIwHQYJYIZIAWUDBAEqBBBgWdsuyXorBJ837vzlBiI+BEC7\ng8kKKBfyREnGz1Y5yBBdLK62wvqvQSM6BKntPQcNyyC50nkGE20oCJmbcsg2YnKC\n90tNx5DlTqxnHW+YvTJ2\n-----END ENCRYPTED PRIVATE KEY-----\n"}}
+{"name": "pkcs12-scrypt-memory-at", "args": ["pkcs12", "-in", "pkcs12/scrypt/at.p12", "-passin", "pass:secret", "-nodes"]}
+{"name": "pkcs12-scrypt-memory-at-info", "args": ["pkcs12", "-in", "pkcs12/scrypt/at.p12", "-passin", "pass:secret", "-nodes", "-info"]}
+{"name": "pkcs8-scrypt-memory-read-over", "args": ["pkcs8", "-in", "keys/ED25519.scrypt-over.pem", "-passin", "pass:secret"]}
+{"name": "pkey-scrypt-memory-over", "args": ["pkey", "-in", "keys/ED25519.scrypt-over.pem", "-passin", "pass:secret"]}
+{"name": "ec-scrypt-memory-over", "args": ["ec", "-in", "keys/P-256.scrypt-over.pem", "-passin", "pass:secret"]}
+{"name": "rsa-scrypt-memory-over", "args": ["rsa", "-in", "keys/RSA.scrypt-over.pem", "-passin", "pass:secret"]}
+{"name": "req-scrypt-memory-over", "args": ["req", "-new", "-key", "keys/ED25519.scrypt-over.pem", "-passin", "pass:secret", "-subj", "/CN=x"]}
+{"name": "dgst-scrypt-memory-over", "args": ["dgst", "-sign", "keys/ED25519.scrypt-over.pem", "-passin", "pass:secret", "keys/msg.txt"]}
+{"name": "pkeyutl-scrypt-memory-over", "args": ["pkeyutl", "-sign", "-rawin", "-inkey", "keys/ED25519.scrypt-over.pem", "-passin", "pass:secret", "-in", "keys/msg.txt"]}
+{"name": "cms-sign-scrypt-memory-over", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "k.pem", "-passin", "pass:secret", "-in", "cms/msg.txt", "-no_signing_time", "-outform", "PEM"], "files": {"k.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIGcMFgGCSqGSIb3DQEFDTBLMCoGCSsGAQQB2kcECzAdBBCQfikeMa06ikyc2Ra3\n+F5TAgECAgMAzM0CAQEwHQYJYIZIAWUDBAEqBBDIK7CjXPyyIaNdLr7Z2U8WBEAj\npMzhg7I7nAFNqcKWhwUnLfT3LSPGOwpEf/KInG7xCBV5x03YzE/Yc1V207T51lag\nFwnuyAjssgI9JjyRsDKH\n-----END ENCRYPTED PRIVATE KEY-----\n"}}
+{"name": "pkcs12-scrypt-memory-over", "args": ["pkcs12", "-in", "pkcs12/scrypt/over.p12", "-passin", "pass:secret", "-nodes"]}
+{"name": "pkcs12-scrypt-memory-over-info", "args": ["pkcs12", "-in", "pkcs12/scrypt/over.p12", "-passin", "pass:secret", "-nodes", "-info"]}
+{"name": "x509-scrypt-memory-over", "args": ["x509", "-new", "-key", "keys/ED25519.scrypt-over.pem", "-passin", "pass:secret", "-subj", "/CN=x"]}
+{"name": "pkcs12-scrypt-memory-over-key", "args": ["pkcs12", "-in", "pkcs12/scrypt/over-key.p12", "-passin", "pass:secret", "-nodes"]}
+{"name": "pkcs12-scrypt-memory-over-key-nokeys", "args": ["pkcs12", "-in", "pkcs12/scrypt/over-key.p12", "-passin", "pass:secret", "-nokeys"]}
+{"name": "pkcs12-scrypt-memory-over-cert", "args": ["pkcs12", "-in", "pkcs12/scrypt/over-cert.p12", "-passin", "pass:secret", "-nokeys"]}
+{"name": "pkcs12-export-scrypt-memory-over", "args": ["pkcs12", "-export", "-inkey", "keys/ED25519.scrypt-over.pem", "-passin", "pass:secret", "-in", "pkcs12/keys/ED25519/cert.pem", "-passout", "pass:x", "-out", "out.p12"]}

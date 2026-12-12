@@ -3373,6 +3373,14 @@
       "digest": "7bc5530487d0664bb3221f26041fe0bef6dec6146f1da3a42f9081db883cf404",
       "wild": []
     },
+    "cms-sign-scrypt-memory-at": {
+      "digest": "d9f3cb6a193b7496bfb07b8617c2176954a6a538ad34d59f54350b00ec2b1e9a",
+      "wild": []
+    },
+    "cms-sign-scrypt-memory-over": {
+      "digest": "6ea079311e623a1d75543dc9f5ccba83ed4cb266fcf5b6287ffb8505e18b47bb",
+      "wild": []
+    },
     "cms-sign-second-signer-keyless": {
       "digest": "64f5a5bcb1651e57ca4bee748a94f8df62f32e263ce2bb6e5a13304d1a29bb40",
       "wild": []
@@ -6429,6 +6437,14 @@
       "digest": "9c451a7ddfefbd20f3a085e9234ff8a5825146c31eff5cf0629dfa569c42a20f",
       "wild": []
     },
+    "dgst-scrypt-memory-at": {
+      "digest": "f6a1b3576beda4d465c501b5c7eb444a3191fc3be25c2a5a483fe27881a7c1b9",
+      "wild": []
+    },
+    "dgst-scrypt-memory-over": {
+      "digest": "ecd9886ec891dc8e4c01b6e30207e555c887065754d0241c4c7fb1a2ba771d1f",
+      "wild": []
+    },
     "dgst-sha1": {
       "digest": "85dd126e9bdcaa11dc0be5529d3383ea074cfe8d81ad59ebc55e27722327d3c2",
       "wild": []
@@ -8075,6 +8091,14 @@
     },
     "ec-rsa-key-text": {
       "digest": "e5406cd87a420e3491805aca555cc698ba350ad6c65879f8f8d4bff7df9436ae",
+      "wild": []
+    },
+    "ec-scrypt-memory-at": {
+      "digest": "2712de5162578fe99d4dafba6b020fffe68d1089073421fec16ebf1a39629d69",
+      "wild": []
+    },
+    "ec-scrypt-memory-over": {
+      "digest": "7a4258d2223fac1f2f301eeab74cef62c179900dce8bd79f6fdca0a0a077d967",
       "wild": []
     },
     "ec-sec1-der-in": {
@@ -20093,6 +20117,10 @@
       "digest": "c6ebb6d6894fcbffc3a3e79186dbeecd29654f0b2c6846d44c37f520b08990fd",
       "wild": []
     },
+    "pkcs12-export-scrypt-memory-over": {
+      "digest": "336271f8389b2efbd6888ce7e51382e6a7a93c200f7def425037047c06cc4755",
+      "wild": []
+    },
     "pkcs12-export-slh-dsa-sha2-128s": {
       "digest": "ebbe5c6a70803bf62d446ef9df7dce82b83da10ddecaebd7877c1f80ca9afaeb",
       "wild": []
@@ -20973,6 +21001,34 @@
       "digest": "0eace487b1625a262ba101d6e3c86d01f6591d98085393db2cb501d72e61d59d",
       "wild": []
     },
+    "pkcs12-scrypt-memory-at": {
+      "digest": "241f00e729ef0e8c8bbbf6e900a0205cdedb504fd3326eec2f0de9fdcea9819f",
+      "wild": []
+    },
+    "pkcs12-scrypt-memory-at-info": {
+      "digest": "fba4c8492e20d663375c00331386fec6d439abd315d5320cd4033062905c9145",
+      "wild": []
+    },
+    "pkcs12-scrypt-memory-over": {
+      "digest": "1a824bcb30baa7a24214e3a99f4023d577173df6638b39009189091ee7ffaab5",
+      "wild": []
+    },
+    "pkcs12-scrypt-memory-over-cert": {
+      "digest": "a2eb8aae6eab3cb8b5b912f085a5b755e1ed56cd1248c4fa225b05270caf044e",
+      "wild": []
+    },
+    "pkcs12-scrypt-memory-over-info": {
+      "digest": "acd282cd0925dd39d13ca633c76f29a9578d2edb0f0e004d5a8baa7f78f5829a",
+      "wild": []
+    },
+    "pkcs12-scrypt-memory-over-key": {
+      "digest": "5618fe7dbb840f667a5ec28eff8675de2166fc66d2129c8192c789676913ce31",
+      "wild": []
+    },
+    "pkcs12-scrypt-memory-over-key-nokeys": {
+      "digest": "523d6240d90c6ff85f0837fa4e81880f90d90cbf7ad2e04a5497aef88f6348a0",
+      "wild": []
+    },
     "pkcs12-store-name-odd-info": {
       "digest": "6b8d081d469cdaa70fb7a633297bb749584334042417b45b3094cc1eafaa4162",
       "wild": []
@@ -21731,6 +21787,22 @@
     },
     "pkcs8-saltlen-x": {
       "digest": "eaa809d4d35a57e9b08853b42cd1d51462facae66b5bd0c373701b0e9ead6392",
+      "wild": []
+    },
+    "pkcs8-scrypt-memory-at-limit": {
+      "digest": "1c486dbdc8c78b2d3e8ba61fcfce8cca4cfd150cca173594dc527b6008b71c44",
+      "wild": []
+    },
+    "pkcs8-scrypt-memory-over-limit": {
+      "digest": "7bd8ed15e3cce8b0bb73395e68e08f31c4caeb501a437f421406c58c5ab9b6aa",
+      "wild": []
+    },
+    "pkcs8-scrypt-memory-read-at": {
+      "digest": "bfcbd42261f4a55dfbe819114649686ab5506c80bbda27c81c295a53a815cb33",
+      "wild": []
+    },
+    "pkcs8-scrypt-memory-read-over": {
+      "digest": "92ef9f309d52c0f61ed2c64ee8deb267dfd90220375cea272171d1bc97bcc3c6",
       "wild": []
     },
     "pkcs8-scrypt-n-3": {
@@ -23511,6 +23583,14 @@
     },
     "pkey-rsapublickey-out": {
       "digest": "e8a4c42612ab633eb2d5fd3e3b94012b72ac667a6fcc021f61133b7732a27bed",
+      "wild": []
+    },
+    "pkey-scrypt-memory-at": {
+      "digest": "6e51b48888430cf866d7b4f5027364824e779c0192ae2366c03d19f7884de40a",
+      "wild": []
+    },
+    "pkey-scrypt-memory-over": {
+      "digest": "e8803d28ae19601886e9a2cdb6786b73be0ed2152d815b7fe7253b6f62e4f2ef",
       "wild": []
     },
     "pkey-slh-dsa-sha2-128f-check": {
@@ -26885,6 +26965,14 @@
       "digest": "31c8f971b67feaa4cbc9bfb243a36ef27bb70fe617d850cf0f8fd9ec626a0d21",
       "wild": []
     },
+    "pkeyutl-scrypt-memory-at": {
+      "digest": "61e75728bef1cc4e7138a3616fed4867810f6dd0165a3ac3d5052c4f61e14951",
+      "wild": []
+    },
+    "pkeyutl-scrypt-memory-over": {
+      "digest": "564b58b64d56153af6e5330261f5f6f3e2d8b9320c712077a6f453cb13b7b27e",
+      "wild": []
+    },
     "pkeyutl-sigfile-dash": {
       "digest": "25d27fb5c01e25d440fa73c695017e81c115851c9f725c893ebbff9e56236333",
       "wild": []
@@ -29549,6 +29637,14 @@
       "digest": "a53b0dc149e203c27d23af4c9fda86bd7adf744c127750460ed4e7233d60a4e3",
       "wild": []
     },
+    "req-scrypt-memory-at": {
+      "digest": "48efb63ac1f248eec9d00712f2589b88ccf72bffd93d0b1b50c29bfd4201225f",
+      "wild": []
+    },
+    "req-scrypt-memory-over": {
+      "digest": "e62668cff25442e718cdf3d6f870ec6248d945d7bfe8cdb70a85dd035df36303",
+      "wild": []
+    },
     "req-section": {
       "digest": "6676fd5a499d0e02afee96865d9cefa4dd444c421b9688c940b552098cc0a5fb",
       "wild": []
@@ -30867,6 +30963,14 @@
     },
     "rsa-rsapublickey-out-der": {
       "digest": "284c3368794c3c0c7b0e30aad7bef003cba57c4032fb5edcaff3e4e196f0f368",
+      "wild": []
+    },
+    "rsa-scrypt-memory-at": {
+      "digest": "fa97a9833d03931a175664434afbd6da87ef3389b04989c9c2e69e1767f11bf7",
+      "wild": []
+    },
+    "rsa-scrypt-memory-over": {
+      "digest": "4b7ac48919dabecb7dfc7ca099fa11b15b0416ff44983d3357d7811d7265eb43",
       "wild": []
     },
     "rsa-stdin": {
@@ -37795,6 +37899,10 @@
     },
     "x509-resign-preserve": {
       "digest": "b3d67c1947da55cca09ea0a53fe559e98cada75a9dcddcd337f9412781c23315",
+      "wild": []
+    },
+    "x509-scrypt-memory-over": {
+      "digest": "0c5df6d0a422bb8a2abdf1bad5235dc9f0ff6d79bfe73144c2f50cde137bb666",
       "wild": []
     },
     "x509-set-serial-bad": {

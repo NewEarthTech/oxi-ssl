@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sign", "keys/ED25519.scrypt-at.pem", "-passin", "pass:secret", "keys/msg.txt"]
+status.code = 0
+fs.sandbox = true
+binary = true

@@ -553,8 +553,9 @@ impl PrivateKey {
     /// [`Error::Der`] when `der` is not an EncryptedPrivateKeyInfo, the
     /// errors of [`EncryptedPrivateKeyInfo::decrypt`], so
     /// [`Error::UnsupportedEncryption`] for a scheme oxi-ssl lacks,
-    /// [`Error::TooManyIterations`] for more PBKDF2 iterations than
-    /// `options.max_iterations`, checked before anything is derived, and
+    /// [`Error::TooManyIterations`] for more PBKDF2 iterations, or of
+    /// scrypt's N r p, than `options.max_iterations`, checked before
+    /// anything is derived, and
     /// [`Error::DecryptionFailed`] for a wrong passphrase, which is also the
     /// error for every failure once the decryption has run: padding that
     /// does not check or does not end where the PrivateKeyInfo does,

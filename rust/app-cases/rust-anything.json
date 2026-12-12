@@ -733,6 +733,12 @@
     "cms-sign-rsa-keyopt-bad": [
       "stderr"
     ],
+    "cms-sign-scrypt-memory-at": [
+      "stderr"
+    ],
+    "cms-sign-scrypt-memory-over": [
+      "stderr"
+    ],
     "cms-sign-wrong-key-out": [
       "stderr"
     ],
@@ -1498,6 +1504,9 @@
     "dgst-same-digest-twice": [
       "stderr"
     ],
+    "dgst-scrypt-memory-over": [
+      "stderr"
+    ],
     "dgst-sha256-directory": [
       "stderr"
     ],
@@ -1865,6 +1874,9 @@
       "stderr"
     ],
     "ec-propquery-x": [
+      "stderr"
+    ],
+    "ec-scrypt-memory-over": [
       "stderr"
     ],
     "ec-trad-badiv": [
@@ -4201,6 +4213,9 @@
     "pkcs12-export-pbmac1-md-unknown": [
       "stderr"
     ],
+    "pkcs12-export-scrypt-memory-over": [
+      "stderr"
+    ],
     "pkcs12-export-untrusted-not-certificates": [
       "stderr"
     ],
@@ -4333,6 +4348,18 @@
     "pkcs12-read-truncated": [
       "stderr"
     ],
+    "pkcs12-scrypt-memory-over": [
+      "stderr"
+    ],
+    "pkcs12-scrypt-memory-over-cert": [
+      "stderr"
+    ],
+    "pkcs12-scrypt-memory-over-info": [
+      "stderr"
+    ],
+    "pkcs12-scrypt-memory-over-key": [
+      "stderr"
+    ],
     "pkcs12-store-name-odd-info": [
       "stderr"
     ],
@@ -4421,6 +4448,12 @@
       "stderr"
     ],
     "pkcs8-read-pbes2-des3-wrap-wrong-pass": [
+      "stderr"
+    ],
+    "pkcs8-scrypt-memory-over-limit": [
+      "stderr"
+    ],
+    "pkcs8-scrypt-memory-read-over": [
       "stderr"
     ],
     "pkcs8-scrypt-n-3": [
@@ -4748,6 +4781,9 @@
       "stderr"
     ],
     "pkey-rsapublickey-out": [
+      "stderr"
+    ],
+    "pkey-scrypt-memory-over": [
       "stderr"
     ],
     "pkey-trad-badiv": [
@@ -5695,6 +5731,9 @@
     "pkeyutl-rsa-x931-after-none": [
       "stderr"
     ],
+    "pkeyutl-scrypt-memory-over": [
+      "stderr"
+    ],
     "pkeyutl-sigfile-dash": [
       "stderr"
     ],
@@ -6311,6 +6350,9 @@
     "req-providers-bogus": [
       "stderr"
     ],
+    "req-scrypt-memory-over": [
+      "stderr"
+    ],
     "req-serial-bad": [
       "stderr"
     ],
@@ -6495,6 +6537,9 @@
       "stderr"
     ],
     "rsa-pvk-weak": [
+      "stderr"
+    ],
+    "rsa-scrypt-memory-over": [
       "stderr"
     ],
     "rsa-trad-wrong-pass": [
@@ -7941,6 +7986,9 @@
       "file x509/ca.srl"
     ],
     "x509-req-caserial-missing": [
+      "stderr"
+    ],
+    "x509-scrypt-memory-over": [
       "stderr"
     ],
     "x509-x509toreq-extfile": [
@@ -17471,6 +17519,33 @@
     "req-unknown-not-before-warning",
     "req-propquery-digest-passin-missing",
     "crl-digest-extra",
-    "crl-unknown-extra"
+    "crl-unknown-extra",
+    "pkcs8-scrypt-memory-at-limit",
+    "pkcs8-scrypt-memory-over-limit",
+    "pkcs8-scrypt-memory-read-at",
+    "pkey-scrypt-memory-at",
+    "ec-scrypt-memory-at",
+    "rsa-scrypt-memory-at",
+    "req-scrypt-memory-at",
+    "dgst-scrypt-memory-at",
+    "pkeyutl-scrypt-memory-at",
+    "cms-sign-scrypt-memory-at",
+    "pkcs12-scrypt-memory-at",
+    "pkcs12-scrypt-memory-at-info",
+    "pkcs8-scrypt-memory-read-over",
+    "pkey-scrypt-memory-over",
+    "ec-scrypt-memory-over",
+    "rsa-scrypt-memory-over",
+    "req-scrypt-memory-over",
+    "dgst-scrypt-memory-over",
+    "pkeyutl-scrypt-memory-over",
+    "cms-sign-scrypt-memory-over",
+    "pkcs12-scrypt-memory-over",
+    "pkcs12-scrypt-memory-over-info",
+    "x509-scrypt-memory-over",
+    "pkcs12-scrypt-memory-over-key",
+    "pkcs12-scrypt-memory-over-key-nokeys",
+    "pkcs12-scrypt-memory-over-cert",
+    "pkcs12-export-scrypt-memory-over"
   ]
 }

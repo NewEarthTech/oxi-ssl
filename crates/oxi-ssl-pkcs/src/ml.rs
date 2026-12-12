@@ -156,14 +156,18 @@ pub struct DecodeOptions {
     /// seed dropped, after the one check an expanded key allows: an ML-KEM
     /// key's z must be the seed's second half. Defaults to true.
     pub prefer_seed: bool,
-    /// The most PBKDF2 iterations an encrypted key may ask for. Its file
-    /// sets the count, and so how long reading it takes: at 2^31 − 1, over
-    /// an hour under the slowest PRF. A key that asks for more is refused with
-    /// [`Error::TooManyIterations`] before anything is derived. Defaults to
-    /// 500,000, about one second under the slowest PRF on one core.
-    /// OpenSSL sets no such limit and reads up to 2^31 − 1 iterations, which
-    /// `u32::MAX` matches; counts above that are refused whatever the limit,
-    /// with [`Error::InvalidParameters`].
+    /// The most PBKDF2 iterations an encrypted key may ask for, or of
+    /// scrypt's N r p. Its file sets the count, and so how long reading it
+    /// takes: at 2^31 − 1, over an hour under the slowest PRF. A key that
+    /// asks for more is refused with [`Error::TooManyIterations`] before
+    /// anything is derived. Defaults to 500,000, about one second under the
+    /// slowest PRF on one core and about 0.1 s of scrypt, whose own limit,
+    /// N r p of 2^24, takes 2.9 s at N 16,384, r 8, p 128
+    /// (`pkcs12_robustness.rs`, `scrypt_cost_against_the_limits`); `openssl pkcs8 -scrypt` writes
+    /// N 16,384, r 8, and p 1, which is 131,072. OpenSSL sets no such limit
+    /// and reads up to 2^31 − 1 iterations, which `u32::MAX` matches; counts
+    /// above that are refused whatever the limit, with
+    /// [`Error::InvalidParameters`].
     pub max_iterations: u32,
     /// The longest DH or DHX `p`, in bits, a key or parameters file may
     /// hold. Its file sets the size, and so how long checking the

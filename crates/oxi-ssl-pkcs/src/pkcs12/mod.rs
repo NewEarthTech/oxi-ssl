@@ -33,8 +33,8 @@
 //! appendix B keys differently from the empty one.
 //!
 //! A file sets how much work reading it takes: its size, its bags, how deep
-//! they nest, and the iteration counts of its key derivations. [`Limits`]
-//! bounds each before the work is done.
+//! they nest, and the iteration counts of its key derivations, scrypt's
+//! counted as N r p. [`Limits`] bounds each before the work is done.
 //!
 //! ```
 //! use oxi_ssl_pkcs::PrivateKey;
@@ -121,12 +121,18 @@ pub struct Limits {
     /// How deep safeContentsBags may nest. Defaults to 8.
     pub max_nesting: usize,
     /// The most iterations one key derivation may ask for, for the MAC, a
-    /// safe, or a key. Defaults to 500,000, as for an encrypted PKCS #8 key
+    /// safe, or a key. A safe or key under scrypt asks for N r p, the work
+    /// scrypt's own limit bounds at 2^24: `openssl pkcs8 -scrypt` writes
+    /// N 16,384, r 8, and p 1, which is 131,072. Defaults to 500,000, as
+    /// for an encrypted PKCS #8 key
     /// ([`DecodeOptions::max_iterations`](crate::DecodeOptions)). OpenSSL
-    /// sets no limit and reads up to 2^31 − 1.
+    /// sets no limit and reads up to 2^31 − 1 iterations; it reads scrypt
+    /// in a file only within 32 MiB, as oxi-ssl does
+    /// ([`ScryptParameters::limits`](crate::ScryptParameters::limits)), so
+    /// at p 1 under 262,144 of N r p, and more only through p.
     pub max_iterations: u32,
     /// The most iterations every key derivation of the file may ask for
-    /// together. Defaults to 1,000,000.
+    /// together, scrypt's counted as N r p. Defaults to 1,000,000.
     pub max_total_iterations: u64,
 }
 
@@ -178,11 +184,13 @@ pub enum Error {
     /// password, padding that does not check, and decrypted bytes of the
     /// wrong structure give this one error.
     DecryptionFailed,
-    /// A key derivation asks for more iterations than
-    /// [`Limits::max_iterations`], refused before anything is derived.
+    /// A key derivation asks for more iterations, or of scrypt's N r p,
+    /// than [`Limits::max_iterations`], or for scrypt's memory or work past
+    /// [`ScryptParameters::limits`](crate::ScryptParameters::limits), 32 MiB
+    /// as in OpenSSL, refused before anything is derived.
     TooManyIterations,
-    /// The file's key derivations together ask for more iterations than
-    /// [`Limits::max_total_iterations`].
+    /// The file's key derivations together ask for more iterations, scrypt's
+    /// counted as N r p, than [`Limits::max_total_iterations`].
     WorkLimit,
     /// The file is longer than [`Limits::max_size`].
     TooLarge,

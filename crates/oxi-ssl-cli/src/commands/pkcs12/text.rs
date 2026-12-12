@@ -2,7 +2,7 @@
 //! `-info` its MAC and the schemes its parts are encrypted with, each in
 //! the oracle's words (`docs/research/cli-pkcs12.md`, "Printing").
 
-use oxi_ssl::asn1::{Class, Element, ObjectIdentifier, Reader, Tag};
+use oxi_ssl::asn1::{Class, Element, ObjectIdentifier, OctetString, Reader, Tag};
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::pkcs12::{Attributes, MacAlgorithm, MacData};
 use oxi_ssl::x509::name::object_name;
@@ -19,6 +19,8 @@ const OTHER_CLASS: i64 = -3;
 /// `id-PBES2` and `id-PBKDF2` (RFC 8018, appendix A).
 const PBES2: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.5.13");
 const PBKDF2: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.5.12");
+/// `id-scrypt` (RFC 7914, section 7).
+const SCRYPT: ObjectIdentifier = ObjectIdentifier::from_dotted("1.3.6.1.4.1.11591.4.11");
 /// PBKDF2's default PRF, `hmacWithSHA1`.
 const HMAC_SHA1: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.2.7");
 
@@ -212,9 +214,10 @@ pub fn mac(mac: &MacData) -> String {
 
 /// What `-info` says of an encryption scheme, from the DER of its
 /// AlgorithmIdentifier: for PBES2 with PBKDF2 `PBES2, PBKDF2, CIPHER,
-/// Iteration N, PRF NAME`, the cipher and PRF by short name; for any other
-/// scheme its long name and `Iteration N`. The scheme need not be one
-/// oxi-ssl decrypts.
+/// Iteration N, PRF NAME`, the cipher and PRF by short name; for PBES2 with
+/// scrypt `PBES2, scrypt, CIPHER, Salt length: S, Cost(N): N, Block
+/// size(r): R, Parallelism(p): P`; for any other scheme its long name and
+/// `Iteration N`. The scheme need not be one oxi-ssl decrypts.
 pub fn scheme(algorithm: &[u8]) -> String {
     let mut reader = Reader::new(algorithm);
     let Ok(mut fields) = reader.read_sequence() else {
@@ -242,6 +245,18 @@ fn pbes2(fields: &mut Reader<'_>) -> Option<String> {
     let kdf_oid = kdf.read::<ObjectIdentifier>().ok()?;
     let mut cipher = parameters.read_sequence().ok()?;
     let cipher = short_name(&cipher.read::<ObjectIdentifier>().ok()?);
+    if kdf_oid == SCRYPT {
+        let mut kdf = kdf.read_sequence().ok()?;
+        let salt = kdf.read::<OctetString>().ok()?.as_bytes().len();
+        let n = kdf.read::<u64>().ok()?;
+        let r = kdf.read::<u64>().ok()?;
+        let p = kdf.read::<u64>().ok()?;
+        return Some(format!(
+            "PBES2, {}, {cipher}, Salt length: {salt}, Cost(N): {n}, Block size(r): {r}, \
+             Parallelism(p): {p}",
+            long_name(&kdf_oid)
+        ));
+    }
     if kdf_oid != PBKDF2 {
         return Some(format!("PBES2, {}, {cipher}", short_name(&kdf_oid)));
     }

@@ -303,3 +303,5 @@
 {"name": "cms-sign-out-folder-signer-missing", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "ocsp-reqin-req-text-reqout-folder-out", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "x509-ca-caserial-folder-bad-date", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkcs8-scrypt-memory-at-limit", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "pkcs8-scrypt-memory-over-limit", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
