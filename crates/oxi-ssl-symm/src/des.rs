@@ -14,6 +14,13 @@
 //! and the initial permutation of the next cancel, so the 48 rounds run
 //! back to back on the two halves.
 //!
+//! A pass costs the same however few of its lanes hold blocks, and the
+//! chained modes (CBC encryption, CFB, OFB, CMAC) give the cipher one block
+//! at a time. Fewer than [`LANES_FROM`] blocks therefore run one at a time
+//! through the [`single`] module, which evaluates the eight S-boxes of one
+//! block together as a multiplexer tree over their tables, 64 lanes to a
+//! word.
+//!
 //! # Keys
 //!
 //! As OpenSSL's `DES-EDE3` and `DES-EDE` do, the constructors ignore the
@@ -30,6 +37,7 @@
 //! moves blocks, so no mask is computed from a secret bit.
 
 mod sbox;
+mod single;
 
 use alloc::boxed::Box;
 use core::fmt;
@@ -39,6 +47,7 @@ use zeroize::Zeroize;
 use crate::BlockCipher;
 use crate::block_cipher::sealed;
 use crate::stack::wiping_stack;
+use single::SelectKey;
 
 /// The size of a DES block in bytes.
 const BLOCK: usize = 8;
@@ -46,10 +55,20 @@ const BLOCK: usize = 8;
 /// Blocks per pass of the cipher: one per bit of a word.
 const LANES: usize = 64;
 
+/// The fewest blocks the 64-lane pass takes. Fewer run one at a time
+/// ([`single`]), which is faster below this many: a pass takes about as long
+/// as six blocks one at a time.
+const LANES_FROM: usize = 6;
+
 /// The stack a call into Triple DES may use, in 64-bit words: one and a half
 /// times the deepest a release build on x86-64 reaches (1808 bytes, to
 /// encrypt a batch, measured with the wipe off).
 const STACK_WORDS: usize = 339;
+
+/// The same for fewer than [`LANES_FROM`] blocks, which run one at a time
+/// (120 bytes, to encrypt a block, from the method's frame down through
+/// [`single`]'s, read from the compiled frames).
+const ONE_BLOCK_STACK_WORDS: usize = 23;
 
 /// Rounds of one DES operation, and of the three of TDEA.
 const ROUNDS: usize = 16;
@@ -117,6 +136,60 @@ const PC1: [u8; 56] = [
 const PC2: [u8; 48] = [
     14, 17, 11, 24, 1, 5, 3, 28, 15, 6, 21, 10, 23, 19, 12, 4, 26, 8, 16, 7, 27, 20, 13, 2, 41, 52,
     31, 37, 47, 55, 30, 40, 51, 45, 33, 48, 44, 49, 39, 56, 34, 53, 46, 42, 50, 36, 29, 32,
+];
+
+/// S1 to S8 of FIPS 46-3, Appendix 1: row, then column. Only compile-time
+/// code reads it, to build the one-block path's tables; the unit tests check
+/// the circuits of [`sbox`] against it.
+const S: [[[u8; 16]; 4]; 8] = [
+    [
+        [14, 4, 13, 1, 2, 15, 11, 8, 3, 10, 6, 12, 5, 9, 0, 7],
+        [0, 15, 7, 4, 14, 2, 13, 1, 10, 6, 12, 11, 9, 5, 3, 8],
+        [4, 1, 14, 8, 13, 6, 2, 11, 15, 12, 9, 7, 3, 10, 5, 0],
+        [15, 12, 8, 2, 4, 9, 1, 7, 5, 11, 3, 14, 10, 0, 6, 13],
+    ],
+    [
+        [15, 1, 8, 14, 6, 11, 3, 4, 9, 7, 2, 13, 12, 0, 5, 10],
+        [3, 13, 4, 7, 15, 2, 8, 14, 12, 0, 1, 10, 6, 9, 11, 5],
+        [0, 14, 7, 11, 10, 4, 13, 1, 5, 8, 12, 6, 9, 3, 2, 15],
+        [13, 8, 10, 1, 3, 15, 4, 2, 11, 6, 7, 12, 0, 5, 14, 9],
+    ],
+    [
+        [10, 0, 9, 14, 6, 3, 15, 5, 1, 13, 12, 7, 11, 4, 2, 8],
+        [13, 7, 0, 9, 3, 4, 6, 10, 2, 8, 5, 14, 12, 11, 15, 1],
+        [13, 6, 4, 9, 8, 15, 3, 0, 11, 1, 2, 12, 5, 10, 14, 7],
+        [1, 10, 13, 0, 6, 9, 8, 7, 4, 15, 14, 3, 11, 5, 2, 12],
+    ],
+    [
+        [7, 13, 14, 3, 0, 6, 9, 10, 1, 2, 8, 5, 11, 12, 4, 15],
+        [13, 8, 11, 5, 6, 15, 0, 3, 4, 7, 2, 12, 1, 10, 14, 9],
+        [10, 6, 9, 0, 12, 11, 7, 13, 15, 1, 3, 14, 5, 2, 8, 4],
+        [3, 15, 0, 6, 10, 1, 13, 8, 9, 4, 5, 11, 12, 7, 2, 14],
+    ],
+    [
+        [2, 12, 4, 1, 7, 10, 11, 6, 8, 5, 3, 15, 13, 0, 14, 9],
+        [14, 11, 2, 12, 4, 7, 13, 1, 5, 0, 15, 10, 3, 9, 8, 6],
+        [4, 2, 1, 11, 10, 13, 7, 8, 15, 9, 12, 5, 6, 3, 0, 14],
+        [11, 8, 12, 7, 1, 14, 2, 13, 6, 15, 0, 9, 10, 4, 5, 3],
+    ],
+    [
+        [12, 1, 10, 15, 9, 2, 6, 8, 0, 13, 3, 4, 14, 7, 5, 11],
+        [10, 15, 4, 2, 7, 12, 9, 5, 6, 1, 13, 14, 0, 11, 3, 8],
+        [9, 14, 15, 5, 2, 8, 12, 3, 7, 0, 4, 10, 1, 13, 11, 6],
+        [4, 3, 2, 12, 9, 5, 15, 10, 11, 14, 1, 7, 6, 0, 8, 13],
+    ],
+    [
+        [4, 11, 2, 14, 15, 0, 8, 13, 3, 12, 9, 7, 5, 10, 6, 1],
+        [13, 0, 11, 7, 4, 9, 1, 10, 14, 3, 5, 12, 2, 15, 8, 6],
+        [1, 4, 11, 13, 12, 3, 7, 14, 10, 15, 6, 8, 0, 5, 9, 2],
+        [6, 11, 13, 8, 1, 4, 10, 7, 9, 5, 0, 15, 14, 2, 3, 12],
+    ],
+    [
+        [13, 2, 8, 4, 6, 15, 11, 1, 10, 9, 3, 14, 5, 0, 12, 7],
+        [1, 15, 13, 8, 10, 3, 7, 4, 12, 5, 6, 11, 0, 14, 9, 2],
+        [7, 11, 4, 1, 9, 12, 14, 2, 0, 6, 10, 13, 15, 3, 5, 8],
+        [2, 1, 14, 7, 4, 10, 8, 13, 15, 12, 9, 0, 3, 5, 6, 11],
+    ],
 ];
 
 /// The left rotations of C and D before each round.
@@ -253,10 +326,19 @@ fn masks(bits: u64, out: &mut RoundKey) {
     rows.zeroize();
 }
 
-/// The 48 round keys of a TDEA key bundle, as masks, in one heap allocation
-/// that is zeroized on drop; moving a cipher copies a pointer.
+/// The 48 round keys of a TDEA key bundle, in the order encryption uses
+/// them, for both paths.
+struct Keys {
+    /// As masks, for the 64-lane path.
+    masks: [RoundKey; TDEA_ROUNDS],
+    /// As the S-box input words of the one-block path.
+    selects: [SelectKey; TDEA_ROUNDS],
+}
+
+/// The round keys in one heap allocation that is zeroized on drop; moving a
+/// cipher copies a pointer.
 struct KeySchedule {
-    keys: Box<[RoundKey; TDEA_ROUNDS]>,
+    keys: Box<Keys>,
 }
 
 impl KeySchedule {
@@ -266,8 +348,12 @@ impl KeySchedule {
     /// before this returns.
     fn new(parts: &[[u8; BLOCK]], order: [usize; 3]) -> Self {
         let mut schedule = Self {
-            keys: Box::new([[0; 48]; TDEA_ROUNDS]),
+            keys: Box::new(Keys {
+                masks: [[0; 48]; TDEA_ROUNDS],
+                selects: [[0; 6]; TDEA_ROUNDS],
+            }),
         };
+        let keys = &mut *schedule.keys;
         let mut bits = [0u64; ROUNDS];
         for (stage, part) in order.into_iter().enumerate() {
             round_keys(u64::from_be_bytes(parts[part]), &mut bits);
@@ -275,25 +361,49 @@ impl KeySchedule {
             if stage == 1 {
                 bits.reverse();
             }
-            for (slot, &k) in schedule.keys[ROUNDS * stage..ROUNDS * (stage + 1)]
+            let at = ROUNDS * stage..ROUNDS * (stage + 1);
+            for ((mask, select), &k) in keys.masks[at.clone()]
                 .iter_mut()
+                .zip(&mut keys.selects[at])
                 .zip(&bits)
             {
-                masks(k, slot);
+                masks(k, mask);
+                single::select_key(mask, select);
             }
         }
         bits.zeroize();
         schedule
     }
 
-    fn crypt_blocks(&self, blocks: &mut [[u8; BLOCK]], decrypt: bool) {
+    /// Encrypt, or with `DECRYPT` decrypt, `blocks` under the stack wipe
+    /// their path needs. The direction is a constant, so no closure reads it
+    /// from memory.
+    fn crypt<const DECRYPT: bool>(&self, blocks: &mut [[u8; BLOCK]]) {
+        if blocks.len() < LANES_FROM {
+            wiping_stack::<ONE_BLOCK_STACK_WORDS, _>(|| self.crypt_each::<DECRYPT>(blocks));
+        } else {
+            wiping_stack::<STACK_WORDS, _>(|| self.crypt_blocks::<DECRYPT>(blocks));
+        }
+    }
+
+    fn crypt_each<const DECRYPT: bool>(&self, blocks: &mut [[u8; BLOCK]]) {
+        for block in blocks {
+            single::crypt_block::<DECRYPT>(&self.keys.selects, block);
+        }
+    }
+
+    fn crypt_blocks<const DECRYPT: bool>(&self, blocks: &mut [[u8; BLOCK]]) {
         let mut rows = [0u64; LANES];
         for chunk in blocks.chunks_mut(LANES) {
+            if chunk.len() < LANES_FROM {
+                self.crypt_each::<DECRYPT>(chunk);
+                continue;
+            }
             for (row, block) in rows.iter_mut().zip(chunk.iter()) {
                 *row = u64::from_be_bytes(*block);
             }
             transpose(&mut rows);
-            crypt(&self.keys, &mut rows, decrypt);
+            crypt(&self.keys.masks, &mut rows, DECRYPT);
             transpose(&mut rows);
             for (row, block) in rows.iter().zip(chunk.iter_mut()) {
                 *block = row.to_be_bytes();
@@ -305,7 +415,8 @@ impl KeySchedule {
 
 impl Drop for KeySchedule {
     fn drop(&mut self) {
-        self.keys.zeroize();
+        self.keys.masks.zeroize();
+        self.keys.selects.zeroize();
     }
 }
 
@@ -340,16 +451,16 @@ macro_rules! tdea_cipher {
                 self.decrypt_blocks(core::slice::from_mut(block));
             }
 
-            /// Encrypt each 8-byte block in place, 64 blocks per pass of the
-            /// cipher.
+            /// Encrypt each 8-byte block in place: 64 blocks per pass of the
+            /// cipher, or one at a time when too few would fill a pass.
             pub fn encrypt_blocks(&self, blocks: &mut [[u8; BLOCK]]) {
-                wiping_stack::<STACK_WORDS, _>(|| self.schedule.crypt_blocks(blocks, false));
+                self.schedule.crypt::<false>(blocks);
             }
 
-            /// Decrypt each 8-byte block in place, 64 blocks per pass of the
-            /// cipher.
+            /// Decrypt each 8-byte block in place: 64 blocks per pass of the
+            /// cipher, or one at a time when too few would fill a pass.
             pub fn decrypt_blocks(&self, blocks: &mut [[u8; BLOCK]]) {
-                wiping_stack::<STACK_WORDS, _>(|| self.schedule.crypt_blocks(blocks, true));
+                self.schedule.crypt::<true>(blocks);
             }
         }
 
