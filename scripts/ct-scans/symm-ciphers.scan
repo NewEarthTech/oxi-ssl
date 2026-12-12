@@ -5,8 +5,10 @@
 # Each cipher is rooted at its key schedule, with the key named, and at its
 # block functions, with the blocks named; the subkeys and round keys live
 # behind heap pointers, which the scan counts as secret wherever they are
-# read. Every S-box is a Boolean circuit, so a table lookup on a secret
-# would show as a load at a secret address. Camellia-256 runs the same
+# read. No S-box is a table indexed by a secret: the 64-lane Triple DES
+# path computes each as a Boolean circuit, and the one-block path rotates
+# a 64-bit table per output bit by the S-box's input, so a lookup on a
+# secret would show as a load at a secret address. Camellia-256 runs the same
 # 34-subkey code as Camellia-192, and two-key Triple DES (DES-EDE) the
 # same 48-round code as three-key (DES-EDE3); LLVM emits each once, so
 # their block functions are aliases and the Camellia-192 and DesEde3 roots
