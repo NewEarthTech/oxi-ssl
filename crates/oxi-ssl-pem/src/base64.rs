@@ -1,20 +1,33 @@
 //! Base64 with the standard alphabet and `=` padding (RFC 4648 section 4).
 //!
 //! PEM bodies carry private keys, so neither direction looks up a table or
-//! branches on the value of a symbol or a byte. Each symbol maps to its value
-//! through constant-time comparisons and selects from `subtle`. The only
-//! branches test for whitespace and `=`, which no alphabet symbol equals, so
-//! they reveal the layout of the text and not its contents.
+//! branches on the value of a symbol or a byte. The encoder maps each value
+//! to its symbol through constant-time comparisons and selects from
+//! `subtle`. The decoder reads eight symbols at a time as the bytes of a
+//! `u64`, finds the class and value of all eight with additions that carry
+//! nothing from one byte into the next, and packs the values by shifts. Its
+//! only branches are on where whitespace and `=` stand, which no alphabet
+//! symbol equals: [`run_length`] and [`split_padding`] find them and release
+//! them, as they reveal the layout of the text and not its contents.
+//! Whether every symbol was in the alphabet is released once, at the end,
+//! by [`released`]. The constant-time scan `scripts/ct-scans/pem.scan`
+//! checks the compiled decoder for anything else.
 
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
-use subtle::{
-    Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess,
-};
-use zeroize::Zeroizing;
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::Error;
+
+/// A 1 in each of a word's eight bytes.
+const ONES: u64 = 0x0101_0101_0101_0101;
+/// Bit 7 of each byte.
+const HIGH: u64 = 0x80 * ONES;
+/// Bits 0 to 6 of each byte.
+const LOW: u64 = 0x7f * ONES;
 
 /// Encodes `data` as base64 with padding and no line breaks.
 pub fn encode(data: &[u8]) -> String {
@@ -35,51 +48,196 @@ pub fn encode(data: &[u8]) -> String {
 /// whitespace, a symbol after `=`, a third `=`, or padding that does not
 /// complete the last group of four symbols. Bits that padding discards may
 /// be set, as OpenSSL allows.
+#[inline(never)]
 pub fn decode(text: &[u8]) -> Result<Vec<u8>, Error> {
-    let mut out = Zeroizing::new(Vec::with_capacity(text.len() / 4 * 3 + 3));
-    let mut group = Zeroizing::new(0u32);
+    // The text is its symbols, then the whitespace and `=` it ends with. An
+    // `=` among the symbols is outside the alphabet, so a symbol after
+    // padding fails the decode there.
+    let (symbols_end, padding) = split_padding(text);
+    let mut rest = text.get(..symbols_end).unwrap_or_default();
+    let mut out = Output::for_symbols(rest.len());
+    let mut outside = 0;
     let mut symbols = 0;
-    let mut padding: u8 = 0;
-    let mut valid = Choice::from(1);
-    for &symbol in text {
-        if bool::from(is_whitespace(symbol)) {
-            continue;
+    while !rest.is_empty() {
+        let (run, after) = rest.split_at(run_length(rest));
+        rest = after.get(1..).unwrap_or_default();
+        symbols += run.len();
+        let (words, tail) = run.as_chunks::<8>();
+        for word in words {
+            let (values, invalid) = sextets(u64::from_le_bytes(*word));
+            outside |= invalid;
+            out.push(values, 48);
         }
-        if bool::from(symbol.ct_eq(&b'=')) {
-            if padding == 2 {
-                return Err(Error::InvalidBase64);
-            }
-            padding += 1;
-            continue;
-        }
-        if padding > 0 {
-            return Err(Error::InvalidBase64);
-        }
-        let (value, in_alphabet) = sextet(symbol);
-        valid &= in_alphabet;
-        *group = *group << 6 | u32::from(value);
-        symbols += 1;
-        if symbols == 4 {
-            let [_, first, second, third] = group.to_be_bytes();
-            out.extend_from_slice(&[first, second, third]);
-            *group = 0;
-            symbols = 0;
+        if !tail.is_empty() {
+            let (values, invalid) = sextets(tail_word(tail));
+            outside |= invalid & ((1 << (8 * tail.len())) - 1);
+            let width = 6 * tail.len() as u32;
+            out.push(values >> (48 - width), width);
         }
     }
-    match (symbols, padding) {
-        (0, 0) => {}
-        (2, 2) => out.push((*group >> 4) as u8),
-        (3, 1) => {
-            let [_, _, first, second] = (*group >> 2).to_be_bytes();
-            out.extend_from_slice(&[first, second]);
-        }
-        _ => return Err(Error::InvalidBase64),
-    }
-    if bool::from(valid) {
-        Ok(core::mem::take(&mut *out))
+    let layout = matches!((symbols % 4, padding), (0, 0) | (2, 2) | (3, 1));
+    if layout & released(outside.ct_eq(&0)) {
+        Ok(out.finish())
     } else {
         Err(Error::InvalidBase64)
     }
+}
+
+/// Decoded bytes as they are written, into a buffer sized once and
+/// zeroized on drop: the whole bytes in `bytes[..len]`, zeros after them,
+/// and the last `count` bits decoded, fewer than eight, in `pending`.
+struct Output {
+    bytes: Zeroizing<Vec<u8>>,
+    len: usize,
+    pending: u64,
+    count: u32,
+}
+
+impl Output {
+    /// The buffer for `symbols` symbols, which decode to at most
+    /// `symbols / 4 * 3 + 2` bytes. Each write is a word of eight bytes
+    /// where the written bytes end, so the buffer has a word's room past
+    /// that.
+    fn for_symbols(symbols: usize) -> Self {
+        Self {
+            bytes: Zeroizing::new(vec![0; symbols / 4 * 3 + 2 + 8]),
+            len: 0,
+            pending: 0,
+            count: 0,
+        }
+    }
+
+    /// Appends the `width` low bits of `bits`, `width` from 6 to 48. The
+    /// whole bytes of the pending bits and these are written as one word
+    /// where the written bytes end, first bit highest and zeros after, and
+    /// the bits left over are kept pending.
+    fn push(&mut self, bits: u64, width: u32) {
+        let total = self.count + width;
+        let joined = self.pending << width | bits;
+        self.count = total % 8;
+        let whole = total - self.count;
+        let word = (joined >> self.count).checked_shl(64 - whole).unwrap_or(0);
+        let at = self.len;
+        self.bytes[at..at + 8].copy_from_slice(&word.to_be_bytes());
+        self.len += (whole / 8) as usize;
+        self.pending = joined & ((1 << self.count) - 1);
+    }
+
+    /// The whole bytes written. The bits still pending are the ones
+    /// padding discards.
+    fn finish(mut self) -> Vec<u8> {
+        self.bytes.truncate(self.len);
+        core::mem::take(&mut *self.bytes)
+    }
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        self.pending.zeroize();
+    }
+}
+
+/// The values of the eight symbols in `word`, the first in its low byte,
+/// packed into 48 bits with the first symbol's highest; and a word with
+/// bit 7 set in each byte whose symbol is outside the alphabet.
+///
+/// Each byte is classed by its low seven bits `x` ([`at_least`]), and one
+/// with bit 7 set is outside the alphabet. A symbol's value is `x + 19`,
+/// less 15 from `0` up, 69 more from `A` up, and 6 more from `a` up, which
+/// takes `0`-`9`, `A`-`Z`, and `a`-`z` to 52-61, 0-25, and 26-51, and `+`
+/// to 62. `/`, four above `+`, has 3 more taken off for its bit 2, which
+/// counts only below `0`. No byte's subtraction borrows from the next, as
+/// none takes off more than its `x + 19`.
+fn sextets(word: u64) -> (u64, u64) {
+    let x = word & LOW;
+    let from_digit = at_least(x, b'0');
+    let from_upper = at_least(x, b'A');
+    let from_lower = at_least(x, b'a');
+    let digit = from_digit & !at_least(x, b'9' + 1);
+    let upper = from_upper & !at_least(x, b'Z' + 1);
+    let lower = from_lower & !at_least(x, b'z' + 1);
+    // `+` and `/` differ only in bit 2.
+    let sign = equal(word | (4 * ONES), b'/');
+    let outside = (!(digit | upper | lower | sign) | word) & HIGH;
+    let slash = (x >> 2) & !(from_digit >> 7) & ONES;
+    let less = (from_digit >> 7) * 15 + (from_upper >> 7) * 69 + (from_lower >> 7) * 6 + slash * 3;
+    let values = (x + 19 * ONES - less) & (0x3f * ONES);
+    // Join neighbours into 12 bits per 16, then 24 per 32, then 48.
+    let pairs = (values & 0x00ff_00ff_00ff_00ff) << 6 | (values >> 8) & 0x00ff_00ff_00ff_00ff;
+    let quads = (pairs & 0x0000_ffff_0000_ffff) << 12 | (pairs >> 16) & 0x0000_ffff_0000_ffff;
+    ((quads & 0x00ff_ffff) << 24 | quads >> 32, outside)
+}
+
+/// Bit 7 set in each byte of `x` that is at least `bound`, for `x` holding
+/// bytes below 0x80 and `bound` at most 0x80: adding `0x80 - bound` sets
+/// bit 7 exactly then, and carries nothing out of the byte.
+fn at_least(x: u64, bound: u8) -> u64 {
+    (x + u64::from(0x80 - bound) * ONES) & HIGH
+}
+
+/// Bit 7 set in each byte of `word` that is `byte`, which is below 0x80.
+fn equal(word: u64, byte: u8) -> u64 {
+    !at_least((word & LOW) ^ (u64::from(byte) * ONES), 1) & !word & HIGH
+}
+
+/// Bit 7 set in each byte of `word` that is a space, a tab, a carriage
+/// return, or a line feed.
+fn whitespace(word: u64) -> u64 {
+    equal(word, b' ') | equal(word, b'\t') | equal(word, b'\r') | equal(word, b'\n')
+}
+
+/// The bytes of `tail`, at most eight, as a word with the first in its low
+/// byte and zeros after the last.
+fn tail_word(tail: &[u8]) -> u64 {
+    tail.iter()
+        .rev()
+        .fold(0, |word, &byte| word << 8 | u64::from(byte))
+}
+
+/// How many bytes `text` holds before its first whitespace, released:
+/// where whitespace stands is the layout of the text, not its contents.
+#[inline(never)]
+fn run_length(text: &[u8]) -> usize {
+    let (words, tail) = text.as_chunks::<8>();
+    let mut length = 0;
+    for word in words {
+        let found = whitespace(u64::from_le_bytes(*word));
+        if found != 0 {
+            return length + (found.trailing_zeros() / 8) as usize;
+        }
+        length += 8;
+    }
+    let found = whitespace(tail_word(tail));
+    if found != 0 {
+        return length + (found.trailing_zeros() / 8) as usize;
+    }
+    text.len()
+}
+
+/// How many bytes `text` holds before the whitespace and `=` it ends with,
+/// and how many `=` those hold, released: where they stand is the layout
+/// of the text, not its contents.
+#[inline(never)]
+fn split_padding(text: &[u8]) -> (usize, usize) {
+    let mut symbols = text;
+    let mut padding = 0;
+    while let [rest @ .., last] = symbols {
+        let byte = u64::from(*last);
+        let pad = equal(byte, b'=') != 0;
+        if !pad && whitespace(byte) == 0 {
+            break;
+        }
+        padding += usize::from(pad);
+        symbols = rest;
+    }
+    (symbols.len(), padding)
+}
+
+/// Whether every symbol was in the alphabet, released: the caller learns
+/// it from the result.
+#[inline(never)]
+fn released(valid: Choice) -> bool {
+    bool::from(valid)
 }
 
 /// Appends the base64 encoding of `data`, with padding, to `out`.
@@ -126,31 +284,11 @@ fn symbol(value: u8) -> u8 {
     symbol
 }
 
-/// The value of a symbol, and whether the symbol is in the alphabet.
-fn sextet(symbol: u8) -> (u8, Choice) {
-    let upper = symbol.ct_gt(&(b'A' - 1)) & symbol.ct_lt(&(b'Z' + 1));
-    let lower = symbol.ct_gt(&(b'a' - 1)) & symbol.ct_lt(&(b'z' + 1));
-    let digit = symbol.ct_gt(&(b'0' - 1)) & symbol.ct_lt(&(b'9' + 1));
-    let plus = symbol.ct_eq(&b'+');
-    let slash = symbol.ct_eq(&b'/');
-    let mut value = 0;
-    value.conditional_assign(&symbol.wrapping_sub(b'A'), upper);
-    value.conditional_assign(&symbol.wrapping_sub(b'a' - 26), lower);
-    value.conditional_assign(&symbol.wrapping_add(52 - b'0'), digit);
-    value.conditional_assign(&62, plus);
-    value.conditional_assign(&63, slash);
-    (value, upper | lower | digit | plus | slash)
-}
-
-fn is_whitespace(symbol: u8) -> Choice {
-    symbol.ct_eq(&b' ') | symbol.ct_eq(&b'\t') | symbol.ct_eq(&b'\r') | symbol.ct_eq(&b'\n')
-}
-
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{sextet, symbol};
+    use super::{sextets, symbol, whitespace};
 
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -160,17 +298,41 @@ mod tests {
         assert_eq!(symbols, ALPHABET);
     }
 
+    /// Every byte value in every lane of a word of `A`s, whose value is 0:
+    /// its value in its six bits, or its lane marked outside the alphabet.
     #[test]
-    fn sextet_inverts_symbol_and_rejects_every_other_byte() {
-        let decoded: Vec<Option<u8>> = (0..=255)
-            .map(|byte| {
-                let (value, in_alphabet) = sextet(byte);
-                bool::from(in_alphabet).then_some(value)
-            })
-            .collect();
-        let expected: Vec<Option<u8>> = (0..=255u8)
-            .map(|byte| ALPHABET.iter().position(|&s| s == byte).map(|i| i as u8))
-            .collect();
-        assert_eq!(decoded, expected);
+    fn sextets_invert_symbol_in_every_lane_and_reject_every_other_byte() {
+        for lane in 0..8 {
+            let decoded: Vec<Option<u64>> = (0..=255)
+                .map(|byte| {
+                    let mut word = *b"AAAAAAAA";
+                    word[lane] = byte;
+                    let (values, outside) = sextets(u64::from_le_bytes(word));
+                    match outside {
+                        0 => Some(values >> (42 - 6 * lane)),
+                        mark if mark == 0x80 << (8 * lane) => None,
+                        mark => panic!("lane {lane}, byte {byte:#04x}: marks {mark:#x}"),
+                    }
+                })
+                .collect();
+            let expected: Vec<Option<u64>> = (0..=255u8)
+                .map(|byte| ALPHABET.iter().position(|&s| s == byte).map(|i| i as u64))
+                .collect();
+            assert_eq!(decoded, expected, "lane {lane}");
+        }
+    }
+
+    #[test]
+    fn whitespace_marks_space_tab_cr_and_lf_in_every_lane() {
+        for lane in 0..8 {
+            let marked: Vec<u8> = (0..=255u8)
+                .filter(|&byte| {
+                    let mut word = *b"AAAAAAAA";
+                    word[lane] = byte;
+                    whitespace(u64::from_le_bytes(word)) == 0x80 << (8 * lane)
+                })
+                .collect();
+            assert_eq!(marked, b"\t\n\r ", "lane {lane}");
+        }
     }
 }
