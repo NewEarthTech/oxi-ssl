@@ -81,6 +81,8 @@ const _: () = {
     let mut index = 0;
     while index < SHAPES.len() {
         assert!(SHAPES[index].fits());
+        // `R = 2^d R_w` with `2^d` one word, for monty.rs's conversions.
+        assert!(SHAPES[index].excess() < 64);
         index += 1;
     }
 };

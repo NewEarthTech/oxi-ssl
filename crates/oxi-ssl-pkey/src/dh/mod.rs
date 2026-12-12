@@ -89,20 +89,20 @@ pub const MIN_MODULUS_BITS: usize = 512;
 /// longer one at key generation and agreement ("modulus too large").
 pub const MAX_MODULUS_BITS: usize = 10_000;
 
-/// The stack an operation with a private value wipes, in 64-bit words: one
-/// and a half times the deepest an x86-64 build can reach below the caller
-/// of each operation, by a static bound over the compiled call graph (each
-/// function's frame from its pushes and stack adjustments, summed along its
-/// deepest chain of calls, panics left out). With optimization that is 2872
-/// bytes, for agreement in ffdhe3072, whose 51-digit Montgomery product
-/// takes a 1608-byte frame (2792 for key generation; 1984 before the
-/// kernels in digits, where painting the stack found 1600 and 1856 for
-/// ffdhe2048); with debug assertions, whose builds are unoptimized by
-/// default and keep every temporary in its own slot, 11936 bytes, for
-/// agreement through the 64-bit column loops (11744 for key generation;
-/// painting found 7744 before). Every number lives on the heap, so the
-/// depth barely grows with `p`. A debug-assertions build with optimization
-/// on, such as this repository's test profile, wipes more than it needs.
+/// The stack an operation with a private value wipes, in 64-bit words: one and
+/// a half times the deepest an x86-64 build can reach below the caller of each
+/// operation, by a static bound over the compiled call graph (each function's
+/// frame from its pushes and stack adjustments, summed along its deepest chain
+/// of direct calls; panics and calls through a `dyn` are left out). With
+/// optimization that is 2872 bytes, for agreement in ffdhe3072, whose 51-digit
+/// Montgomery product takes a 1608-byte frame (2792 for key generation; 1984
+/// before the kernels in digits, where painting the stack found 1600 and 1856
+/// for ffdhe2048); with debug assertions, whose builds are unoptimized by
+/// default and keep every temporary in its own slot, 11936 bytes, for agreement
+/// through the 64-bit column loops (11744 for key generation; painting found
+/// 7744 before). Every number lives on the heap, so the depth barely grows with
+/// `p`. A debug-assertions build with optimization on, such as this
+/// repository's test profile, wipes more than it needs.
 pub const STACK_WORDS: usize = if cfg!(debug_assertions) { 2240 } else { 540 };
 
 /// Runs `f`, which computes with a private value, then zeroes the stack it

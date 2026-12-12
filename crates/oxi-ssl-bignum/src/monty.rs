@@ -109,7 +109,7 @@ impl Modulus {
         let len = n.nlimbs();
         let modulus = n.as_limbs();
         let shape = Shape::of(len);
-        let in_digits = shape.map_or(0, |shape| 5 * shape.digits + 1);
+        let in_digits = shape.map_or(0, |shape| 2 * shape.digits + 1);
         let mut constants = Uint::zero(2 * len + 1 + in_digits);
         let (words, in_digits) = constants.as_limbs_mut().split_at_mut(2 * len + 1);
         let (one, rest) = words.split_at_mut(len);
@@ -123,8 +123,9 @@ impl Modulus {
         // squarings raise it to 2^(64 len) = R, whose Montgomery form is
         // R^2 mod n.
         copy(r2, one);
+        let mut spare = limb::scratch(len);
         for _ in 0..len {
-            double_mod(r2, modulus);
+            double_mod(r2, modulus, &mut spare);
         }
         let mut square = limb::scratch(len);
         let mut t = limb::scratch(2 * len);
@@ -133,7 +134,7 @@ impl Modulus {
             mont_sqr(modulus, inverse, r2, &square, &mut t);
         }
         if let Some(shape) = shape {
-            digit_constants(shape, modulus, inverse, one, r2, in_digits);
+            digit_constants(shape, modulus, inverse, r2, in_digits);
         }
         Self {
             n: n.clone(),
@@ -148,19 +149,13 @@ impl Modulus {
         let d = shape.digits;
         let rest = self.constants.as_limbs().get(2 * self.nlimbs() + 1..)?;
         let (n, rest) = rest.split_at_checked(d)?;
-        let (n0inv, rest) = rest.split_first()?;
-        let (one, rest) = rest.split_at_checked(d)?;
-        let (enter, rest) = rest.split_at_checked(d)?;
-        let (square, leave) = rest.split_at_checked(d)?;
+        let (n0inv, square) = rest.split_first()?;
         Some(Digits {
             shape,
             n,
             n0inv: *n0inv,
-            one,
-            enter,
-            square,
-            leave: leave.get(..d)?,
-            words: self.nlimbs(),
+            square: square.get(..d)?,
+            one_words: self.one_limbs(),
         })
     }
 
@@ -304,14 +299,9 @@ impl Modulus {
         let value = match self.digits() {
             Some(digits) => {
                 let base = digits.enter(base.value.as_limbs());
-                digits.leave(&power_windowed(
-                    &digits,
-                    &base,
-                    exp,
-                    bits,
-                    window,
-                    |_, _| {},
-                ))
+                let unit = digits.with_one();
+                unit.digits
+                    .leave(&power_windowed(&unit, &base, exp, bits, window, |_, _| {}))
             }
             None => Uint::from_limbs(&power_windowed(
                 self,
@@ -329,6 +319,9 @@ impl Modulus {
     /// exponent, from its top bit. The time depends on `exp`'s value.
     pub fn pow_vartime(&self, base: &Residue, exp: &Uint) -> Residue {
         let exp = exp.as_limbs();
+        if bits_vartime(exp) == 0 {
+            return self.one();
+        }
         let value = match self.digits() {
             Some(digits) => digits.leave(&power_vartime(
                 &digits,
@@ -450,21 +443,31 @@ impl Modulus {
         let bits = 64 * exp.len();
         let value = match self.digits() {
             Some(digits) => {
-                let d = digits.shape.digits;
+                let base = digits.enter(base.value.as_limbs());
+                let unit = digits.with_one();
+                let (n, digit_bits, d) = (
+                    unit.digits.n,
+                    unit.digits.shape.bits,
+                    unit.digits.shape.digits,
+                );
+                // 1 and -1 in digits below n; below 2 n each has one other
+                // form, itself plus n.
+                let mut one = limb::widened(&unit.one, d);
+                let mut spare = limb::scratch(d);
+                digits::reduce_once(&mut one, n, digit_bits, &mut spare);
                 let (mut minus_one, mut one_n, mut minus_one_n) =
                     (limb::scratch(d), limb::scratch(d), limb::scratch(d));
-                digits::sub(&mut minus_one, digits.n, digits.one, digits.shape.bits);
-                digits::add(&mut one_n, digits.one, digits.n, digits.shape.bits);
-                digits::add(&mut minus_one_n, &minus_one, digits.n, digits.shape.bits);
-                let base = digits.enter(base.value.as_limbs());
-                let acc = power_windowed(&digits, &base, exp, bits, OBSERVED_WINDOW, |t, acc| {
+                digits::sub(&mut minus_one, n, &one, digit_bits);
+                digits::add(&mut one_n, &one, n, digit_bits);
+                digits::add(&mut minus_one_n, &minus_one, n, digit_bits);
+                let acc = power_windowed(&unit, &base, exp, bits, OBSERVED_WINDOW, |t, acc| {
                     observe(
                         t,
-                        digits::congruent(acc, digits.one, &one_n),
+                        digits::congruent(acc, &one, &one_n),
                         digits::congruent(acc, &minus_one, &minus_one_n),
                     );
                 });
-                digits.leave(&acc)
+                unit.digits.leave(&acc)
             }
             None => {
                 let minus_one = self.minus_one();
@@ -527,14 +530,11 @@ impl core::fmt::Debug for Modulus {
     }
 }
 
-/// A Montgomery representation an exponentiation runs in: the modulus's
-/// 64-bit words, or its digits ([`Digits`]).
-trait Domain {
+/// The products of a Montgomery representation: the modulus's 64-bit words,
+/// or its digits ([`Digits`]).
+trait Products {
     /// The length of a value.
     fn len(&self) -> usize;
-
-    /// The value 1.
-    fn one(&self) -> &[u64];
 
     /// `out = a b`, with `t` scratch of twice the length.
     fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]);
@@ -543,13 +543,21 @@ trait Domain {
     fn sqr(&self, out: &mut [u64], a: &[u64], t: &mut [u64]);
 }
 
-impl Domain for Modulus {
-    fn len(&self) -> usize {
-        self.nlimbs()
-    }
+/// A representation a windowed exponentiation runs in, which starts from 1.
+trait Domain: Products {
+    /// The value 1.
+    fn one(&self) -> &[u64];
+}
 
+impl Domain for Modulus {
     fn one(&self) -> &[u64] {
         self.one_limbs()
+    }
+}
+
+impl Products for Modulus {
+    fn len(&self) -> usize {
+        self.nlimbs()
     }
 
     fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) {
@@ -563,32 +571,24 @@ impl Domain for Modulus {
 
 /// A modulus in digits ([`crate::digits`]), with `R = 2^(B D)` and `R_w =
 /// 2^(64 W)` the 64-bit words' `R`: values are held below `2 n`, as `x R mod
-/// n` plus 0 or `n`.
+/// n` plus 0 or `n`. Only `R^2 mod n` is kept with the modulus, which a
+/// public exponentiation from an integer needs alone; the others take a
+/// product each, at the start of an exponentiation that needs them.
 struct Digits<'a> {
     shape: Shape,
     /// `n`.
     n: &'a [u64],
     /// `-n^-1 mod 2^B`.
     n0inv: u64,
-    /// `R mod n`, the value 1.
-    one: &'a [u64],
-    /// `R^2 / R_w mod n`: the product with a residue `x R_w` is `x R`.
-    enter: &'a [u64],
     /// `R^2 mod n`: the product with an integer `x` is `x R`.
     square: &'a [u64],
-    /// `R_w mod n`: the product with `x R` is `x R_w`.
-    leave: &'a [u64],
-    /// `W`.
-    words: usize,
+    /// `R_w mod n` in 64-bit words: the product with `x R` is `x R_w`.
+    one_words: &'a [u64],
 }
 
-impl Domain for Digits<'_> {
+impl Products for Digits<'_> {
     fn len(&self) -> usize {
         self.shape.digits
-    }
-
-    fn one(&self) -> &[u64] {
-        self.one
     }
 
     fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], _: &mut [u64]) {
@@ -600,7 +600,34 @@ impl Domain for Digits<'_> {
     }
 }
 
-impl Digits<'_> {
+/// [`Digits`] with its value 1, `R mod n`, for the exponentiations that
+/// start from it.
+struct Unit<'a> {
+    digits: Digits<'a>,
+    one: Zeroizing<Vec<u64>>,
+}
+
+impl Products for Unit<'_> {
+    fn len(&self) -> usize {
+        self.digits.len()
+    }
+
+    fn mul(&self, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) {
+        self.digits.mul(out, a, b, t);
+    }
+
+    fn sqr(&self, out: &mut [u64], a: &[u64], t: &mut [u64]) {
+        self.digits.sqr(out, a, t);
+    }
+}
+
+impl Domain for Unit<'_> {
+    fn one(&self) -> &[u64] {
+        &self.one
+    }
+}
+
+impl<'a> Digits<'a> {
     /// `words` in digits.
     fn digits_of(&self, words: &[u64]) -> Zeroizing<Vec<u64>> {
         let mut out = limb::scratch(self.shape.digits);
@@ -615,14 +642,28 @@ impl Digits<'_> {
         out
     }
 
-    /// The residue `x R_w` of 64-bit words, below `n`, in digits: `x R`.
+    /// `x R mod n`, below `2 n`, for an integer `x` of 64-bit words below
+    /// `R_w`.
+    fn montgomery(&self, x: &[u64]) -> Zeroizing<Vec<u64>> {
+        self.product(&self.digits_of(x), self.square)
+    }
+
+    /// These digits with their value 1, `R mod n`.
+    fn with_one(self) -> Unit<'a> {
+        let one = self.montgomery(&[1]);
+        Unit { digits: self, one }
+    }
+
+    /// The residue `x R_w` of 64-bit words, below `n`, in digits: `x R`,
+    /// as its product with `R^2 / R_w = 2^d R`.
     fn enter(&self, residue: &[u64]) -> Zeroizing<Vec<u64>> {
-        self.product(&self.digits_of(residue), self.enter)
+        let factor = self.montgomery(&[1u64 << self.shape.excess()]);
+        self.product(&self.digits_of(residue), &factor)
     }
 
     /// `x R`, below `2 n`, as the residue `x R_w mod n` in 64-bit words.
     fn leave(&self, x: &[u64]) -> Uint {
-        self.to_uint(&self.product(x, self.leave))
+        self.to_uint(&self.product(x, &self.digits_of(self.one_words)))
     }
 
     /// `x y / R mod n` as an integer, for an integer `x` in digits below
@@ -636,7 +677,7 @@ impl Digits<'_> {
         let mut reduced = limb::widened(x, self.shape.digits);
         let mut spare = limb::scratch(self.shape.digits);
         digits::reduce_once(&mut reduced, self.n, self.shape.bits, &mut spare);
-        let mut out = Uint::zero(self.words);
+        let mut out = Uint::zero(self.shape.words);
         digits::to_words(out.as_limbs_mut(), &reduced, self.shape.bits);
         out
     }
@@ -644,39 +685,20 @@ impl Digits<'_> {
 
 /// [`Digits`]'s values for the modulus `n` of 64-bit words in `shape`, into
 /// `out` in its fields' order: `n`, `-n^-1 mod 2^B` from `inverse = -n^-1
-/// mod 2^64`, and `R`, `R^2 / R_w`, `R^2`, and `R_w` modulo `n`, from `one
-/// = R_w mod n` and `r2 = R_w^2 mod n` by doublings: `R = 2^d R_w`.
-fn digit_constants(
-    shape: Shape,
-    n: &[u64],
-    inverse: u64,
-    one: &[u64],
-    r2: &[u64],
-    out: &mut [u64],
-) {
+/// mod 2^64`, and `R^2 mod n`, from `r2 = R_w^2 mod n` by `2 d` doublings:
+/// `R = 2^d R_w`.
+fn digit_constants(shape: Shape, n: &[u64], inverse: u64, r2: &[u64], out: &mut [u64]) {
     let (d, bits) = (shape.digits, shape.bits);
     let (n_digits, rest) = out.split_at_mut(d);
-    let (n0inv, rest) = rest.split_at_mut(1);
-    let (one_digits, rest) = rest.split_at_mut(d);
-    let (enter, rest) = rest.split_at_mut(d);
-    let (square, leave) = rest.split_at_mut(d);
+    let (n0inv, square) = rest.split_at_mut(1);
     digits::from_words(n_digits, n, bits);
     if let Some(word) = n0inv.first_mut() {
         *word = inverse & shape.mask();
     }
-    let mut x = limb::widened(one, n.len());
-    digits::from_words(leave, &x, bits);
-    for _ in 0..shape.excess() {
-        double_mod(&mut x, n);
-    }
-    digits::from_words(one_digits, &x, bits);
-    for _ in 0..shape.excess() {
-        double_mod(&mut x, n);
-    }
-    digits::from_words(enter, &x, bits);
     let mut y = limb::widened(r2, n.len());
+    let mut spare = limb::scratch(n.len());
     for _ in 0..2 * shape.excess() {
-        double_mod(&mut y, n);
+        double_mod(&mut y, n, &mut spare);
     }
     digits::from_words(square, &y, bits);
 }
@@ -751,12 +773,11 @@ fn power_windowed<D: Domain>(
 }
 
 /// `base^exp` in `domain`'s representation by square-and-multiply over
-/// the bits of a public exponent, from its top bit; 1 for 0.
-fn power_vartime<D: Domain>(domain: &D, base: &[u64], exp: &[u64]) -> Zeroizing<Vec<u64>> {
+/// the bits of a public exponent, from its top bit, for an exponent that is
+/// not 0.
+fn power_vartime<P: Products>(domain: &P, base: &[u64], exp: &[u64]) -> Zeroizing<Vec<u64>> {
     let len = domain.len();
-    let Some(top) = bits_vartime(exp).checked_sub(1) else {
-        return limb::widened(domain.one(), len);
-    };
+    let top = bits_vartime(exp).saturating_sub(1);
     let mut acc = limb::widened(base, len);
     let mut next = limb::scratch(len);
     let mut t = limb::scratch(2 * len);
@@ -775,8 +796,8 @@ fn power_vartime<D: Domain>(domain: &D, base: &[u64], exp: &[u64]) -> Zeroizing<
 /// in `domain`'s representation: square-and-multiply over every bit but
 /// bit 0, then the last squaring, so that the caller's last product, by
 /// the base itself, finishes the power.
-fn chain_but_last<D: Domain>(
-    domain: &D,
+fn chain_but_last<P: Products>(
+    domain: &P,
     base: &[u64],
     exp: &[u64],
     bits: usize,
@@ -952,8 +973,9 @@ fn r_mod_by_doubling(n: &[u64]) -> Zeroizing<Vec<u64>> {
     if let Some(low) = x.first_mut() {
         *low = 1;
     }
+    let mut spare = limb::scratch(n.len());
     for _ in 0..64 * n.len() {
-        double_mod(&mut x, n);
+        double_mod(&mut x, n, &mut spare);
     }
     x
 }
@@ -965,11 +987,19 @@ fn copy(dst: &mut [u64], src: &[u64]) {
     }
 }
 
-/// `x = 2 x mod n` for `x < n`, in place.
-fn double_mod(x: &mut [u64], n: &[u64]) {
-    let carry = limb::shl1(x);
-    let borrow = limb::borrow(x, n);
-    limb::cond_sub_assign(x, n, limb::choice(carry) | !limb::choice(borrow));
+/// `x = 2 x mod n` for `x < n`, in place, with `spare` scratch of `n`'s
+/// width: one pass doubles `x` and subtracts `n` from the double into
+/// `spare`, and the difference is kept unless it borrowed past the bit the
+/// doubling shifted out.
+fn double_mod(x: &mut [u64], n: &[u64], spare: &mut [u64]) {
+    let (mut shifted_out, mut borrow) = (0, 0);
+    for ((word, s), &m) in x.iter_mut().zip(spare.iter_mut()).zip(n) {
+        let doubled = (*word << 1) | shifted_out;
+        shifted_out = *word >> 63;
+        *word = doubled;
+        (*s, borrow) = limb::sbb(doubled, m, borrow);
+    }
+    limb::cond_assign(x, spare, limb::choice(shifted_out) | !limb::choice(borrow));
 }
 
 /// The fixed-size table reads each thread makes, counted in this crate's
@@ -1192,14 +1222,21 @@ mod tests {
     /// 128 L times: the constants as 14fe3e8 built them.
     fn reference_constants(n: &Uint) -> (alloc::vec::Vec<u64>, alloc::vec::Vec<u64>) {
         let len = n.nlimbs();
+        let double = |x: &mut [u64]| {
+            let carry = limb::shl1(x);
+            let borrow = limb::borrow(x, n.as_limbs());
+            if carry == 1 || borrow == 0 {
+                limb::sub_assign(x, n.as_limbs());
+            }
+        };
         let mut x = alloc::vec![0u64; len];
         x[0] = 1;
         for _ in 0..64 * len {
-            double_mod(&mut x, n.as_limbs());
+            double(&mut x);
         }
         let r = x.clone();
         for _ in 0..64 * len {
-            double_mod(&mut x, n.as_limbs());
+            double(&mut x);
         }
         (r, x)
     }
@@ -1420,12 +1457,13 @@ mod tests {
         assert_eq!(calls, expected);
         assert_eq!(power, m.to_uint(&m.pow_vartime(&m.to_residue(&x), &e)));
         // The blinding value's r^e starts from a residue: one product, and
-        // two more that move the residue into digits and back out.
+        // three more that move the residue into digits (finding the factor
+        // that does, then applying it) and back out.
         let r = m.to_residue(&x);
         let calls = tally::of(|| {
             m.pow_vartime(&r, &e);
         });
-        assert_eq!((calls.squares, calls.products), (16, 3));
+        assert_eq!((calls.squares, calls.products), (16, 4));
     }
 
     /// The widths of RSA's primes reach their own copies of the table
