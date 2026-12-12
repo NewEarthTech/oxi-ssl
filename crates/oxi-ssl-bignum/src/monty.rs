@@ -119,12 +119,15 @@ impl Modulus {
             *word = inverse;
         }
         r_mod(one, modulus);
-        // 2^len R mod n is the Montgomery form of 2^len. Six Montgomery
-        // squarings raise it to 2^(64 len) = R, whose Montgomery form is
-        // R^2 mod n.
+        // 2^k R mod n is the Montgomery form of 2^k. Six Montgomery
+        // squarings raise it to 2^(64 k), whose Montgomery form is
+        // 2^(64 (k - len)) R^2 mod n. With a shape in digits, k runs
+        // `extra` words past `len`, so that R^2 mod n in 64-bit words and in
+        // digits both come from the result by dividing by a power of two.
+        let extra = shape.map_or(0, |shape| (2 * shape.excess()).div_ceil(64));
         copy(r2, one);
         let mut spare = limb::scratch(len);
-        for _ in 0..len {
+        for _ in 0..len + extra {
             double_mod(r2, modulus, &mut spare);
         }
         let mut square = limb::scratch(len);
@@ -134,7 +137,18 @@ impl Modulus {
             mont_sqr(modulus, inverse, r2, &square, &mut t);
         }
         if let Some(shape) = shape {
-            digit_constants(shape, modulus, inverse, r2, in_digits);
+            // R = 2^e R_w, so R^2 = 2^(2 e) R_w^2 = r2 / 2^(64 extra - 2 e).
+            copy(&mut square, r2);
+            div_pow2_mod(
+                &mut square,
+                modulus,
+                inverse,
+                64 * extra - 2 * shape.excess(),
+            );
+            digit_constants(shape, modulus, inverse, &square, in_digits);
+            for _ in 0..extra {
+                div_pow2_mod(r2, modulus, inverse, 64);
+            }
         }
         Self {
             n: n.clone(),
@@ -687,22 +701,47 @@ impl<'a> Digits<'a> {
 
 /// [`Digits`]'s values for the modulus `n` of 64-bit words in `shape`, into
 /// `out` in its fields' order: `n`, `-n^-1 mod 2^B` from `inverse = -n^-1
-/// mod 2^64`, and `R^2 mod n`, from `r2 = R_w^2 mod n` by `2 d` doublings:
-/// `R = 2^d R_w`.
-fn digit_constants(shape: Shape, n: &[u64], inverse: u64, r2: &[u64], out: &mut [u64]) {
+/// mod 2^64`, and `R^2 mod n` from `square`, its 64-bit words.
+fn digit_constants(shape: Shape, n: &[u64], inverse: u64, square: &[u64], out: &mut [u64]) {
     let (d, bits) = (shape.digits, shape.bits);
     let (n_digits, rest) = out.split_at_mut(d);
-    let (n0inv, square) = rest.split_at_mut(1);
+    let (n0inv, square_digits) = rest.split_at_mut(1);
     digits::from_words(n_digits, n, bits);
     if let Some(word) = n0inv.first_mut() {
         *word = inverse & shape.mask();
     }
-    let mut y = limb::widened(r2, n.len());
-    let mut spare = limb::scratch(n.len());
-    for _ in 0..2 * shape.excess() {
-        double_mod(&mut y, n, &mut spare);
+    digits::from_words(square_digits, square, bits);
+}
+
+/// `x = x / 2^shift mod n` for `x < n` and `shift` from 0 to 64, with
+/// `inverse = -n^-1 mod 2^64`: one step of Montgomery's reduction over
+/// `shift` bits, which adds the multiple of `n` below `2^shift n` that
+/// clears the low `shift` bits, shifts them out, and subtracts `n` once
+/// when the quotient, below `2 n`, reaches it. At 2048 bits it takes the
+/// instructions of three doublings (2.1k), whatever `shift` is.
+fn div_pow2_mod(x: &mut [u64], n: &[u64], inverse: u64, shift: usize) {
+    let unused = u32::try_from(shift)
+        .ok()
+        .and_then(|shift| 64u32.checked_sub(shift));
+    let Some(mask) = unused.and_then(|unused| u64::MAX.checked_shr(unused)) else {
+        return;
+    };
+    let len = n.len();
+    let m = x.first().copied().unwrap_or(0).wrapping_mul(inverse) & mask;
+    let mut sum = limb::scratch(len + 1);
+    let mut carry = 0;
+    for ((s, &a), &b) in sum.iter_mut().zip(x.iter()).zip(n) {
+        (*s, carry) = limb::mac(a, m, b, carry);
     }
-    digits::from_words(square, &y, bits);
+    if let Some(top) = sum.last_mut() {
+        *top = carry;
+    }
+    let mut quotient = limb::scratch(len + 1);
+    limb::shr_public(&mut quotient, &sum, shift);
+    let wide = limb::widened(n, len + 1);
+    let borrow = limb::borrow(&quotient, &wide);
+    limb::cond_sub_assign(&mut quotient, &wide, !limb::choice(borrow));
+    copy(x, &quotient);
 }
 
 /// Fixed-window exponentiation of `base`, in `domain`'s representation,
