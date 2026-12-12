@@ -1748,10 +1748,11 @@ fn des_wrap(kek: &[u8], key: &[u8], rng: &mut dyn Rng) -> Result<Vec<u8>, Error>
     cek_icv.extend(key.iter().map(|&byte| odd_parity(byte)));
     let checksum = Sha1::digest(&cek_icv[..24]);
     cek_icv.extend_from_slice(&checksum[..8]);
-    let mut iv = [0u8; 8];
-    rng.fill_bytes(&mut iv).map_err(|_| Error::Random)?;
-    let temp1 = cbc_raw(Mode::Cbc(Block::DesEde3), kek, &iv, &cek_icv, false)?;
-    let mut temp3: Vec<u8> = iv.iter().chain(temp1.iter()).copied().collect();
+    let mut iv = Zeroizing::new([0u8; 8]);
+    rng.fill_bytes(&mut *iv).map_err(|_| Error::Random)?;
+    let temp1 = cbc_raw(Mode::Cbc(Block::DesEde3), kek, &*iv, &cek_icv, false)?;
+    let mut temp3: Zeroizing<Vec<u8>> =
+        Zeroizing::new(iv.iter().chain(temp1.iter()).copied().collect());
     temp3.reverse();
     Ok(cbc_raw(Mode::Cbc(Block::DesEde3), kek, &DES_WRAP_IV, &temp3, false)?.to_vec())
 }
