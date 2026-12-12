@@ -15,11 +15,16 @@ lists each column's products, so a kernel is straight code whatever the
 compiler's unrolling limits; the macros it calls are in digits.rs.
 
     scripts/bignum-kernels.py
+    scripts/bignum-kernels.py --check
+
+With --check it writes nothing and fails when the file differs from what it
+would write, as CI's fmt job and scripts/check.sh run it.
 """
 
 import os
 import re
 import subprocess
+import sys
 
 # (64-bit words of the modulus, bits per digit, digits, split): digits.rs's
 # SHAPES, in the same order.
@@ -208,9 +213,18 @@ def main():
         for square in (False, True):
             parts.append(plain_kernel(words, bits, digits, square))
             parts.append('')
+    formatted = subprocess.run(['rustfmt', '--edition', '2024', '--emit', 'stdout'],
+                               input='\n'.join(parts), capture_output=True, text=True,
+                               check=True).stdout
+    if sys.argv[1:] == ['--check']:
+        with open(OUT) as f:
+            if f.read() != formatted:
+                sys.exit(f'{os.path.relpath(OUT)} is not what scripts/bignum-kernels.py '
+                         'writes: run the script and commit its output')
+        print('bignum kernels: match scripts/bignum-kernels.py')
+        return
     with open(OUT, 'w') as f:
-        f.write('\n'.join(parts))
-    subprocess.run(['rustfmt', '--edition', '2024', OUT], check=True)
+        f.write(formatted)
 
 
 if __name__ == '__main__':

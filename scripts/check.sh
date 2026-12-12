@@ -10,6 +10,7 @@ core="oxi-ssl-bignum oxi-ssl-asn1 oxi-ssl-pem oxi-ssl-hash oxi-ssl-symm oxi-ssl-
 
 step() { echo "== $*"; }
 step fmt;       cargo fmt --all --check
+step kernels;   python3 -I scripts/bignum-kernels.py --check
 step clippy;    cargo clippy --workspace --all-targets -- -D warnings
 step warnings
 warnings=$(cargo check --workspace --all-targets --message-format short 2>&1 | grep -c '^warning' || true)
