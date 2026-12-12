@@ -1,23 +1,24 @@
 //! Base64 with the standard alphabet and `=` padding (RFC 4648 section 4).
 //!
 //! PEM bodies carry private keys, so neither direction looks up a table or
-//! branches on the value of a symbol or a byte. The encoder maps each value
-//! to its symbol through constant-time comparisons and selects from
-//! `subtle`. The decoder reads eight symbols at a time as the bytes of a
-//! `u64`, finds the class and value of all eight with additions that carry
-//! nothing from one byte into the next, and packs the values by shifts. Its
+//! branches on the value of a symbol or a byte. Both work on eight symbols
+//! at a time, held as the bytes of a `u64`, and find each symbol's class
+//! with additions that carry nothing from one byte into the next. The
+//! encoder spreads six bytes into eight values by shifts and adds to each
+//! value the offset of its class. The decoder finds the class and value of
+//! eight symbols the same way and packs the values by shifts. Its
 //! only branches are on where whitespace and `=` stand, which no alphabet
 //! symbol equals: `run_length` and `split_padding` find them and release
 //! them, as they reveal the layout of the text and not its contents.
 //! Whether every symbol was in the alphabet is released once, at the end,
 //! by `released`. The constant-time scan `scripts/ct-scans/pem.scan`
-//! checks the compiled decoder for anything else.
+//! checks the compiled encoder and decoder for anything else.
 
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater};
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::Error;
@@ -30,6 +31,7 @@ const HIGH: u64 = 0x80 * ONES;
 const LOW: u64 = 0x7f * ONES;
 
 /// Encodes `data` as base64 with padding and no line breaks.
+#[inline(never)]
 pub fn encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     encode_into(data, &mut out);
@@ -241,61 +243,91 @@ fn released(valid: Choice) -> bool {
 }
 
 /// Appends the base64 encoding of `data`, with padding, to `out`.
+///
+/// Six bytes at a time make eight symbols in the bytes of a `u64`
+/// ([`symbols`]). The bytes left over, fewer than six, are encoded as six
+/// with zeros after them, of whose symbols the ones they fill are kept.
 pub(crate) fn encode_into(data: &[u8], out: &mut String) {
-    let (groups, tail) = data.as_chunks::<3>();
-    for &[a, b, c] in groups {
-        push_symbols(
-            out,
-            &[
-                a >> 2,
-                (a & 0x03) << 4 | b >> 4,
-                (b & 0x0f) << 2 | c >> 6,
-                c & 0x3f,
-            ],
-        );
+    let (groups, tail) = data.as_chunks::<6>();
+    for group in groups {
+        push_symbols(out, &symbols(sextets_of(group)));
     }
-    match *tail {
-        [a] => {
-            push_symbols(out, &[a >> 2, (a & 0x03) << 4]);
-            out.push_str("==");
-        }
-        [a, b] => {
-            push_symbols(out, &[a >> 2, (a & 0x03) << 4 | b >> 4, (b & 0x0f) << 2]);
-            out.push('=');
-        }
-        _ => {}
+    if !tail.is_empty() {
+        let mut group = [0; 6];
+        group[..tail.len()].copy_from_slice(tail);
+        let kept = (tail.len() * 4).div_ceil(3);
+        push_symbols(out, &symbols(sextets_of(&group))[..kept]);
+        group.zeroize();
+        out.push_str(&"=="[..(3 - tail.len() % 3) % 3]);
     }
 }
 
-fn push_symbols(out: &mut String, sextets: &[u8]) {
-    for &value in sextets {
-        out.push(char::from(symbol(value)));
-    }
+/// The eight 6-bit values of six bytes read as a 48-bit number, first byte
+/// highest, one per byte of a word, the first value in its low byte: the
+/// decoder's packing in [`sextets`] run backwards.
+fn sextets_of(group: &[u8; 6]) -> u64 {
+    let mut be = [0; 8];
+    be[2..].copy_from_slice(group);
+    let bits = u64::from_be_bytes(be);
+    let halves = bits >> 24 | (bits & 0x00ff_ffff) << 32;
+    let pairs = (halves >> 12) & 0x0000_0fff_0000_0fff | (halves & 0x0000_0fff_0000_0fff) << 16;
+    (pairs >> 6) & 0x003f_003f_003f_003f | (pairs & 0x003f_003f_003f_003f) << 8
 }
 
-/// The symbol for a value below 64: `A`-`Z` for 0-25, `a`-`z` for 26-51,
-/// `0`-`9` for 52-61, `+` for 62, and `/` for 63.
-fn symbol(value: u8) -> u8 {
-    let mut symbol = value.wrapping_add(b'A');
-    symbol.conditional_assign(&value.wrapping_add(b'a' - 26), value.ct_gt(&25));
-    symbol.conditional_assign(&value.wrapping_sub(52 - b'0'), value.ct_gt(&51));
-    symbol.conditional_assign(&b'+', value.ct_eq(&62));
-    symbol.conditional_assign(&b'/', value.ct_eq(&63));
-    symbol
+/// The symbols of the eight values below 64 in the bytes of `values`, in
+/// the same bytes: `A`-`Z` for 0-25, `a`-`z` for 26-51, `0`-`9` for 52-61,
+/// `+` for 62, and `/` for 63. A value's symbol is the value plus 65, 6
+/// more from 26 up and 3 more for 63, less 75 from 52 up and 15 more from
+/// 62 up, each class found by [`at_least`]. The additions take no byte past
+/// 137 and the subtractions none below 43, so nothing carries from one
+/// byte into the next.
+fn symbols(values: u64) -> [u8; 8] {
+    let from = |bound| at_least(values, bound) >> 7;
+    let up = values + 65 * ONES + 6 * from(26) + 3 * from(63);
+    (up - 75 * from(52) - 15 * from(62)).to_le_bytes()
+}
+
+/// Appends `symbols`, all below 0x80. Masking each to seven bits tells the
+/// compiler it is one byte of UTF-8, so pushing it never branches on its
+/// value.
+fn push_symbols(out: &mut String, symbols: &[u8]) {
+    for &symbol in symbols {
+        out.push(char::from(symbol & 0x7f));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{sextets, symbol, whitespace};
+    use super::{sextets, sextets_of, symbols, whitespace};
 
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
     #[test]
-    fn symbol_matches_the_rfc_4648_alphabet_for_every_value() {
-        let symbols: Vec<u8> = (0..64).map(symbol).collect();
-        assert_eq!(symbols, ALPHABET);
+    fn symbols_match_the_rfc_4648_alphabet_for_every_value_in_every_lane() {
+        for lane in 0..8 {
+            let found: Vec<u8> = (0..64)
+                .map(|value| symbols(value << (8 * lane))[lane])
+                .collect();
+            assert_eq!(found, ALPHABET, "lane {lane}");
+        }
+        let mixed = u64::from_le_bytes([0, 25, 26, 51, 52, 61, 62, 63]);
+        assert_eq!(&symbols(mixed), b"AZaz09+/");
+    }
+
+    /// Each of the 48 bits of a group lands in its value's place: the
+    /// decoder's packing of those values gives the group back.
+    #[test]
+    fn sextets_of_inverts_the_decoders_packing_for_every_bit() {
+        for bit in 0..48 {
+            let mut group = [0u8; 6];
+            group[bit / 8] = 0x80 >> (bit % 8);
+            let symbols = u64::from_le_bytes(symbols(sextets_of(&group)));
+            let (packed, outside) = sextets(symbols);
+            assert_eq!(outside, 0);
+            assert_eq!(packed.to_be_bytes()[2..], group, "bit {bit}");
+        }
     }
 
     /// Every byte value in every lane of a word of `A`s, whose value is 0:
