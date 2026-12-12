@@ -128,10 +128,10 @@ pkcs12/decrypt_all/3des-2des	23698889
 pkcs12/decrypt_all/default	33698586
 pkcs8/decrypt/AES-256-CBC/4098	511539
 pkcs8/decrypt/oracle-default	13821369
-pkey/DH-ffdhe2048/derive	4433044
-pkey/DH-ffdhe2048/keygen	4434419
-pkey/DH-ffdhe3072/derive	14740910
-pkey/DH-ffdhe3072/keygen	14739850
+pkey/DH-ffdhe2048/derive	3959496
+pkey/DH-ffdhe2048/keygen	3963598
+pkey/DH-ffdhe3072/derive	10106911
+pkey/DH-ffdhe3072/keygen	10109563
 pkey/DH-ffdhe4096/derive	29016551
 pkey/DH-ffdhe4096/keygen	29014928
 pkey/DH-ffdhe6144/derive	69308770
@@ -145,18 +145,18 @@ pkey/ECDH-P-384/keygen	1072733
 pkey/ECDH-P-521/derive	6101762
 pkey/ECDH-P-521/keygen	1821746
 pkey/RSA-2048-3P/decrypt	10874168
-pkey/RSA-2048/decrypt	12057644
-pkey/RSA-2048/decrypt-oaep	11877014
-pkey/RSA-2048/encrypt	270232
-pkey/RSA-2048/encrypt-oaep	310486
+pkey/RSA-2048/decrypt	10742891
+pkey/RSA-2048/decrypt-oaep	10562598
+pkey/RSA-2048/encrypt	243242
+pkey/RSA-2048/encrypt-oaep	283470
 pkey/RSA-2048/keygen	822917412
-pkey/RSA-3072-3P/decrypt	18970536
-pkey/RSA-3072/decrypt	36165132
-pkey/RSA-3072/decrypt-oaep	35944687
-pkey/RSA-3072/encrypt	745009	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
-pkey/RSA-3072/encrypt-oaep	800930	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
-pkey/RSA-4096/decrypt	81428950
-pkey/RSA-4096/decrypt-oaep	81171626
+pkey/RSA-3072-3P/decrypt	16644279
+pkey/RSA-3072/decrypt	31888013
+pkey/RSA-3072/decrypt-oaep	31667675
+pkey/RSA-3072/encrypt	506257	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+pkey/RSA-3072/encrypt-oaep	562462	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+pkey/RSA-4096/decrypt	72683341
+pkey/RSA-4096/decrypt-oaep	72425665
 pkey/RSA-4096/encrypt	1231789	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
 pkey/RSA-4096/encrypt-oaep	1305523	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
 pkey/X25519/derive	510616
@@ -185,15 +185,15 @@ sig/ML-DSA-87/keygen	2797161
 sig/ML-DSA-87/sign	2185172
 sig/ML-DSA-87/verify	402773
 sig/RSA-2048-3P/sign	10611088
-sig/RSA-2048/sign	11794942
-sig/RSA-2048/sign-pss	11826470
-sig/RSA-2048/verify	267140
-sig/RSA-3072-3P/sign	18626681
-sig/RSA-3072/sign	35821481
-sig/RSA-3072/sign-pss	35865854
-sig/RSA-3072/verify	741144	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
-sig/RSA-4096/sign	80998847
-sig/RSA-4096/sign-pss	81056959
+sig/RSA-2048/sign	10480580
+sig/RSA-2048/sign-pss	10511955
+sig/RSA-2048/verify	238164
+sig/RSA-3072-3P/sign	16301593
+sig/RSA-3072/sign	31544644
+sig/RSA-3072/sign-pss	31588879
+sig/RSA-3072/verify	500509	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
+sig/RSA-4096/sign	72253037
+sig/RSA-4096/sign-pss	72310425
 sig/RSA-4096/verify	1227270	Columns scanned in loops from 48 words: more instructions, but RSA-3072 and 4096 public operations take 1.20 to 1.31 times less time (median of nine paired runs, docs/PERFORMANCE.md)
 sig/SLH-DSA-SHA2-128f/keygen	6523340
 sig/SLH-DSA-SHA2-128f/sign	160386050
@@ -234,11 +234,11 @@ tls-record/ChaCha20-Poly1305/send/16384	207009	ChaCha20 vectorized across blocks
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/client	1936013
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/server	1408873
 tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client	1660914
-tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server	13007665
+tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server	11693720
 tls/tls13-X25519-P-256/client	2077146
 tls/tls13-X25519-P-256/server	1506991
 tls/tls13-X25519-RSA-2048/client	1765860
-tls/tls13-X25519-RSA-2048/server	13077726
+tls/tls13-X25519-RSA-2048/server	11764200
 tls/tls13-X25519MLKEM768-ML-DSA-65/client	4208862
 tls/tls13-X25519MLKEM768-ML-DSA-65/server	5364938
 tls/tls13-X25519MLKEM768-P-256/client	3060861
