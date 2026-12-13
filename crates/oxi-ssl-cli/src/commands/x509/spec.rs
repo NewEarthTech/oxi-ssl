@@ -1,5 +1,6 @@
 //! The option table of `x509`, in the order its `-help` lists it.
 
+use crate::commands::random;
 use crate::opts::{Entry, Spec, Value};
 
 /// `x509`'s options.
@@ -216,16 +217,8 @@ pub const SPEC: Spec = Spec {
             "Reject certificate for a given purpose",
         ),
         Entry::Section("Random state options"),
-        Entry::opt(
-            "rand",
-            Value::Str,
-            "Load the given file(s) into the random number generator",
-        ),
-        Entry::opt(
-            "writerand",
-            Value::OutFile,
-            "Write random data to the specified file",
-        ),
+        random::RAND,
+        random::WRITERAND,
         Entry::Section("Provider options"),
         Entry::opt(
             "provider-path",

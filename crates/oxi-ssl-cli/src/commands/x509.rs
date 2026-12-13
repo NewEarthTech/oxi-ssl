@@ -21,6 +21,7 @@ use oxi_ssl::x509::{
 };
 
 use super::params::Providers;
+use super::random::RandomState;
 use super::{strerror, usage_error};
 use crate::Io;
 use crate::certtext::{self, CertOpt, DateFormat, TextOptions, TrustSettings};
@@ -162,15 +163,17 @@ struct Signing<'r> {
     issuer: Option<Name>,
 }
 
-/// Runs `x509`.
+/// Runs `x509`. `-writerand` is written as it ends, however it ends.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    match run_checked(args, io) {
+    let mut random = RandomState::default();
+    let code = match run_checked(args, &mut random, io) {
         Ok(code) | Err(Stop(code)) => code,
-    }
+    };
+    random.finish(code, io)
 }
 
-fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
-    let request = parse(args, io)?;
+fn run_checked(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Result<u8, Stop> {
+    let request = parse(args, random, io)?;
     combinations(&request, io)?;
     let digest = match request.digest {
         Some(name) => Some(digest_named(name, io)?),
@@ -409,7 +412,11 @@ fn encode(der: &[u8], label: &str, der_form: bool) -> Vec<u8> {
     }
 }
 
-fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> {
+fn parse<'a>(
+    args: &'a [Vec<u8>],
+    random: &mut RandomState,
+    io: &mut Io<'_>,
+) -> Result<Request<'a>, Stop> {
     let mut request = Request::default();
     let usage = |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("x509", &SPEC, error, io));
     let mut parser = SPEC.parser(args);
@@ -427,6 +434,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
             }
             Err(error) => return Err(usage(&error, io)),
         };
+        if random.take(name, Some(value)) {
+            continue;
+        }
         option(&mut request, name, value, io)?;
     }
     if let Some(extra) = parser.params().first() {
@@ -436,6 +446,8 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         };
         return Err(usage(&error, io));
     }
+    // The oracle opens the -rand files before it fetches the digest.
+    random.load(io).map_err(Stop)?;
     // The digest is fetched once the options are read, under the last
     // -propquery.
     if let Some(name) = unlisted {
@@ -625,8 +637,7 @@ fn option<'a>(
             }
             request.trust_edited = true;
         }
-        // -CAform and the random state options change nothing oxi-ssl
-        // does.
+        // -CAform changes nothing oxi-ssl does.
         _ => {}
     }
     Ok(())

@@ -291,7 +291,6 @@ struct Request<'a> {
     legacy: bool,
     codecs: KeyCodecs,
     providers: Providers,
-    random: RandomState,
     // Reading.
     info: bool,
     nomacver: bool,
@@ -356,21 +355,24 @@ struct Passwords {
     certs: Option<Passphrase>,
 }
 
-/// Runs `pkcs12`.
+/// Runs `pkcs12`. `-writerand` is written as it ends, however it ends.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    let request = match parse(args, io) {
-        Ok(request) => request,
-        Err(code) => return code,
+    let mut random = RandomState::default();
+    let code = match parse(args, &mut random, io).and_then(|request| start(&request, io)) {
+        Ok(code) | Err(code) => code,
     };
-    let code = start(&request, io).unwrap_or_else(|code| code);
-    request.random.finish(code, io)
+    random.finish(code, io)
 }
 
 fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
     usage_error(SPEC.command, &SPEC, error, io)
 }
 
-fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, u8> {
+fn parse<'a>(
+    args: &'a [Vec<u8>],
+    random: &mut RandomState,
+    io: &mut Io<'_>,
+) -> Result<Request<'a>, u8> {
     let mut request = Request::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
@@ -391,7 +393,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, u8> {
             Err(error) => return Err(fail(&error, io)),
         };
         let value = value.unwrap_or_default();
-        if request.random.take(opt, Some(value)) {
+        if random.take(opt, Some(value)) {
             continue;
         }
         if request.trust.option(opt, value) {
@@ -485,7 +487,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, u8> {
         return Err(fail(&error, io));
     }
     // The -rand files load before the cipher is looked up.
-    request.random.load(io)?;
+    random.load(io)?;
     if let Some(name) = request.cipher_name {
         request.cipher = Some(match write::cipher(name) {
             Some(cipher) => OutputCipher::Pbes2(cipher),

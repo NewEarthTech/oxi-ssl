@@ -1,5 +1,6 @@
 //! The option table of `req`, in the order its `-help` lists it.
 
+use crate::commands::random;
 use crate::opts::{Entry, Spec, Value};
 
 /// `req`'s options.
@@ -138,16 +139,8 @@ pub const SPEC: Spec = Spec {
         Entry::flag("newhdr", "Output \"NEW\" in the header lines"),
         Entry::flag("modulus", "RSA modulus"),
         Entry::Section("Random state options"),
-        Entry::opt(
-            "rand",
-            Value::Str,
-            "Load the given file(s) into the random number generator",
-        ),
-        Entry::opt(
-            "writerand",
-            Value::OutFile,
-            "Write random data to the specified file",
-        ),
+        random::RAND,
+        random::WRITERAND,
         Entry::Section("Provider options"),
         Entry::opt(
             "provider-path",

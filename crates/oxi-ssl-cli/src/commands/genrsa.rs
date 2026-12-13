@@ -103,10 +103,7 @@ struct GenrsaRequest<'a> {
 /// Runs `genrsa`.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let mut random = RandomState::default();
-    let code = match parse(args, &mut random, io).and_then(|request| {
-        random.load(io)?;
-        generate(&request, io)
-    }) {
+    let code = match parse(args, &mut random, io).and_then(|request| generate(&request, io)) {
         Ok(code) | Err(code) => code,
     };
     random.finish(code, io)
@@ -165,11 +162,6 @@ fn parse<'a>(
         // The oracle names the first parameter, not the extra one.
         return Err(fail(&ParseError::Extra(first.to_vec()), io));
     }
-    if let Some(name) = cipher_name {
-        let cipher = key_cipher::lookup(name)
-            .map_err(|refusal| key_cipher::refuse("genrsa", &SPEC, name, refusal, false, io))?;
-        request.cipher = Some(cipher);
-    }
     if let Some(&text) = params.first() {
         // Read as an `int` option, without the usage line, and refused
         // below one.
@@ -194,6 +186,14 @@ fn parse<'a>(
             return Err(1);
         };
         request.bits = Some(bits);
+    }
+    // The oracle reads the size, then opens the -rand files, then looks the
+    // cipher up.
+    random.load(io)?;
+    if let Some(name) = cipher_name {
+        let cipher = key_cipher::lookup(name)
+            .map_err(|refusal| key_cipher::refuse("genrsa", &SPEC, name, refusal, false, io))?;
+        request.cipher = Some(cipher);
     }
     Ok(request)
 }
