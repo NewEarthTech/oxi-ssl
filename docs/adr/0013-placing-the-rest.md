@@ -1,6 +1,6 @@
 # 0013: Where the pending lines no ADR places go
 
-Status: Accepted (2026-12-09), amended (2026-12-11)
+Status: Accepted (2026-12-09), amended (2026-12-11, 2026-12-16)
 
 ## Context
 
@@ -108,3 +108,11 @@ Twenty lines added since this ADR extend its deliberate list. Each takes a reaso
 ### Added
 
 - **The DSTU object identifiers in `list -objects`**: 4.1.1 prints the identifiers of `dstu4145be` and the ten DSTU curves, `uacurve0` to `uacurve9`, without their last arc, ending in a dot (`1.2.804.2.1.1.1.1.3.1.1.1.` and `1.2.804.2.1.1.1.1.3.1.1.2.`); oxi-ssl prints them whole. Deliberate: 4.1.1's identifiers are truncated, and oxi-ssl's are the full ones.
+
+## Amendment, 2026-12-16
+
+The work on `-provider base` found a difference no case or line recorded.
+
+### Placed after 1.0
+
+- **A key or certificate read from a PKCS #12 file outside the `pkcs12` command.** 4.1.1 loads keys and certificates through its store loader, which opens a PKCS #12 file with the `-passin` password, so `pkey -in`, `rsa -in`, and `pkeyutl -inkey` read the private key inside `keys/RSA-3P.p12`. oxi-ssl reads PKCS #12 in the `pkcs12` command, as 4.1.1 does, and its other commands report that they found no key (`pkey-in-p12`, `rsa-in-p12`, `pkeyutl-inkey-p12`). Matching it means the store loader's choice of key and certificate, its prompts, and its errors in every command that loads one. Placed: **after 1.0.**
