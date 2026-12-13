@@ -1522,6 +1522,11 @@ fn primitive(
                             .ok()
                             .and_then(|digits| digits.parse().ok())
                             .ok_or(ExtError::Check)?;
+                        // The bit number sets the length, so it is held to
+                        // the budget before anything is allocated for it.
+                        if bit / 8 >= budget.get() {
+                            return Err(ExtError::Check);
+                        }
                         if set.len() <= bit / 8 {
                             set.resize(bit / 8 + 1, 0);
                         }
@@ -1614,6 +1619,12 @@ mod tests {
         assert_eq!(built(&fan_out(11, bits)).err(), Some(ExtError::Check));
         // Thirty levels would be 2^30 leaves; the bound ends it at once.
         assert_eq!(built(&fan_out(30, "NULL")).err(), Some(ExtError::Check));
+        // One bit number past the bound fails before its bytes are made:
+        // the fuzzer's 37 bytes asked for a gigabyte.
+        let far = "FORMAT:BITLIST,BITSTRING:924967297";
+        assert_eq!(built(&fan_out(0, far)).err(), Some(ExtError::Check));
+        let edge = format!("FORMAT:BITLIST,BITSTRING:{}", 8 * (MAX_GENERATED / 4));
+        assert_eq!(built(&fan_out(0, &edge)).as_ref().map(Vec::len), Ok(1));
     }
 
     #[test]
