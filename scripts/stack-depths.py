@@ -76,7 +76,9 @@ def measure(tree, build, target):
         "stack_depths", "--", "--ignored", "--nocapture", "--test-threads=1",
     ]
     print(f"== {build}: {tree}", file=sys.stderr, flush=True)
-    run = subprocess.run(command, cwd=tree, env=env, capture_output=True, text=True, check=False)
+    # A build and run take minutes; an hour means something hangs.
+    run = subprocess.run(command, cwd=tree, env=env, capture_output=True, text=True,
+                         check=False, timeout=3600)
     if run.returncode != 0:
         sys.exit(f"{' '.join(command)} in {tree} failed:\n{run.stdout}\n{run.stderr}")
     if "SKIP stack depth" in run.stderr:
