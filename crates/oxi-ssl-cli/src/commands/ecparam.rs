@@ -284,10 +284,12 @@ fn read(request: &EcparamRequest<'_>, io: &mut Io<'_>) -> Result<Curve, u8> {
         }),
         None => read_input(&mut io.stdin, 0),
     };
-    // Under a -propquery that matches no decoder no parameters read.
+    // Under a -propquery that matches no decoder no parameters read, nor
+    // under the base provider alone, which has no key manager to hold
+    // them in.
     let parameters = read
         .ok()
-        .filter(|_| request.providers.decode())
+        .filter(|_| request.providers.decode() && request.providers.has_default())
         .map(|bytes| {
             if request.der_in {
                 EcParameters::from_der(&bytes)

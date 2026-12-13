@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-provider", "base", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-req_text"]
+status.code = 1
+fs.sandbox = true

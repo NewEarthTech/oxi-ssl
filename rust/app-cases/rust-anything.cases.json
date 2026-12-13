@@ -2801,6 +2801,18 @@
       "digest": "196403ce5599b4cb9ac8873dc3f6da4fda998a755c955b5b7585bbd033cc3079",
       "wild": []
     },
+    "cms-providers-base": {
+      "digest": "edbc892e224bddadc44f217d584ad177b89d78450ddb9a94fe373101724fb1db",
+      "wild": []
+    },
+    "cms-providers-base-decrypt": {
+      "digest": "b6c79420227307f4460f41457bc77261902693625f178e802fa7b4085789564a",
+      "wild": []
+    },
+    "cms-providers-base-sign": {
+      "digest": "571e2e86ddb92f18ea4bae355650d7e574267196554913b1dc5cb6723d37db6f",
+      "wild": []
+    },
     "cms-providers-bogus": {
       "digest": "40f1d11369f12a7e2a32d9d50b4ef7dfbf3d6502b1d181adad14c0762f2bfa45",
       "wild": []
@@ -4395,6 +4407,14 @@
     },
     "crl-provider-unknown": {
       "digest": "7635dd92199d00f2cbb4960567982f741a9e4d24f4100b58f10e2e5e0ff99d49",
+      "wild": []
+    },
+    "crl-providers-base-fingerprint": {
+      "digest": "337ceeb713181b2f63304a215e432919b977dc6c2f6a485b5b642166d6be4d92",
+      "wild": []
+    },
+    "crl-providers-base-hash": {
+      "digest": "ab407d5e0a965874a039a14467a57a3ba847c3c0b8a288dee792492f93f5e9c2",
       "wild": []
     },
     "crl-stdin": {
@@ -7641,6 +7661,10 @@
       "digest": "4b408d8702c53f3f1736dbcb762ac4cf1e70c62a2acc5a5e1c5e1db8a5f364e5",
       "wild": []
     },
+    "dhparam-providers-base": {
+      "digest": "fae5fd2e5909aa7fac27f9c071fa30b94cfd364bc49b3bcff9d70535836dcb05",
+      "wild": []
+    },
     "dhparam-quiet": {
       "digest": "daba76af98e8cb8f89c3755ed524ae7fe6aa9374447f55d01908b5dfafc828ea",
       "wild": []
@@ -8059,6 +8083,14 @@
     },
     "ec-propquery-x": {
       "digest": "03bc8c1668e380dc965100c206c759471882fd5e72befe0d16e2b63bbd44324a",
+      "wild": []
+    },
+    "ec-provider-base": {
+      "digest": "cc9b7eb01604a64cd603079ad413c2dc7c9a6a7d25f6ded61a7631e70dfab90a",
+      "wild": []
+    },
+    "ec-provider-base-sec1": {
+      "digest": "709c594fc1094db2c67f166f17caa3e126cd193d119b9e0002bb9c7440ee6b85",
       "wild": []
     },
     "ec-provider-default": {
@@ -8547,6 +8579,10 @@
     },
     "ecparam-provider-path": {
       "digest": "555e80a60356cea5cec16ea06a7700c50ac8dbb8969fb3f33b5f5f614e601702",
+      "wild": []
+    },
+    "ecparam-providers-base-in": {
+      "digest": "100834123c20047a31e208df3625144d6223d3349801b51a3bf06ff1583df923",
       "wild": []
     },
     "ecparam-provparam": {
@@ -18721,6 +18757,18 @@
       "digest": "d0c6e20e3c2c50c2fcde00b5d8d5545bf61b47a385d196c03af42e2590890511",
       "wild": []
     },
+    "ocsp-providers-base-no-certs": {
+      "digest": "49551d785746e45da99c3cb635aa3c61a07add74bc9dc4c437a9b2a8f8a80306",
+      "wild": []
+    },
+    "ocsp-providers-base-request": {
+      "digest": "226f5874ebfd5273d81d61349d8d9cf5f512a8c3424999d76caac58dfd031fbb",
+      "wild": []
+    },
+    "ocsp-providers-base-verify": {
+      "digest": "f53f9d05cc5a77cc9f5486f73fc39e5625ef267a050d33f65bbfc1715d316266",
+      "wild": []
+    },
     "ocsp-providers-bogus": {
       "digest": "1436b59b99b8ce93c713113b689482c1c7bacc0a6b4241ff6c9f868c1a3f381c",
       "wild": []
@@ -20561,6 +20609,10 @@
       "digest": "8aa5077f1c538b92c09a619dc2d0fd99b1391b51042be134aad176a110d405fa",
       "wild": []
     },
+    "pkcs12-providers-base-export": {
+      "digest": "b614f4d303e3e6315e0c418512a458e1746ea4fff7160eb0d6a88eb9d647cf8f",
+      "wild": []
+    },
     "pkcs12-provparam-bogus": {
       "digest": "a64fab8e19faad407aa4dc9ed5a30629eae16755cb8dd1724fd2cc5b4854bf0d",
       "wild": []
@@ -21783,6 +21835,10 @@
     },
     "pkcs8-provider-path": {
       "digest": "a11133f705024bc051d70cd4f56d324fed706c41963a6b7ca6b74c21863eb3df",
+      "wild": []
+    },
+    "pkcs8-providers-base-convert": {
+      "digest": "60c17a51dda25891f5ed3bf8980cb18eaf0d3f1e546902f713827b99e6d7f875",
       "wild": []
     },
     "pkcs8-provparam": {
@@ -23395,6 +23451,26 @@
     },
     "pkey-propquery-pubout-fips-yes": {
       "digest": "c95fbb19ba318796ecfa21050f8e425c114302f65747fb3ed96e8b11931791b0",
+      "wild": []
+    },
+    "pkey-providers-base": {
+      "digest": "3e60335ca4703ab63db673f323e85715a1eb05a8254a249b2c6b0b2db49dd0cf",
+      "wild": []
+    },
+    "pkey-providers-base-check": {
+      "digest": "66ce425484631eeaedcadf2a0cdfe70799f1307e2bf9cf1454cd3d16e23cb661",
+      "wild": []
+    },
+    "pkey-providers-base-p256-private": {
+      "digest": "85d5d4b947d10fa00ca3155f4e8d8461991b7a381645bbc93dc1edb585466a27",
+      "wild": []
+    },
+    "pkey-providers-base-p256-pubout": {
+      "digest": "72a0cac74067e20290e28974c5d1a65f7f2c3bf3b92ea08b87d8f6911ef41318",
+      "wild": []
+    },
+    "pkey-providers-base-pubin": {
+      "digest": "0eb2db6c0ceb8ed44196d147a9129c497fe0fea21a2d000e37375f3e5a7995c4",
       "wild": []
     },
     "pkey-providers-bogus": {
@@ -25985,6 +26061,14 @@
       "digest": "c78258bf2807b11a7c7c56edb64d7f93ee47cba372f643cc3653b3eabb0cac3e",
       "wild": []
     },
+    "pkeyutl-providers-base": {
+      "digest": "ef4ab837e6c12f64c8f92810ae3e20cda69981b3452619a3b61a9f884cc23b21",
+      "wild": []
+    },
+    "pkeyutl-providers-base-rsa": {
+      "digest": "0cbccfd93d34d4d6e7f43c41e87392dfc11c071c9567f5cd45bddde89ac6a89a",
+      "wild": []
+    },
     "pkeyutl-providers-bogus": {
       "digest": "acfb883f38dc0681bfbc2ac1380f143022157e09576ce11f8d6f85226cde428e",
       "wild": []
@@ -27817,6 +27901,10 @@
       "digest": "ca537a5ffc36e31af5e3a44eb50697e631fd5eb2def634c749ba282d45931f50",
       "wild": []
     },
+    "prime-providers-base-generate": {
+      "digest": "11c85a43c4544c22e912e93a6f2a5408867fe4f6f6fc770dadc39d5e0c8eff54",
+      "wild": []
+    },
     "prime-providers-bogus": {
       "digest": "6ec0d7b10f252f7c33a53af62b007c9a222d1b423ccbd75677348169ee4ccbfe",
       "wild": []
@@ -29585,6 +29673,22 @@
       "digest": "95b9d84052a371944659943052cf5c8d786151b2ed074b2e83ed0d79a528b427",
       "wild": []
     },
+    "req-providers-base": {
+      "digest": "0e625c833c736b644f19f0f702c1b4df028c40bb09ad5914d881d33451612623",
+      "wild": []
+    },
+    "req-providers-base-new-key": {
+      "digest": "30c4b7e3608a6a487a61860359d927eaf0ef0afee5bfee05235a9155be928b45",
+      "wild": []
+    },
+    "req-providers-base-pubkey": {
+      "digest": "b06a8cdf13460b675d948d38d15c66cdf9cafeb0310f187e29beb556138dd218",
+      "wild": []
+    },
+    "req-providers-base-verify": {
+      "digest": "035873ae07a98558cada993a51d0007f298b6c56cfa59ce8037edef3fa9a7048",
+      "wild": []
+    },
     "req-providers-bogus": {
       "digest": "44c8fc7fc417bb6d34f8a19cb1edcd48488d7696ab20c0ef47a8e136a46994a9",
       "wild": []
@@ -30895,6 +30999,14 @@
     },
     "rsa-provider-path": {
       "digest": "ce29577e0c1e30320aff52c09e082c085ae979b645334bc90241917b3dc671a0",
+      "wild": []
+    },
+    "rsa-providers-base-check": {
+      "digest": "4cb6c988600205026eacc9c6d3143727855eb5ae128de0f4a8e8e3fc8a98b119",
+      "wild": []
+    },
+    "rsa-providers-base-pem": {
+      "digest": "1ec5eb6f6594c3d391c943281c9304894ec276078a2b168cc8c5dc23509e7bce",
       "wild": []
     },
     "rsa-provparam": {
@@ -32945,6 +33057,18 @@
       "digest": "67fa3bb5c48496e9dfddae54c6adf34bbff64fedf686ea3ca57790ac434c36d3",
       "wild": []
     },
+    "smime-providers-base": {
+      "digest": "a057bdaa5372539e11cbb8c4d038792e8ad89a306a87f6210b0927b138d6065a",
+      "wild": []
+    },
+    "smime-providers-base-encrypt": {
+      "digest": "8ea0ce86582d203d7c72a2de167bc1ea120624c1e118caacd62f333c9dca75f2",
+      "wild": []
+    },
+    "smime-providers-base-sign": {
+      "digest": "b69869dfa5810f2558bd6e25e2abe75e053f38f6f19a6c45e0af1dec6d6fb841",
+      "wild": []
+    },
     "smime-providers-bogus": {
       "digest": "c12d119dafb2b02f63b8d6a9e03b3f9ebfa77e59e4b00760ea4bd66180bb7146",
       "wild": []
@@ -34183,6 +34307,14 @@
     },
     "verify-provider-path": {
       "digest": "a018f532058e1de96a25887b5b923058de0fe568820c776f37ac592f930bd75c",
+      "wild": []
+    },
+    "verify-providers-base": {
+      "digest": "286ce6469fd8df726f75a36ae510a921af30991e2f6df0cb8a4bbfe5aea9aa5f",
+      "wild": []
+    },
+    "verify-providers-base-partial-chain": {
+      "digest": "091bb494860117b073cc6122015fa2df90f1943425acd0b9281aa82d209b361f",
       "wild": []
     },
     "verify-providers-bogus": {
@@ -37751,6 +37883,18 @@
     },
     "x509-providers-base": {
       "digest": "2436a8222e5266e879654e8bab131ad708a1f80d628502fe219b6f55abacf30b",
+      "wild": []
+    },
+    "x509-providers-base-hash": {
+      "digest": "43ebd73c88b63bf1577e9205f4c9b94db2b7460edb01d29086305670c2aafd71",
+      "wild": []
+    },
+    "x509-providers-base-key": {
+      "digest": "706c25a19e4aba7ac007de40742e345029d2067d855184e029efea4c9ef98bc9",
+      "wild": []
+    },
+    "x509-providers-base-pubkey": {
+      "digest": "9e92a2baa018377a6181166b434e58edb3e79c1ddb8407890eb3e17ad6a0a36c",
       "wild": []
     },
     "x509-providers-bogus": {

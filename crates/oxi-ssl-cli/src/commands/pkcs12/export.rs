@@ -79,11 +79,13 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
     if let Some(key) = &key
         && !request.nocerts
     {
+        // The base provider alone loads no certificate's public key to
+        // match the key with.
         let public = key.public_key();
-        match others
-            .iter()
-            .position(|certificate| certificate.public_key().ok().as_ref() == Some(&public))
-        {
+        let matched = others.iter().position(|certificate| {
+            !request.codecs.base_alone() && certificate.public_key().ok().as_ref() == Some(&public)
+        });
+        match matched {
             Some(index) => own = Some(others.remove(index)),
             None => {
                 say!(
@@ -128,7 +130,7 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
     // encrypted: the structure fails when a key and its certificate share
     // a localKeyId, the SHA-1 of the certificate, or when a part present
     // is encrypted; the MAC's digest is fetched after it, by name.
-    let no_algorithms = !request.providers.query_matches();
+    let no_algorithms = !request.providers.fetch();
     if no_algorithms {
         let certificates = own.is_some() || !others.is_empty() || !extra.is_empty();
         let encrypted = encryption(request, key.is_some(), certificates).is_none_or(|options| {

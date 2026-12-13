@@ -63,6 +63,7 @@ const AGREES: &[(&str, &str)] = &[
     ("dgst-rand-two-missing", STACK_BETWEEN),
     ("verify-propquery-two-targets*", STACK_BETWEEN),
     ("ocsp-propquery-rsigner", STACK_BETWEEN),
+    ("ocsp-providers-base", STACK_BETWEEN),
 ];
 
 const STACK_FIRST: &str = "the oracle prints its error stack before its own line, which the corpus normalizers cannot take apart; with the stack dropped, as this test drops it, both print the same line";

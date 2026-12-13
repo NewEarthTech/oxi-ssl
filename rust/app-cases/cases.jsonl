@@ -9565,3 +9565,39 @@
 {"name": "pkcs8-writerand-unwritable", "args": ["pkcs8", "-in", "keys/ED25519.pem", "-nocrypt", "-writerand", "nodir/w.bin"]}
 {"name": "dhparam-writerand-unwritable", "args": ["dhparam", "-in", "keys/DH.params.pem", "-noout", "-writerand", "nodir/w.bin"]}
 {"name": "rand-writerand-device", "args": ["rand", "-writerand", "/dev/null", "-hex", "4"]}
+{"name": "verify-providers-base", "args": ["verify", "-provider", "base", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"]}
+{"name": "pkey-providers-base", "args": ["pkey", "-provider", "base", "-in", "keys/ED25519.pem", "-noout", "-text"]}
+{"name": "pkeyutl-providers-base", "args": ["pkeyutl", "-provider", "base", "-sign", "-inkey", "keys/ED25519.pem", "-rawin", "-in", "keys/msg.txt", "-out", "s.bin"]}
+{"name": "cms-providers-base", "args": ["cms", "-provider", "base", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-out", "o.txt"]}
+{"name": "smime-providers-base", "args": ["smime", "-provider", "base", "-verify", "-in", "cms/smime-signed.eml", "-noverify", "-out", "o.txt"]}
+{"name": "req-providers-base", "args": ["req", "-provider", "base", "-in", "x509/leaf.csr", "-noout", "-subject"]}
+{"name": "ec-provider-base", "args": ["ec", "-in", "keys/P-256.pem", "-noout", "-text", "-provider", "base"]}
+{"name": "verify-providers-base-partial-chain", "args": ["verify", "-provider", "base", "-partial_chain", "-CAfile", "verify/leaf.pem", "verify/leaf.pem"]}
+{"name": "ocsp-providers-base-verify", "args": ["ocsp", "-provider", "base", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem"]}
+{"name": "ocsp-providers-base-request", "args": ["ocsp", "-provider", "base", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-req_text"]}
+{"name": "ocsp-providers-base-no-certs", "args": ["ocsp", "-provider", "base", "-respin", "ocsp/responses/deleg-nocerts.der", "-noverify", "-resp_text"]}
+{"name": "pkey-providers-base-p256-pubout", "args": ["pkey", "-provider", "base", "-in", "keys/P-256.pem", "-pubout"]}
+{"name": "pkey-providers-base-p256-private", "args": ["pkey", "-provider", "base", "-in", "keys/P-256.pem"]}
+{"name": "pkey-providers-base-check", "args": ["pkey", "-provider", "base", "-in", "keys/P-256.pem", "-check", "-noout"]}
+{"name": "pkey-providers-base-pubin", "args": ["pkey", "-provider", "base", "-pubin", "-in", "keys/RSA.pub"]}
+{"name": "pkeyutl-providers-base-rsa", "args": ["pkeyutl", "-provider", "base", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-out", "s.bin"]}
+{"name": "cms-providers-base-sign", "args": ["cms", "-provider", "base", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-out", "o.eml"]}
+{"name": "cms-providers-base-decrypt", "args": ["cms", "-provider", "base", "-decrypt", "-in", "cms/enc.eml", "-recip", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.txt"]}
+{"name": "smime-providers-base-sign", "args": ["smime", "-provider", "base", "-sign", "-in", "cms/msg.txt", "-signer", "cms/certs/RSA.pem", "-inkey", "cms/keys/RSA.pem", "-out", "o.eml"]}
+{"name": "smime-providers-base-encrypt", "args": ["smime", "-provider", "base", "-encrypt", "-in", "cms/msg.txt", "-out", "o.eml", "cms/certs/RSA.pem"]}
+{"name": "req-providers-base-verify", "args": ["req", "-provider", "base", "-in", "x509/leaf.csr", "-noout", "-verify"]}
+{"name": "req-providers-base-pubkey", "args": ["req", "-provider", "base", "-in", "x509/leaf.csr", "-noout", "-pubkey"]}
+{"name": "req-providers-base-new-key", "args": ["req", "-provider", "base", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=x", "-out", "o.pem"]}
+{"name": "ec-provider-base-sec1", "args": ["ec", "-provider", "base", "-in", "keys/P-256.sec1.pem", "-noout"]}
+{"name": "x509-providers-base-pubkey", "args": ["x509", "-provider", "base", "-in", "verify/leaf.pem", "-noout", "-pubkey"]}
+{"name": "x509-providers-base-hash", "args": ["x509", "-provider", "base", "-in", "verify/leaf.pem", "-noout", "-hash"]}
+{"name": "x509-providers-base-key", "args": ["x509", "-provider", "base", "-in", "verify/leaf.pem", "-key", "keys/ED25519.pem", "-out", "o.pem"]}
+{"name": "rsa-providers-base-check", "args": ["rsa", "-provider", "base", "-in", "keys/RSA.pem", "-noout", "-check"]}
+{"name": "rsa-providers-base-pem", "args": ["rsa", "-provider", "base", "-in", "keys/RSA.pem"]}
+{"name": "pkcs8-providers-base-convert", "args": ["pkcs8", "-provider", "base", "-in", "keys/ED25519.pem", "-nocrypt"]}
+{"name": "crl-providers-base-hash", "args": ["crl", "-provider", "base", "-in", "verify/crl/int.crl.der", "-noout", "-hash"]}
+{"name": "crl-providers-base-fingerprint", "args": ["crl", "-provider", "base", "-in", "verify/crl/int.crl.der", "-noout", "-fingerprint"]}
+{"name": "dhparam-providers-base", "args": ["dhparam", "-provider", "base", "-in", "keys/DH.params.pem", "-noout"]}
+{"name": "ecparam-providers-base-in", "args": ["ecparam", "-provider", "base", "-in", "keys/P-256.ecparams.pem", "-noout"]}
+{"name": "prime-providers-base-generate", "args": ["prime", "-provider", "base", "-generate", "-bits", "16"]}
+{"name": "pkcs12-providers-base-export", "args": ["pkcs12", "-provider", "base", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:", "-out", "out.p12"]}

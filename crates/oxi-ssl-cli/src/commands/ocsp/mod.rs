@@ -337,11 +337,14 @@ struct Settings<'a> {
     nrequest: Option<u64>,
     multi: Option<u64>,
     /// How certificate and key files read: the last `-propquery` may match
-    /// no decoder.
+    /// no decoder, and the base provider alone reads few keys.
     codecs: KeyCodecs,
-    /// Whether the last `-propquery` matches none of the default
-    /// provider's algorithms, and the `-rmd` given, which the oracle
-    /// fetches once the options are read.
+    /// The providers loaded so far, as the oracle loads them while it
+    /// reads its options, and the last `-propquery`.
+    providers: Providers,
+    /// Whether no algorithm of the default provider can be fetched, as
+    /// far as the options read so far say, and the `-rmd` given, which
+    /// the oracle fetches once the options are read.
     no_algorithms: bool,
     rmd_name: Option<&'a [u8]>,
     /// The digest option given since the last `-cert` or `-serial`, as
@@ -407,7 +410,7 @@ fn run_inner(
     let mut out = create_output(settings.out, Access::Public, None, io).map_err(|_| Stop(1))?;
     if let Some(request) = &request {
         if settings.req_text {
-            emit(&mut out, &request_text(request), io)?;
+            emit(&mut out, &request_text(request, settings.keys()), io)?;
         }
         if let Some(file) = settings.reqout {
             write_file(file, request.to_der(), io)?;
@@ -465,7 +468,7 @@ fn run_inner(
         return Err(Stop(1));
     }
     if settings.resp_text {
-        emit(&mut out, &response_text(&response), io)?;
+        emit(&mut out, &response_text(&response, settings.keys()), io)?;
     }
     if responder.is_some() {
         return Ok(0);
@@ -511,15 +514,18 @@ fn client_checks(
                 Ok(_) => {}
             }
         }
-        let first = basic.verify(&store, &settings.verify_options(&others, &anchors, now));
-        let verified = first.is_ok()
-            || (!settings.issuers.is_empty()
-                && basic
-                    .verify(
-                        &store,
-                        &settings.verify_options(&settings.issuers, &anchors, now),
-                    )
-                    .is_ok());
+        // The base provider alone loads no signer's key to check with.
+        let verified = !settings.codecs.base_alone()
+            && (basic
+                .verify(&store, &settings.verify_options(&others, &anchors, now))
+                .is_ok()
+                || (!settings.issuers.is_empty()
+                    && basic
+                        .verify(
+                            &store,
+                            &settings.verify_options(&settings.issuers, &anchors, now),
+                        )
+                        .is_ok()));
         if verified {
             say!(io.stderr, "Response verify OK");
         } else {
@@ -534,6 +540,12 @@ fn client_checks(
 }
 
 impl<'a> Settings<'a> {
+    /// Whether certificates' public keys load to be printed: not under
+    /// the base provider alone.
+    fn keys(&self) -> bool {
+        !self.codecs.base_alone()
+    }
+
     /// The port a server listens on: `-port`'s, else `-url`'s.
     fn listen_port(&self) -> Option<u16> {
         match (self.port, &self.url) {
@@ -1147,35 +1159,38 @@ fn responder_error(status: ResponseStatus) -> Vec<u8> {
 }
 
 /// The text of a certificate a request or response carries: `x509 -text`,
-/// then its PEM.
-fn certificate_text(out: &mut Vec<u8>, certificate: &Certificate) {
+/// then its PEM. Its public key prints only when `keys` load.
+fn certificate_text(out: &mut Vec<u8>, certificate: &Certificate, keys: bool) {
     let options = TextOptions {
         names: NameFlags::DEFAULT,
         dates: DateFormat::default(),
         certopt: certtext::CertOpt::default(),
         aux: None,
+        keys,
     };
     out.extend(certtext::certificate(certificate, &options));
     out.extend_from_slice(certificate.to_pem().as_bytes());
 }
 
-/// `-req_text`.
-fn request_text(request: &OcspRequest) -> Vec<u8> {
+/// `-req_text`. The certificates' public keys print only when `keys`
+/// load: under the base provider alone none does.
+fn request_text(request: &OcspRequest, keys: bool) -> Vec<u8> {
     let mut out = print_request(request);
     if let Some(signature) = request.signature() {
         for certificate in signature.certificates() {
-            certificate_text(&mut out, certificate);
+            certificate_text(&mut out, certificate, keys);
         }
     }
     out
 }
 
-/// `-resp_text`.
-pub(crate) fn response_text(response: &OcspResponse) -> Vec<u8> {
+/// `-resp_text`, the certificates' public keys printed when `keys` load,
+/// as [`request_text`] prints them.
+pub(crate) fn response_text(response: &OcspResponse, keys: bool) -> Vec<u8> {
     let mut out = print_response(response);
     if let Ok(basic) = response.basic() {
         for certificate in basic.certificates() {
-            certificate_text(&mut out, certificate);
+            certificate_text(&mut out, certificate, keys);
         }
     }
     out
@@ -1285,22 +1300,29 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Settings<'a>, Stop>
         nrequest: None,
         multi: None,
         codecs: KeyCodecs::default(),
+        providers: Providers::default(),
         no_algorithms: false,
         rmd_name: None,
         unused_digest: None,
     };
     let usage = |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("ocsp", &SPEC, error, io));
-    let mut providers = Providers::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         match token {
             Ok(Token::Opt(opt, value)) => {
                 let value = value.unwrap_or_default();
-                if !providers.take("ocsp", opt.name, value, io).map_err(Stop)? {
+                if !settings
+                    .providers
+                    .take("ocsp", opt.name, value, io)
+                    .map_err(Stop)?
+                {
                     option(&mut settings, opt.name, value, io)?;
-                } else if opt.name == "propquery" {
-                    settings.codecs.propquery(value);
-                    settings.no_algorithms = !providers.query_matches();
+                } else {
+                    if opt.name == "propquery" {
+                        settings.codecs.propquery(value);
+                    }
+                    settings.no_algorithms = !settings.providers.fetch();
+                    settings.codecs.providers(&settings.providers);
                 }
             }
             // A digest serves the -cert and -serial after it, so a second
@@ -1448,6 +1470,9 @@ fn option<'a>(
                 return Err(Stop(1));
             };
             let certificate = settings.first_certificate(value, "certificate", io)?;
+            if settings.codecs.base_alone() {
+                return Err(creating(io));
+            }
             let id = CertId::for_certificate(settings.digest, &certificate, &issuer)
                 .map_err(|_| creating(io))?;
             settings.ids.push((value.to_vec(), id));
@@ -1462,6 +1487,9 @@ fn option<'a>(
                 say!(io.stderr, "Error converting serial number ", value);
                 return Err(Stop(1));
             };
+            if settings.codecs.base_alone() {
+                return Err(creating(io));
+            }
             let id = CertId::new(settings.digest, &issuer, &serial).map_err(|_| creating(io))?;
             settings.ids.push((value.to_vec(), id));
             settings.unused_digest = None;
@@ -1481,7 +1509,9 @@ fn option<'a>(
     Ok(())
 }
 
-/// "Error Creating OCSP request", for a CertID the digest cannot make.
+/// "Error Creating OCSP request", for a CertID the digest cannot make: one
+/// the base provider alone has no digest for, too, as the oracle fetches
+/// it from the default provider whatever the `-propquery`.
 fn creating(io: &mut Io<'_>) -> Stop {
     say!(io.stderr, "Error Creating OCSP request");
     Stop(1)

@@ -166,6 +166,7 @@ fn convert(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
                         dates: DateFormat::Rfc822,
                         certopt: CertOpt::default(),
                         aux: None,
+                        keys: true,
                     },
                 ),
                 None => b"No certificate present\n".to_vec(),

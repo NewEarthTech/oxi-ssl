@@ -308,6 +308,22 @@ fn check(
         .flat_map(|certificate| [certificate.subject(), certificate.issuer()])
         .collect();
     store.include(&names);
+    if !request.providers.has_default() {
+        // The base provider alone has no SHA-1, with which the oracle
+        // caches a certificate's extensions before it matches an issuer,
+        // so no issuer matches. A target the trust store holds, which
+        // -partial_chain would take as its own anchor, stops the
+        // verification with no error of its own.
+        if !(options.partial_chain && store.store().contains(&certificate)) {
+            say!(io.stderr, subject(&certificate, request.names.flags()));
+            say!(
+                io.stderr,
+                "error 20 at 0 depth lookup: unable to get local issuer certificate"
+            );
+        }
+        say!(io.stderr, "error ", name, ": verification failed");
+        return false;
+    }
     let download = Download::new();
     let hook: &dyn Revocation = if request.crl_download {
         &download

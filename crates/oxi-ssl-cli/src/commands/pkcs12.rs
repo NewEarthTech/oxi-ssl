@@ -495,6 +495,7 @@ fn parse<'a>(
             None => return Err(fail(&ParseError::UnknownCipher(name.to_vec()), io)),
         });
     }
+    request.codecs.providers(&request.providers);
     Ok(request)
 }
 

@@ -426,12 +426,15 @@ impl Providers {
 
     /// Key codecs that read key files under the query, as
     /// [`KeyCodecs::propquery`](crate::keys::codec::KeyCodecs::propquery)
-    /// applies it.
+    /// applies it, and the providers, as
+    /// [`KeyCodecs::providers`](crate::keys::codec::KeyCodecs::providers)
+    /// applies them.
     pub fn codecs(&self) -> crate::keys::codec::KeyCodecs {
         let mut codecs = crate::keys::codec::KeyCodecs::default();
         if let Some(query) = &self.query {
             codecs.propquery(query);
         }
+        codecs.providers(self);
         codecs
     }
 

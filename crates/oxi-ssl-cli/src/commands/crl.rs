@@ -374,8 +374,16 @@ fn crl(request: &CrlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         .names
         .as_ref()
         .map_or_else(|| NameOptions::new().flags(), NameOptions::flags);
-    let printed = prints(&crl, &fingerprinted, request, names);
+    let (printed, unprinted) = prints(&crl, &fingerprinted, request, names);
     let _ = io.stdout.write_all(&printed);
+    match unprinted {
+        Some(Unprinted::Hash) => return Err(1),
+        Some(Unprinted::Fingerprint) => {
+            say!(io.stderr, "out of memory");
+            return Err(1);
+        }
+        None => {}
+    }
     let mut out = create_output(request.out, Access::Public, None, io).map_err(|_| 1u8)?;
     let mut bytes = Vec::new();
     if request.text {
@@ -385,6 +393,7 @@ fn crl(request: &CrlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             dates: DateFormat::Rfc822,
             certopt: CertOpt::default(),
             aux: None,
+            keys: true,
         };
         bytes.extend(certtext::crl(&crl, &options));
     }
@@ -451,13 +460,25 @@ fn verify(crl: &CertificateRevocationList, trust: &Trust<'_>, io: &mut Io<'_>) -
 }
 
 /// The lines the printing options print, in order.
+/// The print that stopped the rest under the base provider alone, which
+/// has no SHA-1 to hash a name or fingerprint a CRL with.
+enum Unprinted {
+    /// `-hash`, which prints `<ERROR>` with no newline.
+    Hash,
+    /// `-fingerprint`, which the oracle reports as `out of memory`.
+    Fingerprint,
+}
+
+/// The lines the print options ask for, in their order, up to one the
+/// base provider alone cannot print.
 fn prints(
     crl: &CertificateRevocationList,
     der: &[u8],
     request: &CrlRequest<'_>,
     names: NameFlags,
-) -> Vec<u8> {
+) -> (Vec<u8>, Option<Unprinted>) {
     let labels = request.print_count > 1;
+    let alone = !request.providers.has_default();
     let mut out = Vec::new();
     for print in &request.prints {
         match print {
@@ -475,14 +496,23 @@ fn prints(
                 if labels {
                     out.extend_from_slice(b"issuer name hash=");
                 }
+                if alone {
+                    out.extend_from_slice(b"<ERROR>");
+                    return (out, Some(Unprinted::Hash));
+                }
                 out.extend(format!("{:08x}", subject_hash(crl.issuer())).into_bytes());
             }
             Print::HashOld => {
                 if labels {
                     out.extend_from_slice(b"issuer name old hash=");
                 }
-                let digest = hash(Digest::Md5, &crl.issuer().to_der());
-                let value = u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]]);
+                // Without MD5 the oracle prints the hash it failed to make.
+                let value = if alone {
+                    0
+                } else {
+                    let digest = hash(Digest::Md5, &crl.issuer().to_der());
+                    u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]])
+                };
                 out.extend(format!("{value:08x}").into_bytes());
             }
             Print::LastUpdate => {
@@ -498,6 +528,7 @@ fn prints(
                     None => out.extend_from_slice(b"NONE"),
                 }
             }
+            Print::Fingerprint if alone => return (out, Some(Unprinted::Fingerprint)),
             Print::Fingerprint => {
                 let digest = request.digest.unwrap_or(Digest::Sha1);
                 let hash = hash(digest, der);
@@ -515,7 +546,7 @@ fn prints(
         }
         out.push(b'\n');
     }
-    out
+    (out, None)
 }
 
 /// The CRL number extension's value as `-crlnumber` prints it: `0x` and

@@ -76,6 +76,9 @@ pub struct KeyCodecs {
     /// Whether the last `-propquery` matches no decoder, so that no key
     /// file reads.
     undecodable: bool,
+    /// Whether the base provider is loaded without the default one, so
+    /// that only the keys [`KeyCodecs::decodes_alone`] names read.
+    base_alone: bool,
 }
 
 impl KeyCodecs {
@@ -91,6 +94,36 @@ impl KeyCodecs {
     /// being fetched.
     pub fn decodable(&self) -> bool {
         !self.undecodable
+    }
+
+    /// Applies the providers `-provider` loaded: the base provider alone
+    /// decodes a key file, but has no key manager to hold most keys in.
+    pub fn providers(&mut self, providers: &crate::commands::params::Providers) {
+        self.base_alone = !providers.has_default();
+    }
+
+    /// Whether the base provider is loaded without the default one.
+    pub fn base_alone(&self) -> bool {
+        self.base_alone
+    }
+
+    /// Whether a key of `algorithm` reads under the base provider alone,
+    /// as 4.1.1 reads it there: an unencrypted PKCS#8 key of a family it
+    /// still holds without a key manager, and whose public key it can
+    /// work out without a digest. An Ed25519 or Ed448 key needs SHA-512 or
+    /// SHAKE256 for that, and the post-quantum families have no such
+    /// holder; a key in any other form, or encrypted, does not read.
+    pub fn decodes_alone(algorithm: KeyAlgorithm) -> bool {
+        matches!(
+            algorithm,
+            KeyAlgorithm::Rsa
+                | KeyAlgorithm::RsaPss
+                | KeyAlgorithm::Ec
+                | KeyAlgorithm::X25519
+                | KeyAlgorithm::X448
+                | KeyAlgorithm::Dh
+                | KeyAlgorithm::Dhx
+        )
     }
 
     /// Applies one `-provparam` value, `[provider:]name=value`.

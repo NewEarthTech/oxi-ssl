@@ -258,6 +258,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8
         return Err(fail(&error, io));
     }
     request.pubout |= request.pubin;
+    request.codecs.providers(&providers);
     if request.text && request.text_pub {
         let _ = writeln!(
             io.stderr,
@@ -330,6 +331,11 @@ fn convert(request: &PkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         _ => {}
     }
     let mut output = Vec::new();
+    if request.check && request.codecs.base_alone() {
+        // A key the base provider alone read has no key manager to check
+        // it, and the oracle says no more than its error stack.
+        return Err(1);
+    }
     if request.check {
         // An RSA key whose parts do not fit together loads, as the oracle
         // loads it, and -check judges it; every other kind of key that
@@ -413,6 +419,12 @@ fn render(
                     }),
                     _ => write::encode_private(key, &encoding, &request.codecs),
                 };
+                // The base provider alone writes a private key only in its
+                // traditional form, unencrypted.
+                let encoded = encoded.filter(|_| {
+                    !request.codecs.base_alone()
+                        || (request.traditional && request.cipher.is_none())
+                });
                 let Some(encoded) = encoded else {
                     if let Some(EncoptError::MissingValue(text)) = request.codecs.encopt_error() {
                         say!(io.stderr, "Missing encoder option value: ", text);
