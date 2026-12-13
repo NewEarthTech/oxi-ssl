@@ -1,0 +1,4 @@
+No operation option (-encrypt|-decrypt|-sign|-verify|...) specified.
+cms: Use -help for summary.
+Cannot write random bytes:
+[..]
