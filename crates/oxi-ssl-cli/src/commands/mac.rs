@@ -126,43 +126,44 @@ impl MacKind {
         .map(|(_, kind)| kind)
     }
 
-    /// The parameters the MAC takes, as the oracle's `-macopt` finds them.
+    /// The parameters the MAC takes, as the oracle's `-macopt` finds them,
+    /// in the order 4.1.1's `list -verbose` prints them.
     fn settable(self) -> &'static [Settable] {
         const SIZE: Settable = ("size", Kind::Unsigned(64));
         match self {
             Self::Hash(Mac::Hmac) => &[
-                ("key", Kind::Octets),
                 ("digest", Kind::Text),
                 ("properties", Kind::Text),
+                ("key", Kind::Octets),
                 ("tls-data-size", Kind::Unsigned(64)),
             ],
             Self::Cmac => &[
-                ("key", Kind::Octets),
                 ("cipher", Kind::Text),
                 ("properties", Kind::Text),
+                ("key", Kind::Octets),
             ],
             Self::Gmac => &[
-                ("key", Kind::Octets),
                 ("cipher", Kind::Text),
                 ("properties", Kind::Text),
+                ("key", Kind::Octets),
                 ("iv", Kind::Octets),
             ],
             Self::Hash(Mac::Kmac128 | Mac::Kmac256) => &[
-                ("key", Kind::Octets),
-                SIZE,
-                ("custom", Kind::Octets),
                 ("xof", Kind::Signed(32)),
+                SIZE,
+                ("key", Kind::Octets),
+                ("custom", Kind::Octets),
             ],
             Self::Poly1305 => &[("key", Kind::Octets)],
             Self::Hash(Mac::SipHash) => &[
-                ("key", Kind::Octets),
                 SIZE,
+                ("key", Kind::Octets),
                 ("c-rounds", Kind::Unsigned(32)),
                 ("d-rounds", Kind::Unsigned(32)),
             ],
             Self::Hash(_) => &[
-                ("key", Kind::Octets),
                 SIZE,
+                ("key", Kind::Octets),
                 ("custom", Kind::Octets),
                 ("salt", Kind::Octets),
             ],
