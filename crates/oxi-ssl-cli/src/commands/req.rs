@@ -526,7 +526,11 @@ fn option<'a>(
         say!(io.stderr, "req: Use -help for summary.");
         Stop(1)
     };
-    if request.providers.take("req", name, value, io).map_err(Stop)? {
+    if request
+        .providers
+        .take("req", name, value, io)
+        .map_err(Stop)?
+    {
         if name == "propquery" {
             request.codecs.propquery(value);
         }

@@ -2,7 +2,7 @@
   "schema": "rust-anything/app-cases@1",
   "name": "openssl",
   "run": [
-    "openssl"
+    "/home/linuxbrew/.linuxbrew/Cellar/openssl@4/4.1.1/bin/openssl"
   ],
   "normalizers": {
     "boundary": "----[0-9A-F]{32}",
@@ -640,6 +640,15 @@
     "cms-propquery-wrap-option-fips-yes": [
       "stderr"
     ],
+    "cms-providers-base": [
+      "stderr"
+    ],
+    "cms-providers-base-decrypt": [
+      "stderr"
+    ],
+    "cms-providers-base-sign": [
+      "stderr"
+    ],
     "cms-providers-bogus": [
       "stderr"
     ],
@@ -1007,6 +1016,12 @@
       "stderr"
     ],
     "crl-provider-unknown": [
+      "stderr"
+    ],
+    "crl-providers-base-fingerprint": [
+      "stderr"
+    ],
+    "crl-providers-base-hash": [
       "stderr"
     ],
     "crl-unknown-option": [
@@ -1825,6 +1840,9 @@
     "dhparam-provider-unknown": [
       "stderr"
     ],
+    "dhparam-providers-base": [
+      "stderr"
+    ],
     "dhparam-rand-missing": [
       "stderr"
     ],
@@ -1874,6 +1892,12 @@
       "stderr"
     ],
     "ec-propquery-x": [
+      "stderr"
+    ],
+    "ec-provider-base": [
+      "stderr"
+    ],
+    "ec-provider-base-sec1": [
       "stderr"
     ],
     "ec-scrypt-memory-over": [
@@ -3967,6 +3991,12 @@
     "ocsp-propquery-verify-other": [
       "stderr"
     ],
+    "ocsp-providers-base-request": [
+      "stderr"
+    ],
+    "ocsp-providers-base-verify": [
+      "stderr"
+    ],
     "ocsp-providers-bogus": [
       "stderr"
     ],
@@ -4447,6 +4477,9 @@
     "pkcs8-propquery-topk8-x": [
       "stderr"
     ],
+    "pkcs8-providers-base-convert": [
+      "stderr"
+    ],
     "pkcs8-read-pbes2-des3-wrap-wrong-pass": [
       "stderr"
     ],
@@ -4748,6 +4781,18 @@
       "stderr"
     ],
     "pkey-propquery-pubin": [
+      "stderr"
+    ],
+    "pkey-providers-base": [
+      "stderr"
+    ],
+    "pkey-providers-base-check": [
+      "stderr"
+    ],
+    "pkey-providers-base-p256-private": [
+      "stderr"
+    ],
+    "pkey-providers-base-pubin": [
       "stderr"
     ],
     "pkey-providers-bogus": [
@@ -5351,6 +5396,12 @@
       "stderr"
     ],
     "pkeyutl-propquery-verify-pubin-fips-yes": [
+      "stderr"
+    ],
+    "pkeyutl-providers-base": [
+      "stderr"
+    ],
+    "pkeyutl-providers-base-rsa": [
       "stderr"
     ],
     "pkeyutl-providers-bogus": [
@@ -6347,6 +6398,15 @@
     "req-provider-bogus": [
       "stderr"
     ],
+    "req-providers-base-new-key": [
+      "stderr"
+    ],
+    "req-providers-base-pubkey": [
+      "stderr"
+    ],
+    "req-providers-base-verify": [
+      "stderr"
+    ],
     "req-providers-bogus": [
       "stderr"
     ],
@@ -6528,6 +6588,9 @@
       "stderr"
     ],
     "rsa-propquery-x": [
+      "stderr"
+    ],
+    "rsa-providers-base-check": [
       "stderr"
     ],
     "rsa-pvk-default": [
@@ -7037,6 +7100,15 @@
     "smime-propquery-sign-nodetach-fips-yes": [
       "stderr"
     ],
+    "smime-providers-base": [
+      "stderr"
+    ],
+    "smime-providers-base-encrypt": [
+      "stderr"
+    ],
+    "smime-providers-base-sign": [
+      "stderr"
+    ],
     "smime-providers-bogus": [
       "stderr"
     ],
@@ -7155,6 +7227,12 @@
       "stderr"
     ],
     "verify-propquery-trusted": [
+      "stderr"
+    ],
+    "verify-providers-base": [
+      "stderr"
+    ],
+    "verify-providers-base-partial-chain": [
       "stderr"
     ],
     "verify-providers-bogus": [
@@ -7958,6 +8036,16 @@
       "stderr"
     ],
     "x509-providers-base": [
+      "stderr"
+    ],
+    "x509-providers-base-hash": [
+      "stdout",
+      "stderr"
+    ],
+    "x509-providers-base-key": [
+      "stderr"
+    ],
+    "x509-providers-base-pubkey": [
       "stderr"
     ],
     "x509-providers-bogus": [
@@ -17546,6 +17634,42 @@
     "pkcs12-scrypt-memory-over-key",
     "pkcs12-scrypt-memory-over-key-nokeys",
     "pkcs12-scrypt-memory-over-cert",
-    "pkcs12-export-scrypt-memory-over"
+    "pkcs12-export-scrypt-memory-over",
+    "verify-providers-base",
+    "pkey-providers-base",
+    "pkeyutl-providers-base",
+    "cms-providers-base",
+    "smime-providers-base",
+    "req-providers-base",
+    "ec-provider-base",
+    "verify-providers-base-partial-chain",
+    "ocsp-providers-base-verify",
+    "ocsp-providers-base-request",
+    "ocsp-providers-base-no-certs",
+    "pkey-providers-base-p256-pubout",
+    "pkey-providers-base-p256-private",
+    "pkey-providers-base-check",
+    "pkey-providers-base-pubin",
+    "pkeyutl-providers-base-rsa",
+    "cms-providers-base-sign",
+    "cms-providers-base-decrypt",
+    "smime-providers-base-sign",
+    "smime-providers-base-encrypt",
+    "req-providers-base-verify",
+    "req-providers-base-pubkey",
+    "req-providers-base-new-key",
+    "ec-provider-base-sec1",
+    "x509-providers-base-pubkey",
+    "x509-providers-base-hash",
+    "x509-providers-base-key",
+    "rsa-providers-base-check",
+    "rsa-providers-base-pem",
+    "pkcs8-providers-base-convert",
+    "crl-providers-base-hash",
+    "crl-providers-base-fingerprint",
+    "dhparam-providers-base",
+    "ecparam-providers-base-in",
+    "prime-providers-base-generate",
+    "pkcs12-providers-base-export"
   ]
 }

@@ -456,7 +456,11 @@ pub fn certificate(certificate: &Certificate, options: &TextOptions<'_>) -> Vec<
         out.push(b'\n');
     }
     if !opt.no_pubkey {
-        public_key(&mut out, certificate.subject_public_key_info(), options.keys);
+        public_key(
+            &mut out,
+            certificate.subject_public_key_info(),
+            options.keys,
+        );
     }
     if !opt.no_extensions && !certificate.extensions().is_empty() {
         push_str(&mut out, "        X509v3 extensions:\n");

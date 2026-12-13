@@ -87,7 +87,7 @@ The release audit of 2026-12-10, at eb9ad333, found that the providers bullet of
 
 ### Providers
 
-- `-provider default`, `-provider base`, and `-provider-path` are accepted. `-provider base` changes nothing, since oxi-ssl's one fixed set of algorithms is the default provider's. Named without `-provider default`, it still fails a command where 4.1.1, with its base provider alone, finds no algorithm to fetch, as `enc`, `genpkey`, `mac`, and `kdf` have since the second leftovers bundle.
+- `-provider default`, `-provider base`, and `-provider-path` are accepted. Named without `-provider default`, `-provider base` makes a command fail where 4.1.1 fails with its base provider alone. That provider reads only unencrypted PKCS#8 keys of RSA, RSA-PSS, EC, X25519, X448, DH, and DHX, loads no certificate's public key, and fetches no algorithm, SHA-1 and MD5 included. Every command that takes `-provider` follows it, and `crates/oxi-ssl-conformance/tests/cli_base_provider.rs` runs each one under it against 4.1.1.
 - Any other provider is refused.
 - A valid `-provparam` is accepted. One without `=`, or one that names a provider other than `default`, is refused with 4.1.1's line.
 - A `-propquery` is read by property(7)'s grammar against the default provider's properties. Its algorithms carry `provider=default`; its decoders, encoders, and file store carry `fips=yes` beside it, as `list -decoders -verbose` shows. A command refuses the query exactly where 4.1.1 fails its fetch, with 4.1.1's lines and exit code, and accepts it where 4.1.1 goes on, warnings included:

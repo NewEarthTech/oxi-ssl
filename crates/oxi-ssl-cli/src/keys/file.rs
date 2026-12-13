@@ -589,7 +589,8 @@ fn alone_private(
     let der = |der: &[u8]| {
         let canonical = ber_to_der(der, &ONE_ASYMMETRIC_KEY, MAX_KEY_DER).ok()?;
         let info = PrivateKeyInfo::from_der(&canonical).ok()?;
-        KeyAlgorithm::from_oid(info.algorithm.oid()).filter(|&kind| KeyCodecs::decodes_alone(kind))?;
+        KeyAlgorithm::from_oid(info.algorithm.oid())
+            .filter(|&kind| KeyCodecs::decodes_alone(kind))?;
         pkcs8_from_der(der, codecs)
     };
     let pem = || {

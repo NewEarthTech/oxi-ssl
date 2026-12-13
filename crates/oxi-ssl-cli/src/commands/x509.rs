@@ -476,7 +476,11 @@ fn option<'a>(
 ) -> Result<(), Stop> {
     let text = std::str::from_utf8(value).ok();
     let format = || FileFormat::parse(value).ok();
-    if request.providers.take("x509", name, value, io).map_err(Stop)? {
+    if request
+        .providers
+        .take("x509", name, value, io)
+        .map_err(Stop)?
+    {
         if name == "propquery" {
             request.codecs.propquery(value);
         }

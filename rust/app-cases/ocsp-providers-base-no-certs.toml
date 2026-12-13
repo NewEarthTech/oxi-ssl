@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-provider", "base", "-respin", "ocsp/responses/deleg-nocerts.der", "-noverify", "-resp_text"]
+status.code = 0
+fs.sandbox = true
