@@ -271,7 +271,6 @@ struct Request<'a> {
     noout: bool,
     print: bool,
     names: NameOptions,
-    random: RandomState,
     params: Vec<&'a [u8]>,
     /// `-verify_receipt`'s file, and `-rctform`.
     receipt_file: Option<&'a [u8]>,
@@ -369,17 +368,16 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     run_as(Flavor::Cms, args, io)
 }
 
-/// Runs `cms` or `smime`.
+/// Runs `cms` or `smime`. `-writerand` is written as it ends, however it
+/// ends.
 pub fn run_as(flavor: Flavor, args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    let request = match parse(flavor, args, io) {
-        Ok(request) => request,
-        Err(Stop(code)) => return code,
-    };
-    let code = match execute(&request, io) {
+    let mut random = RandomState::default();
+    let code = match parse(flavor, args, &mut random, io).and_then(|request| execute(&request, io))
+    {
         Ok(()) => 0,
         Err(Stop(code)) => code,
     };
-    request.random.finish(code, io)
+    random.finish(code, io)
 }
 
 /// A usage error in the flavor's words.
@@ -430,7 +428,12 @@ fn cms_reason(io: &mut Io<'_>, error: &CmsError) {
     reason(io, "CMS", error.reason(), &data);
 }
 
-fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> {
+fn parse<'a>(
+    flavor: Flavor,
+    args: &'a [Vec<u8>],
+    random: &mut RandomState,
+    io: &mut Io<'_>,
+) -> Result<Request<'a>, Stop> {
     let mut request = Request {
         flavor,
         operation: None,
@@ -489,7 +492,6 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         noout: false,
         print: false,
         names: NameOptions::new(),
-        random: RandomState::default(),
         params: Vec::new(),
         receipt_file: None,
         rctform: None,
@@ -518,8 +520,14 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         if name == "cert..." {
             break;
         }
+        if random.take(name, value) {
+            continue;
+        }
         option(&mut request, name, value.unwrap_or_default(), io)?;
     }
+    // The oracle opens the -rand files once the options are read, before
+    // it looks anything up; smime exits 0 when one does not open.
+    random.load(io).map_err(|_| Stop(flavor.usage_code()))?;
     // The digest and the ciphers are fetched once the options are read,
     // under the last -propquery, in this order: under one that matches no
     // algorithm, each name is unknown.
@@ -671,9 +679,6 @@ fn option<'a>(
     if request.validation.option(flavor.name(), name, value, io)?
         || request.trust.option(name, value)
     {
-        return Ok(());
-    }
-    if request.random.take(name, Some(value)) {
         return Ok(());
     }
     // smime exits 0 when a provider option fails, as it does on a usage
@@ -978,7 +983,6 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     let Some(operation) = request.operation else {
         return Err(Stop(flavor.usage_code()));
     };
-    request.random.load(io).map_err(Stop)?;
     if let Some(config) = request.config {
         super::load_config(flavor.name(), config, io).map_err(Stop)?;
     }

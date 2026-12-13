@@ -75,7 +75,7 @@ const PURE: &str = "RFC 8410 section 1, RFC 9881 section 3 and RFC 9909 section 
 const MD5: &str = "RFC 6151 section 2: MD5 is no longer acceptable for digital signatures, and the X.509 library has no MD5 signature algorithm";
 const POISON: &str = "RFC 6962 section 3.1: the poison's extnValue is the DER of NULL, which the oracle leaves empty";
 const VFYOPT: &str = "-vfyopt distid sets an SM2 distinguishing ID, which 4.1.1 takes and which then fails the self-signature of any other algorithm; SM2 is tier 4 (ADR 0008), so oxi-ssl refuses it as it refuses every -vfyopt";
-const RANDFILE: &str = "oxi-ssl keeps no random state file";
+const RANDFILE: &str = "-writerand writes 1,024 fresh random bytes each run, so the files differ";
 const DSA: &str = "oxi-ssl has no DSA";
 
 fn oxi_ssl() -> &'static Path {

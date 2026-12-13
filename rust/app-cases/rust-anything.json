@@ -652,6 +652,12 @@
     "cms-providers-propquery-x": [
       "stderr"
     ],
+    "cms-rand-before-cipher": [
+      "stderr"
+    ],
+    "cms-rand-before-operation": [
+      "stderr"
+    ],
     "cms-rand-missing": [
       "stderr"
     ],
@@ -959,6 +965,12 @@
       "stderr"
     ],
     "cms-verify-x509-strict-no-akid-without": [
+      "stderr"
+    ],
+    "cms-writerand-unwritable": [
+      "stderr"
+    ],
+    "cms-writerand-usage-unwritable": [
       "stderr"
     ],
     "crl-cafile-dev-zero": [
@@ -1832,6 +1844,9 @@
       "stderr"
     ],
     "dhparam-two-blocks": [
+      "stderr"
+    ],
+    "dhparam-writerand-unwritable": [
       "stderr"
     ],
     "ec-bad-inform": [
@@ -3112,6 +3127,9 @@
     "genrsa-provider-base": [
       "stderr"
     ],
+    "genrsa-rand-before-cipher": [
+      "stderr"
+    ],
     "genrsa-rand-missing": [
       "stderr"
     ],
@@ -4372,6 +4390,9 @@
     "pkcs12-twopass-mac-password": [
       "stderr"
     ],
+    "pkcs12-writerand-usage-unwritable": [
+      "stderr"
+    ],
     "pkcs12-wrong-password-nomacver": [
       "stderr"
     ],
@@ -4445,6 +4466,9 @@
       "stderr"
     ],
     "pkcs8-propquery-topk8-x": [
+      "stderr"
+    ],
+    "pkcs8-rand-missing": [
       "stderr"
     ],
     "pkcs8-read-pbes2-des3-wrap-wrong-pass": [
@@ -4556,6 +4580,9 @@
       "stderr"
     ],
     "pkcs8-v2-des3-wrap-p256": [
+      "stderr"
+    ],
+    "pkcs8-writerand-unwritable": [
       "stderr"
     ],
     "pkey-3p-768-check": [
@@ -6082,6 +6109,10 @@
     "rand-rand-two-files": [
       "stdout"
     ],
+    "rand-writerand-device": [
+      "stdout",
+      "stderr"
+    ],
     "rand-writerand-missing-dir": [
       "stdout",
       "stderr"
@@ -6350,6 +6381,15 @@
     "req-providers-bogus": [
       "stderr"
     ],
+    "req-rand-before-config": [
+      "stderr"
+    ],
+    "req-rand-before-digest": [
+      "stderr"
+    ],
+    "req-rand-missing": [
+      "stderr"
+    ],
     "req-scrypt-memory-over": [
       "stderr"
     ],
@@ -6474,6 +6514,12 @@
       "stderr"
     ],
     "req-verify-otherkey": [
+      "stderr"
+    ],
+    "req-writerand-device": [
+      "stderr"
+    ],
+    "req-writerand-unwritable": [
       "stderr"
     ],
     "req-x25519": [
@@ -7049,6 +7095,12 @@
     "smime-providers-propquery-x": [
       "stderr"
     ],
+    "smime-rand-before-operation": [
+      "stderr"
+    ],
+    "smime-rand-missing": [
+      "stderr"
+    ],
     "smime-sign-ed25519-refused": [
       "stderr"
     ],
@@ -7092,6 +7144,9 @@
       "stderr"
     ],
     "smime-verify-untrusted": [
+      "stderr"
+    ],
+    "smime-writerand-usage-unwritable": [
       "stderr"
     ],
     "verify-bad-signature": [
@@ -7969,6 +8024,12 @@
     "x509-providers-propquery-x": [
       "stderr"
     ],
+    "x509-rand-before-digest": [
+      "stderr"
+    ],
+    "x509-rand-missing": [
+      "stderr"
+    ],
     "x509-req-bad-signature": [
       "stderr"
     ],
@@ -7989,6 +8050,12 @@
       "stderr"
     ],
     "x509-scrypt-memory-over": [
+      "stderr"
+    ],
+    "x509-writerand-device": [
+      "stderr"
+    ],
+    "x509-writerand-unwritable": [
       "stderr"
     ],
     "x509-x509toreq-extfile": [
@@ -17546,6 +17613,32 @@
     "pkcs12-scrypt-memory-over-key",
     "pkcs12-scrypt-memory-over-key-nokeys",
     "pkcs12-scrypt-memory-over-cert",
-    "pkcs12-export-scrypt-memory-over"
+    "pkcs12-export-scrypt-memory-over",
+    "x509-rand-missing",
+    "x509-rand",
+    "x509-rand-before-digest",
+    "x509-rand-after-extra",
+    "x509-writerand-unwritable",
+    "x509-writerand-device",
+    "req-rand-missing",
+    "req-rand-before-digest",
+    "req-rand-before-config",
+    "req-writerand-unwritable",
+    "req-writerand-device",
+    "cms-rand-before-operation",
+    "cms-rand-before-cipher",
+    "cms-writerand-usage-unwritable",
+    "cms-writerand-unwritable",
+    "smime-rand-missing",
+    "smime-rand",
+    "smime-rand-before-operation",
+    "smime-writerand-usage-unwritable",
+    "genrsa-rand-before-cipher",
+    "genrsa-bits-before-cipher",
+    "pkcs12-writerand-usage-unwritable",
+    "pkcs8-rand-missing",
+    "pkcs8-writerand-unwritable",
+    "dhparam-writerand-unwritable",
+    "rand-writerand-device"
   ]
 }

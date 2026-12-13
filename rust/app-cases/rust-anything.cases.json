@@ -2853,6 +2853,14 @@
       "digest": "a2879683f502d6e337bc157b023d76c612e6a5fc43243c49848d3831830e2613",
       "wild": []
     },
+    "cms-rand-before-cipher": {
+      "digest": "f3220b507263ccf6d809e22f11c0a689588ecafe8e1904b6c910ed1cd06aa07c",
+      "wild": []
+    },
+    "cms-rand-before-operation": {
+      "digest": "9813f873aa1f57ba398e9bd1aa6dc244909d26308329c3a339be6c587d81eb4d",
+      "wild": []
+    },
     "cms-rand-missing": {
       "digest": "622292fbaa94f844523a64ac2eb1c6a80b77d81184c3ae4b54bf27a9084a0d2f",
       "wild": []
@@ -4007,6 +4015,14 @@
     },
     "cms-verify-x509-strict-no-akid-without": {
       "digest": "5221f5ef04ab389bc8178a9ee6b5639165fb6df7491364a1ac5a7f6e9a4506e9",
+      "wild": []
+    },
+    "cms-writerand-unwritable": {
+      "digest": "c6df17d990c1ebe1c0a807e039cb59713e57dacf248473cd0b5aa22a35167446",
+      "wild": []
+    },
+    "cms-writerand-usage-unwritable": {
+      "digest": "53fb35108893c74f8b6c1ecf853483f12ba0f59f066979bfd581f93c89aacbb7",
       "wild": []
     },
     "command-names-are-case-sensitive": {
@@ -7659,6 +7675,10 @@
     },
     "dhparam-verbose": {
       "digest": "239804583dd12198fc1879596a5e2d97ae9ead6d4fd61cfe3a3b97ccdcc42148",
+      "wild": []
+    },
+    "dhparam-writerand-unwritable": {
+      "digest": "401275ae12f16b64ddd3a87f96a458335a2a16d95901fda9a35b2226da721e38",
       "wild": []
     },
     "ec-any-der-in": {
@@ -14757,6 +14777,10 @@
       "digest": "b92eb780948569ce33d0841994f05c809c7c6e6039af764b5bd1bd395e4ec7dd",
       "wild": []
     },
+    "genrsa-bits-before-cipher": {
+      "digest": "b4d1e6972d4a8e3a2f91be3e2693172616f3eee51cbc0b490cfdb4c97186da73",
+      "wild": []
+    },
     "genrsa-bits-huge": {
       "digest": "5f4de17871d11f3de022e5b483edfaa2dae3186f84b6347790e4422db158a300",
       "wild": []
@@ -14899,6 +14923,10 @@
     },
     "genrsa-quiet-devnull": {
       "digest": "50c7c11caf73f4055c4b7842c88162b7dd562012150201c019388d6a98a33102",
+      "wild": []
+    },
+    "genrsa-rand-before-cipher": {
+      "digest": "dc7a8bfcfa4086d73dff1ea7ab27ef560c70b8ecdaffcf88c331a8628672b247",
       "wild": []
     },
     "genrsa-rand-missing": {
@@ -21273,6 +21301,10 @@
       "digest": "9ee6a31233328286cc68583fbacfc005dfe7239fa9d85a93ef11db39b12731d2",
       "wild": []
     },
+    "pkcs12-writerand-usage-unwritable": {
+      "digest": "b0d855059c7ec232b7e7ddb695d2b88155f2730c84ad8340965c047a5a90103a",
+      "wild": []
+    },
     "pkcs12-wrong-password": {
       "digest": "569e4b6802cf8b30ed7109b2e40439260969cda96b7386be3d6f2e4e900dac34",
       "wild": []
@@ -21761,6 +21793,10 @@
       "digest": "1aaab8eabb03fbdc73d9dc8bd65d42516818913935de2a0d20ef4d6d8accdf43",
       "wild": []
     },
+    "pkcs8-rand-missing": {
+      "digest": "ea3e5c4e100ed86bcd78a5e08d9b52c1c5344374e5c48b30697670bd7e222cab",
+      "wild": []
+    },
     "pkcs8-read-pbes2-des-ede": {
       "digest": "c3194f0e75510f74b7bd6af9f412e835ae78f5399f51148b1f51da69c7338cf0",
       "wild": []
@@ -22099,6 +22135,10 @@
     },
     "pkcs8-v2prf-with-v1": {
       "digest": "ab10af8d34a6a58807ec03eb576ed6161d63924ce5fbedd4ff26e977455e2063",
+      "wild": []
+    },
+    "pkcs8-writerand-unwritable": {
+      "digest": "11a62621aa5a369361c82854ed604b9021a63f4a393fa8a7cfa2154feb2c68d5",
       "wild": []
     },
     "pkey-3p-768-check": {
@@ -28217,6 +28257,10 @@
       "digest": "b8123e4a4a41b8136d9ec68c3418447d90f7676f0fcc5d6f39ea9b1f5a984d26",
       "wild": []
     },
+    "rand-writerand-device": {
+      "digest": "f41cf4651bbe5f1d229f98e90c387c58cfcf81935f638fe0687e0b0710d9044d",
+      "wild": []
+    },
     "rand-writerand-missing-dir": {
       "digest": "67eda08c3b7d74ccb949f351f457174570c4aa1b48511ee7d17cb67758bf28f1",
       "wild": []
@@ -29597,6 +29641,18 @@
       "digest": "51802f23e2c9cbab9428cf7ac868a08e97788ed46893a816234f12e5c43a0137",
       "wild": []
     },
+    "req-rand-before-config": {
+      "digest": "1d89d2315356eff9315522852944d5ee34dbcad1692668a156a2b6f8ae69e310",
+      "wild": []
+    },
+    "req-rand-before-digest": {
+      "digest": "580a07feba52c4ff19ce918385f49374361d2e3b191f7f03abbfd6afdb01f232",
+      "wild": []
+    },
+    "req-rand-missing": {
+      "digest": "dd244268143dd16238da4cf83aea0babf95e7acd295769bc0fa5e2c9db42ad3a",
+      "wild": []
+    },
     "req-reqexts": {
       "digest": "bc37dcef45cc6d282cfc8b82cbaf12651b56690f0add1a3e0b9a6a67f9333051",
       "wild": []
@@ -30263,6 +30319,14 @@
     },
     "req-warnings": {
       "digest": "880a33d2fd54402e4d424ba7fa02c070d29e788f70f8edc392df332d4f03f095",
+      "wild": []
+    },
+    "req-writerand-device": {
+      "digest": "39162360cbf848c783dd5f84f72d06bc62f49405257c247726229beaa29e8983",
+      "wild": []
+    },
+    "req-writerand-unwritable": {
+      "digest": "c3c922499f8103d5ea525a973397b0afb3895c0874ca9238c967f7086efcf82d",
       "wild": []
     },
     "req-x25519": {
@@ -32929,6 +32993,18 @@
       "digest": "4fba7999d9fc577d6b56d4917d3a937295caba34979212c4e042a9dea598895c",
       "wild": []
     },
+    "smime-rand": {
+      "digest": "ff8db3f247ad6f5dc15a40f90a835ebbdc3c3f6fc0f123a7280f8b9c57d3869b",
+      "wild": []
+    },
+    "smime-rand-before-operation": {
+      "digest": "7673d9d840bfb4e182edc3094d090710dcb643f6be3d075ac76c7dc89244c075",
+      "wild": []
+    },
+    "smime-rand-missing": {
+      "digest": "dfbaebc51cacdb64357b6ec7b98b7c6138f0870f914227d026191ddf975a7a89",
+      "wild": []
+    },
     "smime-sign-ed25519-refused": {
       "digest": "5bd2d6454c5efe051c5223b1aa74eaad98df0635a8918cdddbe2bf0261693f48",
       "wild": []
@@ -33091,6 +33167,10 @@
     },
     "smime-verify-untrusted": {
       "digest": "5a9c2f71df551cde9e89a5734b5f9522d9f134e12cd47cc4a58834b74f3eb476",
+      "wild": []
+    },
+    "smime-writerand-usage-unwritable": {
+      "digest": "dc97529ce0ba50a4030300e0efca2f3903c4511fe86af4d206835cd72b916a00",
       "wild": []
     },
     "unknown-command": {
@@ -37801,6 +37881,22 @@
       "digest": "1629a86a95cd7c5fda3952912bfdbb390cc6cc7c82774ba5b28cb508a9459d38",
       "wild": []
     },
+    "x509-rand": {
+      "digest": "29a44876f2c7bffc66bdf0b566f6a5448fdf5eec77e27b6a432d6c1beca5b875",
+      "wild": []
+    },
+    "x509-rand-after-extra": {
+      "digest": "c61e5882d7a262926cb5a6795c56ffe35984746a245bbe0d0e88f54a1572ea13",
+      "wild": []
+    },
+    "x509-rand-before-digest": {
+      "digest": "82ce368a318aecc6c095071d9a97fafda2ccb1e1b4cad354a8d75e21aab273a3",
+      "wild": []
+    },
+    "x509-rand-missing": {
+      "digest": "3e857d11be223d887d7cc354184c746a59fabfd607374ae44b2ef85af335f750",
+      "wild": []
+    },
     "x509-req-bad-signature": {
       "digest": "add32aa471a103bbcdf1dcaee7e1151b9569a3592131cf616d073bfae25822ed",
       "wild": []
@@ -38103,6 +38199,14 @@
     },
     "x509-vfyopt-certificate-input": {
       "digest": "b6a4feac89554b7fd88cccd1c7a6a6d1e35e2ae6f56ebe2ef373acdac28fd069",
+      "wild": []
+    },
+    "x509-writerand-device": {
+      "digest": "eb8eb1bab7c24d4150eb8f5292063056e60d030e353b45a88321eb666ee79b68",
+      "wild": []
+    },
+    "x509-writerand-unwritable": {
+      "digest": "cdd8fc417e2a024764ab24fe4828b434e61edd74f0c5961dc955d80a64aa852e",
       "wild": []
     },
     "x509-x509-certificate-label": {

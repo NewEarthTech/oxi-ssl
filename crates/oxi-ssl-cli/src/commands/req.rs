@@ -25,6 +25,7 @@ use oxi_ssl::x509::{
 };
 
 use super::params::Providers;
+use super::random::RandomState;
 use super::usage_error;
 use super::x509 as shared;
 use crate::Io;
@@ -135,15 +136,17 @@ struct Settings {
     addext: Option<Config>,
 }
 
-/// Runs `req`.
+/// Runs `req`. `-writerand` is written as it ends, however it ends.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    match run_checked(args, io) {
+    let mut random = RandomState::default();
+    let code = match run_checked(args, &mut random, io) {
         Ok(code) | Err(Stop(code)) => code,
-    }
+    };
+    random.finish(code, io)
 }
 
-fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
-    let request = parse(args, io)?;
+fn run_checked(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Result<u8, Stop> {
+    let request = parse(args, random, io)?;
     if !request.makes_certificate() {
         for (given, option) in [
             (request.days.is_some(), "days"),
@@ -469,7 +472,11 @@ fn write_out(
     Ok(0)
 }
 
-fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> {
+fn parse<'a>(
+    args: &'a [Vec<u8>],
+    random: &mut RandomState,
+    io: &mut Io<'_>,
+) -> Result<Request<'a>, Stop> {
     let mut request = Request::default();
     let usage = |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("req", &SPEC, error, io));
     let mut parser = SPEC.parser(args);
@@ -487,6 +494,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
             }
             Err(error) => return Err(usage(&error, io)),
         };
+        if random.take(name, Some(value)) {
+            continue;
+        }
         option(&mut request, name, value, io)?;
     }
     if let Some(extra) = parser.params().first() {
@@ -496,6 +506,8 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         };
         return Err(usage(&error, io));
     }
+    // The oracle opens the -rand files before anything else it checks.
+    random.load(io).map_err(Stop)?;
     request.digest = unlisted;
     Ok(request)
 }
@@ -621,8 +633,7 @@ fn option<'a>(
         "noout" => request.noout = true,
         "newhdr" => request.newhdr = true,
         "modulus" => request.modulus = true,
-        // -multivalue-rdn and the random state options change nothing
-        // oxi-ssl does.
+        // -multivalue-rdn changes nothing oxi-ssl does.
         _ => {}
     }
     Ok(())

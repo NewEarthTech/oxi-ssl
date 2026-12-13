@@ -1,0 +1,4 @@
+pkcs12: Unknown option or cipher: bogus
+pkcs12: Use -help for summary.
+Cannot write random bytes:
+[..]

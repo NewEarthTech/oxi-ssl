@@ -9539,3 +9539,29 @@
 {"name": "pkcs12-scrypt-memory-over-key-nokeys", "args": ["pkcs12", "-in", "pkcs12/scrypt/over-key.p12", "-passin", "pass:secret", "-nokeys"]}
 {"name": "pkcs12-scrypt-memory-over-cert", "args": ["pkcs12", "-in", "pkcs12/scrypt/over-cert.p12", "-passin", "pass:secret", "-nokeys"]}
 {"name": "pkcs12-export-scrypt-memory-over", "args": ["pkcs12", "-export", "-inkey", "keys/ED25519.scrypt-over.pem", "-passin", "pass:secret", "-in", "pkcs12/keys/ED25519/cert.pem", "-passout", "pass:x", "-out", "out.p12"]}
+{"name": "x509-rand-missing", "args": ["x509", "-in", "verify/leaf.pem", "-noout", "-subject", "-rand", "missing.bin"]}
+{"name": "x509-rand", "args": ["x509", "-in", "verify/leaf.pem", "-noout", "-subject", "-rand", "keys/msg.txt"]}
+{"name": "x509-rand-before-digest", "args": ["x509", "-rand", "missing.bin", "-bogus"]}
+{"name": "x509-rand-after-extra", "args": ["x509", "-rand", "missing.bin", "extra"]}
+{"name": "x509-writerand-unwritable", "args": ["x509", "-in", "verify/leaf.pem", "-noout", "-subject", "-writerand", "nodir/w.bin"]}
+{"name": "x509-writerand-device", "args": ["x509", "-in", "verify/leaf.pem", "-noout", "-subject", "-writerand", "/dev/null"]}
+{"name": "req-rand-missing", "args": ["req", "-in", "x509/leaf.csr", "-noout", "-subject", "-rand", "missing.bin"]}
+{"name": "req-rand-before-digest", "args": ["req", "-rand", "missing.bin", "-bogus"]}
+{"name": "req-rand-before-config", "args": ["req", "-rand", "missing.bin", "-new", "-config", "missing.cnf"]}
+{"name": "req-writerand-unwritable", "args": ["req", "-in", "x509/leaf.csr", "-noout", "-subject", "-writerand", "nodir/w.bin"]}
+{"name": "req-writerand-device", "args": ["req", "-in", "x509/leaf.csr", "-noout", "-subject", "-writerand", "/dev/null"]}
+{"name": "cms-rand-before-operation", "args": ["cms", "-rand", "missing.bin"]}
+{"name": "cms-rand-before-cipher", "args": ["cms", "-rand", "missing.bin", "-bogus"]}
+{"name": "cms-writerand-usage-unwritable", "args": ["cms", "-writerand", "nodir/w.bin"]}
+{"name": "cms-writerand-unwritable", "args": ["cms", "-cmsout", "-in", "cms/opaque.eml", "-noout", "-writerand", "nodir/w.bin"]}
+{"name": "smime-rand-missing", "args": ["smime", "-pk7out", "-in", "cms/opaque.eml", "-rand", "missing.bin"]}
+{"name": "smime-rand", "args": ["smime", "-pk7out", "-in", "cms/opaque.eml", "-rand", "keys/msg.txt"]}
+{"name": "smime-rand-before-operation", "args": ["smime", "-rand", "missing.bin"]}
+{"name": "smime-writerand-usage-unwritable", "args": ["smime", "-writerand", "nodir/w.bin"]}
+{"name": "genrsa-rand-before-cipher", "args": ["genrsa", "-rand", "missing.bin", "-bogus"]}
+{"name": "genrsa-bits-before-cipher", "args": ["genrsa", "-bogus", "abc"]}
+{"name": "pkcs12-writerand-usage-unwritable", "args": ["pkcs12", "-writerand", "nodir/w.bin", "-bogus"]}
+{"name": "pkcs8-rand-missing", "args": ["pkcs8", "-in", "keys/ED25519.pem", "-nocrypt", "-rand", "missing.bin"]}
+{"name": "pkcs8-writerand-unwritable", "args": ["pkcs8", "-in", "keys/ED25519.pem", "-nocrypt", "-writerand", "nodir/w.bin"]}
+{"name": "dhparam-writerand-unwritable", "args": ["dhparam", "-in", "keys/DH.params.pem", "-noout", "-writerand", "nodir/w.bin"]}
+{"name": "rand-writerand-device", "args": ["rand", "-writerand", "/dev/null", "-hex", "4"]}

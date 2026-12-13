@@ -1,0 +1,4 @@
+No operation (-encrypt|-sign|...) specified
+smime: Use -help for summary.
+Cannot write random bytes:
+[..]
