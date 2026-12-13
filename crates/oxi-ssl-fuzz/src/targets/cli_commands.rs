@@ -51,7 +51,7 @@ const MAX_NUMBER: u64 = 1 << 16;
 /// `n:v` parameter names whose values are costs or lengths, and the most
 /// each may be: PBKDF2's iterations, Argon2's memory, lanes and threads,
 /// scrypt's N, r and p, and output sizes.
-const COST_NAMES: [(&str, u64); 8] = [
+const COST_NAMES: [(&str, u64); 9] = [
     ("iter", MAX_NUMBER),
     ("memcost", 1024),
     ("lanes", 4),
@@ -60,6 +60,7 @@ const COST_NAMES: [(&str, u64); 8] = [
     ("r", 16),
     ("p", 4),
     ("size", MAX_NUMBER),
+    ("kdf-outlen", MAX_NUMBER),
 ];
 
 /// The passes Argon2 may make: its `iter`, which PBKDF2 reads as
@@ -168,9 +169,17 @@ fn count(text: &str) -> Option<u64> {
 
 /// Whether the command line sets a cost beyond the deadline: key or
 /// parameter generation, a cost option above [`MAX_NUMBER`], or a cost
-/// parameter above its bound.
+/// parameter above its bound. An option counts in both of the forms the
+/// commands read, `-option value` and `-option=value`.
 fn costly(command: &str, args: &[String]) -> bool {
-    let has = |flag: &str| args.iter().any(|arg| arg == flag);
+    let has = |flag: &str| {
+        args.iter().any(|arg| {
+            arg == flag
+                || arg
+                    .strip_prefix(flag)
+                    .is_some_and(|rest| rest.starts_with('='))
+        })
+    };
     let generates = match command {
         "dhparam" => args.iter().any(|arg| number(arg).is_some()),
         "req" => has("-newkey") || ((has("-new") || has("-x509")) && !has("-key")),
@@ -184,6 +193,10 @@ fn costly(command: &str, args: &[String]) -> bool {
         .any(|arg| arg.to_ascii_uppercase().contains("ARGON"));
     let options = args.windows(2).any(|pair| {
         COST_OPTIONS.contains(&pair[0].as_str()) && number(&pair[1]).is_some_and(|n| n > MAX_NUMBER)
+    }) || args.iter().any(|arg| {
+        arg.split_once('=').is_some_and(|(option, value)| {
+            COST_OPTIONS.contains(&option) && number(value).is_some_and(|n| n > MAX_NUMBER)
+        })
     });
     let parameters = args.iter().any(|arg| {
         let Some((name, value)) = arg.split_once(':').or_else(|| arg.split_once('=')) else {
@@ -439,6 +452,16 @@ mod tests {
         assert!(!runs(&line("enc -d -pbkdf2 -iter 0x7fffffff -k x"), none));
         assert!(!runs(&line("dhparam 2048"), none));
         assert!(!runs(&line("req -newkey rsa:2048 -subj /CN=a"), none));
+        assert!(!runs(&line("req -newkey=6708"), none));
+        assert!(!runs(&line("enc -d -pbkdf2 -iter=0x7fffffff -k x"), none));
+        assert!(!runs(
+            &line("pkeyutl -derive -pkeyopt kdf-type:X942KDF-ASN1 -pkeyopt kdf-outlen:1073741821"),
+            none
+        ));
+        assert!(runs(
+            &line("pkeyutl -derive -pkeyopt kdf-type:X942KDF-ASN1 -pkeyopt kdf-outlen:32"),
+            none
+        ));
         assert!(!runs(&line("req -new -subj /CN=a"), none));
         assert!(runs(
             &line("req -new -key keys/ED25519.pem -subj /CN=a"),
