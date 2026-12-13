@@ -58,6 +58,12 @@ THRESHOLD = 1.10
 # Where `openssl speed -mr` puts the first figure on each kind of line.
 SPEED_OFFSET = {"F": 2, "F2": 2, "F4": 2, "F5": 2, "F7": 2, "F8": 1, "F9": 1}
 
+# A prime search takes as long as the candidates it tries, so a one-second
+# run of RSA key generation times the one or two keys it reaches on either
+# side. These groups time at least this many seeded keys in the harness and
+# give `openssl speed` this many seconds, about as many fresh keys again.
+PRIME_SEARCH = {"speed rsa2048": (64, 4), "speed rsa3072": (48, 6), "speed rsa4096": (32, 12)}
+
 
 def log(message):
     print(message, file=sys.stderr, flush=True)
@@ -316,11 +322,13 @@ def openssl_speed(openssl, core, seconds, args, elapsed):
     return figures
 
 
-def time_ours(harness, core, seconds, names):
+def time_ours(harness, core, seconds, names, least=1):
     """Nanoseconds per call of each operation, {name: {"wall": ns, "cpu":
     ns}}: by the wall clock, as `openssl speed -elapsed` counts, and by the
-    time the thread spent on a CPU, as `openssl speed` counts without it."""
-    command = pinned(core, [str(harness), "time", str(seconds)] + names)
+    time the thread spent on a CPU, as `openssl speed` counts without it.
+    Each operation runs for `seconds` and at least `least` calls."""
+    calls = ["--calls", str(least)] if least > 1 else []
+    command = pinned(core, [str(harness), "time", str(seconds)] + calls + names)
     out = subprocess.run(command, capture_output=True, text=True, check=True)
     figures = {}
     for line in out.stdout.splitlines():
@@ -370,14 +378,15 @@ def compare(args):
     for run in range(args.runs):
         for number, (key, members) in enumerate(groups.items(), 1):
             names = [op["name"] for op in members]
+            least, speed_seconds = PRIME_SEARCH.get(key, (1, 0))
             for column, harness in (("default", default), ("native", native)):
-                for name, figures in time_ours(harness, args.core, args.seconds, names).items():
+                for name, figures in time_ours(harness, args.core, args.seconds, names, least).items():
                     for clock in ("cpu", "wall"):
                         results[clock].add(name, column, figures[clock])
             spec = members[0]["openssl"]
             if spec.startswith("speed"):
                 for clock in ("cpu", "wall"):
-                    figures = openssl_speed(args.openssl, args.core, max(1, round(args.seconds)),
+                    figures = openssl_speed(args.openssl, args.core, max(1, round(args.seconds), speed_seconds),
                                             key[len("speed"):], clock == "wall")
                     for op in members:
                         kind, field = op["openssl"].split("=>")[1].strip().split(":")
