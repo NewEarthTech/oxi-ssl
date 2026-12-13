@@ -50,10 +50,14 @@ struct Stop(u8);
 /// A command line, read.
 #[derive(Default)]
 struct Request<'a> {
-    /// Whether the last `-propquery` matches none of the default
-    /// provider's algorithms, so that no signature is checked.
+    /// The providers loaded and the last `-propquery`.
+    providers: Providers,
+    /// Whether no algorithm of the default provider can be fetched, so
+    /// that no signature is checked: it is not loaded, or the last
+    /// `-propquery` matches none of them.
     no_algorithms: bool,
-    /// How key files read: the last `-propquery` may match no decoder.
+    /// How key files read: the last `-propquery` may match no decoder,
+    /// and the base provider alone reads few keys.
     codecs: KeyCodecs,
     cipher: Option<&'a [u8]>,
     input: Option<&'a [u8]>,
@@ -339,8 +343,10 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             (Some(csr), Some(_)) if !request.makes_request() => verify(csr, key.as_ref()),
             _ => Verified::Error,
         };
-        // Without the default provider's algorithms no signature checks.
+        // Without the default provider's algorithms no signature checks,
+        // and the base provider alone loads no key to check one with.
         let verified = match verified {
+            _ if request.codecs.base_alone() => Verified::Error,
             Verified::Ok if request.no_algorithms => Verified::Failed,
             verified => verified,
         };
@@ -403,6 +409,10 @@ fn write_out(
         Made::Request(csr) => (csr.subject_public_key_info(), csr.subject()),
     };
     if request.pubkey {
+        if request.codecs.base_alone() {
+            say!(io.stderr, "Error getting public key");
+            return Err(Stop(1));
+        }
         out.extend_from_slice(oxi_ssl::pem::encode("PUBLIC KEY", spki).as_bytes());
     }
     let flags = request
@@ -415,6 +425,7 @@ fn write_out(
             dates: DateFormat::Rfc822,
             certopt: request.reqopt,
             aux: None,
+            keys: !request.codecs.base_alone(),
         };
         match made {
             Made::Certificate(certificate) => {
@@ -497,6 +508,8 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         return Err(usage(&error, io));
     }
     request.digest = unlisted;
+    request.no_algorithms = !request.providers.fetch();
+    request.codecs.providers(&request.providers);
     Ok(request)
 }
 
@@ -513,10 +526,8 @@ fn option<'a>(
         say!(io.stderr, "req: Use -help for summary.");
         Stop(1)
     };
-    let mut providers = Providers::default();
-    if providers.take("req", name, value, io).map_err(Stop)? {
+    if request.providers.take("req", name, value, io).map_err(Stop)? {
         if name == "propquery" {
-            request.no_algorithms = !providers.query_matches();
             request.codecs.propquery(value);
         }
         return Ok(());
@@ -884,6 +895,15 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
     let csr = parsed.map_err(|_| unable(io))?;
     if let Some(vfyopt) = request.vfyopt {
         say!(io.stderr, "parameter error \"", vfyopt, "\"");
+        say!(
+            io.stderr,
+            "Warning: error while verifying CSR self-signature"
+        );
+        return Ok(csr);
+    }
+    // The base provider alone loads no public key to check the signature
+    // with.
+    if request.codecs.base_alone() {
         say!(
             io.stderr,
             "Warning: error while verifying CSR self-signature"

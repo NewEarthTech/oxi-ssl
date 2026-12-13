@@ -117,6 +117,10 @@ impl KeySource<'_> {
             return Err(self.unfetched(what, io));
         }
         let bytes = self.read_as(what, io)?;
+        if codecs.base_alone() {
+            return alone_private(&bytes, self.format, codecs)
+                .ok_or_else(|| self.undecodable_as(what, io));
+        }
         let mut reader = Reader {
             codecs,
             unlock: self.unlock(),
@@ -150,12 +154,21 @@ impl KeySource<'_> {
             return Err(self.unfetched(&self.what(), io));
         }
         let bytes = self.read(io)?;
+        let private = self.path.is_some();
+        if codecs.base_alone() {
+            // The base provider alone reads no public key file, only the
+            // public half of a private key it reads.
+            return private
+                .then(|| alone_private(&bytes, self.format, codecs))
+                .flatten()
+                .map(|key| key.public_key())
+                .ok_or_else(|| self.undecodable(io));
+        }
         let mut reader = Reader {
             codecs,
             unlock: self.unlock(),
             io: &mut *io,
         };
-        let private = self.path.is_some();
         let key = match self.format {
             Some(FileFormat::Der) => reader.public_from_der(&bytes, private),
             Some(FileFormat::Pem) => reader.public_from_pem(&bytes, private),
@@ -564,6 +577,35 @@ impl Reader<'_, '_, '_> {
 /// A key of each family whose settings an encrypted key is read with.
 const ML_KEM: KeyAlgorithm = KeyAlgorithm::MlKem(ml_kem::ParameterSet::MlKem512);
 const ML_DSA: KeyAlgorithm = KeyAlgorithm::MlDsa(ml_dsa::ParameterSet::MlDsa44);
+
+/// A private key as the base provider alone reads it: an unencrypted
+/// PKCS#8 key, in DER or under `PRIVATE KEY`, of a family
+/// [`KeyCodecs::decodes_alone`] names.
+fn alone_private(
+    bytes: &[u8],
+    format: Option<FileFormat>,
+    codecs: &KeyCodecs,
+) -> Option<PrivateKey> {
+    let der = |der: &[u8]| {
+        let canonical = ber_to_der(der, &ONE_ASYMMETRIC_KEY, MAX_KEY_DER).ok()?;
+        let info = PrivateKeyInfo::from_der(&canonical).ok()?;
+        KeyAlgorithm::from_oid(info.algorithm.oid()).filter(|&kind| KeyCodecs::decodes_alone(kind))?;
+        pkcs8_from_der(der, codecs)
+    };
+    let pem = || {
+        oxi_ssl::pem::decode_all_with_headers(bytes)
+            .ok()?
+            .iter()
+            .filter(|block| block.label() == PRIVATE_KEY_LABEL && block.headers().is_empty())
+            .find_map(|block| der(block.contents()))
+    };
+    match format {
+        Some(FileFormat::Der) => der(bytes),
+        Some(FileFormat::Pem) => pem(),
+        Some(FileFormat::Any) | None => der(bytes).or_else(pem),
+        Some(_) => None,
+    }
+}
 
 fn pkcs8_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
     let der = ber_to_der(der, &ONE_ASYMMETRIC_KEY, MAX_KEY_DER).ok()?;

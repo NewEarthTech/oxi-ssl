@@ -57,7 +57,7 @@ pub fn client_block(version: Option<ProtocolVersion>, responses: &[Option<Vec<u8
 /// takes only responses that parse, as both oracles' clients do.
 fn stapled_text(der: &[u8]) -> Vec<u8> {
     OcspResponse::from_der(der)
-        .map(|response| response_text(&response))
+        .map(|response| response_text(&response, true))
         .unwrap_or_default()
 }
 
@@ -367,7 +367,7 @@ impl OcspStapler for Stapler {
             for (index, response) in responses.iter().flatten().enumerate() {
                 match response.as_deref().map(OcspResponse::from_der) {
                     Some(Ok(parsed)) => {
-                        let text = response_text(&parsed);
+                        let text = response_text(&parsed, true);
                         for line in text.split(|&byte| byte == b'\n') {
                             self.say(line.to_vec());
                         }

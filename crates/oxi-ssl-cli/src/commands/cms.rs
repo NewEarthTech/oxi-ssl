@@ -253,11 +253,13 @@ struct Request<'a> {
     nointern: bool,
     nochain: bool,
     verify_retcode: bool,
-    /// Whether the last `-propquery` matches none of the default
-    /// provider's algorithms.
+    /// The providers loaded and the last `-propquery`.
+    providers: Providers,
+    /// Whether no algorithm of the default provider can be fetched: it is
+    /// not loaded, or the last `-propquery` matches none of them.
     no_algorithms: bool,
     /// How certificate and key files read: the last `-propquery` may match
-    /// no decoder.
+    /// no decoder, and the base provider alone reads few keys.
     codecs: KeyCodecs,
     trust: Trust<'a>,
     validation: Validation,
@@ -475,6 +477,7 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         nointern: false,
         nochain: false,
         verify_retcode: false,
+        providers: Providers::default(),
         no_algorithms: false,
         codecs: KeyCodecs::default(),
         trust: Trust::default(),
@@ -520,6 +523,8 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
         }
         option(&mut request, name, value.unwrap_or_default(), io)?;
     }
+    request.no_algorithms = !request.providers.fetch();
+    request.codecs.providers(&request.providers);
     // The digest and the ciphers are fetched once the options are read,
     // under the last -propquery, in this order: under one that matches no
     // algorithm, each name is unknown.
@@ -678,13 +683,12 @@ fn option<'a>(
     }
     // smime exits 0 when a provider option fails, as it does on a usage
     // error.
-    let mut providers = Providers::default();
-    if providers
+    if request
+        .providers
         .take(flavor.name(), name, value, io)
         .map_err(|_| Stop(flavor.usage_code()))?
     {
         if name == "propquery" {
-            request.no_algorithms = !providers.query_matches();
             request.codecs.propquery(value);
         }
         return Ok(());
@@ -1320,7 +1324,12 @@ fn load_signers<'a>(request: &Request<'a>, io: &mut Io<'_>) -> Result<Vec<Loaded
         let key_file = files.key.unwrap_or(certificate_file);
         let key = load::signing_key(request, key_file, io).map_err(|_| failed)?;
         // cms fetches the signer's digest as it adds the signer; smime
-        // fetches it as it starts to write ([`sign`]).
+        // fetches it as it starts to write ([`sign`]), but cannot add a
+        // signer whose key the base provider alone read, and says no more
+        // than its error stack.
+        if request.codecs.base_alone() && flavor == Flavor::Smime {
+            return Err(Stop(3));
+        }
         if request.no_algorithms && flavor == Flavor::Cms {
             say!(
                 io.stderr,

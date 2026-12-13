@@ -176,6 +176,7 @@ fn print_certs(message: &ContentInfo, text: bool, quiet: bool, noout: bool) -> V
         dates: DateFormat::default(),
         certopt: certtext::CertOpt::default(),
         aux: None,
+        keys: true,
     };
     for certificate in signed.certificates() {
         // The text holds the names, so -text prints no name lines.

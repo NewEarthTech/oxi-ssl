@@ -385,6 +385,7 @@ fn crl(request: &CrlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             dates: DateFormat::Rfc822,
             certopt: CertOpt::default(),
             aux: None,
+            keys: true,
         };
         bytes.extend(certtext::crl(&crl, &options));
     }

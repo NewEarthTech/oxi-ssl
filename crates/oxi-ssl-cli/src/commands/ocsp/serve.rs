@@ -320,7 +320,7 @@ fn answer(
     io: &mut Io<'_>,
 ) -> Result<ResponseStatus, Stop> {
     if settings.req_text {
-        emit(out, &request_text(request), io)?;
+        emit(out, &request_text(request, settings.keys()), io)?;
     }
     if let Some(file) = settings.reqout {
         write_file(file, request.to_der(), io)?;
@@ -330,7 +330,7 @@ fn answer(
         write_file(file, response.to_der(), io)?;
     }
     if settings.resp_text {
-        emit(out, &response_text(&response), io)?;
+        emit(out, &response_text(&response, settings.keys()), io)?;
     }
     send(stream, &response_message(None, response.to_der()), time);
     say!(

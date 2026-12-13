@@ -183,6 +183,9 @@ pub struct TextOptions<'a> {
     /// The trust settings the certificate was read with, as the DER after
     /// it in a TRUSTED CERTIFICATE.
     pub aux: Option<&'a [u8]>,
+    /// Whether the public key loads to be printed: under the base provider
+    /// alone none does, and its block says so.
+    pub keys: bool,
 }
 
 fn push_str(out: &mut Vec<u8>, text: &str) {
@@ -453,7 +456,7 @@ pub fn certificate(certificate: &Certificate, options: &TextOptions<'_>) -> Vec<
         out.push(b'\n');
     }
     if !opt.no_pubkey {
-        public_key(&mut out, certificate.subject_public_key_info());
+        public_key(&mut out, certificate.subject_public_key_info(), options.keys);
     }
     if !opt.no_extensions && !certificate.extensions().is_empty() {
         push_str(&mut out, "        X509v3 extensions:\n");
@@ -641,7 +644,7 @@ pub fn request_listing(
         out.push(b'\n');
     }
     if !opt.no_pubkey {
-        public_key(&mut out, request.subject_public_key_info());
+        public_key(&mut out, request.subject_public_key_info(), options.keys);
     }
     if !opt.no_attributes {
         attribute_lines(&mut out, request, attributes);
@@ -758,8 +761,9 @@ fn name_line(name: &Name, flags: NameFlags) -> Vec<u8> {
     text
 }
 
-/// The `Subject Public Key Info:` block.
-fn public_key(out: &mut Vec<u8>, spki: &[u8]) {
+/// The `Subject Public Key Info:` block. A key that does not `load`
+/// prints as one that does not decode.
+fn public_key(out: &mut Vec<u8>, spki: &[u8], load: bool) {
     push_str(out, "        Subject Public Key Info:\n");
     let algorithm = Reader::new(spki)
         .read_sequence()
@@ -770,7 +774,7 @@ fn public_key(out: &mut Vec<u8>, spki: &[u8]) {
     let text = PublicKey::from_der(spki)
         .ok()
         .and_then(|key| crate::keys::text::public_text(&key));
-    let text = text.or_else(|| ec_text(spki));
+    let text = text.or_else(|| ec_text(spki)).filter(|_| load);
     match text {
         Some(text) => {
             for line in text.lines() {

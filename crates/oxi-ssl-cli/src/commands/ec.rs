@@ -226,6 +226,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<EcRequest<'a>, u8> 
             .map_err(|refusal| key_cipher::refuse("ec", &SPEC, name, refusal, true, io))?;
         request.cipher = Some(cipher);
     }
+    request.codecs.providers(&request.providers);
     Ok(request)
 }
 
@@ -287,6 +288,12 @@ fn convert(request: &EcRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         Access::Private
     };
     let mut out = create_output(request.out, access, Some("ec"), io).map_err(|_| 1u8)?;
+    if request.codecs.base_alone() {
+        // The oracle sets the key's encoding parameters before anything
+        // else, which a key the base provider alone read cannot take.
+        say!(io.stderr, "unable to enable public key encoding");
+        return Err(1);
+    }
     let mut pieces: Vec<Zeroizing<Vec<u8>>> = Vec::new();
     if request.text {
         let dump = match &key {

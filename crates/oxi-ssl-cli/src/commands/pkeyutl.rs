@@ -378,6 +378,7 @@ fn parse<'a>(
     if let Some(param) = parser.params().into_iter().next() {
         return Err(fail(&ParseError::Extra(param.to_vec()), io));
     }
+    request.codecs.providers(&request.providers);
     request
         .random
         .load_into(request.providers.has_default(), io)?;
@@ -415,7 +416,7 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         );
         return Err(1);
     }
-    if !usable(request, &key) || !request.providers.query_matches() {
+    if !usable(request, &key) || !request.providers.fetch() {
         let _ = writeln!(io.stderr, "{INIT_FAILED}");
         return Err(1);
     }
@@ -702,7 +703,7 @@ fn derive_kdf(request: &PkeyutlRequest<'_>, name: &[u8], io: &mut Io<'_>) -> Res
         }
     }
     let mut context = match kdf::lookup(name) {
-        kdf::Lookup::Found(context) if request.providers.query_matches() => context,
+        kdf::Lookup::Found(context) if request.providers.fetch() => context,
         kdf::Lookup::Found(_) | kdf::Lookup::Unsupported => {
             let _ = writeln!(io.stderr, "{INIT_FAILED}");
             return Err(1);

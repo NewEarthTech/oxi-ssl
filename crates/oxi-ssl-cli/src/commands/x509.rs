@@ -1662,6 +1662,7 @@ fn print(
                     dates: DateFormat::Rfc822,
                     certopt: request.certopt,
                     aux,
+                    keys: true,
                 };
                 out.extend(certtext::certificate(certificate, &options));
             }
