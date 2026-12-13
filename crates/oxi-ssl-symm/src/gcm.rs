@@ -27,9 +27,10 @@ const DIRECT_IV_LEN: usize = 12;
 /// Counter blocks encrypted per call to the block cipher.
 const BATCH: usize = 16;
 
-/// The stack a GCM operation may use, in 64-bit words: one and a half times
-/// the deepest a release build on x86-64 reaches (1056 bytes, to seal or
-/// open with a 12-byte IV).
+/// The stack a GCM operation may use, in 64-bit words: at least one and a half
+/// times the 872 bytes an operation writes below its wipe in the deepest of the
+/// three x86-64 builds the depth test measures (`docs/research/residue.md`,
+/// "Stack depth").
 const STACK_WORDS: usize = 200;
 
 /// GCM over a 128-bit block cipher `C` (NIST SP 800-38D): AES, or ARIA as

@@ -13,11 +13,10 @@ use crate::Digest;
 use crate::block::{BlockBuffer, write_words};
 use crate::stack::wiping_stack;
 
-/// The stack [`compress`] uses below it, in 64-bit words: one and a half
-/// times the 248 bytes an x86-64-v3 release build reaches (224 in the
-/// default build): return addresses, saved registers, frames, and the red
-/// zone below them.
-const STACK_WORDS: usize = 47;
+/// The stack [`compress`] uses below it, in 64-bit words: one and a half times
+/// the 272 bytes it writes below its wipe in the deepest of the three x86-64
+/// builds the depth test measures (`docs/research/residue.md`, "Stack depth").
+const STACK_WORDS: usize = 51;
 
 /// h0 to h4 before the first block.
 const IV: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];

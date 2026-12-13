@@ -16,9 +16,10 @@ const NONCE_LEN: usize = 12;
 /// The longest plaintext and associated data, 2^36 bytes (RFC 8452 §6).
 const MAX_LEN: u64 = 1 << 36;
 
-/// The stack a GCM-SIV call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (1336 bytes, to seal,
-/// measured with the wipe off).
+/// The stack a GCM-SIV call may use, in 64-bit words: at least one and a half
+/// times the 1,216 bytes a call writes below its wipe in the deepest of the
+/// three x86-64 builds the depth test measures (`docs/research/residue.md`,
+/// "Stack depth").
 const STACK_WORDS: usize = 251;
 
 /// AES-GCM-SIV over the key-generating key `C` (RFC 8452).

@@ -40,13 +40,14 @@ use crate::{Blake2b, Error};
 /// A memory block of Argon2: 1 KiB as 128 little-endian 64-bit words.
 type Block = [u64; 128];
 
-/// The stack an Argon2 derivation may use below its caller, in 64-bit
-/// words: G's working blocks and the BLAKE2b states of H', with room to
-/// spare. The residue test (`docs/research/residue.md`) finds no copy of
-/// the password, K, H_0, a lane's first blocks, or the tag after Argon2d,
-/// Argon2i, and Argon2id; with this wipe emptied it finds the tag on the
-/// dead stack.
-const STACK_WORDS: usize = 1024;
+/// The stack an Argon2 derivation may use below its caller, in 64-bit words:
+/// one and a half times the 7,696 bytes a derivation writes below its wipe in
+/// the deepest of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth"). The residue test
+/// (`docs/research/residue.md`) finds no copy of the password, K, H_0, a lane's
+/// first blocks, or the tag after Argon2d, Argon2i, and Argon2id; with this
+/// wipe emptied it finds the tag on the dead stack.
+const STACK_WORDS: usize = 1443;
 
 /// The number of slices each lane is cut into (SL of RFC 9106).
 const SLICES: u32 = 4;

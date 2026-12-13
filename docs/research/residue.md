@@ -1,6 +1,6 @@
 # Secret residue, read from outside the process
 
-oxi-ssl wipes secrets structurally: secrets live in types that zeroize on drop, are built in place in their heap home, and every key operation that computes on the stack runs under a stack wipe sized per family (CONTRIBUTING rule 2; decision rows 46, 52, 105, and 133). Until 2026-12-12 the evidence that this worked came from probes outside the repository that read freed memory and the dead stack with `unsafe` code. Decision rows 412 and 413 deleted them and withdrew their results. This note records the evidence rebuilt with safe code alone, by `crates/oxi-ssl-conformance/tests/residue.rs`. Nothing below rests on an `unsafe` measurement. The comments and notes that cited the withdrawn harnesses (the stack wipes' comments in `oxi-ssl-pkey` and `oxi-ssl-hash`, `cli-keys.md`, `cms-oracle.md`, `pkcs12-oracle.md`, `tls12-oracle.md`, `tls13-oracle.md`, and the roadmap) now cite this test, and claims it cannot show are gone from them.
+oxi-ssl wipes secrets structurally: secrets live in types that zeroize on drop, are built in place in their heap home, and every key operation that computes on the stack runs under a stack wipe sized per family (CONTRIBUTING rule 2; decision rows 46, 52, 105, and 133). Until 2026-12-12 the evidence that this worked came from probes outside the repository that read freed memory and the dead stack with `unsafe` code. Decision rows 412 and 413 deleted them and withdrew their results. This note records the evidence rebuilt with safe code alone, by `crates/oxi-ssl-conformance/tests/residue.rs`. Nothing below rests on an `unsafe` measurement. The comments and notes that cited the withdrawn harnesses (the stack wipes' comments in `oxi-ssl-pkey` and `oxi-ssl-hash`, `cli-keys.md`, `cms-oracle.md`, `pkcs12-oracle.md`, `tls12-oracle.md`, `tls13-oracle.md`, and the roadmap) now cite this test, and claims it cannot show are gone from them. The stack wipes were sized from depths measured on 2026-12-04 to 2026-12-11 by painting the stack, inside the window when the `unsafe` probes were written, so those figures are withdrawn too; the same test now measures every wipe's depth with safe code, and the wipes' comments cite that ("Stack depth", below).
 
 ## Method
 
@@ -91,6 +91,101 @@ The tier 3 hash families and ciphers, CMS, the two PKCS #12 cases outside ASCII,
 | Tier 3 ciphers | AES-256 in CFB1, CFB8, CFB128, OFB, CTR, CBC-CTS (CS1, CS2, CS3), key wrap with and without padding, CMAC, SIV, CCM, OCB, XTS, and GCM-SIV, and CBC under Camellia-256, ARIA-256, and Triple DES, each encrypting and decrypting in place | keys, plaintext, wrapped key; each stream mode's keystream (plaintext XOR ciphertext); CMAC's and OCB's L and its first four doublings; XTS's encrypted tweak, its steps, and the masked blocks; GCM-SIV's per-nonce keys | none found |
 | TLS modes | TLS 1.2 under ECDHE-ECDSA with AES-256-GCM, ChaCha20-Poly1305, and AES-CBC with SHA-384, SHA-256, and SHA-1, MAC then encrypt and encrypt then MAC; RSA key exchange with AES-128-GCM and AES-256-CBC; PSK-AES128-CCM8, ECDHE-PSK-CHACHA20-POLY1305, RSA-PSK-AES256-CBC-SHA384, DHE-RSA-AES128-GCM-SHA256, DHE-PSK-AES256-CBC-SHA384; resumed by ticket (ECDHE-ECDSA-AES256-GCM-SHA384, DHE-RSA-AES256-SHA) and by session ID (AES128-SHA256); TLS 1.3 with AES-128-CCM and AES-128-CCM_8, and resumed with 0-RTT data; each with data each way, an export, and a close | every draw neither the wire nor a handshake message shows (scalars, the RSA pre-master secret's bytes, DHE private values, signing nonces and salts, ML-KEM randomness); X25519 shared secrets and, in TLS 1.2, their HMAC keying; the PSK and the plain PSK pre-master secret; each master secret with its HMAC keying and key block (MAC keys with their keying, write keys, GHASH keys, IVs); each logged TLS 1.3 secret with its key, IV, GHASH key, and Finished key with its keying; the exporter's output; the ticket key; the data | application data in freed blocks under CBC, fixed; then none found |
 
+## Stack depth
+
+Every operation on a secret that computes on the stack runs under a stack wipe: `wiping_stack` runs it in a frame below its caller's, then zeroes a fixed number of words below the caller, which clears the copies the compiler leaves in dead frames. A wipe works only if it reaches as deep as the operation wrote. The residue search above shows that for the families where emptying the wipe exposes a secret, and says nothing for the rest, so the depth is measured on its own, for every wipe, in `tests/residue.rs` with the cases of `oxi_ssl_conformance::residue::depth`.
+
+### Method
+
+1. The child, `residue-child --depth CASE`, builds the case's inputs (a key, a cipher's key schedule, a buffer, a deterministic generator), so that none of that runs in the measured region.
+2. Beneath a 32 KiB padding frame, it fills 512 KiB of its stack below the measuring frame with paint: word `i`, counted from the deepest, holds a tag in its high half and `i` in its low half, written through `core::hint::black_box`. Any word of paint left says where the paint lies, so no address is passed or read.
+3. It runs the operation in the painted region and never drops what the operation holds or returns (`std::mem::forget`), so no `free` runs there afterward, prints `ready`, and blocks.
+4. The parent reads the child's `[stack]` mapping through `/proc/<pid>/mem` with `FileExt::read_exact_at`, finds the paint from the words that still hold it, and takes the deepest word that no longer does: how deep the operation wrote, in bytes below the paint's top.
+
+With the wipes in place an operation's own depth is hidden under the wipe's zeros. The test checks what matters there: the deepest word written lies at most 64 bytes (a callee of the wipe's own) under a run of zeros at least half as long as the case's wipe, the wipe's own zeros less any the frames after it wrote over. `stack_wipes_cover_*`, one test for each family, fail with every case that wrote more than that below its wipe. They run where the residue test runs: every Linux test job, so `cargo test`'s build on stable and 1.98 and the x86-64-v3 build, and the release build in the `residue` job. Where the kernel refuses the read they say `SKIP stack depth` and pass. The wipe is compared in each build with that build's own wipe, so no recorded depth has to hold in another build.
+
+To measure each operation's own depth, `scripts/stack-depths.py` copies the tree with the body of every `wipe_stack` emptied, as the wipe removal above does, runs the ignored `stack_depths` there and in the tree for each build, and prints, for each case, how deep the operation wrote below the top of its wipe: the deepest word written with the wipes emptied, less where the wipe's zeros start in the build with them.
+
+### The planted proof
+
+`stack_depth_finds_planted_depths` runs four planted cases, each a function that fills its own frame with words that are neither paint nor zero, and passes only when each is measured as it is:
+
+| Planted | Measured |
+| --- | --- |
+| A 4 KiB frame | 4,120 bytes deep: the frame and 24 bytes of the calls to it |
+| A 64 KiB frame | 65,560 bytes, exactly 60 KiB deeper |
+| The 64 KiB frame under a 72 KiB wipe built as the library's | nothing below the wipe |
+| The 64 KiB frame under a 32 KiB wipe | 32,816 bytes below the wipe in a release build |
+
+The first two hold in every build; in the x86-64-v3 build the calls take 88 bytes in place of 24. The last shows the check fails on a wipe too short for its operation.
+
+### Results
+
+The cases cover every wipe and the operations that run under it: RSA at 2048 and 4096 bits (key generation, loading a key from its parts with and without CRT values and with three primes, the key check, exporting its parts, both signatures, every encryption and decryption, implicit and explicit rejection, and RSASVE), finite-field DH over ffdhe2048, 4096, 6144, and 8192, each operation of the three NIST curves, X25519, X448, Ed25519, and Ed448, every `SigningKey` method of ML-DSA at each set, key generation and signing for all twelve SLH-DSA sets, every hash compression path, HMAC, HKDF, PBKDF2, and the other KDFs over every digest they take, KMAC, BLAKE2, SipHash, Argon2, each block cipher and mode, PKCS #12's Triple DES schemes, and a record each way under TLS 1.2's three CBC MACs. The table gives the deepest any case of a wipe wrote below the top of its wipe, measured on 2026-12-13 on e492419d with the harness and the wipes emptied, against the wipe in that build (the debug-assertions builds wipe more for RSA, DH, and ML-DSA).
+
+| Wipe | Depth cases | Release | `cargo test` | x86-64-v3 | Wipe, bytes | Raised from |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| oxi-ssl-pkey RSA | 31 | 3,304 | 3,192 | 5,408 | 12,864, 57,344 |  |
+| oxi-ssl-pkey DH | 16 | 5,600 | 5,240 | 5,240 | 9,088, 18,112 |  |
+| oxi-ssl-pkey P-256 | 7 | 3,328 | 3,392 | 3,368 | 8,192 |  |
+| oxi-ssl-pkey P-384 | 7 | 4,760 | 4,776 | 4,808 | 9,856 |  |
+| oxi-ssl-pkey P-521 | 7 | 7,192 | 7,176 | 7,176 | 13,312 |  |
+| oxi-ssl-pkey X25519, Ed25519 | 4 | 3,040 | 3,224 | 3,224 | 9,216 |  |
+| oxi-ssl-pkey X448, Ed448 | 4 | 7,544 | 6,792 | 6,760 | 12,288 |  |
+| oxi-ssl-pkey ML-DSA, building a key | 9 | 2,464 | 2,496 | 2,728 | 5,632, 96,256 to 208,896 |  |
+| oxi-ssl-pkey ML-DSA, signing | 18 | 2,160 | 2,144 | 2,008 | 5,632, 47,104 to 68,608 |  |
+| oxi-ssl-pkey SLH-DSA | 24 | 15,448 | 15,336 | 17,936 | 33,536 |  |
+| Argon2 | 1 | 6,808 | 6,968 | 7,696 | 11,544 | 8,192 |
+| BLAKE2 | 1 | 184 | 296 | 320 | 768 |  |
+| EVP_BytesToKey | 1 | 984 | 1,112 | 1,136 | 2,624 |  |
+| HKDF | 1 | 1,832 | 1,816 | 1,816 | 2,752 | 2,432 |
+| HMAC | 1 | 624 | 616 | 664 | 1,600 |  |
+| KMAC | 1 | 656 | 656 | 680 | 1,280 |  |
+| MD5 | 1 | 264 | 280 | 288 | 600 |  |
+| PBKDF2 | 1 | 1,864 | 1,864 | 1,864 | 2,800 | 2,624 |
+| RIPEMD-160 | 1 | 248 | 248 | 272 | 408 | 376 |
+| SHA-1 | 1 | 224 | 224 | 248 | 376 | 336 |
+| SipHash | 1 | 200 | 112 | 200 | 512 |  |
+| the other KDFs (`KDF_STACK_WORDS`) | 13 | 1,944 | 1,920 | 1,928 | 2,920 | 2,624 |
+| SHA-256, a block at a time | 1 | 368 | 360 | 360 | 568 |  |
+| SHA-256, lanes | 1 | 1,584 | 1,584 | 4,640 | 2,896, 6,960 | 2,896, 6,720 |
+| SHA-512, a block alone | 1 | 352 | 352 | 320 | 672 |  |
+| SHA-512, paired | 2 | 560 | 856 | 792 | 1,288 | 888 |
+| SHA-512, lanes (AVX2 only) | 1 | - | - | 5,600 | 8,400 | 6,856 |
+| ARIA | 1 | 840 | 840 | 904 | 1,360 | 1,344 |
+| Camellia | 1 | 1,544 | 1,544 | 1,480 | 2,424 |  |
+| CCM | 1 | 1,280 | 1,296 | 1,184 | 1,944 | 1,848 |
+| CFB | 1 | 224 | 216 | 216 | 1,464 |  |
+| ChaCha20 | 1 | 648 | 728 | 976 | 1,600 |  |
+| ChaCha20-Poly1305 | 1 | 680 | 688 | 936 | 2,432 |  |
+| CMAC | 1 | 520 | 504 | 504 | 1,240 |  |
+| CBC-CTS | 1 | 1,688 | 1,704 | 1,688 | 2,560 | 1,440 |
+| Triple DES | 1 | 1,472 | 1,464 | 1,464 | 2,712 |  |
+| Triple DES, under six blocks | 1 | 192 | 192 | 160 | 304 |  |
+| Triple DES key wrap | 1 | 848 | 848 | 864 | 1,920 |  |
+| GCM | 1 | 840 | 872 | 872 | 1,600 |  |
+| GCM-SIV | 1 | 1,120 | 1,200 | 1,216 | 2,008 |  |
+| GHASH | 1 | 360 | 360 | 336 | 640 |  |
+| AES key wrap | 1 | 680 | 776 | 776 | 1,296 |  |
+| OCB | 1 | 1,576 | 1,656 | 1,608 | 2,896 |  |
+| OFB | 1 | 488 | 488 | 488 | 912 |  |
+| Poly1305 | 1 | 280 | 192 | 280 | 424 | 320 |
+| SIV | 1 | 936 | 952 | 920 | 1,680 |  |
+| XTS | 1 | 1,048 | 1,128 | 1,096 | 1,800 |  |
+| PKCS #12's Triple DES schemes (oxi-ssl-pkcs) | 1 | 4,336 | 4,496 | 4,480 | 32,768 |  |
+| TLS 1.2's CBC MAC (oxi-ssl-tls) | 1 | 912 | 816 | 808 | 4,096 |  |
+
+One wipe was short: CBC-CTS's, 1,440 bytes, which a call wrote 248 bytes past in a release build. Its comment gave 960 bytes, measured with the wipe off. It is 2,560 bytes now, one and a half times the deepest measured. Twelve more covered their operations with less than one and a half times to spare, as little as 1.06 times (Argon2 in the x86-64-v3 build). The depth differs by as much as 1.8 times between the three builds here (SipHash: 112 bytes in `cargo test`'s build, 200 in the other two), so a thin margin can fail in a build not measured, and each of the twelve is now one and a half times its deepest; the last column gives what it was. A larger wipe costs only its stores. The rest were left as they were, at one and a half times or more; ML-DSA's debug-assertions wipes, sized for an unoptimized build, are 24 to 84 times what `cargo test`'s optimized build writes. With the wipes raised, every case passes in all three builds.
+
+The figures that stood in the wipes' comments came from painting, measured with the wipe off, or a static walk of the compiled call graph. The static bounds over RSA's and DH's compiled call graphs, and over thumbv7em's in `scripts/stack-bound.py`, stay in their comments, since no `unsafe` code gave them; the painted and wipe-off figures are replaced by these. The static walk that sized SHA-2's eight-lane SHA-256 and four-lane SHA-512 paths in the x86-64-v3 build (`docs/PERFORMANCE.md`) gave 4,476 and 4,568 bytes, below the 4,640 and 5,600 measured here.
+
+### Limits of the depth
+
+- It counts words written, not frames reserved: a slot a frame reserves and never writes holds nothing to wipe, and a word written with the value the paint held there already is missed, which the index in every word makes unlikely.
+- It measures each case's inputs: one message length, key size, and nonce length per path. A path no case takes is not measured; the cases follow the dispatch in each module, such as SHA-2's single, paired, and lane paths.
+- It measures the three builds above on this machine's compiler; another target, toolchain, or an unoptimized build is not measured. The test catches a later build that goes past a wipe only in the builds CI runs.
+- Code an operation runs inside its wipe that is not the library's, `malloc` and `free` among them, counts toward its depth.
+
 ## Limits
 
 - The search finds a secret only in a form it computes. It does not compute forms such as NTT-domain and Montgomery-scaled polynomials, bitsliced AES round keys, the Keccak state, SHA-256's working variables, safegcd's signed 62-bit limbs, intermediate ladder and point values, FORS secrets, or WOTS+ chain values below the top tree. ML-DSA's s1 and s2 have too few distinct byte values to search.
@@ -103,4 +198,4 @@ The tier 3 hash families and ciphers, CMS, the two PKCS #12 cases outside ASCII,
 
 ## Rerunning
 
-`cargo test -p oxi-ssl-conformance --test residue -- --nocapture` prints a line per case; add `--release` for the release build. To repeat the check that the search sees into a family, in a scratch copy of the tree, empty the body of `wipe_stack` in `crates/oxi-ssl-pkey/src/stack.rs`, `crates/oxi-ssl-hash/src/stack.rs`, `crates/oxi-ssl-symm/src/stack.rs`, `crates/oxi-ssl-pkcs/src/pkcs12/scheme.rs`, and `crates/oxi-ssl-tls/src/tls12/cbc.rs`, and run the release command there.
+`cargo test -p oxi-ssl-conformance --test residue -- --nocapture` prints a line per case; add `--release` for the release build. The same command runs the stack depth checks; `python3 -I scripts/stack-depths.py` prints each operation's depth below its wipe in the three builds, from a scratch copy of the tree with the wipes emptied under `~/.cache/oxi-ssl-stack-depths`. To repeat the check that the search sees into a family, in a scratch copy of the tree, empty the body of `wipe_stack` in `crates/oxi-ssl-pkey/src/stack.rs`, `crates/oxi-ssl-hash/src/stack.rs`, `crates/oxi-ssl-symm/src/stack.rs`, `crates/oxi-ssl-pkcs/src/pkcs12/scheme.rs`, and `crates/oxi-ssl-tls/src/tls12/cbc.rs`, and run the release command there.

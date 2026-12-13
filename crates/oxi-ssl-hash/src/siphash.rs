@@ -20,11 +20,13 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::Error;
 use crate::stack::wiping_stack;
 
-/// The stack a SipHash operation may use below its caller, in 64-bit words,
-/// with room to spare. The residue test (`docs/research/residue.md`) finds
-/// no copy of the key or of the state after any message word; with this
-/// wipe emptied it finds none either, so it does not show the wipe at
-/// work.
+/// The stack a SipHash operation may use below its caller, in 64-bit words: at
+/// least one and a half times the 200 bytes an operation writes below its wipe
+/// in the deepest of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth"). The residue test
+/// (`docs/research/residue.md`) finds no copy of the key or of the state after
+/// any message word; with this wipe emptied it finds none either, so it does
+/// not show the wipe at work.
 const STACK_WORDS: usize = 64;
 
 /// The key-independent constants: "somepseudorandomlygeneratedbytes".

@@ -70,10 +70,11 @@ impl<D: Digest> MacStates<D> {
     }
 }
 
-/// The stack a MAC operation may use, in 64-bit words: the hashes'
-/// compression functions leave their working state, a copy of the keyed
-/// state among it, in frames below the caller, and SHA-384's does not wipe
-/// its own. Four KiB is well past the deepest a release build reaches.
+/// The stack a MAC operation may use, in 64-bit words: the hashes' compression
+/// functions leave their working state, a copy of the keyed state among it, in
+/// frames below the caller. Four KiB is well past the 912 bytes the depth test
+/// measures a record of each CBC suite writing below it
+/// (`docs/research/residue.md`, "Stack depth").
 const STACK_WORDS: usize = 512;
 
 /// Runs `f`, which computes with a MAC key, in a frame below the caller's,

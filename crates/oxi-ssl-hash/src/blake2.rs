@@ -41,11 +41,13 @@ const SIGMA: [[usize; 16]; 10] = [
     [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
 ];
 
-/// The stack a BLAKE2 operation may use below its caller, in 64-bit words,
-/// with room to spare. After keyed and unkeyed BLAKE2b and BLAKE2s, the
-/// residue test (`docs/research/residue.md`) finds no copy of the input,
-/// the key, or a chaining value; with this wipe emptied it finds chaining
-/// values on the dead stack.
+/// The stack a BLAKE2 operation may use below its caller, in 64-bit words: at
+/// least one and a half times the 320 bytes an operation writes below its wipe
+/// in the deepest of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth"). After keyed and unkeyed BLAKE2b
+/// and BLAKE2s, the residue test (`docs/research/residue.md`) finds no copy of
+/// the input, the key, or a chaining value; with this wipe emptied it finds
+/// chaining values on the dead stack.
 const STACK_WORDS: usize = 96;
 
 /// Defines the state of one BLAKE2 variant: `$word`-bit words, `$block`-byte

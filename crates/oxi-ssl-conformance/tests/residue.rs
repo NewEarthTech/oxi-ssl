@@ -34,12 +34,13 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::fs::FileExt;
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Instant;
 
 use oxi_ssl::rand::{Rng, SystemRng};
+use oxi_ssl_conformance::residue::depth::{self, Depth, PAINT_WORDS};
 use oxi_ssl_conformance::residue::{CASES, Case, Secret};
 use oxi_ssl_conformance::{ChildDeadline, DEADLINE, hex};
 
@@ -235,69 +236,88 @@ fn regions(pid: u32) -> Vec<Region> {
     regions
 }
 
+/// A child started with `args` and sent `input`, which has said it is
+/// ready: it blocks until its stdin closes.
+struct Ready {
+    child: Child,
+    stdin: ChildStdin,
+    reported: Vec<(String, Vec<u8>)>,
+}
+
+impl Ready {
+    /// Starts `residue-child` with `args`, sends it `input`, and waits for
+    /// it to print `ready`, collecting the values it reports before.
+    fn start(args: &[&str], input: &[u8]) -> Self {
+        let name = args.join(" ");
+        // glibc's thread cache writes two words over the front of a block
+        // freed into it, and a fast bin one: without the cache a freed
+        // 16-byte secret keeps a window the search can find.
+        let mut child = Command::new(env!("CARGO_BIN_EXE_residue-child"))
+            .args(args)
+            .env("GLIBC_TUNABLES", "glibc.malloc.tcache_count=0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("the child starts");
+        let mut stdin = child.stdin.take().expect("stdin");
+        stdin.write_all(input).expect("the input is sent");
+        let stdout = child.stdout.take().expect("stdout");
+        let (lines, received) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if lines.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let started = Instant::now();
+        let mut reported = Vec::new();
+        loop {
+            let left = DEADLINE.saturating_sub(started.elapsed());
+            match received.recv_timeout(left) {
+                Ok(line) if line == "ready" => break,
+                Ok(line) => {
+                    let rest = line.strip_prefix("secret ").expect("a secret line");
+                    let (name, value) = rest.rsplit_once(' ').expect("a name and a value");
+                    reported.push((name.to_string(), hex(value).expect("hex")));
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    let _ = child.kill();
+                    let _ = child.wait_in_time();
+                    panic!("{name}: the child was not ready within {DEADLINE:?}");
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    drop(stdin);
+                    let status = child.wait_in_time().expect("the child ends");
+                    panic!("{name}: the child ended before it was ready: {status}");
+                }
+            }
+        }
+        Self {
+            child,
+            stdin,
+            reported,
+        }
+    }
+
+    /// Closes the child's stdin and checks it exits cleanly.
+    fn finish(mut self, name: &str) {
+        drop(self.stdin);
+        let status = self.child.wait_in_time().expect("the child ends");
+        assert!(status.success(), "{name}: the child failed: {status}");
+    }
+}
+
 /// Runs `case` in a child on fresh random input and reads its memory, or
 /// says why the memory cannot be read.
 fn scan(case: &Case) -> Result<Scan, String> {
     let mut input = vec![0u8; case.input_len];
     SystemRng.fill_bytes(&mut input).expect("random input");
-    // glibc's thread cache writes two words over the front of a block
-    // freed into it, and a fast bin one: without the cache a freed 16-byte
-    // secret keeps a window the search can find.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_residue-child"))
-        .arg(case.name)
-        .env("GLIBC_TUNABLES", "glibc.malloc.tcache_count=0")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("the child starts");
-    let mut stdin = child.stdin.take().expect("stdin");
-    stdin.write_all(&input).expect("the input is sent");
-    let stdout = child.stdout.take().expect("stdout");
-    let (lines, received) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
-            if lines.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    let started = Instant::now();
-    let mut reported = Vec::new();
-    loop {
-        let left = DEADLINE.saturating_sub(started.elapsed());
-        match received.recv_timeout(left) {
-            Ok(line) if line == "ready" => break,
-            Ok(line) => {
-                let rest = line.strip_prefix("secret ").expect("a secret line");
-                let (name, value) = rest.rsplit_once(' ').expect("a name and a value");
-                reported.push((name.to_string(), hex(value).expect("hex")));
-            }
-            Err(RecvTimeoutError::Timeout) => {
-                let _ = child.kill();
-                let _ = child.wait_in_time();
-                panic!("{}: the child was not ready within {DEADLINE:?}", case.name);
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                drop(stdin);
-                let status = child.wait_in_time().expect("the child ends");
-                panic!(
-                    "{}: the child ended before it was ready: {status}",
-                    case.name
-                );
-            }
-        }
-    }
-    let pid = child.id();
-    let result = read_memory(pid, case, &input, &reported);
-    drop(stdin);
-    let status = child.wait_in_time().expect("the child ends");
-    assert!(
-        status.success(),
-        "{}: the child failed: {status}",
-        case.name
-    );
+    let ready = Ready::start(&[case.name], &input);
+    let result = read_memory(ready.child.id(), case, &input, &ready.reported);
+    ready.finish(case.name);
     result
 }
 
@@ -508,4 +528,278 @@ fn cms() {
 #[test]
 fn pkcs() {
     clean("PKCS");
+}
+
+/// How far below the bottom of a stack wipe's zeros the deepest word an
+/// operation wrote may lie: a callee of the wipe's own, such as a zeroing
+/// loop out of line, may leave its return address and saved registers
+/// there, and they hold no secret.
+const TOLERANCE: usize = 64;
+
+/// The painted region of a child's stack after an operation ran in it:
+/// each word from the paint's deepest up, None where the paint is intact.
+struct Painted(Vec<Option<u64>>);
+
+/// Where a stack wipe's zeros lie, in bytes below the paint's top.
+#[derive(Debug, Clone, Copy)]
+struct Band {
+    top: usize,
+    bottom: usize,
+}
+
+impl Painted {
+    /// The bytes below the paint's top of the deepest word written.
+    fn depth(&self) -> usize {
+        self.0
+            .iter()
+            .position(Option::is_some)
+            .map_or(0, |index| (PAINT_WORDS - index) * 8)
+    }
+
+    /// The nearest run of at least `min` zero words above the deepest
+    /// word written, which a stack wipe leaves.
+    fn band(&self, min: usize) -> Option<Band> {
+        let deepest = self.0.iter().position(Option::is_some)?;
+        let mut index = deepest;
+        while index < PAINT_WORDS {
+            if self.0[index] != Some(0) {
+                index += 1;
+                continue;
+            }
+            let start = index;
+            while index < PAINT_WORDS && self.0[index] == Some(0) {
+                index += 1;
+            }
+            if index - start >= min {
+                return Some(Band {
+                    top: (PAINT_WORDS - index) * 8,
+                    bottom: (PAINT_WORDS - start) * 8,
+                });
+            }
+        }
+        None
+    }
+
+    /// The bytes the operation wrote below the zeros of its stack wipe of
+    /// `words` words: from the deepest word written to the bottom of the
+    /// nearest run above it of at least half the wipe's zeros (the frames
+    /// that run after the wipe may write over its top), or the whole depth
+    /// when no such run lies above it.
+    fn below_wipe(&self, words: usize) -> usize {
+        self.band(words.div_ceil(2))
+            .map_or(self.depth(), |band| self.depth() - band.bottom)
+    }
+}
+
+/// Runs depth case `name` in a child and reads its painted stack, or says
+/// why the memory cannot be read.
+fn painted(name: &str) -> Result<Painted, String> {
+    let ready = Ready::start(&["--depth", name], &[]);
+    let result = read_paint(ready.child.id());
+    ready.finish(name);
+    result
+}
+
+fn read_paint(pid: u32) -> Result<Painted, String> {
+    let mem = match File::open(format!("/proc/{pid}/mem")) {
+        Ok(mem) => mem,
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+            return Err(format!("cannot read process {pid}'s memory: {error}"));
+        }
+        Err(error) => panic!("/proc/{pid}/mem: {error}"),
+    };
+    let stack = regions(pid)
+        .into_iter()
+        .find(|r| r.name == "[stack]")
+        .expect("a stack among the regions");
+    let len = usize::try_from(stack.end - stack.start).expect("the stack fits in memory");
+    let mut memory = vec![0u8; len];
+    match mem.read_exact_at(&mut memory, stack.start) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+            return Err(format!("cannot read process {pid}'s memory: {error}"));
+        }
+        Err(error) => panic!("reading the stack at {:#x}: {error}", stack.start),
+    }
+    let words: Vec<u64> = memory
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|word| u64::from_le_bytes(*word))
+        .collect();
+    // Each word of intact paint says where the paint's deepest word lies;
+    // the place most of them agree on is it.
+    let mut starts: HashMap<usize, usize> = HashMap::new();
+    for (at, word) in words.iter().enumerate() {
+        if let Some(start) = depth::paint_index(*word).and_then(|index| at.checked_sub(index)) {
+            *starts.entry(start).or_default() += 1;
+        }
+    }
+    let (&start, &agreeing) = starts
+        .iter()
+        .max_by_key(|(_, count)| **count)
+        .expect("paint on the stack");
+    assert!(
+        agreeing > PAINT_WORDS / 2,
+        "the paint is mostly gone: {agreeing} words"
+    );
+    Ok(Painted(
+        (0..PAINT_WORDS)
+            .map(|index| {
+                let word = words[start + index];
+                (word != depth::paint_word(index)).then_some(word)
+            })
+            .collect(),
+    ))
+}
+
+#[test]
+fn stack_depth_finds_planted_depths() {
+    let mut found = HashMap::new();
+    for case in depth::cases().into_iter().filter(|c| c.family == "planted") {
+        let painted = match painted(&case.name) {
+            Ok(painted) => painted,
+            Err(reason) => {
+                eprintln!("SKIP stack depth planted: {reason}");
+                return;
+            }
+        };
+        println!(
+            "stack depth: {}: {} bytes deep, {} below its wipe",
+            case.name,
+            painted.depth(),
+            painted.below_wipe(case.words)
+        );
+        found.insert(case.name, painted);
+    }
+    let shallow = found["planted 4 KiB"].depth();
+    let deep = found["planted 64 KiB"].depth();
+    assert!(
+        (4096..4096 + 256).contains(&shallow),
+        "a 4 KiB frame measured {shallow} bytes"
+    );
+    assert_eq!(deep - shallow, 60 * 1024, "the 60 KiB between the two");
+    let covered = &found["planted 64 KiB under a 72 KiB wipe"];
+    assert!(
+        covered.below_wipe(9216) <= TOLERANCE,
+        "a wipe deeper than the frame covers it"
+    );
+    let short = found["planted 64 KiB under a 32 KiB wipe"].below_wipe(4096);
+    assert!(
+        (32 * 1024..32 * 1024 + 256).contains(&short),
+        "a 32 KiB wipe under a 64 KiB frame leaves {short} bytes below it"
+    );
+}
+
+/// Measures every depth case of `family` and fails, naming each, if any
+/// wrote more than [`TOLERANCE`] bytes below the zeros of its stack wipe.
+fn wipes_cover(family: &str) {
+    let cases: Vec<Depth> = depth::cases()
+        .into_iter()
+        .filter(|c| c.family == family)
+        .collect();
+    assert!(!cases.is_empty(), "no depth case of {family}");
+    let mut failures = Vec::new();
+    for case in &cases {
+        let painted = match painted(&case.name) {
+            Ok(painted) => painted,
+            Err(reason) => {
+                eprintln!("SKIP stack depth {family}: {reason}");
+                return;
+            }
+        };
+        let below = painted.below_wipe(case.words);
+        println!(
+            "stack depth: {}: {} bytes deep, {below} below its {}-byte wipe",
+            case.name,
+            painted.depth(),
+            case.words * 8
+        );
+        if below > TOLERANCE {
+            failures.push(format!(
+                "{}: {below} bytes below its {}-byte wipe",
+                case.name,
+                case.words * 8
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "operations deeper than their stack wipe:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn stack_wipes_cover_rsa() {
+    wipes_cover("RSA");
+}
+
+#[test]
+fn stack_wipes_cover_finite_field_dh() {
+    wipes_cover("FFDH");
+}
+
+#[test]
+fn stack_wipes_cover_nist_curves() {
+    wipes_cover("NIST curves");
+}
+
+#[test]
+fn stack_wipes_cover_x25519_x448_ed25519_ed448() {
+    wipes_cover("X25519, X448, Ed25519, Ed448");
+}
+
+#[test]
+fn stack_wipes_cover_ml_dsa() {
+    wipes_cover("ML-DSA");
+}
+
+#[test]
+fn stack_wipes_cover_slh_dsa() {
+    wipes_cover("SLH-DSA");
+}
+
+#[test]
+fn stack_wipes_cover_hashes() {
+    wipes_cover("hashes");
+}
+
+#[test]
+fn stack_wipes_cover_ciphers() {
+    wipes_cover("ciphers");
+}
+
+#[test]
+fn stack_wipes_cover_pkcs12_and_tls() {
+    wipes_cover("formats");
+}
+
+/// Prints, for every depth case, one tab-separated line: the case, its
+/// wipe in bytes, the depth of the deepest word written, and the top and
+/// bottom of the wipe's zeros, each in bytes below the paint's top (`-`
+/// for none). Run on a tree whose wipes are emptied, it gives each
+/// operation's own depth; docs/research/residue.md records both.
+#[test]
+#[ignore = "prints the measurements docs/research/residue.md records"]
+fn stack_depths() {
+    for case in depth::cases() {
+        let painted = match painted(&case.name) {
+            Ok(painted) => painted,
+            Err(reason) => {
+                eprintln!("SKIP stack depth: {reason}");
+                return;
+            }
+        };
+        let band = painted.band(case.words.div_ceil(2).max(1));
+        let (top, bottom) = band.map_or(("-".to_string(), "-".to_string()), |band| {
+            (band.top.to_string(), band.bottom.to_string())
+        });
+        println!(
+            "stack depth\t{}\t{}\t{}\t{top}\t{bottom}",
+            case.name,
+            case.words * 8,
+            painted.depth()
+        );
+    }
 }

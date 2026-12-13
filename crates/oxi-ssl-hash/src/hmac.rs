@@ -11,9 +11,10 @@ use crate::stack::wiping_stack;
 const IPAD: u8 = 0x36;
 const OPAD: u8 = 0x5c;
 
-/// The stack an HMAC operation may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches over every hash
-/// (1064 bytes, with SHA-512).
+/// The stack an HMAC operation may use, in 64-bit words: at least one and a
+/// half times the 664 bytes an operation over any digest writes below its wipe
+/// in the deepest of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth").
 const STACK_WORDS: usize = 200;
 
 /// HMAC over the fixed-output hash `D`.

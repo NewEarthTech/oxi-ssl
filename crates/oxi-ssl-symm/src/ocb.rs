@@ -26,9 +26,10 @@ const L_COUNT: usize = 64;
 /// Blocks per call to the block cipher.
 const BATCH: usize = 16;
 
-/// The stack an OCB call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (1928 bytes, to build the L table,
-/// measured with the wipe off).
+/// The stack an OCB call may use, in 64-bit words: at least one and a half
+/// times the 1,656 bytes a call writes below its wipe in the deepest of the
+/// three x86-64 builds the depth test measures (`docs/research/residue.md`,
+/// "Stack depth").
 const STACK_WORDS: usize = 362;
 
 /// The key-dependent values of OCB (RFC 7253 §4.1): L_*, L_$, and the L_i.

@@ -27,6 +27,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::to_hex;
 
+pub mod depth;
+
 /// A value the parent looks for in the child's memory.
 pub struct Secret {
     /// The name the report gives it.
@@ -3606,6 +3608,34 @@ mod pkcs12 {
             .push(("public file".to_string(), to_hex(&der)));
     }
 
+    /// The depth test's file: a P-256 key and a certificate under the
+    /// legacy schemes, Triple DES under appendix B with a SHA-1 MAC, and
+    /// the password `password`.
+    pub fn legacy_file() -> Vec<u8> {
+        let path = kat::vectors_dir()
+            .join("oracle")
+            .join("4.1.1")
+            .join("cms")
+            .join("certs")
+            .join("ecdh.pem");
+        let certificate =
+            Certificate::from_pem(&std::fs::read(path).expect("a fixture")).expect("a certificate");
+        let mut export = Export::default();
+        export.key = Some(KeyBag::from_key(&key(&[7; 32])));
+        export.certificate = Some(certificate.to_der().to_vec());
+        export
+            .to_der(Some(b"password"), &options::<true>(), &mut SystemRng)
+            .expect("exports")
+    }
+
+    /// Reads [`legacy_file`]'s certificate and key.
+    pub fn read_legacy(der: &[u8]) {
+        let pfx = Pfx::from_der(der, &Limits::default()).expect("reads");
+        let (resolved, bags) = pfx.decrypt_all(b"password").expect("decrypts");
+        assert_eq!(open_keys(&pfx, &bags, resolved.password()), 1, "one key");
+        black_box((&pfx, &resolved, &bags));
+    }
+
     /// The BMPString PKCS #12's derivation reads: UTF-16, big-endian, with
     /// its terminator.
     fn bmp(utf8: &[u8]) -> Vec<u8> {
@@ -4161,6 +4191,39 @@ mod tls_modes {
         wire.extend_from_slice(&flight);
         server.receive(&flight, NOW).expect("server");
         black_box((&client, &server));
+    }
+
+    /// A client and a server through a full handshake under `MODES[mode]`,
+    /// for the depth test.
+    pub fn handshaken(mode: usize) -> (Connection, Connection) {
+        let input: Vec<u8> = (0..232u8).map(|i| i ^ 0x5a).collect();
+        let log = Arc::new(Log::default());
+        let configs = configs(MODES[mode], &input, log, Arc::new(Messages::default()));
+        let rng = Box::new(Recorder::default());
+        let mut client = Connection::client(Arc::clone(&configs.0), rng, NOW).expect("client");
+        let mut server = Connection::server(Arc::clone(&configs.1), Box::new(Recorder::default()));
+        while client.is_handshaking() || server.is_handshaking() {
+            let flight = client.take_output();
+            server.receive(&flight, NOW).expect("server");
+            let answer = server.take_output();
+            client.receive(&answer, NOW).expect("client");
+        }
+        (client, server)
+    }
+
+    /// One record of application data each way between a [`handshaken`]
+    /// pair.
+    pub fn record_each_way(client: &mut Connection, server: &mut Connection) {
+        let mut received = [0u8; 100];
+        client.send(&[1; 100]).expect("sends");
+        let flight = client.take_output();
+        server.receive(&flight, NOW).expect("server");
+        assert_eq!(server.read(&mut received), 100);
+        server.send(&[2; 100]).expect("sends");
+        let flight = server.take_output();
+        client.receive(&flight, NOW).expect("client");
+        assert_eq!(client.read(&mut received), 100);
+        black_box(&received);
     }
 
     pub fn run<const MODE: usize>(input: &[u8], outcome: &mut Outcome) {

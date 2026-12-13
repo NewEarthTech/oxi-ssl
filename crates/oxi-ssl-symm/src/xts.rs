@@ -15,9 +15,10 @@ pub const XTS_MAX_DATA_UNIT: usize = BLOCK_SIZE << 20;
 /// Blocks per call to the block cipher.
 const BATCH: usize = 16;
 
-/// The stack an XTS call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (1200 bytes, to decrypt,
-/// measured with the wipe off).
+/// The stack an XTS call may use, in 64-bit words: at least one and a half
+/// times the 1,128 bytes a call writes below its wipe in the deepest of the
+/// three x86-64 builds the depth test measures (`docs/research/residue.md`,
+/// "Stack depth").
 const STACK_WORDS: usize = 225;
 
 /// XTS-AES over a block cipher `C`: one key for the data, one for the

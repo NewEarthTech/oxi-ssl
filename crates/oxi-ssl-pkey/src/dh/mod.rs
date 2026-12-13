@@ -96,14 +96,14 @@ pub const MAX_MODULUS_BITS: usize = 10_000;
 /// of direct calls; panics and calls through a `dyn` are left out). With
 /// optimization that is 6032 bytes, for agreement in ffdhe6144, whose Karatsuba
 /// step, its product of halves, and their 51-digit product take 1624-, 1640-
-/// and 1104-byte frames (5952 for key generation; 3144 before the step, 1984
-/// before the kernels in digits, where painting the stack found 1600 and 1856
-/// for ffdhe2048); with debug assertions, whose builds are unoptimized by
-/// default and keep every temporary in its own slot, 12048 bytes, for agreement
-/// through the 64-bit column loops (11856 for key generation; painting found
-/// 7744 before). Every number lives on the heap, so the depth barely grows with
-/// `p`. A debug-assertions build with optimization on, such as this
-/// repository's test profile, wipes more than it needs.
+/// and 1104-byte frames (5952 for key generation); with debug assertions, whose
+/// builds are unoptimized by default and keep every temporary in its own slot,
+/// 12048 bytes, for agreement through the 64-bit column loops (11856 for key
+/// generation). The depth test measures agreement in ffdhe6144 as the deepest
+/// too, writing 5,600 bytes below the wipe in a release build and 5,240 in this
+/// repository's test profile, which has debug assertions and optimization on
+/// and so wipes more than it needs (`docs/research/residue.md`, "Stack depth"). Every number lives on the heap,
+/// so the depth barely grows with `p`.
 pub const STACK_WORDS: usize = if cfg!(debug_assertions) { 2264 } else { 1136 };
 
 /// Runs `f`, which computes with a private value, then zeroes the stack it

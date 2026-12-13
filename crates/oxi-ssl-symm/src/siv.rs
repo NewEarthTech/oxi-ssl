@@ -18,9 +18,10 @@ use crate::{Aes128, Aes192, Aes256, BLOCK_SIZE, BlockCipher, Error};
 /// with the plaintext the vector holds at most 127 strings.
 pub const SIV_MAX_ASSOCIATED_DATA: usize = 126;
 
-/// The stack an SIV call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (1120 bytes, to decrypt,
-/// measured with the wipe off).
+/// The stack an SIV call may use, in 64-bit words: at least one and a half
+/// times the 952 bytes a call writes below its wipe in the deepest of the three
+/// x86-64 builds the depth test measures (`docs/research/residue.md`, "Stack
+/// depth").
 const STACK_WORDS: usize = 210;
 
 /// AES-SIV over a block cipher `C` (RFC 5297): one key for S2V's CMAC and

@@ -368,9 +368,10 @@ fn pbes2_kdf(algorithm: &AlgorithmIdentifier<'_>) -> Option<ObjectIdentifier> {
     Some(AlgorithmIdentifier::decode(&mut fields).ok()?.oid().clone())
 }
 
-/// The stack the Triple DES schemes may leave copies of their key on, in
-/// 64-bit words: the derivation's hash states and the DES key schedule's
-/// frames, which in a debug build reach past the wipes those crates run.
+/// The stack the Triple DES schemes may leave copies of their key on, in 64-bit
+/// words: the derivation's hash states and the DES key schedule's frames. The
+/// depth test measures a scheme writing at most 4,496 bytes below this wipe
+/// (`docs/research/residue.md`, "Stack depth"), so it has room to spare.
 const STACK_WORDS: usize = 4096;
 
 /// Zeroes [`STACK_WORDS`] words of the stack below the caller, where the

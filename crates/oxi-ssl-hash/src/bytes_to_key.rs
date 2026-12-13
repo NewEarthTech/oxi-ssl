@@ -33,8 +33,10 @@ use crate::hkdf::with_digest;
 use crate::stack::wiping_stack;
 use crate::{Algorithm, Digest, Error};
 
-/// The stack a derivation may use, in 64-bit words: the same bound as
-/// PBKDF2's, whose HMAC runs the same compression functions deeper.
+/// The stack a derivation may use, in 64-bit words: at least one and a half
+/// times the 1,136 bytes a derivation over any digest writes below its wipe in
+/// the deepest of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth").
 const STACK_WORDS: usize = 328;
 
 /// Fill `out` from `password` and `salt` with `count` rounds of `D` per

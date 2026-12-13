@@ -14,12 +14,12 @@ use crate::reveal::reveal;
 /// (`crate::stack::wiping_stack`): 8192, 9856, and 13,312 bytes for P-256,
 /// P-384, and P-521. Each covers one and a quarter times the static bound on
 /// thumbv7em (6348, 7836, and 9468 bytes, from `scripts/stack-bound.py`;
-/// deterministic signing is the deepest) and one and a half times the
-/// deepest stack the curve's operations used in a release build on x86-64
-/// when it was last measured, before the Jacobian arithmetic (4864, 6144,
-/// and 7680 bytes, to 256 bytes, by painting the stack). The wipe writes all
-/// of its region, so it is also most of the free stack a caller needs (the
-/// module documentation, "Stack").
+/// deterministic signing is the deepest) and at least one and a half times
+/// the deepest the curve's operations write below the wipe on x86-64: 3,392,
+/// 4,808, and 7,192 bytes, for ECDH, in the deepest of the three builds the
+/// depth test measures (`docs/research/residue.md`, "Stack depth"). The wipe writes all of its region, so it is
+/// also most of the free stack a caller needs (the module documentation,
+/// "Stack").
 pub(crate) fn wiping_stack<T>(curve: Curve, f: impl FnOnce() -> T) -> T {
     match curve {
         Curve::P256 => crate::stack::wiping_stack::<1024, T>(f),
