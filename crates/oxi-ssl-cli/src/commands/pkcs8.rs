@@ -271,6 +271,7 @@ fn parse<'a>(
     if let Some(param) = parser.params().into_iter().next() {
         return Err(fail(&ParseError::Extra(param.to_vec()), io));
     }
+    request.codecs.providers(&request.providers);
     Ok(request)
 }
 
@@ -369,12 +370,14 @@ fn convert(request: &Pkcs8Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             )?,
         };
         let options = request.codecs.decode_options(KeyAlgorithm::Rsa);
-        PrivateKey::from_encrypted_der_with(&der, &passin, &options, &mut SystemRng).map_err(
-            |_| {
+        // The base provider alone has no cipher to decrypt with.
+        PrivateKey::from_encrypted_der_with(&der, &passin, &options, &mut SystemRng)
+            .ok()
+            .filter(|_| !request.codecs.base_alone())
+            .ok_or_else(|| {
                 say!(io.stderr, "Error decrypting key");
                 1u8
-            },
-        )?
+            })?
     };
     let encoded = if request.der_out {
         // DER is written as i2d_PrivateKey(3) writes it: the traditional
@@ -405,10 +408,13 @@ fn convert(request: &Pkcs8Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         };
         write::encode_private(&key, &encoding, &request.codecs)
     };
-    let encoded = encoded.ok_or_else(|| {
-        say!(io.stderr, "Error converting key");
-        1u8
-    })?;
+    // The base provider alone holds only the keys it reads alone.
+    let encoded = encoded
+        .filter(|_| !request.codecs.base_alone() || KeyCodecs::decodes_alone(key.algorithm()))
+        .ok_or_else(|| {
+            say!(io.stderr, "Error converting key");
+            1u8
+        })?;
     let mut out = open_output(request, io)?;
     write_output(&mut out, &encoded, io)
 }
@@ -494,6 +500,10 @@ fn encrypt(
             pass::prompt_password(b"Enter Encryption Password:", true, "-passout", io).ok_or(1u8)?
         }
     };
+    // The base provider alone has no cipher to set the scheme up with.
+    if request.codecs.base_alone() {
+        return Err(Failure::Setup.say(io));
+    }
     let scheme = scheme(request).map_err(|failure| failure.say(io))?;
     let der = key
         .to_der_with(&request.codecs.encode_options(key.algorithm()))

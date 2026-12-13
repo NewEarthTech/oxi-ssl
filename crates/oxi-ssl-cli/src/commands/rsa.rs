@@ -204,6 +204,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<RsaRequest<'a>, u8>
             .map_err(|refusal| key_cipher::refuse("rsa", &SPEC, name, refusal, true, io))?;
         request.cipher = Some(cipher);
     }
+    request.codecs.providers(&request.providers);
     Ok(request)
 }
 
@@ -292,6 +293,12 @@ fn convert(request: &RsaRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             say!(io.stderr, "Only private keys can be checked");
             return Err(1);
         };
+        if request.codecs.base_alone() {
+            // The base provider alone has no key manager to check with.
+            write_all(&mut out, &pieces, io)?;
+            say!(io.stderr, "RSA unable to create PKEY context");
+            return Err(1);
+        }
         if crate::keys::rsa_key_is_valid(private) == Some(true) {
             pieces.push(Zeroizing::new(b"RSA key ok\n".to_vec()));
         } else {
@@ -368,6 +375,18 @@ fn encode(
     let Key::Private(key) = key else {
         return Err(Unwritten::new("unable to write key"));
     };
+    // The base provider alone has no encoder for a key it read without a
+    // key manager.
+    if request.codecs.base_alone() {
+        let form = match request.outform {
+            OutForm::Pem => "PEM format not supported",
+            OutForm::Der => "DER format not supported",
+            OutForm::Msblob => "MSBLOB format not supported",
+            OutForm::Pvk => "PVK format not supported",
+            OutForm::Other => "bad output format specified for outfile",
+        };
+        return Err(Unwritten::new(form));
+    }
     match request.outform {
         OutForm::Msblob => {
             return key

@@ -69,12 +69,14 @@ struct Stop(u8);
 /// A command line, read.
 #[derive(Default)]
 struct Request<'a> {
+    /// The providers loaded and the last `-propquery`.
+    providers: Providers,
     /// How key and certificate files read: the last `-propquery` may
-    /// match no decoder.
+    /// match no decoder, and the base provider alone reads few keys.
     codecs: KeyCodecs,
-    /// Whether the last `-propquery` matches none of the default
-    /// provider's algorithms, so that nothing is signed, checked or
-    /// digested.
+    /// Whether no algorithm of the default provider can be fetched, so
+    /// that nothing is signed, checked or digested: it is not loaded, or
+    /// the last `-propquery` matches none of them.
     no_algorithms: bool,
     input: Option<&'a [u8]>,
     passin: Option<&'a [u8]>,
@@ -218,6 +220,12 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
                 io,
             )?);
         }
+    }
+    // A new certificate takes the key's public half before the output
+    // opens, which the base provider alone cannot encode, and the oracle
+    // prints only its error stack.
+    if request.new && request.codecs.base_alone() {
+        return Err(Stop(1));
     }
     // The oracle opens the output here, so a failure from now on leaves
     // it created and empty.
@@ -429,6 +437,8 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         };
         option(&mut request, name, value, io)?;
     }
+    request.no_algorithms = !request.providers.fetch();
+    request.codecs.providers(&request.providers);
     if let Some(extra) = parser.params().first() {
         let error = match unlisted {
             Some(digest) => ParseError::ExtraUnknown(digest.to_vec(), extra.to_vec()),
@@ -466,10 +476,8 @@ fn option<'a>(
 ) -> Result<(), Stop> {
     let text = std::str::from_utf8(value).ok();
     let format = || FileFormat::parse(value).ok();
-    let mut providers = Providers::default();
-    if providers.take("x509", name, value, io).map_err(Stop)? {
+    if request.providers.take("x509", name, value, io).map_err(Stop)? {
         if name == "propquery" {
-            request.no_algorithms = !providers.query_matches();
             request.codecs.propquery(value);
         }
         return Ok(());
@@ -960,6 +968,16 @@ fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateReq
             io.stderr,
             "Error while verifying certificate request self-signature"
         );
+        return Err(Stop(1));
+    }
+    // The base provider alone loads no public key from the request, to
+    // check its signature with or to certify.
+    if request.codecs.base_alone() {
+        say!(
+            io.stderr,
+            "Warning: error while verifying CSR self-signature"
+        );
+        say!(io.stderr, "Error unpacking public key from CSR");
         return Err(Stop(1));
     }
     // Without the default provider's algorithms the signature checks as
@@ -1648,7 +1666,10 @@ fn print(
         .prints
         .iter()
         .any(|print| matches!(print, Print::Pubkey | Print::Modulus));
-    if needs_key && certificate.public_key().is_err() && !curve_only(certificate) {
+    // The base provider alone loads no certificate's public key.
+    let loads = !request.codecs.base_alone()
+        && (certificate.public_key().is_ok() || curve_only(certificate));
+    if needs_key && !loads {
         say!(io.stderr, "Error getting public key");
         return Err(Stop(1));
     }
@@ -1662,7 +1683,7 @@ fn print(
                     dates: DateFormat::Rfc822,
                     certopt: request.certopt,
                     aux,
-                    keys: true,
+                    keys: !request.codecs.base_alone(),
                 };
                 out.extend(certtext::certificate(certificate, &options));
             }
@@ -1730,6 +1751,16 @@ fn print(
                     out.extend(email);
                     out.push(b'\n');
                 }
+            }
+            // The base provider alone has neither SHA-1 nor MD5 to hash a
+            // name with, and the oracle prints the hash it failed to make.
+            Print::SubjectHash
+            | Print::IssuerHash
+            | Print::SubjectHashOld
+            | Print::IssuerHashOld
+                if request.codecs.base_alone() =>
+            {
+                hash_line(out, 0);
             }
             Print::SubjectHash => hash_line(out, subject_hash(certificate.subject())),
             Print::IssuerHash => hash_line(out, subject_hash(certificate.issuer())),

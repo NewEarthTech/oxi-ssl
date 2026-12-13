@@ -229,6 +229,11 @@ fn read(request: &DhparamRequest<'_>, io: &mut Io<'_>) -> Result<DhParameters, u
         }
         Input::Stdin { .. } => read_capped(&mut io.stdin, 0),
     };
+    // The base provider alone has no key manager to hold parameters in.
+    if !request.providers.has_default() {
+        say!(io.stderr, "Error, unable to load parameters");
+        return Err(1);
+    }
     if request.dsa {
         say!(io.stderr, "Error, unable to load DSA parameters");
         return Err(1);
@@ -275,6 +280,13 @@ fn generate(request: &DhparamRequest<'_>, io: &mut Io<'_>) -> Result<DhParameter
     }
     let bits = request.numbits.unwrap_or(DEFAULT_BITS);
     let kind = if request.dsa { "DSA" } else { "DH" };
+    if !request.providers.has_default() {
+        say!(
+            io.stderr,
+            format!("Error, {kind} param generation context allocation failed")
+        );
+        return Err(1);
+    }
     if !request.quiet {
         let prime = if request.dsa { "prime" } else { "safe prime" };
         say!(

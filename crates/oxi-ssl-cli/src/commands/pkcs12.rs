@@ -493,6 +493,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, u8> {
             None => return Err(fail(&ParseError::UnknownCipher(name.to_vec()), io)),
         });
     }
+    request.codecs.providers(&request.providers);
     Ok(request)
 }
 

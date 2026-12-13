@@ -95,7 +95,8 @@ const MAX_DELTA: u32 = 1 << 20;
 
 /// Runs `prime`.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    if let Err(code) = Providers::default().take_all(&SPEC, args, io) {
+    let mut providers = Providers::default();
+    if let Err(code) = providers.take_all(&SPEC, args, io) {
         return code;
     }
     let parsed = match SPEC.parse(args) {
@@ -116,7 +117,13 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
             say!(io.stderr, "Specify the number of bits.");
             return 1;
         }
-        return match generate(bits, parsed.flag("safe"), &mut SystemRng) {
+        // The base provider alone has no generator to draw from.
+        let generated = if providers.has_default() {
+            generate(bits, parsed.flag("safe"), &mut SystemRng)
+        } else {
+            Ok(None)
+        };
+        return match generated {
             Ok(Some(prime)) => {
                 let text = if hex {
                     byte_hex(&prime)

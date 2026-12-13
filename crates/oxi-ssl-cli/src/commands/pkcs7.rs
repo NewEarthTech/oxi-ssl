@@ -69,9 +69,11 @@ pub(super) const SPEC: Spec = Spec {
 };
 
 /// Runs `pkcs7`. The provider options are read as ADR 0012 places them
-/// ([`Providers::take_all`]), and change nothing here.
+/// ([`Providers::take_all`]): the base provider alone loads no
+/// certificate's public key for `-text`, and they change nothing else.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
-    if let Err(code) = Providers::default().take_all(&SPEC, args, io) {
+    let mut providers = Providers::default();
+    if let Err(code) = providers.take_all(&SPEC, args, io) {
         return code;
     }
     let parsed = match SPEC.parse(args) {
@@ -121,7 +123,13 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         printed = text;
     }
     let out = if parsed.flag("print_certs") {
-        print_certs(&message, parsed.flag("text"), parsed.flag("quiet"), noout)
+        print_certs(
+            &message,
+            parsed.flag("text"),
+            parsed.flag("quiet"),
+            noout,
+            providers.has_default(),
+        )
     } else if noout {
         Vec::new()
     } else {
@@ -166,7 +174,7 @@ fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Option<Vec<u8>> {
 }
 
 /// What `-print_certs` writes.
-fn print_certs(message: &ContentInfo, text: bool, quiet: bool, noout: bool) -> Vec<u8> {
+fn print_certs(message: &ContentInfo, text: bool, quiet: bool, noout: bool, keys: bool) -> Vec<u8> {
     let mut out = Vec::new();
     let Content::SignedData(signed) = message.content() else {
         return out;
@@ -176,7 +184,7 @@ fn print_certs(message: &ContentInfo, text: bool, quiet: bool, noout: bool) -> V
         dates: DateFormat::default(),
         certopt: certtext::CertOpt::default(),
         aux: None,
-        keys: true,
+        keys,
     };
     for certificate in signed.certificates() {
         // The text holds the names, so -text prints no name lines.
