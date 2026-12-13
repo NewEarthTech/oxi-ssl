@@ -577,7 +577,13 @@ fn rsa_recover(key: &RsaPublicKey, params: &RsaParams, signature: &[u8]) -> Opti
     match params.padding {
         Padding::None => key.verify_raw(&padded(signature, key.size())?).ok(),
         Padding::Pkcs1 => {
-            let block = key.verify_raw(signature).ok()?;
+            // With no digest the oracle reads the signature as an integer,
+            // so one shorter than the modulus gets its leading zeros back;
+            // with a digest it takes only a signature of the modulus's length.
+            let block = match params.digest {
+                None => key.verify_raw(&padded(signature, key.size())?).ok()?,
+                Some(_) => key.verify_raw(signature).ok()?,
+            };
             let payload = pkcs1_payload(&block)?;
             match params.digest {
                 None => Some(payload.to_vec()),
