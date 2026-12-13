@@ -138,23 +138,24 @@ fn split(input: &[u8]) -> (Vec<Vec<u8>>, &[u8]) {
     (args, stdin)
 }
 
-/// A number in decimal, or after `0x` in hexadecimal, with an optional
-/// minus sign and white space around it; a number too large for 64 bits
-/// counts as the largest.
-fn number(text: &str) -> Option<u64> {
-    let text = text.trim();
-    let digits = text.strip_prefix('-').unwrap_or(text);
-    let (digits, radix) = match digits
-        .strip_prefix("0x")
-        .or_else(|| digits.strip_prefix("0X"))
-    {
-        Some(hex) => (hex, 16),
-        None => (digits, 10),
+/// The largest number a command could read from `text`, so that one bound
+/// holds every reader the commands use: white space and signs skipped,
+/// then hex digits after `0x` or decimal digits, with anything after them
+/// ignored, or hex digits alone when `hex` is set, as a parameter named
+/// with a `hex` prefix is read. An option's octal value reads larger as
+/// decimal, and a number too large for 64 bits counts as the largest.
+fn number(text: &str, hex: bool) -> Option<u64> {
+    let text = text.trim_start().trim_start_matches(['+', '-']);
+    let (digits, radix) = match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        Some(rest) if !hex => (rest, 16),
+        _ if hex => (text, 16),
+        _ => (text, 10),
     };
-    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
-        return None;
-    }
-    Some(u64::from_str_radix(digits, radix).unwrap_or(u64::MAX))
+    let run = digits
+        .bytes()
+        .take_while(|&byte| char::from(byte).is_digit(radix))
+        .count();
+    (run > 0).then(|| u64::from_str_radix(&digits[..run], radix).unwrap_or(u64::MAX))
 }
 
 /// A count as `rand` reads one: a number and an optional K, M, G, or T
@@ -164,13 +165,14 @@ fn count(text: &str) -> Option<u64> {
         Some(digits) => (digits, 10 * (1 + "KMGT".find(text.chars().last()?)?)),
         None => (text, 0),
     };
-    number(digits).map(|n| n.saturating_mul(1 << shift))
+    number(digits, false).map(|n| n.saturating_mul(1 << shift))
 }
 
 /// Whether the command line sets a cost beyond the deadline: key or
 /// parameter generation, a cost option above [`MAX_NUMBER`], or a cost
 /// parameter above its bound. An option counts in both of the forms the
-/// commands read, `-option value` and `-option=value`.
+/// commands read, `-option value` and `-option=value`, and each number as
+/// the most a command could read from it.
 fn costly(command: &str, args: &[String]) -> bool {
     let has = |flag: &str| {
         args.iter().any(|arg| {
@@ -181,7 +183,7 @@ fn costly(command: &str, args: &[String]) -> bool {
         })
     };
     let generates = match command {
-        "dhparam" => args.iter().any(|arg| number(arg).is_some()),
+        "dhparam" => args.iter().any(|arg| number(arg, false).is_some()),
         "req" => has("-newkey") || ((has("-new") || has("-x509")) && !has("-key")),
         "rand" => args
             .iter()
@@ -192,17 +194,22 @@ fn costly(command: &str, args: &[String]) -> bool {
         .iter()
         .any(|arg| arg.to_ascii_uppercase().contains("ARGON"));
     let options = args.windows(2).any(|pair| {
-        COST_OPTIONS.contains(&pair[0].as_str()) && number(&pair[1]).is_some_and(|n| n > MAX_NUMBER)
+        COST_OPTIONS.contains(&pair[0].as_str())
+            && number(&pair[1], false).is_some_and(|n| n > MAX_NUMBER)
     }) || args.iter().any(|arg| {
         arg.split_once('=').is_some_and(|(option, value)| {
-            COST_OPTIONS.contains(&option) && number(value).is_some_and(|n| n > MAX_NUMBER)
+            COST_OPTIONS.contains(&option) && number(value, false).is_some_and(|n| n > MAX_NUMBER)
         })
     });
     let parameters = args.iter().any(|arg| {
         let Some((name, value)) = arg.split_once(':').or_else(|| arg.split_once('=')) else {
             return false;
         };
-        let Some(n) = number(value) else {
+        let (hex, name) = match name.strip_prefix("hex") {
+            Some(rest) => (true, rest),
+            None => (false, name),
+        };
+        let Some(n) = number(value, hex) else {
             return false;
         };
         COST_NAMES
@@ -462,6 +469,22 @@ mod tests {
             &line("pkeyutl -derive -pkeyopt kdf-type:X942KDF-ASN1 -pkeyopt kdf-outlen:32"),
             none
         ));
+        assert!(!runs(
+            &line(
+                "pkeyutl -derive -pkeyopt kdf-type:X942KDF-ASN1 -pkeyopt kdf-outlen:1073741821=-"
+            ),
+            none
+        ));
+        assert!(runs(
+            &line("pkeyutl -derive -pkeyopt kdf-type:X942KDF-ASN1 -pkeyopt kdf-outlen:32=-"),
+            none
+        ));
+        assert!(!runs(&line("enc -d -pbkdf2 -iter +2000000000 -k x"), none));
+        assert!(!runs(
+            &line("kdf -keylen 32 -kdfopt hexiter:ffffff PBKDF2"),
+            none
+        ));
+        assert!(!runs(&line("dhparam +2048"), none));
         assert!(!runs(&line("req -new -subj /CN=a"), none));
         assert!(runs(
             &line("req -new -key keys/ED25519.pem -subj /CN=a"),
