@@ -19,7 +19,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-oxi-ssl = { path = "../oxi-ssl", version = "=0.1.0-alpha.2" }
+oxi-ssl = { path = "../oxi-ssl", version = "=1.0.0" }
 subtle.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }
 
