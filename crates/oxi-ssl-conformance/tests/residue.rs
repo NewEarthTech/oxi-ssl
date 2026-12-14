@@ -557,20 +557,26 @@ impl Painted {
     }
 
     /// The nearest run of at least `min` zero words above the deepest
-    /// word written, which a stack wipe leaves.
+    /// word written, which a stack wipe leaves. One word written between
+    /// zeros does not end the run: a wipe that runs later and deeper leaves
+    /// its return address over the dead zeros of an earlier one.
     fn band(&self, min: usize) -> Option<Band> {
         let deepest = self.0.iter().position(Option::is_some)?;
+        let zero = |index: usize| index < PAINT_WORDS && self.0[index] == Some(0);
+        let bridge = |index: usize| self.0[index].is_some() && zero(index - 1) && zero(index + 1);
         let mut index = deepest;
         while index < PAINT_WORDS {
-            if self.0[index] != Some(0) {
+            if !zero(index) {
                 index += 1;
                 continue;
             }
             let start = index;
-            while index < PAINT_WORDS && self.0[index] == Some(0) {
+            let mut zeros = 0;
+            while index < PAINT_WORDS && (zero(index) || bridge(index)) {
+                zeros += usize::from(zero(index));
                 index += 1;
             }
-            if index - start >= min {
+            if zeros >= min {
                 return Some(Band {
                     top: (PAINT_WORDS - index) * 8,
                     bottom: (PAINT_WORDS - start) * 8,
@@ -683,6 +689,11 @@ fn stack_depth_finds_planted_depths() {
     assert!(
         covered.below_wipe(9216) <= TOLERANCE,
         "a wipe deeper than the frame covers it"
+    );
+    let split = &found["planted 64 KiB under a 72 KiB wipe a later wipe splits"];
+    assert!(
+        split.below_wipe(9216) <= TOLERANCE,
+        "a later wipe's return address over the zeros leaves the wipe whole"
     );
     let short = found["planted 64 KiB under a 32 KiB wipe"].below_wipe(4096);
     assert!(

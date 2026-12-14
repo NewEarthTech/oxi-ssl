@@ -171,6 +171,16 @@ mod planted {
         cases.add("planted 64 KiB under a 32 KiB wipe", 4096, || {
             op(|| wiping::<4096>(deep::<8192>))
         });
+        cases.add(
+            "planted 64 KiB under a 72 KiB wipe a later wipe splits",
+            9216,
+            || {
+                op(|| {
+                    wiping::<9216>(deep::<8192>);
+                    reach::<5120>();
+                })
+            },
+        );
     }
 
     /// Writes `WORDS` words of its own frame.
@@ -180,6 +190,18 @@ mod planted {
         for (index, word) in stack.iter_mut().enumerate() {
             *word = !(index as u64);
         }
+        black_box(&mut stack);
+    }
+
+    /// Zeroes `WORDS` words of its own frame, then runs a small wipe below
+    /// them, whose call leaves one return address `WORDS` words down: a
+    /// later wipe over the dead zeros of an earlier one, as the library's
+    /// operations leave when they run one after another.
+    #[inline(never)]
+    fn reach<const WORDS: usize>() {
+        let mut stack = [0u64; WORDS];
+        black_box(&mut stack);
+        wipe::<64>();
         black_box(&mut stack);
     }
 
