@@ -108,25 +108,30 @@
 //!
 //! Keys, candidate signatures, and working memory all live on the heap, in
 //! zeroed allocations the compiler writes in place, so the stack an
-//! operation needs does not grow with the parameter set. In a release build
-//! on x86-64, measured by painting the stack below the caller's frame,
-//! building a key takes at most 3240 bytes (`generate` with ML-DSA-87) and
-//! signing at most 3240; one and a half times 3240 is 4860 bytes, within
-//! the wipe's 5632. The static bound on thumbv7em from
-//! `scripts/stack-bound.py` is 2704 bytes to build a key and 2512 to sign.
+//! operation needs does not grow with the parameter set. The depth test
+//! measures building a key writing at most 2464 bytes below the wipe
+//! (`generate` with ML-DSA-87) and signing at most 2160 in a release build
+//! on x86-64, and at most 2728 in the x86-64-v3 build (`docs/research/residue.md`, "Stack depth"); one and a
+//! half times 2728 is 4092 bytes, within the wipe's 5632. The static bound
+//! on thumbv7em from `scripts/stack-bound.py` is 2704 bytes to build a key
+//! and 2512 to sign.
 //!
 //! The wipe writes all of its region, so it sets the least free stack a
-//! caller needs, which [`SigningKey`] lists for each method: at most 6472
-//! bytes on x86-64, measured, and 6008 on thumbv7em, the wipe's frame of
-//! 5648 bytes under the frames of the method and of the functions it calls
-//! on the way to the wipe. Every operation runs on a
+//! caller needs, which [`SigningKey`] lists for each method: at most 6200
+//! bytes on x86-64, as the depth test measures it, and 6008 on thumbv7em,
+//! the wipe's frame of 5648 bytes under the frames of the method and of the
+//! functions it calls on the way to the wipe. Every operation runs on a
 //! thread with an 8 KiB stack. `generate`, `sign`, and `sign_prehash` call
 //! the random generator inside the wiped region, so its stack adds to
 //! theirs.
 //!
-//! A debug build first builds each value it boxes on the stack, up to
-//! 139 KB to build an ML-DSA-87 key, so there each set and operation wipes
-//! one and a half times its own measured debug depth, up to 208,896 bytes.
+//! An unoptimized build first builds each value it boxes on the stack, so
+//! under `cfg(debug_assertions)` each set and operation wipes a size of its
+//! own, up to 208,896 bytes. No safe measurement has sized an unoptimized
+//! build; in the build with debug assertions `cargo test` makes, which is
+//! optimized, the depth test measures every set and operation writing at
+//! most 2496 bytes below the wipe (2728 for x86-64-v3), so there it wipes
+//! far more than it needs.
 //!
 //! # Attempt limit
 //!
@@ -267,14 +272,14 @@ enum Operation {
 
 /// Runs `f`, an operation on a private key of `set`, under
 /// `crate::stack::wiping_stack`, which then zeroes this many 64-bit words of
-/// the stack below the caller: one and a half times the deepest stack the
-/// operation reaches, measured by painting the stack on x86-64 (see
-/// [the module documentation](self#stack)).
+/// the stack below the caller: at least one and a half times the deepest
+/// the operation writes below the wipe on x86-64, as the depth test measures
+/// it (see [the module documentation](self#stack)).
 ///
 /// A release build takes 704 words, 5632 bytes, for every set and
-/// operation. A debug build builds each `Box::new` value on the stack
-/// before it moves it to the heap, so there each set and operation takes
-/// its own size.
+/// operation. An unoptimized build builds each `Box::new` value on the stack
+/// before it moves it to the heap, so under `cfg(debug_assertions)` each set
+/// and operation takes its own size.
 fn wiping_stack<T>(set: ParameterSet, operation: Operation, f: impl FnOnce() -> T) -> T {
     use crate::stack::wiping_stack as wipe;
     if !cfg!(debug_assertions) {
@@ -378,20 +383,22 @@ macro_rules! with_key {
 /// Each method that computes with the private key wipes the stack below it
 /// (see [the module documentation](self#stack)), so it needs this much free
 /// stack below the caller's frame in a release build, for every parameter
-/// set. The x86-64 figures are measured by painting the stack; the
-/// thumbv7em figures are static bounds from `scripts/stack-bound.py`, which
-/// cannot see a generic method's random generator.
+/// set. The x86-64 figures are the depth test's, from the top of the frame
+/// that calls the method, with a CTR_DRBG as the generator
+/// (`docs/research/residue.md`, "Stack depth"); the thumbv7em figures are
+/// static bounds from `scripts/stack-bound.py`, which cannot see a generic
+/// method's random generator.
 ///
 /// | Method | x86-64 | thumbv7em |
 /// |---|---|---|
-/// | [`from_seed`](Self::from_seed) | 6168 | 5712 |
-/// | [`generate`](Self::generate) | 6104 | 5712 and the generator's |
-/// | [`from_expanded`](Self::from_expanded) | 6104 | 5712 |
-/// | [`sign`](Self::sign) | 6328 | 5824 and the generator's |
-/// | [`sign_prehash`](Self::sign_prehash) | 6472 | 6008 and the generator's |
-/// | [`sign_deterministic`](Self::sign_deterministic), [`sign_internal`](Self::sign_internal) | 6312 | 5816 |
-/// | [`sign_prehash_deterministic`](Self::sign_prehash_deterministic) | 6456 | 6008 |
-/// | [`sign_mu`](Self::sign_mu) | 6152 | 5688 |
+/// | [`from_seed`](Self::from_seed) | 5896 | 5712 |
+/// | [`generate`](Self::generate) | 5976 | 5712 and the generator's |
+/// | [`from_expanded`](Self::from_expanded) | 5976 | 5712 |
+/// | [`sign`](Self::sign) | 5960 | 5824 and the generator's |
+/// | [`sign_prehash`](Self::sign_prehash) | 6200 | 6008 and the generator's |
+/// | [`sign_deterministic`](Self::sign_deterministic), [`sign_internal`](Self::sign_internal) | 5944 | 5816 |
+/// | [`sign_prehash_deterministic`](Self::sign_prehash_deterministic) | 6184 | 6008 |
+/// | [`sign_mu`](Self::sign_mu) | 5784 | 5688 |
 pub struct SigningKey(PrivateKey);
 
 impl SigningKey {

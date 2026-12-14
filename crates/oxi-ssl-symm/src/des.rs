@@ -61,15 +61,17 @@ const LANES: usize = 64;
 /// as six blocks one at a time.
 const LANES_FROM: usize = 6;
 
-/// The stack a call into Triple DES may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches (1808 bytes, to
-/// encrypt a batch, measured with the wipe off).
+/// The stack a call into Triple DES may use, in 64-bit words: at least one and
+/// a half times the 1,472 bytes a call writes below its wipe in the deepest of
+/// the three x86-64 builds the depth test measures (`docs/research/residue.md`,
+/// "Stack depth"). Building the key schedule and a batch of blocks are measured
+/// together.
 const STACK_WORDS: usize = 339;
 
-/// The same for fewer than [`LANES_FROM`] blocks, which run one at a time
-/// (200 bytes, to encrypt or decrypt a block, from the method's frame down
-/// through [`single`]'s, its red zone included, read from the compiled
-/// frames).
+/// The same for fewer than [`LANES_FROM`] blocks, which run one at a time: at
+/// least one and a half times the 192 bytes a call writes below its wipe in the
+/// deepest of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth").
 const ONE_BLOCK_STACK_WORDS: usize = 38;
 
 /// Rounds of one DES operation, and of the three of TDEA.

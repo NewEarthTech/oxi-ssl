@@ -139,15 +139,15 @@ pub const F4: [u8; 3] = [0x01, 0x00, 0x01];
 /// its deepest chain of direct calls; panics and calls through a `dyn` are left
 /// out). With optimization that is 8544 bytes, for loading a 6144-bit key,
 /// whose CRT constants go through the Karatsuba step of the 96-word Montgomery
-/// products (7616 for key generation; 4560 for loading a key before the step;
-/// painting the stack found 3.94 KiB for key generation before the kernels in
-/// digits); with debug assertions, whose builds are unoptimized by default and
-/// keep every temporary in its own slot, 30360 bytes, for OAEP decryption
-/// (painting found 37.6 KiB for PKCS#1 v1.5 decryption with implicit rejection,
-/// which the debug wipe still covers). Both are the same at 2048 and 4096 bits,
-/// since every number lives on the heap. A debug-assertions build with
-/// optimization on, such as this repository's test profile, wipes more than it
-/// needs.
+/// products (7616 for key generation; 4560 for loading a key before the step);
+/// with debug assertions, whose builds are unoptimized by default and keep
+/// every temporary in its own slot, 30360 bytes, for OAEP decryption. Both are
+/// the same at 2048 and 4096 bits, since every number lives on the heap. The
+/// depth test measures every operation on 2048- and 4096-bit keys writing at
+/// most 3,304 bytes below the wipe in a release build, for key generation, and
+/// 5,408 in the x86-64-v3 build of this repository's test profile, which has
+/// debug assertions and optimization on and so wipes more than it needs
+/// (`docs/research/residue.md`, "Stack depth").
 const STACK_WORDS: usize = if cfg!(debug_assertions) { 7168 } else { 1608 };
 
 /// Runs `f`, which computes with a private key, then zeroes the stack it

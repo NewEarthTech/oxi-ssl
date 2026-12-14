@@ -44,8 +44,10 @@ use crate::stack::wiping_stack;
 
 const BLOCK_LEN: usize = 16;
 
-/// The stack a GHASH operation may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches (424 bytes).
+/// The stack a GHASH operation may use, in 64-bit words: at least one and a
+/// half times the 360 bytes an operation writes below its wipe in the deepest
+/// of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth").
 const STACK_WORDS: usize = 80;
 
 /// The bits of a `u64` at positions congruent to `class` mod 5.

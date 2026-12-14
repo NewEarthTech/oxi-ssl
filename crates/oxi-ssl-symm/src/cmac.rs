@@ -9,9 +9,10 @@ use crate::doubling::{double_be, double_be_64};
 use crate::stack::wiping_stack;
 use crate::{BLOCK_SIZE, BlockCipher};
 
-/// The stack a CMAC call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (824 bytes, to derive the subkeys,
-/// measured with the wipe off).
+/// The stack a CMAC call may use, in 64-bit words: at least one and a half
+/// times the 520 bytes a call writes below its wipe in the deepest of the three
+/// x86-64 builds the depth test measures (`docs/research/residue.md`, "Stack
+/// depth").
 pub(crate) const STACK_WORDS: usize = 155;
 
 /// The subkeys K1 and K2 of a CMAC key (SP 800-38B §6.1), for `N`-byte

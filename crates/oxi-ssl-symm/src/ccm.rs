@@ -19,9 +19,9 @@ const NONCE_LENS: core::ops::RangeInclusive<usize> = 7..=13;
 const AEAD_NONCE_LEN: usize = 12;
 
 /// The stack a CCM call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (1232 bytes, to decrypt,
-/// measured with the wipe off).
-const STACK_WORDS: usize = 231;
+/// 1,296 bytes a call writes below its wipe in the deepest of the three x86-64
+/// builds the depth test measures (`docs/research/residue.md`, "Stack depth").
+const STACK_WORDS: usize = 243;
 
 /// CCM over a 128-bit block cipher `C` (NIST SP 800-38C): AES, or ARIA as
 /// OpenSSL's `ARIA-128-CCM` and its kin run it.

@@ -26,9 +26,10 @@ use crate::{BLOCK_SIZE, BlockCipher, Error};
 /// Cipher inputs encrypted per call to the block cipher when decrypting.
 const BATCH: usize = 16;
 
-/// The stack a CFB call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (976 bytes, to decrypt with CFB1,
-/// measured with the wipe off).
+/// The stack a CFB call may use, in 64-bit words: at least one and a half times
+/// the 224 bytes a call writes below its wipe in the deepest of the three
+/// x86-64 builds the depth test measures (`docs/research/residue.md`, "Stack
+/// depth").
 const STACK_WORDS: usize = 183;
 
 /// CFB with full-block segments over an `N`-byte block cipher: CFB128 for

@@ -35,10 +35,11 @@ pub const DES3_WRAP_IV: [u8; BLOCK] = [0x4a, 0xdd, 0xa2, 0x2c, 0x79, 0xe8, 0x21,
 /// `key` to `checksum`.
 pub type KeyChecksum = fn(key: &[u8], checksum: &mut [u8; BLOCK]);
 
-/// The stack a wrap or unwrap may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches with the checksum
-/// SHA-1 computes, which runs in the same frames (1,240 bytes, to unwrap,
-/// measured with the wipe off).
+/// The stack a wrap or unwrap may use, in 64-bit words: at least one and a half
+/// times the 864 bytes a wrap or unwrap writes with the checksum SHA-1
+/// computes, which runs in the same frames, below its wipe in the deepest of
+/// the three x86-64 builds the depth test measures (`docs/research/residue.md`,
+/// "Stack depth").
 const STACK_WORDS: usize = 240;
 
 /// Triple-DES key wrap under a key-encryption key, as `openssl enc

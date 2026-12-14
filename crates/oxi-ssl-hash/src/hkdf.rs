@@ -30,10 +30,11 @@ use crate::algorithm::output_mut;
 use crate::stack::wiping_stack;
 use crate::{Algorithm, Digest, Error, Hmac};
 
-/// The stack an HKDF derivation may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches over every hash
-/// (1592 bytes, with SHA3-512).
-const STACK_WORDS: usize = 304;
+/// The stack an HKDF derivation may use, in 64-bit words: one and a half times
+/// the 1,832 bytes a derivation over any digest writes below its wipe in the
+/// deepest of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth").
+const STACK_WORDS: usize = 344;
 
 /// Run `$body` with `$d` bound to the [`Digest`] type of `$algorithm`, or
 /// return [`Error::NotFixedLength`] for SHAKE, which HMAC cannot key.

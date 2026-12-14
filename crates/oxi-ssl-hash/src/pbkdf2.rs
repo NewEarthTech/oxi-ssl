@@ -24,10 +24,11 @@ use crate::hkdf::with_digest;
 use crate::stack::wiping_stack;
 use crate::{Algorithm, Digest, Error, Hmac};
 
-/// The stack a PBKDF2 derivation may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches over every hash
-/// (1720 bytes, with SHA3-512).
-const STACK_WORDS: usize = 328;
+/// The stack a PBKDF2 derivation may use, in 64-bit words: one and a half times
+/// the 1,864 bytes a derivation over any digest writes below its wipe in the
+/// deepest of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth").
+const STACK_WORDS: usize = 350;
 
 /// The most blocks PBKDF2 gives: block indices are 32-bit and start at 1.
 const MAX_BLOCKS: u64 = (1 << 32) - 1;

@@ -33,11 +33,12 @@
 //! it returns (`crate::stack::wiping_stack`), one size for all twelve
 //! parameter sets. Verification uses only public values and wipes nothing.
 //!
-//! The size covers both needs with room to spare. In a release build on
-//! x86-64, measured by painting the stack, the deepest operation is signing
-//! with SLH-DSA-SHA2-256s at 15,856 bytes; key generation takes at most
-//! 14,944, and the SHAKE sets at most 12,584. One and a half times that is
-//! 23,784 bytes. The static bound on thumbv7em is 17,212 bytes for signing
+//! The size covers both needs with room to spare. The depth test measures
+//! the deepest operation, signing with SLH-DSA-SHA2-256s, writing 15,448
+//! bytes below the wipe in a release build on x86-64 and 17,936 in the
+//! x86-64-v3 build; key generation writes at most 14,584 and 16,832, and the
+//! SHAKE sets at most 12,024 (`docs/research/residue.md`, "Stack depth"). One and a half times 17,936 is
+//! 26,904 bytes. The static bound on thumbv7em is 17,212 bytes for signing
 //! and 16,732 for key generation, both with SHA2 category 5, and one and a
 //! quarter times 17,212 is 21,515 bytes. The bound comes from
 //! `scripts/stack-bound.py` run with `--recursion 9xmss_node=8 --recursion
@@ -53,12 +54,11 @@
 //! hand the random generator to a body that is not generic, which calls it
 //! before the wiped region, not inside it.
 //!
-//! A debug build uses much more stack, so there the wipe is partial.
-//! Measured on x86-64, SLH-DSA-SHA2-128f to SLH-DSA-SHA2-256f take 45,368
-//! to 50,152 bytes, and SLH-DSA-SHAKE-128f and SLH-DSA-SHAKE-256f 11,624 to
-//! 16,888. After key generation or signing with SLH-DSA-SHA2-192f or
-//! SLH-DSA-SHA2-256f in a debug build, the words of one secret WOTS+ chain
-//! value stay in SHA-256's message schedule slots, about 47 KB down.
+//! The build with debug assertions `cargo test` makes, which is optimized,
+//! stays within the wipe: the depth test measures at most 15,336 bytes
+//! there. An unoptimized build keeps every temporary in its own slot and
+//! uses more stack, and no safe measurement has sized it, so there the wipe
+//! may be partial.
 
 mod address;
 mod params;

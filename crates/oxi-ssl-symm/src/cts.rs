@@ -13,9 +13,9 @@ use crate::stack::wiping_stack;
 use crate::{BLOCK_SIZE, BlockCipher, Error, cbc};
 
 /// The stack a CTS call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (960 bytes, to decrypt,
-/// measured with the wipe off).
-const STACK_WORDS: usize = 180;
+/// 1,704 bytes a call writes below its wipe in the deepest of the three x86-64
+/// builds the depth test measures (`docs/research/residue.md`, "Stack depth").
+const STACK_WORDS: usize = 320;
 
 /// How CBC with ciphertext stealing orders the last two ciphertext blocks,
 /// the `cts_mode` values of EVP_CIPHER-AES(7).

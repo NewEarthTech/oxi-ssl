@@ -371,9 +371,10 @@ fn every_other_list_is_the_oracles_without_what_oxi_ssl_leaves_out() {
 }
 
 /// Under `-verbose`, each MAC and KDF lists the parameters its `-macopt`
-/// or `-kdfopt` takes, each as the oracle describes it. The oracle also
-/// lists HKDF's and TLS13-KDF's `mode` as a number, which oxi-ssl reads
-/// as a name only, and the parameters an algorithm can be asked for.
+/// or `-kdfopt` takes, each as the oracle describes it and in the oracle's
+/// order. The oracle also lists HKDF's and TLS13-KDF's `mode` as a number,
+/// which oxi-ssl reads as a name only, and the parameters an algorithm can
+/// be asked for.
 #[test]
 fn verbose_lists_the_parameters_each_mac_and_kdf_takes() {
     let targets: Vec<_> = oracles()
@@ -391,9 +392,7 @@ fn verbose_lists_the_parameters_each_mac_and_kdf_takes() {
             assert_eq!(ours.len(), theirs.len(), "{table}");
             for ((entry, params), (their_entry, their_params)) in ours.iter().zip(&theirs) {
                 assert_eq!(entry, their_entry, "{table}");
-                let mut params = params.clone();
-                params.sort_unstable();
-                let mut their_params: Vec<String> = their_params
+                let their_params: Vec<String> = their_params
                     .iter()
                     .filter(|param| {
                         *param != "mode: integer (max 4 bytes large)"
@@ -401,8 +400,7 @@ fn verbose_lists_the_parameters_each_mac_and_kdf_takes() {
                     })
                     .cloned()
                     .collect();
-                their_params.sort_unstable();
-                assert_eq!(params, their_params, "{entry} against {}", oracle.version);
+                assert_eq!(*params, their_params, "{entry} against {}", oracle.version);
             }
         }
         println!("list -verbose: {} matches", oracle.version);

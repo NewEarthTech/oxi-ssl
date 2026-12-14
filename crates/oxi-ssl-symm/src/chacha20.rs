@@ -28,9 +28,11 @@ const END: u64 = 1 << 32;
 /// "expand 32-byte k", RFC 8439 §2.3.
 const CONSTANTS: [u32; 4] = [0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574];
 
-/// The stack a ChaCha20 operation may use, in 64-bit words: at least one
-/// and a half times the deepest a release build on x86-64 reaches (656
-/// bytes, and 912 in an x86-64-v3 build).
+/// The stack a ChaCha20 operation may use, in 64-bit words: at least one and a
+/// half times the 976 bytes an operation writes below its wipe in the deepest
+/// of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth"). The x86-64-v3 build is the
+/// deepest.
 const STACK_WORDS: usize = 200;
 
 /// The key and nonce as little-endian words. Zeroized on drop.

@@ -7,10 +7,11 @@ use crate::block::{BlockBuffer, write_words};
 use crate::stack::wiping_stack;
 use crate::{Digest, Sha1};
 
-/// The stack an MD5 update or finish may use below its caller, in 64-bit
-/// words: one and a half times the 400 bytes a release build on x86-64
-/// reaches. The compression leaves message words in its frame, so each
-/// call runs under a stack wipe.
+/// The stack an MD5 update or finish may use below its caller, in 64-bit words:
+/// at least one and a half times the 288 bytes a call writes below its wipe in
+/// the deepest of the three x86-64 builds the depth test measures
+/// (`docs/research/residue.md`, "Stack depth"). The compression leaves message
+/// words in its frame, so each call runs under a stack wipe.
 const STACK_WORDS: usize = 75;
 
 /// A, B, C, and D before the first block (RFC 1321 section 3.3).

@@ -260,40 +260,43 @@ impl State512 {
 }
 
 /// The stack [`compress256`] uses below it for blocks it compresses one at a
-/// time, in 64-bit words: one and a half times the 376 bytes a release build
-/// on x86-64 reaches (return addresses, saved registers, frames, and the red
-/// zone below them), and the 356 of an x86-64-v3 build.
+/// time, in 64-bit words: at least one and a half times the 368 bytes it writes
+/// below its wipe in the deepest of the three x86-64 builds the depth test
+/// measures (`docs/research/residue.md`, "Stack depth").
 const COMPRESS256_STACK_WORDS: usize = 71;
 
-/// The stack [`compress256`] uses below it when it schedules
-/// [`sha256::LANES`] blocks at once, in 64-bit words: one and a half times
-/// the 1,928 bytes a release build on x86-64 reaches with four lanes, and
-/// the 4,476 bytes an x86-64-v3 build reaches with eight.
+/// The stack [`compress256`] uses below it when it schedules [`sha256::LANES`]
+/// blocks at once, in 64-bit words: one and a half times the 4,640 bytes it
+/// writes below its wipe with eight lanes in the x86-64-v3 build, and at least
+/// one and a half times the 1,584 it writes with four in the other two builds
+/// the depth test measures (`docs/research/residue.md`, "Stack depth").
 const LANES256_STACK_WORDS: usize = if cfg!(target_feature = "avx2") {
-    840
+    870
 } else {
     362
 };
 
-/// The stack [`compress512`] uses below it for a block it compresses alone,
-/// in 64-bit words: at least one and a half times the 368 bytes a release
-/// build on x86-64 reaches through [`compress_block512`], and the 336 of an
-/// x86-64-v3 build. At 84 words the wipe compiles to single stores, 87
-/// instructions; at 90 it was a loop of 183, which HMAC of a short message
-/// runs twice.
+/// The stack [`compress512`] uses below it for a block it compresses alone, in
+/// 64-bit words: at least one and a half times the 352 bytes it writes through
+/// [`compress_block512`] below its wipe in the deepest of the three x86-64
+/// builds the depth test measures (`docs/research/residue.md`, "Stack depth").
+/// At 84 words the wipe compiles to single stores, 87 instructions; at 90 it
+/// was a loop of 183, which HMAC of a short message runs twice.
 const COMPRESS512_STACK_WORDS: usize = 84;
 
-/// The stack [`compress512`] uses below it for the blocks of a longer run,
-/// in 64-bit words: one and a half times the 592 bytes a release build on
-/// x86-64 can reach through [`compress_block512_paired`], whose frame is
-/// realigned to 64 bytes for [`ScheduleLine`], 56 of them at most.
-const PAIRED512_STACK_WORDS: usize = 111;
+/// The stack [`compress512`] uses below it for the blocks of a longer run, in
+/// 64-bit words: one and a half times the 856 bytes it writes through
+/// [`compress_block512_paired`], whose frame is realigned to 64 bytes for
+/// [`ScheduleLine`], below its wipe in the deepest of the three x86-64 builds
+/// the depth test measures (`docs/research/residue.md`, "Stack depth").
+const PAIRED512_STACK_WORDS: usize = 161;
 
 /// The stack [`compress512`] uses below it when it schedules [`LANES512`]
-/// blocks at once, in 64-bit words: one and a half times the 4,568 bytes an
-/// x86-64-v3 build reaches with four lanes. Builds without AVX2 never take
-/// that path.
-const LANES512_STACK_WORDS: usize = 857;
+/// blocks at once, in 64-bit words: one and a half times the 5,600 bytes it
+/// writes below its wipe with four lanes in the x86-64-v3 build, as the depth
+/// test measures it (`docs/research/residue.md`, "Stack depth"). Builds without
+/// AVX2 never take that path.
+const LANES512_STACK_WORDS: usize = 1050;
 
 /// The SHA-256 blocks of one message, in order, through [`sha256`]: under a
 /// stack wipe, which clears the working variables and schedule words the

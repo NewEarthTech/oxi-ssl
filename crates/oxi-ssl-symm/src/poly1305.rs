@@ -20,8 +20,10 @@ use crate::stack::wiping_stack;
 const BLOCK_LEN: usize = 16;
 
 /// The stack a Poly1305 operation may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches (192 bytes).
-const STACK_WORDS: usize = 40;
+/// times the 280 bytes an operation writes below its wipe in the deepest of the
+/// three x86-64 builds the depth test measures (`docs/research/residue.md`,
+/// "Stack depth").
+const STACK_WORDS: usize = 53;
 
 /// The key, the accumulator, and the buffered message bytes, in the one heap
 /// allocation a [`Poly1305`] owns. Zeroized on drop.

@@ -7,9 +7,10 @@ use zeroize::Zeroize;
 use crate::stack::wiping_stack;
 use crate::{BLOCK_SIZE, BlockCipher};
 
-/// The stack an OFB call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (608 bytes,
-/// measured with the wipe off).
+/// The stack an OFB call may use, in 64-bit words: at least one and a half
+/// times the 488 bytes a call writes below its wipe in the deepest of the three
+/// x86-64 builds the depth test measures (`docs/research/residue.md`, "Stack
+/// depth").
 const STACK_WORDS: usize = 114;
 
 /// OFB mode as `openssl enc -aes-128-ofb` and `-des-ede3-ofb` run it: the
