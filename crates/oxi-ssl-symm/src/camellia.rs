@@ -51,11 +51,11 @@ type Half = [u64; 8];
 /// Blocks per pass of the cipher.
 const LANES: usize = 8;
 
-/// The stack a call into Camellia may use, in 64-bit words: at least one and a
-/// half times the 1,544 bytes a call writes below its wipe in the deepest of
-/// the three x86-64 builds the depth test measures (`docs/research/residue.md`,
+/// The stack a call into Camellia may use, in 64-bit words: one and a half
+/// times the 1,832 bytes a call writes below its wipe in the deepest of the
+/// three x86-64 builds the depth test measures (`docs/research/residue.md`,
 /// "Stack depth").
-const STACK_WORDS: usize = 303;
+const STACK_WORDS: usize = 344;
 
 /// The key schedule constants Sigma1 to Sigma6 (RFC 3713 §2.2).
 const SIGMA: [u64; 6] = [

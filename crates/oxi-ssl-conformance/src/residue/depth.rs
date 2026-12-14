@@ -1241,14 +1241,14 @@ mod ciphers {
     }
 
     pub fn add(cases: &mut Cases) {
-        cases.add("ARIA", 170, || {
+        cases.add("ARIA", 182, || {
             op(|| {
                 blocks!(Aria128, &[1; 16]);
                 blocks!(Aria192, &[1; 24]);
                 blocks!(Aria256, &[1; 32]);
             })
         });
-        cases.add("Camellia", 303, || {
+        cases.add("Camellia", 344, || {
             op(|| {
                 blocks!(Camellia128, &[1; 16]);
                 blocks!(Camellia192, &[1; 24]);
@@ -1281,7 +1281,7 @@ mod ciphers {
                 keep(wrap.unwrap(&wrapped).expect("unwraps"));
             })
         });
-        cases.add("CCM", 243, || {
+        cases.add("CCM", 275, || {
             op(|| {
                 let mut tag = [0u8; 16];
                 let mut data = [5u8; 100];

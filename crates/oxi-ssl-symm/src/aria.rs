@@ -43,10 +43,10 @@ use crate::{BLOCK_SIZE, BlockCipher, Error};
 const LANES: usize = 4;
 
 /// The stack a call into ARIA may use, in 64-bit words: one and a half times
-/// the 904 bytes a call writes below its wipe in the deepest of the three
+/// the 968 bytes a call writes below its wipe in the deepest of the three
 /// x86-64 builds the depth test measures (`docs/research/residue.md`, "Stack
 /// depth").
-const STACK_WORDS: usize = 170;
+const STACK_WORDS: usize = 182;
 
 /// The key schedule constants C1, C2, C3 (RFC 5794 §2.2).
 const C: [u128; 3] = [
